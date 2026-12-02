@@ -1,0 +1,73 @@
+import React, { useEffect, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { toPersianDigits } from '../utils/jalali';
+
+interface PaginatedCardListProps<T> {
+  items: T[];
+  pageSize?: number;
+  renderItem: (item: T, index: number) => React.ReactNode;
+  emptyState?: React.ReactNode;
+  totalCloudCount?: number;
+  onLoadMoreCloud?: () => Promise<void> | void;
+  loadingMoreCloud?: boolean;
+}
+
+export function PaginatedCardList<T>({
+  items,
+  pageSize = 30,
+  renderItem,
+  emptyState,
+  totalCloudCount,
+  onLoadMoreCloud,
+  loadingMoreCloud = false,
+}: PaginatedCardListProps<T>) {
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+
+  useEffect(() => {
+    setVisibleCount(pageSize);
+  }, [items.length, pageSize]);
+
+  if (items.length === 0 && emptyState) {
+    return <>{emptyState}</>;
+  }
+
+  const visibleItems = items.slice(0, visibleCount);
+  const hasMoreLocal = visibleCount < items.length;
+  const hasMoreCloud =
+    typeof totalCloudCount === 'number' && totalCloudCount > items.length && !!onLoadMoreCloud;
+
+  return (
+    <div className="space-y-3">
+      {visibleItems.map((item, idx) => renderItem(item, idx))}
+
+      {(hasMoreLocal || hasMoreCloud) && (
+        <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+          {hasMoreLocal && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + pageSize)}
+              className="px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-xs font-extrabold text-slate-700 hover:bg-slate-50 shadow-xs flex items-center gap-1.5 min-h-[44px]"
+            >
+              <ChevronDown className="w-4 h-4" />
+              نمایش {toPersianDigits(Math.min(pageSize, items.length - visibleCount))} مورد بعدی (
+              {toPersianDigits(visibleItems.length)} از {toPersianDigits(items.length)})
+            </button>
+          )}
+
+          {!hasMoreLocal && hasMoreCloud && (
+            <button
+              type="button"
+              disabled={loadingMoreCloud}
+              onClick={() => void onLoadMoreCloud?.()}
+              className="px-4 py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-extrabold hover:bg-violet-700 shadow-sm min-h-[44px] disabled:opacity-60"
+            >
+              {loadingMoreCloud
+                ? 'در حال دریافت از سرور ابری...'
+                : `دریافت رکوردهای بیشتر از ابر (کل: ${toPersianDigits(totalCloudCount ?? 0)})`}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

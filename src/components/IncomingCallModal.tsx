@@ -1,0 +1,172 @@
+import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { CalendarPlus, PhoneIncoming, UserPlus, X } from 'lucide-react';
+import { useClinic } from '../context/ClinicContext';
+import { triggerHaptic } from '../utils/haptics';
+import { formatToman, toPersianDigits } from '../utils/jalali';
+
+interface IncomingCallModalProps {
+  open: boolean;
+  onClose: () => void;
+  onQuickBook: (prefill: { patientId?: string; patientName?: string; patientPhone: string }) => void;
+}
+
+export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
+  open,
+  onClose,
+  onQuickBook,
+}) => {
+  const { patients, treatments } = useClinic();
+  const [callerPhone, setCallerPhone] = useState('09123456789');
+
+  const matchedPatient = useMemo(() => {
+    const clean = callerPhone.replace(/\D/g, '');
+    if (clean.length < 4) return null;
+    return patients.find((p) => p.phone.replace(/\D/g, '').includes(clean)) ?? null;
+  }, [callerPhone, patients]);
+
+  const patientBalance = useMemo(() => {
+    if (!matchedPatient) return 0;
+    const pTrts = treatments.filter((t) => t.patientId === matchedPatient.id);
+    return pTrts.reduce((s, t) => s + Math.max(0, t.finalPrice - t.paidAmount), 0);
+  }, [matchedPatient, treatments]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm"
+            onClick={onClose}
+          />
+          <motion.div
+            initial={{ opacity: 0, y: 40, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 30, scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            className="relative z-10 w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-2xl p-5 shadow-2xl border border-white space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <PhoneIncoming className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">تشخیص هوشمند تماس بیمار</h3>
+                  <p className="text-xs text-slate-500">جستجوی آنی پرونده و پیشنهاد نوبت‌دهی خودکار</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onClose();
+                }}
+                className="w-9 h-9 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                شماره تماس ورودی (برای تست با پرونده موجود یا شماره جدید وارد کنید):
+              </label>
+              <input
+                type="tel"
+                value={callerPhone}
+                onChange={(e) => setCallerPhone(e.target.value)}
+                placeholder="0912..."
+                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold tabular-nums dir-ltr text-right"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {patients.slice(0, 3).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setCallerPhone(p.phone);
+                    }}
+                    className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 hover:bg-emerald-50"
+                  >
+                    {p.fullName}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setCallerPhone('09129998877');
+                  }}
+                  className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800"
+                >
+                  شماره جدید
+                </button>
+              </div>
+            </div>
+
+            {matchedPatient ? (
+              <div className="rounded-3xl bg-emerald-50/80 border border-emerald-200 p-4 space-y-3">
+                <div>
+                  <span className="text-[11px] font-extrabold text-emerald-700">پرونده شناسایی شد</span>
+                  <h4 className="text-base font-black text-slate-900 mt-0.5">
+                    {matchedPatient.fullName} · پرونده {toPersianDigits(matchedPatient.fileNumber)}
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-1">
+                    هشدار پزشکی: {matchedPatient.medicalAlerts} · مانده حساب:{' '}
+                    <strong>{formatToman(patientBalance)}</strong>
+                  </p>
+                </div>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => {
+                    triggerHaptic('success');
+                    onQuickBook({
+                      patientId: matchedPatient.id,
+                      patientName: matchedPatient.fullName,
+                      patientPhone: matchedPatient.phone,
+                    });
+                    onClose();
+                  }}
+                  className="w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                >
+                  <CalendarPlus className="w-4 h-4" />
+                  تعیین نوبت فوری برای {matchedPatient.fullName}
+                </motion.button>
+              </div>
+            ) : (
+              <div className="rounded-3xl bg-sky-50/80 border border-sky-200 p-4 space-y-3">
+                <div>
+                  <span className="text-[11px] font-extrabold text-sky-700">بیمار بدون پرونده قبلی</span>
+                  <h4 className="text-sm font-black text-slate-900 mt-0.5">
+                    شماره {toPersianDigits(callerPhone)} در مطب ثبت نشده است
+                  </h4>
+                </div>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => {
+                    triggerHaptic('success');
+                    onQuickBook({
+                      patientPhone: callerPhone,
+                    });
+                    onClose();
+                  }}
+                  className="w-full py-3 rounded-2xl bg-sky-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  باز کردن فرم نوبت و پرونده جدید
+                </motion.button>
+              </div>
+            )}
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};

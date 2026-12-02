@@ -1,0 +1,150 @@
+import React, { useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { IncomingCallModal } from './components/IncomingCallModal';
+import { OfflineIndicator } from './components/PWAInstall';
+import { TopAndBottomDock } from './components/TopAndBottomDock';
+import { ClinicProvider } from './context/ClinicContext';
+import { AppointmentsAndCalendarModule } from './modules/AppointmentsAndCalendarModule';
+import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
+import { FinanceAndRemindersModule } from './modules/FinanceAndRemindersModule';
+import { InventoryMessagesMarketingAI } from './modules/InventoryMessagesMarketingAI';
+import { LabAndImplantModule } from './modules/LabAndImplantModule';
+import { PatientsAndTreatmentsModule } from './modules/PatientsAndTreatmentsModule';
+import { SettingsBackupStaffModule } from './modules/SettingsBackupStaffModule';
+import { ModuleId } from './types/clinic';
+
+const VALID_MODULES: ModuleId[] = [
+  'dashboard',
+  'appointments',
+  'patients',
+  'treatments',
+  'lab',
+  'implant',
+  'finance',
+  'calendar',
+  'reminders',
+  'inventory',
+  'messages',
+  'marketing',
+  'ai',
+  'settings',
+  'more',
+];
+
+function getInitialModule(): ModuleId {
+  if (typeof window === 'undefined') return 'dashboard';
+  const mod = new URLSearchParams(window.location.search).get('module') as ModuleId | null;
+  return mod && VALID_MODULES.includes(mod) ? mod : 'dashboard';
+}
+
+const MinaDentalShell: React.FC = () => {
+  const [activeModule, setActiveModule] = useState<ModuleId>(() => getInitialModule());
+  const [incomingCallOpen, setIncomingCallOpen] = useState(false);
+  const [appointmentPrefill, setAppointmentPrefill] = useState<{
+    patientId?: string;
+    patientName?: string;
+    patientPhone?: string;
+  } | null>(null);
+
+  const navigate = (mod: ModuleId) => {
+    setAppointmentPrefill(null);
+    setActiveModule(mod);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  return (
+    <div className="min-h-screen overflow-x-clip bg-[#F6F5FB] text-slate-900">
+      <TopAndBottomDock
+        activeModule={activeModule}
+        onNavigate={navigate}
+      />
+
+      <main>
+        <motion.div
+          key={activeModule}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+        >
+            {(activeModule === 'dashboard' || activeModule === 'more') && (
+              <DashboardAndMoreView
+                mode={activeModule}
+                onNavigate={navigate}
+                onOpenIncomingCall={() => setIncomingCallOpen(true)}
+              />
+            )}
+
+            {(activeModule === 'patients' || activeModule === 'treatments') && (
+              <PatientsAndTreatmentsModule
+                mode={activeModule}
+                onBack={() => navigate('dashboard')}
+                onNavigate={navigate}
+              />
+            )}
+
+            {(activeModule === 'appointments' || activeModule === 'calendar') && (
+              <AppointmentsAndCalendarModule
+                mode={activeModule}
+                onBack={() => navigate('dashboard')}
+                onNavigate={navigate}
+                prefillAppointment={appointmentPrefill}
+              />
+            )}
+
+            {(activeModule === 'lab' || activeModule === 'implant') && (
+              <LabAndImplantModule
+                mode={activeModule}
+                onBack={() => navigate('dashboard')}
+              />
+            )}
+
+            {(activeModule === 'finance' || activeModule === 'reminders') && (
+              <FinanceAndRemindersModule
+                mode={activeModule}
+                onBack={() => navigate('dashboard')}
+                onNavigate={navigate}
+              />
+            )}
+
+            {(activeModule === 'inventory' ||
+              activeModule === 'messages' ||
+              activeModule === 'marketing' ||
+              activeModule === 'ai') && (
+              <InventoryMessagesMarketingAI
+                mode={activeModule}
+                onBack={() => navigate('dashboard')}
+              />
+            )}
+
+            {activeModule === 'settings' && (
+              <SettingsBackupStaffModule onBack={() => navigate('dashboard')} />
+            )}
+        </motion.div>
+      </main>
+
+      <IncomingCallModal
+        open={incomingCallOpen}
+        onClose={() => setIncomingCallOpen(false)}
+        onQuickBook={(prefill) => {
+          setAppointmentPrefill(prefill);
+          setActiveModule('appointments');
+        }}
+      />
+
+      <OfflineIndicator />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
+        <ClinicProvider>
+          <MinaDentalShell />
+        </ClinicProvider>
+      </ErrorBoundary>
+    </MotionConfig>
+  );
+}

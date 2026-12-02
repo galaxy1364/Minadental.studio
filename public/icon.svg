@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="minaBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F5F3FF" />
+      <stop offset="50%" stop-color="#DDD6FE" />
+      <stop offset="100%" stop-color="#A78BFA" />
+    </linearGradient>
+    <linearGradient id="toothGrad" x1="160" y1="120" x2="352" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F3E8FF" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#minaBg)" />
+  <rect x="28" y="28" width="456" height="456" rx="96" fill="white" fill-opacity="0.22" stroke="white" stroke-opacity="0.65" stroke-width="4" />
+  <path d="M192 142C160 142 136 168 136 208C136 254 162 292 174 342C181 372 195 384 210 384C224 384 233 356 244 328C249 315 263 315 268 328C279 356 288 384 302 384C317 384 331 372 338 342C350 292 376 254 376 208C376 168 352 142 320 142C298 142 281 155 256 155C231 155 214 142 192 142Z" fill="url(#toothGrad)" stroke="#7C3AED" stroke-width="10" stroke-linejoin="round" />
+  <path d="M188 188C214 210 288 214 326 176" stroke="#8B5CF6" stroke-width="12" stroke-linecap="round" opacity="0.65" />
+</svg>

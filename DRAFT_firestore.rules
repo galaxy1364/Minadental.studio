@@ -1,0 +1,504 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-\\.@]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerifiedEmail() && request.auth.token.email == 'mehdi.amiri19851364@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdminEmail()
+        || (isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasValidStaffList(data) {
+      return data.staffEmails is list
+        && data.staffEmails.size() >= 1
+        && data.staffEmails.size() <= 20
+        && data.staffEmails[0] is string;
+    }
+
+    function canListClinicResource() {
+      return isBootstrappedAdminEmail()
+        || (isVerifiedEmail()
+          && resource.data.staffEmails is list
+          && resource.data.staffEmails.size() >= 1
+          && resource.data.staffEmails.size() <= 20
+          && request.auth.token.email in resource.data.staffEmails);
+    }
+
+    function isStaffMember(clinicId) {
+      return isAdmin() || (
+        isVerifiedEmail()
+        && exists(/databases/$(database)/documents/staffLookup/$(request.auth.token.email))
+        && get(/databases/$(database)/documents/staffLookup/$(request.auth.token.email)).data.clinicId == clinicId
+        && get(/databases/$(database)/documents/staffLookup/$(request.auth.token.email)).data.active == true
+      );
+    }
+
+    function isDoctorOrAdmin(clinicId) {
+      return isAdmin() || (
+        isStaffMember(clinicId)
+        && get(/databases/$(database)/documents/staffLookup/$(request.auth.token.email)).data.role in ['admin', 'doctor']
+      );
+    }
+
+    function isValidClinicDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'clinicName', 'ownerEmail', 'ownerName', 'staffEmails', 'servicesJson', 'labsJson', 'reminderPrefsJson', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'clinicName', 'ownerEmail', 'ownerName', 'staffEmails', 'servicesJson', 'labsJson', 'reminderPrefsJson', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && data.clinicName is string && data.clinicName.size() >= 1 && data.clinicName.size() <= 120
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && hasValidStaffList(data)
+        && data.servicesJson is string && data.servicesJson.size() <= 50000
+        && data.labsJson is string && data.labsJson.size() <= 30000
+        && data.reminderPrefsJson is string && data.reminderPrefsJson.size() <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffMemberDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'name', 'email', 'phone', 'role', 'shareModel', 'sharePercent', 'fixedSurgeryFee', 'permissions', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'name', 'email', 'phone', 'role', 'shareModel', 'sharePercent', 'fixedSurgeryFee', 'permissions', 'active', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 32
+        && data.role in ['admin', 'doctor', 'secretary', 'assistant']
+        && data.shareModel in ['net_half', 'fixed', 'percent', 'owner_full']
+        && data.sharePercent is number && data.sharePercent >= 0 && data.sharePercent <= 100
+        && data.fixedSurgeryFee is number && data.fixedSurgeryFee >= 0
+        && data.permissions is list && data.permissions.size() <= 15
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffLookupDoc(data) {
+      return data.keys().hasAll(['clinicId', 'email', 'role', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'email', 'role', 'active', 'updatedAt'])
+        && isValidId(data.clinicId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['admin', 'doctor', 'secretary', 'assistant']
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPatientDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'fileNumber', 'fullName', 'phone', 'nationalId', 'birthYear', 'medicalAlerts', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'fileNumber', 'fullName', 'phone', 'nationalId', 'birthYear', 'medicalAlerts', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.fileNumber is string && data.fileNumber.size() >= 1 && data.fileNumber.size() <= 32
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 140
+        && data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 32
+        && data.nationalId is string && data.nationalId.size() <= 20
+        && data.birthYear is string && data.birthYear.size() <= 10
+        && data.medicalAlerts is string && data.medicalAlerts.size() <= 500
+        && data.notes is string && data.notes.size() <= 1500
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointmentDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'patientId', 'patientName', 'patientPhone', 'doctorName', 'dateKey', 'time', 'durationMin', 'reason', 'status', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'patientId', 'patientName', 'patientPhone', 'doctorName', 'dateKey', 'time', 'durationMin', 'reason', 'status', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.patientId is string && data.patientId.size() <= 128
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 140
+        && data.patientPhone is string && data.patientPhone.size() <= 32
+        && data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 120
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.time is string && data.time.size() <= 10
+        && data.durationMin is number && data.durationMin >= 5 && data.durationMin <= 480
+        && data.reason is string && data.reason.size() <= 240
+        && data.status in ['scheduled', 'arrived', 'completed', 'cancelled', 'waitlist']
+        && data.reminderDaysBefore is number && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 60
+        && data.notes is string && data.notes.size() <= 800
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTreatmentDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'patientId', 'patientName', 'doctorId', 'doctorName', 'toothPalmer', 'serviceId', 'title', 'basePrice', 'discount', 'finalPrice', 'paidAmount', 'labCost', 'dateKey', 'status', 'priceLocked', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'patientId', 'patientName', 'doctorId', 'doctorName', 'toothPalmer', 'serviceId', 'title', 'basePrice', 'discount', 'finalPrice', 'paidAmount', 'labCost', 'dateKey', 'status', 'priceLocked', 'notes', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.patientId is string && data.patientId.size() >= 1 && data.patientId.size() <= 128
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 140
+        && data.doctorId is string && data.doctorId.size() <= 128
+        && data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 120
+        && data.toothPalmer is string && data.toothPalmer.size() >= 1 && data.toothPalmer.size() <= 24
+        && data.serviceId is string && data.serviceId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.basePrice is number && data.basePrice >= 0
+        && data.discount is number && data.discount >= 0
+        && data.finalPrice is number && data.finalPrice >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.labCost is number && data.labCost >= 0
+        && data.dateKey is string && data.dateKey.size() <= 16
+        && data.status in ['planned', 'in_progress', 'completed']
+        && data.priceLocked is bool
+        && data.notes is string && data.notes.size() <= 800
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLabOrderDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'patientId', 'patientName', 'toothPalmer', 'doctorName', 'labName', 'labType', 'workType', 'shade', 'sendDateKey', 'dueDateKey', 'receivedDateKey', 'cost', 'stage', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'patientId', 'patientName', 'toothPalmer', 'doctorName', 'labName', 'labType', 'workType', 'shade', 'sendDateKey', 'dueDateKey', 'receivedDateKey', 'cost', 'stage', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.patientId is string && data.patientId.size() >= 1 && data.patientId.size() <= 128
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 140
+        && data.toothPalmer is string && data.toothPalmer.size() <= 24
+        && data.doctorName is string && data.doctorName.size() <= 120
+        && data.labName is string && data.labName.size() >= 1 && data.labName.size() <= 120
+        && data.labType in ['fixed', 'mobile']
+        && data.workType is string && data.workType.size() >= 1 && data.workType.size() <= 120
+        && data.shade is string && data.shade.size() <= 32
+        && data.sendDateKey is string && data.sendDateKey.size() <= 16
+        && data.dueDateKey is string && data.dueDateKey.size() <= 16
+        && data.receivedDateKey is string && data.receivedDateKey.size() <= 16
+        && data.cost is number && data.cost >= 0
+        && data.stage in ['impression', 'sent', 'try_in', 'received', 'delivered']
+        && data.reminderDaysBefore is number && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 60
+        && data.notes is string && data.notes.size() <= 800
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidImplantDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'patientId', 'patientName', 'toothPalmer', 'doctorName', 'brand', 'surgeryDateKey', 'healingDateKey', 'impressionDateKey', 'labOrderDateKey', 'deliveryDateKey', 'stage', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'patientId', 'patientName', 'toothPalmer', 'doctorName', 'brand', 'surgeryDateKey', 'healingDateKey', 'impressionDateKey', 'labOrderDateKey', 'deliveryDateKey', 'stage', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.patientId is string && data.patientId.size() >= 1 && data.patientId.size() <= 128
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 140
+        && data.toothPalmer is string && data.toothPalmer.size() <= 24
+        && data.doctorName is string && data.doctorName.size() <= 120
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 100
+        && data.surgeryDateKey is string && data.surgeryDateKey.size() <= 16
+        && data.healingDateKey is string && data.healingDateKey.size() <= 16
+        && data.impressionDateKey is string && data.impressionDateKey.size() <= 16
+        && data.labOrderDateKey is string && data.labOrderDateKey.size() <= 16
+        && data.deliveryDateKey is string && data.deliveryDateKey.size() <= 16
+        && data.stage in ['surgery', 'healing', 'impression', 'lab', 'delivered']
+        && data.reminderDaysBefore is number && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 60
+        && data.notes is string && data.notes.size() <= 800
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFinancialDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'patientId', 'patientName', 'doctorName', 'toothPalmer', 'kind', 'title', 'amount', 'dueDateKey', 'status', 'bankName', 'checkNumber', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'patientId', 'patientName', 'doctorName', 'toothPalmer', 'kind', 'title', 'amount', 'dueDateKey', 'status', 'bankName', 'checkNumber', 'reminderDaysBefore', 'notes', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.patientId is string && data.patientId.size() <= 128
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 140
+        && data.doctorName is string && data.doctorName.size() <= 120
+        && data.toothPalmer is string && data.toothPalmer.size() <= 24
+        && data.kind in ['installment', 'check', 'guarantee_check', 'payment']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.amount is number && data.amount >= 0
+        && data.dueDateKey is string && data.dueDateKey.size() <= 16
+        && data.status in ['pending', 'paid', 'bounced', 'returned']
+        && data.bankName is string && data.bankName.size() <= 80
+        && data.checkNumber is string && data.checkNumber.size() <= 64
+        && data.reminderDaysBefore is number && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 60
+        && data.notes is string && data.notes.size() <= 800
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'name', 'category', 'quantity', 'minQuantity', 'unit', 'expiryKey', 'supplier', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'name', 'category', 'quantity', 'minQuantity', 'unit', 'expiryKey', 'supplier', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.category is string && data.category.size() <= 80
+        && data.quantity is number && data.quantity >= 0
+        && data.minQuantity is number && data.minQuantity >= 0
+        && data.unit is string && data.unit.size() <= 40
+        && data.expiryKey is string && data.expiryKey.size() <= 16
+        && data.supplier is string && data.supplier.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessageDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'targetName', 'targetPhone', 'category', 'title', 'body', 'sentDateKey', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'targetName', 'targetPhone', 'category', 'title', 'body', 'sentDateKey', 'status', 'createdAt', 'updatedAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 140
+        && data.targetPhone is string && data.targetPhone.size() <= 32
+        && data.category in ['sms', 'campaign', 'reminder']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1500
+        && data.sentDateKey is string && data.sentDateKey.size() <= 16
+        && data.status in ['draft', 'sent', 'scheduled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBackupDoc(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'staffEmails', 'label', 'jalaliDateKey', 'jalaliTime', 'createdBy', 'summary', 'payloadJson', 'createdAt'])
+        && data.keys().hasOnly(['clinicId', 'staffEmails', 'label', 'jalaliDateKey', 'jalaliTime', 'createdBy', 'summary', 'payloadJson', 'createdAt'])
+        && data.clinicId == clinicId
+        && hasValidStaffList(data)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 140
+        && data.jalaliDateKey is string && data.jalaliDateKey.size() <= 16
+        && data.jalaliTime is string && data.jalaliTime.size() <= 16
+        && data.createdBy is string && data.createdBy.size() <= 140
+        && data.summary is string && data.summary.size() <= 300
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 700000
+        && data.createdAt is timestamp;
+    }
+
+    // Admin bootstrap marker (read-only by owner, managed via console or admin)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedEmail() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Staff lookup directory for role checks
+    match /staffLookup/{emailKey} {
+      allow get: if isValidId(emailKey) && isVerifiedEmail() && (isAdmin() || request.auth.token.email == emailKey);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(emailKey)
+        && isAdmin()
+        && isValidStaffLookupDoc(incoming())
+        && incoming().email == emailKey
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(emailKey) && isAdmin();
+    }
+
+    // Clinic root settings
+    match /clinics/{clinicId} {
+      allow get: if isValidId(clinicId) && isStaffMember(clinicId);
+      allow list: if canListClinicResource();
+      allow create: if isValidId(clinicId)
+        && isAdmin()
+        && isValidClinicDoc(incoming(), clinicId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(clinicId)
+        && isAdmin()
+        && isValidClinicDoc(incoming(), clinicId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['clinicName', 'staffEmails', 'servicesJson', 'labsJson', 'reminderPrefsJson', 'updatedAt']);
+      allow delete: if false;
+
+      match /staff/{staffId} {
+        allow get: if isValidId(clinicId) && isValidId(staffId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(staffId)
+          && isAdmin()
+          && isValidStaffMemberDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(staffId)
+          && isAdmin()
+          && isValidStaffMemberDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['staffEmails', 'name', 'email', 'phone', 'role', 'shareModel', 'sharePercent', 'fixedSurgeryFee', 'permissions', 'active', 'updatedAt']);
+        allow delete: if isValidId(clinicId) && isValidId(staffId) && isAdmin();
+      }
+
+      match /patients/{patientId} {
+        allow get: if isValidId(clinicId) && isValidId(patientId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(patientId)
+          && isStaffMember(clinicId)
+          && isValidPatientDoc(incoming(), clinicId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(patientId)
+          && isStaffMember(clinicId)
+          && isValidPatientDoc(incoming(), clinicId)
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isDoctorOrAdmin(clinicId)
+            || incoming().diff(existing()).affectedKeys().hasOnly(['fileNumber', 'fullName', 'phone', 'nationalId', 'birthYear', 'medicalAlerts', 'notes', 'staffEmails', 'updatedAt']));
+        allow delete: if isValidId(clinicId) && isValidId(patientId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /appointments/{appointmentId} {
+        allow get: if isValidId(clinicId) && isValidId(appointmentId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(appointmentId)
+          && isStaffMember(clinicId)
+          && isValidAppointmentDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(appointmentId)
+          && isStaffMember(clinicId)
+          && isValidAppointmentDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['patientId', 'patientName', 'patientPhone', 'doctorName', 'dateKey', 'time', 'durationMin', 'reason', 'status', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']);
+        allow delete: if isValidId(clinicId) && isValidId(appointmentId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /treatments/{treatmentId} {
+        allow get: if isValidId(clinicId) && isValidId(treatmentId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(treatmentId)
+          && isStaffMember(clinicId)
+          && isValidTreatmentDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(treatmentId)
+          && isStaffMember(clinicId)
+          && isValidTreatmentDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isDoctorOrAdmin(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['doctorId', 'doctorName', 'toothPalmer', 'serviceId', 'title', 'basePrice', 'discount', 'finalPrice', 'paidAmount', 'labCost', 'dateKey', 'status', 'priceLocked', 'notes', 'staffEmails', 'updatedAt']))
+            || (!existing().priceLocked && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt']))
+            || (existing().priceLocked && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'notes', 'updatedAt']))
+          );
+        allow delete: if isValidId(clinicId) && isValidId(treatmentId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /labOrders/{orderId} {
+        allow get: if isValidId(clinicId) && isValidId(orderId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(orderId)
+          && isStaffMember(clinicId)
+          && isValidLabOrderDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(orderId)
+          && isStaffMember(clinicId)
+          && isValidLabOrderDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().stage != 'delivered' || isDoctorOrAdmin(clinicId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['labName', 'labType', 'workType', 'shade', 'sendDateKey', 'dueDateKey', 'receivedDateKey', 'cost', 'stage', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']);
+        allow delete: if isValidId(clinicId) && isValidId(orderId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /implants/{implantId} {
+        allow get: if isValidId(clinicId) && isValidId(implantId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(implantId)
+          && isStaffMember(clinicId)
+          && isValidImplantDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(implantId)
+          && isStaffMember(clinicId)
+          && isValidImplantDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().stage != 'delivered' || isDoctorOrAdmin(clinicId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'surgeryDateKey', 'healingDateKey', 'impressionDateKey', 'labOrderDateKey', 'deliveryDateKey', 'stage', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']);
+        allow delete: if isValidId(clinicId) && isValidId(implantId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /financials/{itemId} {
+        allow get: if isValidId(clinicId) && isValidId(itemId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(itemId)
+          && isStaffMember(clinicId)
+          && isValidFinancialDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(itemId)
+          && isStaffMember(clinicId)
+          && isValidFinancialDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isDoctorOrAdmin(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'dueDateKey', 'status', 'bankName', 'checkNumber', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']))
+            || (existing().status != 'paid' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+          );
+        allow delete: if isValidId(clinicId) && isValidId(itemId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /inventory/{itemId} {
+        allow get: if isValidId(clinicId) && isValidId(itemId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(itemId)
+          && isStaffMember(clinicId)
+          && isValidInventoryDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(itemId)
+          && isStaffMember(clinicId)
+          && isValidInventoryDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'minQuantity', 'unit', 'expiryKey', 'supplier', 'staffEmails', 'updatedAt']);
+        allow delete: if isValidId(clinicId) && isValidId(itemId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /messages/{msgId} {
+        allow get: if isValidId(clinicId) && isValidId(msgId) && isStaffMember(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(msgId)
+          && isStaffMember(clinicId)
+          && isValidMessageDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clinicId) && isValidId(msgId)
+          && isStaffMember(clinicId)
+          && isValidMessageDoc(incoming(), clinicId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sentDateKey', 'body', 'title', 'staffEmails', 'updatedAt']);
+        allow delete: if isValidId(clinicId) && isValidId(msgId) && isDoctorOrAdmin(clinicId);
+      }
+
+      match /backups/{backupId} {
+        allow get: if isValidId(clinicId) && isValidId(backupId) && isDoctorOrAdmin(clinicId);
+        allow list: if canListClinicResource();
+        allow create: if isValidId(clinicId) && isValidId(backupId)
+          && isDoctorOrAdmin(clinicId)
+          && isValidBackupDoc(incoming(), clinicId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(clinicId) && isValidId(backupId) && isAdmin();
+      }
+    }
+  }
+}

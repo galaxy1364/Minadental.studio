@@ -1,0 +1,309 @@
+{
+  "entities": {
+    "ClinicSettings": {
+      "title": "ClinicSettings",
+      "description": "Core MinaDental clinic configuration, service catalog, lab directory, and reminder defaults.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicName": { "type": "string", "maxLength": 120 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "staffEmails": { "type": "array", "description": "Authorized clinic staff emails (max 20)" },
+        "servicesJson": { "type": "string", "maxLength": 50000 },
+        "labsJson": { "type": "string", "maxLength": 30000 },
+        "reminderPrefsJson": { "type": "string", "maxLength": 10000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "clinicName", "ownerEmail", "ownerName", "staffEmails", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Clinic staff member profile, role, revenue share model, and access permissions.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["admin", "doctor", "secretary", "assistant"] },
+        "shareModel": { "type": "string", "enum": ["net_half", "fixed", "percent", "owner_full"] },
+        "sharePercent": { "type": "number" },
+        "fixedSurgeryFee": { "type": "number" },
+        "permissions": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "name", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "StaffLookup": {
+      "title": "StaffLookup",
+      "description": "Email-keyed access lookup for role enforcement.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "doctor", "secretary", "assistant"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "email", "role", "active", "updatedAt"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Dental patient record with editable file number and clinical metadata.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "fileNumber": { "type": "string", "maxLength": 32 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "nationalId": { "type": "string", "maxLength": 20 },
+        "birthYear": { "type": "string", "maxLength": 10 },
+        "medicalAlerts": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "fileNumber", "fullName", "phone", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Clinic appointment slot on Jalali calendar.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 140 },
+        "patientPhone": { "type": "string", "maxLength": 32 },
+        "doctorName": { "type": "string", "maxLength": 120 },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "time": { "type": "string", "maxLength": 10 },
+        "durationMin": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["scheduled", "arrived", "completed", "cancelled", "waitlist"] },
+        "reminderDaysBefore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "patientName", "patientPhone", "doctorName", "dateKey", "time", "status", "createdAt", "updatedAt"]
+    },
+    "Treatment": {
+      "title": "Treatment",
+      "description": "Palmer-charted dental treatment record with automatic pricing, discount, and price locking.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 140 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 120 },
+        "toothPalmer": { "type": "string", "maxLength": 24 },
+        "serviceId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "basePrice": { "type": "number" },
+        "discount": { "type": "number" },
+        "finalPrice": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "labCost": { "type": "number" },
+        "dateKey": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["planned", "in_progress", "completed"] },
+        "priceLocked": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "patientId", "patientName", "doctorName", "toothPalmer", "title", "finalPrice", "paidAmount", "dateKey", "status", "priceLocked", "createdAt", "updatedAt"]
+    },
+    "LabOrder": {
+      "title": "LabOrder",
+      "description": "Dental lab send/receive order and progress stage.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 140 },
+        "toothPalmer": { "type": "string", "maxLength": 24 },
+        "doctorName": { "type": "string", "maxLength": 120 },
+        "labName": { "type": "string", "maxLength": 120 },
+        "labType": { "type": "string", "enum": ["fixed", "mobile"] },
+        "workType": { "type": "string", "maxLength": 120 },
+        "shade": { "type": "string", "maxLength": 32 },
+        "sendDateKey": { "type": "string", "maxLength": 16 },
+        "dueDateKey": { "type": "string", "maxLength": 16 },
+        "receivedDateKey": { "type": "string", "maxLength": 16 },
+        "cost": { "type": "number" },
+        "stage": { "type": "string", "enum": ["impression", "sent", "try_in", "received", "delivered"] },
+        "reminderDaysBefore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "patientId", "patientName", "toothPalmer", "doctorName", "labName", "labType", "workType", "sendDateKey", "dueDateKey", "cost", "stage", "createdAt", "updatedAt"]
+    },
+    "ImplantCase": {
+      "title": "ImplantCase",
+      "description": "Implant workflow tracking surgery, healing, impression, lab order, and delivery.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 140 },
+        "toothPalmer": { "type": "string", "maxLength": 24 },
+        "doctorName": { "type": "string", "maxLength": 120 },
+        "brand": { "type": "string", "maxLength": 100 },
+        "surgeryDateKey": { "type": "string", "maxLength": 16 },
+        "healingDateKey": { "type": "string", "maxLength": 16 },
+        "impressionDateKey": { "type": "string", "maxLength": 16 },
+        "labOrderDateKey": { "type": "string", "maxLength": 16 },
+        "deliveryDateKey": { "type": "string", "maxLength": 16 },
+        "stage": { "type": "string", "enum": ["surgery", "healing", "impression", "lab", "delivered"] },
+        "reminderDaysBefore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "patientId", "patientName", "toothPalmer", "doctorName", "brand", "surgeryDateKey", "stage", "createdAt", "updatedAt"]
+    },
+    "FinancialItem": {
+      "title": "FinancialItem",
+      "description": "Patient payment, installment, standard check, or guarantee check.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 140 },
+        "doctorName": { "type": "string", "maxLength": 120 },
+        "toothPalmer": { "type": "string", "maxLength": 24 },
+        "kind": { "type": "string", "enum": ["installment", "check", "guarantee_check", "payment"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "dueDateKey": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["pending", "paid", "bounced", "returned"] },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "checkNumber": { "type": "string", "maxLength": 64 },
+        "reminderDaysBefore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "patientId", "patientName", "kind", "title", "amount", "dueDateKey", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Dental consumables and equipment stock record.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "name": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "quantity": { "type": "number" },
+        "minQuantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "expiryKey": { "type": "string", "maxLength": 16 },
+        "supplier": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "name", "category", "quantity", "minQuantity", "unit", "createdAt", "updatedAt"]
+    },
+    "ClinicMessage": {
+      "title": "ClinicMessage",
+      "description": "SMS, reminder dispatch, or marketing campaign log.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "targetName": { "type": "string", "maxLength": 140 },
+        "targetPhone": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "enum": ["sms", "campaign", "reminder"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 1500 },
+        "sentDateKey": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["draft", "sent", "scheduled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "targetName", "category", "title", "body", "sentDateKey", "status", "createdAt", "updatedAt"]
+    },
+    "ClinicBackup": {
+      "title": "ClinicBackup",
+      "description": "Timestamped cloud restore point for MinaDental clinic data.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffEmails": { "type": "array" },
+        "label": { "type": "string", "maxLength": 140 },
+        "jalaliDateKey": { "type": "string", "maxLength": 16 },
+        "jalaliTime": { "type": "string", "maxLength": 16 },
+        "createdBy": { "type": "string", "maxLength": 140 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "payloadJson": { "type": "string", "maxLength": 700000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "staffEmails", "label", "jalaliDateKey", "jalaliTime", "createdBy", "payloadJson", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/clinics/{clinicId}": {
+      "schema": { "$ref": "#/entities/ClinicSettings" },
+      "description": "Primary clinic configuration document."
+    },
+    "/clinics/{clinicId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Staff roles, permissions, and revenue share settings."
+    },
+    "/staffLookup/{emailKey}": {
+      "schema": { "$ref": "#/entities/StaffLookup" },
+      "description": "Email lookup table for RBAC verification."
+    },
+    "/clinics/{clinicId}/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/Patient" },
+      "description": "Patient records with manual file numbers."
+    },
+    "/clinics/{clinicId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Scheduled appointments and waitlist."
+    },
+    "/clinics/{clinicId}/treatments/{treatmentId}": {
+      "schema": { "$ref": "#/entities/Treatment" },
+      "description": "Palmer-charted dental treatments."
+    },
+    "/clinics/{clinicId}/labOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/LabOrder" },
+      "description": "Dental lab send/receive orders."
+    },
+    "/clinics/{clinicId}/implants/{implantId}": {
+      "schema": { "$ref": "#/entities/ImplantCase" },
+      "description": "Implant surgical and prosthetic milestones."
+    },
+    "/clinics/{clinicId}/financials/{itemId}": {
+      "schema": { "$ref": "#/entities/FinancialItem" },
+      "description": "Installments, checks, guarantee checks, and payments."
+    },
+    "/clinics/{clinicId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Dental materials and inventory."
+    },
+    "/clinics/{clinicId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ClinicMessage" },
+      "description": "Patient SMS and campaign logs."
+    },
+    "/clinics/{clinicId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/ClinicBackup" },
+      "description": "Cloud backup snapshots."
+    }
+  }
+}

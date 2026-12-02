@@ -1,0 +1,795 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
+import { PaginatedCardList } from '../components/PaginatedCardList';
+import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
+import { useClinic } from '../context/ClinicContext';
+import { MODULE_THEMES } from '../theme/moduleThemes';
+import { FinancialItem, ModuleId, ShareModel } from '../types/clinic';
+import {
+  getNotificationPermissionState,
+  isGlobalRemindersEnabled,
+  requestGlobalNotificationPermission,
+  sendTestGlobalNotification,
+  setGlobalRemindersEnabled,
+} from '../utils/globalReminders';
+import {
+  addDaysToJalaliKey,
+  formatJalaliDisplay,
+  formatToman,
+  getTodayJalaliKey,
+  toPersianDigits,
+} from '../utils/jalali';
+
+interface FinanceAndRemindersModuleProps {
+  mode: 'finance' | 'reminders';
+  onBack: () => void;
+  onNavigate: (mod: ModuleId) => void;
+}
+
+const FIN_KIND_LABELS: Record<FinancialItem['kind'], string> = {
+  installment: 'قسط بیمار',
+  check: 'چک عادی',
+  guarantee_check: 'چک ضمانت',
+  payment: 'پرداخت نقدی/کارتخوان',
+};
+
+const FIN_STATUS_LABELS: Record<FinancialItem['status'], string> = {
+  pending: 'در جریان',
+  paid: 'وصول / تسویه شد',
+  bounced: 'برگشت خورده',
+  returned: 'عودت داده شد',
+};
+
+const SHARE_MODEL_LABELS: Record<ShareModel, string> = {
+  net_half: '(کل کارکرد − هزینه لابراتوار) ÷ ۲',
+  fixed: 'دستمزد ثابت هر جراحی/درمان',
+  percent: 'درصدی اختصاصی پزشک',
+  owner_full: 'مدیر کل مطب (دکتر مهدی امیری)',
+};
+
+export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps> = ({
+  mode,
+  onBack,
+  onNavigate,
+}) => {
+  const {
+    patients,
+    treatments,
+    financials,
+    staff,
+    reminderPrefs,
+    notifications,
+    upsertFinancial,
+    deleteFinancial,
+    upsertStaff,
+    updateClinicCatalogs,
+    canEditLockedPrices,
+  } = useClinic();
+
+  const theme = MODULE_THEMES[mode];
+  const today = getTodayJalaliKey();
+
+  const [activeChip, setActiveChip] = useState<string>(
+    mode === 'finance' ? 'overview' : 'all_rem'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [globalRemOn, setGlobalRemOn] = useState<boolean>(() => isGlobalRemindersEnabled());
+  const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
+
+  // New Financial Entry State
+  const [finPatientId, setFinPatientId] = useState(patients[0]?.id ?? '');
+  const [finKind, setFinKind] = useState<FinancialItem['kind']>('installment');
+  const [finTitle, setFinTitle] = useState('قسط درمان');
+  const [finAmount, setFinAmount] = useState(3000000);
+  const [finDueDate, setFinDueDate] = useState(addDaysToJalaliKey(today, 7));
+  const [finBank, setFinBank] = useState('ملت');
+  const [finCheckNo, setFinCheckNo] = useState('');
+  const [finTooth, setFinTooth] = useState('UR 1');
+  const [finRemDays, setFinRemDays] = useState(reminderPrefs.checkDaysBefore);
+
+  const chips: ModuleChip[] =
+    mode === 'finance'
+      ? [
+          { id: 'overview', label: 'نمای کلی مالی' },
+          {
+            id: 'installments',
+            label: 'اقساط',
+            count: financials.filter((f) => f.kind === 'installment').length,
+          },
+          {
+            id: 'checks',
+            label: 'چک‌ها',
+            count: financials.filter((f) => f.kind === 'check').length,
+          },
+          {
+            id: 'guarantee',
+            label: 'چک ضمانت',
+            count: financials.filter((f) => f.kind === 'guarantee_check').length,
+          },
+          { id: 'debtors', label: 'بدهکاران' },
+          { id: 'shares', label: 'سهم‌بندی پزشکان' },
+          { id: 'add_fin', label: 'ثبت چک / قسط' },
+        ]
+      : [
+          { id: 'all_rem', label: 'همه یادآوری‌ها', count: notifications.length },
+          {
+            id: 'fin_rem',
+            label: 'چک و اقساط',
+            count: notifications.filter((n) => n.category === 'check' || n.category === 'installment')
+              .length,
+          },
+          {
+            id: 'clin_rem',
+            label: 'نوبت، لب، ایمپلنت',
+            count: notifications.filter(
+              (n) =>
+                n.category === 'appointment' ||
+                n.category === 'lab' ||
+                n.category === 'implant'
+            ).length,
+          },
+          { id: 'rem_settings', label: 'تنظیم چند روز قبل' },
+        ];
+
+  const totalRevenue = treatments.reduce((s, t) => s + t.finalPrice, 0);
+  const totalCollected = treatments.reduce((s, t) => s + t.paidAmount, 0);
+  const totalLabCosts = treatments.reduce((s, t) => s + t.labCost, 0);
+  const totalOutstanding = Math.max(0, totalRevenue - totalCollected);
+
+  const debtors = useMemo(() => {
+    return patients
+      .map((p) => {
+        const pTrts = treatments.filter((t) => t.patientId === p.id);
+        const total = pTrts.reduce((s, t) => s + t.finalPrice, 0);
+        const paid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
+        const remaining = Math.max(0, total - paid);
+        return { patient: p, treatments: pTrts, total, paid, remaining };
+      })
+      .filter((d) => d.remaining > 0);
+  }, [patients, treatments]);
+
+  // Doctor Revenue Share Calculation across all 3 models + Mehdi Amiri Owner Override
+  const doctorShares = useMemo(() => {
+    const docs = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
+    return docs.map((doc) => {
+      const docTrts = treatments.filter(
+        (t) => t.doctorId === doc.id || t.doctorName === doc.name
+      );
+      const gross = docTrts.reduce((s, t) => s + t.finalPrice, 0);
+      const lab = docTrts.reduce((s, t) => s + t.labCost, 0);
+      const net = Math.max(0, gross - lab);
+
+      let doctorShare = 0;
+      if (doc.shareModel === 'owner_full') {
+        doctorShare = net;
+      } else if (doc.shareModel === 'net_half') {
+        doctorShare = net / 2;
+      } else if (doc.shareModel === 'fixed') {
+        doctorShare = docTrts.length * doc.fixedSurgeryFee;
+      } else if (doc.shareModel === 'percent') {
+        doctorShare = (net * doc.sharePercent) / 100;
+      }
+
+      return { doc, count: docTrts.length, gross, lab, net, doctorShare };
+    });
+  }, [staff, treatments]);
+
+  const filteredFinancials = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return financials.filter((f) => {
+      if (activeChip === 'installments' && f.kind !== 'installment') return false;
+      if (activeChip === 'checks' && f.kind !== 'check') return false;
+      if (activeChip === 'guarantee' && f.kind !== 'guarantee_check') return false;
+      if (!q) return true;
+      return (
+        f.patientName.toLowerCase().includes(q) ||
+        f.title.toLowerCase().includes(q) ||
+        f.checkNumber.includes(q) ||
+        f.bankName.toLowerCase().includes(q)
+      );
+    });
+  }, [financials, activeChip, searchQuery]);
+
+  const handleSaveFinancial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const pat = patients.find((p) => p.id === finPatientId) ?? patients[0];
+    if (!pat) return;
+    await upsertFinancial({
+      patientId: pat.id,
+      patientName: pat.fullName,
+      doctorName: 'دکتر مهدی امیری',
+      toothPalmer: finTooth,
+      kind: finKind,
+      title: finTitle.trim() || FIN_KIND_LABELS[finKind],
+      amount: finAmount,
+      dueDateKey: finDueDate,
+      status: 'pending',
+      bankName: finKind === 'installment' ? '' : finBank,
+      checkNumber: finKind === 'installment' ? '' : finCheckNo,
+      reminderDaysBefore: finRemDays,
+      notes: '',
+    });
+    setFeedback(`${FIN_KIND_LABELS[finKind]} برای ${pat.fullName} ثبت شد.`);
+    setActiveChip(
+      finKind === 'installment' ? 'installments' : finKind === 'guarantee_check' ? 'guarantee' : 'checks'
+    );
+  };
+
+  return (
+    <ModulePageShell
+      theme={theme}
+      chips={chips}
+      activeChip={activeChip}
+      onSelectChip={setActiveChip}
+      searchQuery={searchQuery}
+      onSearchChange={setSearchQuery}
+      searchPlaceholder="جستجو در نام بیمار، شماره چک، بانک یا عنوان..."
+      onBack={onBack}
+      headerAction={
+        mode === 'finance' ? (
+          <button
+            type="button"
+            onClick={() => setActiveChip('add_fin')}
+            className="px-3 py-2 rounded-2xl bg-indigo-600 text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            ثبت سند
+          </button>
+        ) : undefined
+      }
+    >
+      {feedback && (
+        <div className="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between">
+          <span>{feedback}</span>
+          <button type="button" onClick={() => setFeedback('')} className="underline">
+            بستن
+          </button>
+        </div>
+      )}
+
+      {/* FINANCE OVERVIEW */}
+      {mode === 'finance' && activeChip === 'overview' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
+              <span className="text-xs text-slate-500">کل کارکرد درمان</span>
+              <p className="text-base sm:text-lg font-black text-slate-900 tabular-nums mt-1">
+                {formatToman(totalRevenue)}
+              </p>
+            </div>
+            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
+              <span className="text-xs text-emerald-700 font-bold">دریافتی کل</span>
+              <p className="text-base sm:text-lg font-black text-emerald-700 tabular-nums mt-1">
+                {formatToman(totalCollected)}
+              </p>
+            </div>
+            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
+              <span className="text-xs text-rose-700 font-bold">مانده طلب مطب</span>
+              <p className="text-base sm:text-lg font-black text-rose-700 tabular-nums mt-1">
+                {formatToman(totalOutstanding)}
+              </p>
+            </div>
+            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
+              <span className="text-xs text-amber-700 font-bold">هزینه لابراتوار</span>
+              <p className="text-base sm:text-lg font-black text-amber-700 tabular-nums mt-1">
+                {formatToman(totalLabCosts)}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-black text-slate-900">چک‌ها و اقساط پیش‌رو</h3>
+            <PaginatedCardList
+              items={financials}
+              pageSize={30}
+              renderItem={(f) => {
+                const pat = patients.find((p) => p.id === f.patientId);
+                return (
+                  <UnifiedRecordCard
+                    key={f.id}
+                    patientName={f.patientName}
+                    fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
+                    recordTitle={`${FIN_KIND_LABELS[f.kind]} · ${f.title}${
+                      f.checkNumber ? ` · چک ${toPersianDigits(f.checkNumber)} (${f.bankName})` : ''
+                    }`}
+                    toothPalmer={f.toothPalmer}
+                    statusLabel={FIN_STATUS_LABELS[f.status]}
+                    statusTone={
+                      f.status === 'paid'
+                        ? 'success'
+                        : f.status === 'bounced'
+                        ? 'danger'
+                        : 'warning'
+                    }
+                    doctorName={f.doctorName}
+                    dateLabel="سررسید"
+                    dateText={formatJalaliDisplay(f.dueDateKey)}
+                    amountLabel="مبلغ سند"
+                    amountText={formatToman(f.amount)}
+                    balanceLabel="باقیمانده"
+                    balanceText={f.status === 'paid' ? 'تسویه شده' : formatToman(f.amount)}
+                    balanceTone={f.status === 'paid' ? 'success' : 'danger'}
+                    accentHex={theme.primaryHex}
+                  />
+                );
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* INSTALLMENTS / CHECKS / GUARANTEE CHECKS */}
+      {mode === 'finance' &&
+        (activeChip === 'installments' || activeChip === 'checks' || activeChip === 'guarantee') && (
+          <PaginatedCardList
+            items={filteredFinancials}
+            pageSize={30}
+            renderItem={(f) => {
+              const pat = patients.find((p) => p.id === f.patientId);
+              return (
+                <UnifiedRecordCard
+                  key={f.id}
+                  patientName={f.patientName}
+                  fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
+                  recordTitle={`${f.title}${
+                    f.checkNumber ? ` · شماره چک: ${toPersianDigits(f.checkNumber)} (بانک ${f.bankName})` : ''
+                  }`}
+                  toothPalmer={f.toothPalmer}
+                  statusLabel={FIN_STATUS_LABELS[f.status]}
+                  statusTone={
+                    f.status === 'paid'
+                      ? 'success'
+                      : f.status === 'bounced'
+                      ? 'danger'
+                      : 'warning'
+                  }
+                  doctorName={f.doctorName}
+                  dateLabel="سررسید"
+                  dateText={formatJalaliDisplay(f.dueDateKey)}
+                  amountLabel="مبلغ سند"
+                  amountText={formatToman(f.amount)}
+                  balanceLabel="باقیمانده"
+                  balanceText={f.status === 'paid' ? 'تسویه شده' : formatToman(f.amount)}
+                  balanceTone={f.status === 'paid' ? 'success' : 'danger'}
+                  accentHex={theme.primaryHex}
+                  footerActions={
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['pending', 'paid', 'bounced', 'returned'] as FinancialItem['status'][]).map(
+                          (st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => void upsertFinancial({ ...f, status: st })}
+                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${
+                                f.status === st
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              }`}
+                            >
+                              {FIN_STATUS_LABELS[st]}
+                            </button>
+                          )
+                        )}
+                      </div>
+                      {canEditLockedPrices && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteFinancial(f.id)}
+                          className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  }
+                />
+              );
+            }}
+          />
+        )}
+
+      {/* DEBTORS WITH FULL TREATMENT BREAKDOWN */}
+      {mode === 'finance' && activeChip === 'debtors' && (
+        <PaginatedCardList
+          items={debtors}
+          pageSize={30}
+          renderItem={(d) => {
+            const latestTrt = d.treatments[0];
+            return (
+              <UnifiedRecordCard
+                key={d.patient.id}
+                patientName={d.patient.fullName}
+                fileNumber={toPersianDigits(d.patient.fileNumber)}
+                recordTitle={`تماس: ${toPersianDigits(d.patient.phone)} · ${toPersianDigits(
+                  d.treatments.length
+                )} درمان`}
+                toothPalmer={latestTrt?.toothPalmer || 'پرونده'}
+                statusLabel="بدهکار"
+                statusTone="danger"
+                doctorName={latestTrt?.doctorName || 'دکتر مهدی امیری'}
+                dateLabel="آخرین درمان"
+                dateText={latestTrt ? formatJalaliDisplay(latestTrt.dateKey) : '—'}
+                amountLabel="جمع کل درمان"
+                amountText={formatToman(d.total)}
+                balanceLabel="باقیمانده بدهی"
+                balanceText={formatToman(d.remaining)}
+                balanceTone="danger"
+                accentHex="#E11D48"
+              >
+                <div className="space-y-2">
+                  {d.treatments.map((t) => {
+                    const tRem = Math.max(0, t.finalPrice - t.paidAmount);
+                    return (
+                      <UnifiedRecordCard
+                        key={t.id}
+                        patientName={t.patientName}
+                        fileNumber={toPersianDigits(d.patient.fileNumber)}
+                        recordTitle={t.title}
+                        toothPalmer={t.toothPalmer}
+                        doctorName={t.doctorName}
+                        dateLabel="تاریخ درمان"
+                        dateText={formatJalaliDisplay(t.dateKey)}
+                        amountLabel="مبلغ کل"
+                        amountText={formatToman(t.finalPrice)}
+                        balanceLabel="باقیمانده"
+                        balanceText={tRem > 0 ? formatToman(tRem) : 'تسویه شده'}
+                        balanceTone={tRem > 0 ? 'danger' : 'success'}
+                        accentHex="#E11D48"
+                      />
+                    );
+                  })}
+                </div>
+              </UnifiedRecordCard>
+            );
+          }}
+        />
+      )}
+
+      {/* DOCTOR REVENUE SHARES (3 MODELS + ADMIN MEHDI AMIRI) */}
+      {mode === 'finance' && activeChip === 'shares' && (
+        <div className="space-y-3">
+          {doctorShares.map(({ doc, count, gross, lab, net, doctorShare }) => (
+            <div
+              key={doc.id}
+              className="rounded-3xl bg-white p-4 border border-indigo-100 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-base font-black text-slate-900">{doc.name}</h4>
+                  <p className="text-xs text-indigo-700 font-bold">
+                    مدل فعلی: {SHARE_MODEL_LABELS[doc.shareModel]}
+                  </p>
+                </div>
+                <div className="text-left tabular-nums">
+                  <span className="text-xs text-slate-500">سهم خالص پزشک:</span>
+                  <p className="text-lg font-black text-emerald-700">{formatToman(doctorShare)}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums bg-slate-50 p-3 rounded-2xl">
+                <div>
+                  <span className="text-slate-400">تعداد درمان:</span>
+                  <p className="font-bold">{toPersianDigits(count)}</p>
+                </div>
+                <div>
+                  <span className="text-slate-400">کل کارکرد:</span>
+                  <p className="font-bold">{formatToman(gross)}</p>
+                </div>
+                <div>
+                  <span className="text-slate-400">خالص پس از لب ({formatToman(lab)}):</span>
+                  <p className="font-bold">{formatToman(net)}</p>
+                </div>
+              </div>
+
+              {canEditLockedPrices && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  <select
+                    value={doc.shareModel}
+                    onChange={(e) =>
+                      void upsertStaff({ ...doc, shareModel: e.target.value as ShareModel })
+                    }
+                    className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold bg-slate-50"
+                  >
+                    <option value="net_half">تقسیم به دو (کارکرد منهای لابراتوار ÷ ۲)</option>
+                    <option value="fixed">دستمزد ثابت هر درمان/جراحی</option>
+                    <option value="percent">درصدی اختصاصی</option>
+                    <option value="owner_full">مدیر کل (مهدی امیری)</option>
+                  </select>
+                  {doc.shareModel === 'percent' && (
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={doc.sharePercent}
+                      onChange={(e) =>
+                        void upsertStaff({ ...doc, sharePercent: Number(e.target.value) })
+                      }
+                      placeholder="درصد پزشک"
+                      className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
+                    />
+                  )}
+                  {doc.shareModel === 'fixed' && (
+                    <input
+                      type="number"
+                      min={0}
+                      value={doc.fixedSurgeryFee}
+                      onChange={(e) =>
+                        void upsertStaff({ ...doc, fixedSurgeryFee: Number(e.target.value) })
+                      }
+                      placeholder="مبلغ ثابت هر درمان"
+                      className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ADD NEW FINANCIAL RECORD */}
+      {mode === 'finance' && activeChip === 'add_fin' && (
+        <form
+          onSubmit={handleSaveFinancial}
+          className="rounded-3xl bg-white p-5 border border-indigo-100 shadow-sm space-y-3"
+        >
+          <h3 className="text-base font-black text-slate-900">ثبت قسط، چک یا چک ضمانت جدید</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select
+              value={finPatientId}
+              onChange={(e) => setFinPatientId(e.target.value)}
+              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
+            >
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} ({p.fileNumber})
+                </option>
+              ))}
+            </select>
+            <select
+              value={finKind}
+              onChange={(e) => setFinKind(e.target.value as FinancialItem['kind'])}
+              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
+            >
+              <option value="installment">قسط بیمار</option>
+              <option value="check">چک عادی</option>
+              <option value="guarantee_check">چک ضمانت</option>
+              <option value="payment">دریافتی نقدی / کارتخوان</option>
+            </select>
+            <input
+              type="text"
+              value={finTitle}
+              onChange={(e) => setFinTitle(e.target.value)}
+              placeholder="عنوان سند"
+              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
+            />
+            <input
+              type="number"
+              value={finAmount}
+              onChange={(e) => setFinAmount(Number(e.target.value))}
+              placeholder="مبلغ (تومان)"
+              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
+            />
+            <input
+              type="text"
+              value={finDueDate}
+              onChange={(e) => setFinDueDate(e.target.value)}
+              placeholder="تاریخ سررسید (YYYY-MM-DD)"
+              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
+            />
+            <input
+              type="text"
+              value={finTooth}
+              onChange={(e) => setFinTooth(e.target.value)}
+              placeholder="دندان پالمر"
+              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
+            />
+            {finKind !== 'installment' && finKind !== 'payment' && (
+              <>
+                <input
+                  type="text"
+                  value={finBank}
+                  onChange={(e) => setFinBank(e.target.value)}
+                  placeholder="نام بانک"
+                  className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
+                />
+                <input
+                  type="text"
+                  value={finCheckNo}
+                  onChange={(e) => setFinCheckNo(e.target.value)}
+                  placeholder="شماره چک / صیاد"
+                  className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
+                />
+              </>
+            )}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                یادآوری چند روز قبل از سررسید؟
+              </label>
+              <input
+                type="number"
+                value={finRemDays}
+                onChange={(e) => setFinRemDays(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-indigo-600 text-white text-sm font-extrabold"
+          >
+            ثبت سند مالی
+          </button>
+        </form>
+      )}
+
+      {/* SMART REMINDERS MODULE (UNIFIED FIXED CARD) */}
+      {mode === 'reminders' && activeChip !== 'rem_settings' && (
+        <PaginatedCardList
+          items={notifications.filter((n) => {
+            if (activeChip === 'fin_rem')
+              return n.category === 'check' || n.category === 'installment';
+            if (activeChip === 'clin_rem')
+              return (
+                n.category === 'appointment' ||
+                n.category === 'lab' ||
+                n.category === 'implant'
+              );
+            return true;
+          })}
+          pageSize={30}
+          renderItem={(n) => (
+            <UnifiedRecordCard
+              key={n.id}
+              patientName={n.title}
+              recordTitle={n.subtitle}
+              toothPalmer={
+                n.category === 'check'
+                  ? 'چک'
+                  : n.category === 'installment'
+                  ? 'قسط'
+                  : n.category === 'lab'
+                  ? 'لابراتوار'
+                  : n.category === 'implant'
+                  ? 'ایمپلنت'
+                  : 'نوبت'
+              }
+              statusLabel={n.urgency === 'urgent' ? 'فوری' : 'هشدار'}
+              statusTone={n.urgency === 'urgent' ? 'danger' : 'warning'}
+              doctorName="کلینیک مینادنتال"
+              dateLabel="تاریخ سررسید"
+              dateText={formatJalaliDisplay(n.dueDateKey)}
+              amountLabel="دسته‌بندی"
+              amountText={
+                n.category === 'check'
+                  ? 'چک'
+                  : n.category === 'installment'
+                  ? 'قسط'
+                  : n.category === 'lab'
+                  ? 'لابراتوار'
+                  : n.category === 'implant'
+                  ? 'ایمپلنت'
+                  : 'ویزیت'
+              }
+              balanceLabel="زمان باقیمانده"
+              balanceText={
+                n.daysLeft <= 0 ? 'فوری / امروز' : `${toPersianDigits(n.daysLeft)} روز مانده`
+              }
+              balanceTone={n.daysLeft <= 0 ? 'danger' : 'warning'}
+              accentHex={theme.primaryHex}
+              onClick={() => onNavigate(n.targetModule)}
+            />
+          )}
+        />
+      )}
+
+      {mode === 'reminders' && activeChip === 'rem_settings' && (
+        <div className="rounded-3xl bg-white p-5 border border-orange-100 space-y-4">
+          <h3 className="text-base font-black text-slate-900">
+            تنظیم هوشمند بازه زمانی هشدار (چند روز قبل)
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              { key: 'checkDaysBefore', label: 'یادآوری سررسید چک‌ها (روز قبل)' },
+              { key: 'installmentDaysBefore', label: 'یادآوری اقساط بیماران (روز قبل)' },
+              { key: 'appointmentDaysBefore', label: 'یادآوری نوبت‌های ویزیت (روز قبل)' },
+              { key: 'labDaysBefore', label: 'یادآوری دریافت از لابراتوار (روز قبل)' },
+              { key: 'implantDaysBefore', label: 'یادآوری مراحل ایمپلنت (روز قبل)' },
+            ].map((item) => (
+              <div key={item.key} className="rounded-2xl bg-orange-50/50 p-3 border border-orange-100">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">{item.label}</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={reminderPrefs[item.key as keyof typeof reminderPrefs] as number}
+                  onChange={(e) =>
+                    void updateClinicCatalogs({
+                      reminderPrefs: {
+                        ...reminderPrefs,
+                        [item.key]: Number(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums bg-white"
+                />
+              </div>
+            ))}
+          </div>
+          <div className="rounded-2xl bg-violet-50/70 p-4 border border-violet-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-black text-violet-950">
+                  یادآوری سراسری گوشی (اعلان سیستمی و پس‌زمینه)
+                </h4>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  نمایش هشدار خودکار سررسید چک، قسط، نوبت و لابراتوار در نوار اعلان آیفون و اندروید
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={globalRemOn && notifPerm === 'granted'}
+                onClick={async () => {
+                  if (notifPerm !== 'granted') {
+                    const perm = await requestGlobalNotificationPermission();
+                    setNotifPerm(perm);
+                    if (perm === 'granted') {
+                      setGlobalRemOn(true);
+                      setFeedback('یادآوری سراسری با موفقیت فعال شد.');
+                    } else {
+                      setFeedback('مجوز اعلان در مرورگر یا گوشی مسدود شده است.');
+                    }
+                    return;
+                  }
+                  const next = !globalRemOn;
+                  setGlobalRemOn(next);
+                  setGlobalRemindersEnabled(next);
+                }}
+                className={`relative w-11 h-6 rounded-full transition-colors ${
+                  globalRemOn && notifPerm === 'granted' ? 'bg-violet-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    globalRemOn && notifPerm === 'granted' ? 'left-0.5' : 'left-[22px]'
+                  }`}
+                />
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await sendTestGlobalNotification();
+                  setNotifPerm(getNotificationPermissionState());
+                  setGlobalRemOn(isGlobalRemindersEnabled());
+                  setFeedback(
+                    ok
+                      ? 'اعلان تست سراسری ارسال شد.'
+                      : 'برای ارسال اعلان سراسری، ابتدا دسترسی Notification را تایید کنید (در آیفون ابتدا Add to Home Screen را بزنید).'
+                  );
+                }}
+                className="px-3.5 py-2 rounded-2xl bg-violet-600 text-white text-xs font-extrabold hover:bg-violet-700"
+              >
+                فعال‌سازی و تست یادآوری سراسری
+              </button>
+            </div>
+          </div>
+
+          <p className="text-xs text-emerald-700 font-bold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4" />
+            تنظیمات یادآور بلافاصله در زنگوله بالای برنامه، داشبورد و اعلان سراسری اعمال می‌شوند.
+          </p>
+        </div>
+      )}
+    </ModulePageShell>
+  );
+};

@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "MINADENTAL.ir.minadental.ios",
+        "paths": ["/*", "/?module=*"]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["MINADENTAL.ir.minadental.ios"]
+  }
+}

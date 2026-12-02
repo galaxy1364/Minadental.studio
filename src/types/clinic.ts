@@ -1,0 +1,236 @@
+export type ModuleId =
+  | 'dashboard'
+  | 'appointments'
+  | 'patients'
+  | 'treatments'
+  | 'lab'
+  | 'implant'
+  | 'finance'
+  | 'calendar'
+  | 'reminders'
+  | 'inventory'
+  | 'messages'
+  | 'marketing'
+  | 'ai'
+  | 'settings'
+  | 'more';
+
+export type StaffRole = 'admin' | 'doctor' | 'secretary' | 'assistant';
+export type ShareModel = 'net_half' | 'fixed' | 'percent' | 'owner_full';
+
+export type StaffPermission =
+  | 'patients_write'
+  | 'appointments_write'
+  | 'treatments_write'
+  | 'edit_locked_prices'
+  | 'finance_view'
+  | 'finance_manage'
+  | 'doctor_shares_view'
+  | 'lab_manage'
+  | 'implant_manage'
+  | 'inventory_manage'
+  | 'settings_manage'
+  | 'backup_manage';
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: StaffRole;
+  shareModel: ShareModel;
+  sharePercent: number;
+  fixedSurgeryFee: number;
+  permissions: StaffPermission[];
+  active: boolean;
+}
+
+export interface ServiceCatalogItem {
+  id: string;
+  category: string;
+  title: string;
+  price: number;
+  defaultLabCost: number;
+  durationMin: number;
+}
+
+export interface LabCatalogItem {
+  id: string;
+  name: string;
+  type: 'fixed' | 'mobile';
+  phone: string;
+  address: string;
+  defaultTurnaroundDays: number;
+}
+
+export interface ReminderPrefs {
+  checkDaysBefore: number;
+  installmentDaysBefore: number;
+  appointmentDaysBefore: number;
+  labDaysBefore: number;
+  implantDaysBefore: number;
+  autoBackupDaily: boolean;
+}
+
+export interface Patient {
+  id: string;
+  fileNumber: string;
+  fullName: string;
+  phone: string;
+  nationalId: string;
+  birthYear: string;
+  medicalAlerts: string;
+  notes: string;
+  createdByUid: string;
+}
+
+export interface Appointment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  doctorName: string;
+  dateKey: string;
+  time: string;
+  durationMin: number;
+  reason: string;
+  status: 'scheduled' | 'arrived' | 'completed' | 'cancelled' | 'waitlist';
+  reminderDaysBefore: number;
+  notes: string;
+}
+
+export interface Treatment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  doctorId: string;
+  doctorName: string;
+  toothPalmer: string;
+  serviceId: string;
+  title: string;
+  basePrice: number;
+  discount: number;
+  finalPrice: number;
+  paidAmount: number;
+  labCost: number;
+  dateKey: string;
+  status: 'planned' | 'in_progress' | 'completed';
+  priceLocked: boolean;
+  notes: string;
+}
+
+export type LabStage = 'impression' | 'sent' | 'try_in' | 'received' | 'delivered';
+
+export interface LabOrder {
+  id: string;
+  patientId: string;
+  patientName: string;
+  toothPalmer: string;
+  doctorName: string;
+  labName: string;
+  labType: 'fixed' | 'mobile';
+  workType: string;
+  shade: string;
+  sendDateKey: string;
+  dueDateKey: string;
+  receivedDateKey: string;
+  cost: number;
+  stage: LabStage;
+  reminderDaysBefore: number;
+  notes: string;
+}
+
+export type ImplantStage = 'surgery' | 'healing' | 'impression' | 'lab' | 'delivered';
+
+export interface ImplantCase {
+  id: string;
+  patientId: string;
+  patientName: string;
+  toothPalmer: string;
+  doctorName: string;
+  brand: string;
+  surgeryDateKey: string;
+  healingDateKey: string;
+  impressionDateKey: string;
+  labOrderDateKey: string;
+  deliveryDateKey: string;
+  stage: ImplantStage;
+  reminderDaysBefore: number;
+  notes: string;
+}
+
+export interface FinancialItem {
+  id: string;
+  patientId: string;
+  patientName: string;
+  doctorName: string;
+  toothPalmer: string;
+  kind: 'installment' | 'check' | 'guarantee_check' | 'payment';
+  title: string;
+  amount: number;
+  dueDateKey: string;
+  status: 'pending' | 'paid' | 'bounced' | 'returned';
+  bankName: string;
+  checkNumber: string;
+  reminderDaysBefore: number;
+  notes: string;
+}
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: string;
+  quantity: number;
+  minQuantity: number;
+  unit: string;
+  expiryKey: string;
+  supplier: string;
+}
+
+export interface ClinicMessage {
+  id: string;
+  targetName: string;
+  targetPhone: string;
+  category: 'sms' | 'campaign' | 'reminder';
+  title: string;
+  body: string;
+  sentDateKey: string;
+  status: 'draft' | 'sent' | 'scheduled';
+}
+
+export interface ClinicBackup {
+  id: string;
+  label: string;
+  jalaliDateKey: string;
+  jalaliTime: string;
+  createdBy: string;
+  summary: string;
+  payloadJson: string;
+}
+
+export interface ClinicSnapshotPayload {
+  clinicName: string;
+  services: ServiceCatalogItem[];
+  labs: LabCatalogItem[];
+  reminderPrefs: ReminderPrefs;
+  staff: StaffMember[];
+  patients: Patient[];
+  appointments: Appointment[];
+  treatments: Treatment[];
+  labOrders: LabOrder[];
+  implants: ImplantCase[];
+  financials: FinancialItem[];
+  inventory: InventoryItem[];
+  messages: ClinicMessage[];
+}
+
+export interface ClinicNotification {
+  id: string;
+  category: 'check' | 'installment' | 'appointment' | 'lab' | 'implant' | 'inventory';
+  title: string;
+  subtitle: string;
+  dueDateKey: string;
+  daysLeft: number;
+  urgency: 'urgent' | 'soon' | 'normal';
+  targetModule: ModuleId;
+}

@@ -1,0 +1,339 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {defineConfig} from 'vite';
+import {VitePWA} from 'vite-plugin-pwa';
+
+function readPackageVersion(): { version: string; semverCode: number } {
+  try {
+    const pkgPath = path.resolve(__dirname, 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
+    const version = pkg.version || '1.2.0';
+    const [maj = 1, min = 2, pat = 0] = version.split('.').map((n) => parseInt(n, 10) || 0);
+    return { version, semverCode: maj * 10000 + min * 100 + pat };
+  } catch {
+    return { version: '1.2.0', semverCode: 10200 };
+  }
+}
+
+function getNextSyncedBuildCode(semverCode: number): number {
+  const twaPath = path.resolve(__dirname, 'twa-manifest.json');
+  const ipaPath = path.resolve(__dirname, 'ios-ipa-manifest.json');
+  let maxPrev = semverCode - 1;
+  for (const filePath of [twaPath, ipaPath]) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const existing = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as {
+          appVersionCode?: number;
+          buildNumber?: number;
+        };
+        if (typeof existing.appVersionCode === 'number') {
+          maxPrev = Math.max(maxPrev, existing.appVersionCode);
+        }
+        if (typeof existing.buildNumber === 'number') {
+          maxPrev = Math.max(maxPrev, existing.buildNumber);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return Math.max(semverCode, maxPrev + 1);
+}
+
+const { version: APP_VERSION, semverCode } = readPackageVersion();
+const BUILD_TIME = new Date().toISOString();
+
+export default defineConfig(({ command }) => {
+  const syncedBuildCode = command === 'build' ? getNextSyncedBuildCode(semverCode) : semverCode;
+
+  const appShortcuts = [
+    {
+      name: 'ثبت نوبت جدید',
+      short_name: 'نوبت جدید',
+      url: '/?module=appointments',
+      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+    {
+      name: 'پرونده بیماران و پالمر',
+      short_name: 'بیماران',
+      url: '/?module=patients',
+      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+    {
+      name: 'چک، اقساط و مالی',
+      short_name: 'مالی',
+      url: '/?module=finance',
+      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+    {
+      name: 'تقویم شمسی مطب',
+      short_name: 'تقویم',
+      url: '/?module=calendar',
+      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+  ];
+
+  return {
+    define: {
+      __APP_VERSION__: JSON.stringify(APP_VERSION),
+      __APP_VERSION_CODE__: JSON.stringify(syncedBuildCode),
+      __APP_IPA_BUILD__: JSON.stringify(syncedBuildCode),
+      __APP_BUILD_TIME__: JSON.stringify(BUILD_TIME),
+    },
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
+        manifest: {
+          id: '/',
+          name: 'مینادنتال — مدیریت هوشمند مطب دندانپزشکی',
+          short_name: 'مینادنتال',
+          description:
+            'سیستم جامع مدیریت کلینیک دندانپزشکی، پرونده پالمر، لابراتوار، ایمپلنت، تقویم ایرانی و مالی',
+          theme_color: '#8B5CF6',
+          background_color: '#F6F5FB',
+          display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          orientation: 'portrait',
+          dir: 'rtl',
+          lang: 'fa',
+          start_url: '/',
+          scope: '/',
+          launch_handler: {
+            client_mode: 'focus-existing',
+          },
+          prefer_related_applications: false,
+          categories: ['medical', 'productivity', 'business'],
+          shortcuts: appShortcuts,
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          runtimeCaching: [
+            {
+              urlPattern: /\/version\.json.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+        devOptions: {
+          enabled: true,
+          type: 'module',
+        },
+      }),
+      {
+        name: 'sync-pwa-apk-ipa-manifests',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          const publicDir = path.resolve(__dirname, 'public');
+
+          const versionPayload = {
+            version: APP_VERSION,
+            versionCode: syncedBuildCode,
+            ipaBuildNumber: syncedBuildCode,
+            buildTime: BUILD_TIME,
+            apkPackageId: 'ir.minadental.app',
+            ipaBundleId: 'ir.minadental.ios',
+            pwaManifestUrl: '/manifest.webmanifest',
+          };
+
+          if (fs.existsSync(publicDir)) {
+            fs.writeFileSync(
+              path.join(publicDir, 'version.json'),
+              JSON.stringify(versionPayload, null, 2)
+            );
+          }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.join(distDir, 'version.json'),
+              JSON.stringify(versionPayload, null, 2)
+            );
+          }
+
+          const twaManifest = {
+            packageId: 'ir.minadental.app',
+            name: 'مینادنتال',
+            launcherName: 'مینادنتال',
+            display: 'standalone',
+            themeColor: '#8B5CF6',
+            navigationColor: '#F6F5FB',
+            navigationColorDark: '#0F172A',
+            navigationDividerColor: '#E2E8F0',
+            backgroundColor: '#F6F5FB',
+            enableNotifications: true,
+            startUrl: '/',
+            iconUrl: '/pwa-512x512.png',
+            maskableIconUrl: '/pwa-maskable-512x512.png',
+            splashScreenFadeOutDuration: 250,
+            appVersion: APP_VERSION,
+            appVersionCode: syncedBuildCode,
+            orientation: 'portrait',
+            fallbackType: 'customtabs',
+            enableSiteSettingsShortcut: true,
+            isChromeOSOnly: false,
+            minSdkVersion: 23,
+            targetSdkVersion: 35,
+            shortcuts: appShortcuts.map((s) => ({
+              name: s.name,
+              shortName: s.short_name,
+              url: s.url,
+              chosenIconUrl: '/pwa-192x192.png',
+            })),
+            generatorApp: 'MinaDental-PWA-APK-IPA-Sync',
+            webManifestUrl: '/manifest.webmanifest',
+          };
+
+          fs.writeFileSync(
+            path.resolve(__dirname, 'twa-manifest.json'),
+            JSON.stringify(twaManifest, null, 2)
+          );
+
+          const iosIpaManifest = {
+            bundleId: 'ir.minadental.ios',
+            appName: 'مینادنتال',
+            displayName: 'مینادنتال',
+            version: APP_VERSION,
+            buildNumber: syncedBuildCode,
+            minimumOSVersion: '15.0',
+            targetPlatform: 'iOS',
+            supportsIOS27GlassAndHaptics: true,
+            supportsRTL: true,
+            orientation: ['UIInterfaceOrientationPortrait'],
+            iconAsset: '/apple-touch-icon.png',
+            statusBarStyle: 'UIStatusBarStyleLightContent',
+            capabilities: [
+              'push-notifications',
+              'background-fetch',
+              'associated-domains',
+            ],
+            webFallbackUrl: '/',
+            webClipProfileEndpoint: '/api/ios/webclip.mobileconfig',
+            manifestUrl: '/manifest.webmanifest',
+            generatorApp: 'MinaDental-PWA-APK-IPA-Sync',
+          };
+
+          fs.writeFileSync(
+            path.resolve(__dirname, 'ios-ipa-manifest.json'),
+            JSON.stringify(iosIpaManifest, null, 2)
+          );
+
+          const capacitorConfig = {
+            appId: 'ir.minadental.app',
+            appName: 'مینادنتال',
+            webDir: 'dist',
+            bundledWebRuntime: false,
+            server: {
+              androidScheme: 'https',
+              iosScheme: 'https',
+            },
+            android: {
+              packageId: 'ir.minadental.app',
+              versionName: APP_VERSION,
+              versionCode: syncedBuildCode,
+              minWebViewVersion: 90,
+            },
+            ios: {
+              bundleId: 'ir.minadental.ios',
+              version: APP_VERSION,
+              buildNumber: String(syncedBuildCode),
+              contentInset: 'always',
+              limitsNavigationsToAppBoundDomains: false,
+            },
+          };
+
+          fs.writeFileSync(
+            path.resolve(__dirname, 'capacitor.config.json'),
+            JSON.stringify(capacitorConfig, null, 2)
+          );
+        },
+      },
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+    server: {
+      hmr: process.env.DISABLE_HMR !== 'true',
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});
