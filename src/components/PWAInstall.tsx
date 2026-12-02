@@ -116,13 +116,20 @@ export const PWAInstallAutoModal: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     const forceInstallParam = params.get('install') === '1' || params.get('pwa') === '1';
     const dismissedOnce = sessionStorage.getItem('minadental_install_modal_dismissed') === '1';
+    const isTopLevelWindow = (() => {
+      try {
+        return window.self === window.top;
+      } catch {
+        return false;
+      }
+    })();
 
     if (forceInstallParam) {
       setOpen(true);
       return;
     }
 
-    if (!dismissedOnce && (isInstallable || isIOS)) {
+    if (isTopLevelWindow && !dismissedOnce && isInstallable) {
       setOpen(true);
     }
   }, [isInstalled, isInstallable, isIOS]);

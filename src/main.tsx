@@ -4,20 +4,30 @@ import App from './App.tsx';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  if (import.meta.env.DEV) {
-    // Clean up any stale dev-sw.js registrations and register our clean standard /pwa-sw.js for full PWA installability
+  const isInIframe = (() => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+
+  // Always clear any stale caches that might have been stored by a previous service worker
+  if ('caches' in window) {
+    void caches
+      .keys()
+      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .catch(() => {});
+  }
+
+  if (import.meta.env.DEV || isInIframe) {
+    // Inside AI Studio preview iframe or dev mode: unregister any active service workers so preview always opens cleanly
     void navigator.serviceWorker
       .getRegistrations()
       .then(async (regs) => {
         for (const reg of regs) {
-          if (
-            reg.active?.scriptURL.includes('dev-sw.js') ||
-            reg.installing?.scriptURL.includes('dev-sw.js')
-          ) {
-            await reg.unregister();
-          }
+          await reg.unregister();
         }
-        await navigator.serviceWorker.register('/pwa-sw.js', { scope: '/' });
       })
       .catch(() => {});
   } else {
