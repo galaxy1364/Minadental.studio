@@ -94,6 +94,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [runningDiagnostics, setRunningDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState<PlatformCheckItem[] | null>(null);
+  const [ghUser, setGhUser] = useState('mehdi-amiri');
+  const [ghRepo, setGhRepo] = useState('minadental');
 
   // Service Form
   const [srvCat, setSrvCat] = useState('ترمیم و زیبایی');
@@ -821,6 +823,78 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               ))}
             </div>
           )}
+
+          <div className="rounded-2xl bg-slate-900 text-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs sm:text-sm font-black text-white">
+                  لینک‌های باز کردن و نصب مستقیم برنامه (سرور ابری + GitHub Pages)
+                </h4>
+                <p className="text-[11px] font-bold text-slate-300 mt-0.5">
+                  با قرار دادن پروژه در گیت‌هاب، گردش‌کار <span className="font-mono">.github/workflows/release-platforms.yml</span> به صورت خودکار برنامه زنده را روی GitHub Pages منتشر می‌کند.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const liveUrl = `${window.location.origin}/?install=1`;
+                  await shareClinicContent({
+                    title: 'نصب مستقیم مینادنتال',
+                    text: `لینک باز کردن و نصب فوری مینادنتال:\n${liveUrl}`,
+                  });
+                  setFeedback('لینک نصب مستقیم کپی / آماده اشتراک‌گذاری شد.');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-violet-500"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                کپی و اشتراک لینک نصب فعلی
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-400 mb-1">
+                  نام کاربری گیت‌هاب شما (GitHub Username)
+                </label>
+                <input
+                  type="text"
+                  value={ghUser}
+                  onChange={(e) => setGhUser(e.target.value.trim())}
+                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-400 mb-1">
+                  نام مخزن گیت‌هاب (Repository Name)
+                </label>
+                <input
+                  type="text"
+                  value={ghRepo}
+                  onChange={(e) => setGhRepo(e.target.value.trim())}
+                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs font-mono dir-ltr text-left">
+              <div className="rounded-xl bg-slate-800/90 border border-slate-700 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="truncate text-emerald-300">
+                  https://{ghUser || 'username'}.github.io/{ghRepo || 'minadental'}/?install=1
+                </span>
+                <span className="text-[10px] font-sans font-bold text-slate-300 shrink-0">
+                  لینک اجرای مستقیم GitHub Pages
+                </span>
+              </div>
+              <div className="rounded-xl bg-slate-800/90 border border-slate-700 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="truncate text-violet-300">
+                  https://github.com/{ghUser || 'username'}/{ghRepo || 'minadental'}
+                </span>
+                <span className="text-[10px] font-sans font-bold text-slate-300 shrink-0">
+                  لینک مخزن و Releases گیت‌هاب
+                </span>
+              </div>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700 leading-relaxed">
             <div className="rounded-2xl bg-violet-50 p-3.5 border border-violet-100">

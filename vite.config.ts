@@ -47,35 +47,41 @@ const BUILD_TIME = new Date().toISOString();
 
 export default defineConfig(({ command }) => {
   const syncedBuildCode = command === 'build' ? getNextSyncedBuildCode(semverCode) : semverCode;
+  const ghRepoName =
+    process.env.GITHUB_PAGES === 'true' && process.env.GITHUB_REPOSITORY
+      ? process.env.GITHUB_REPOSITORY.split('/')[1]
+      : '';
+  const basePath = ghRepoName ? `/${ghRepoName}/` : '/';
 
   const appShortcuts = [
     {
       name: 'ثبت نوبت جدید',
       short_name: 'نوبت جدید',
-      url: '/?module=appointments',
-      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      url: `${basePath}?module=appointments`,
+      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'پرونده بیماران و پالمر',
       short_name: 'بیماران',
-      url: '/?module=patients',
-      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      url: `${basePath}?module=patients`,
+      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'چک، اقساط و مالی',
       short_name: 'مالی',
-      url: '/?module=finance',
-      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      url: `${basePath}?module=finance`,
+      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'تقویم شمسی مطب',
       short_name: 'تقویم',
-      url: '/?module=calendar',
-      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      url: `${basePath}?module=calendar`,
+      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
     },
   ];
 
   return {
+    base: basePath,
     define: {
       __APP_VERSION__: JSON.stringify(APP_VERSION),
       __APP_VERSION_CODE__: JSON.stringify(syncedBuildCode),
@@ -95,7 +101,7 @@ export default defineConfig(({ command }) => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: '/',
+          id: basePath,
           name: 'مینادنتال — مدیریت هوشمند مطب دندانپزشکی',
           short_name: 'مینادنتال',
           description:
@@ -107,8 +113,8 @@ export default defineConfig(({ command }) => {
           orientation: 'portrait',
           dir: 'rtl',
           lang: 'fa',
-          start_url: '/',
-          scope: '/',
+          start_url: basePath,
+          scope: basePath,
           launch_handler: {
             client_mode: 'focus-existing',
           },

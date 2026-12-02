@@ -10,6 +10,17 @@ export interface ClinicalProcedurePreset {
   defaultPrice: number;
   /** Default lab cost in Tomans */
   defaultLabCost: number;
+  /** Recommended clinical session duration in minutes */
+  defaultDurationMin: number;
+  /** Default clinical session/stage description */
+  defaultSessionStep: string;
+  /** Next logical follow-up clinical procedure on the same tooth */
+  nextFollowUp?: {
+    shortLabel: string;
+    sessionStep: string;
+    durationMin: number;
+    recommendedDaysLater: number;
+  };
   /** Badge Tailwind color classes */
   badgeClass: string;
 }
@@ -22,6 +33,14 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'endo',
     defaultPrice: 4800000,
     defaultLabCost: 0,
+    defaultDurationMin: 60,
+    defaultSessionStep: 'جلسه ۱ (عصب‌کشی و پاکسازی کانال)',
+    nextFollowUp: {
+      shortLabel: 'پست',
+      sessionStep: 'جلسه ۲ (پست و کور / قالب‌گیری روکش)',
+      durationMin: 45,
+      recommendedDaysLater: 5,
+    },
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
   },
   {
@@ -31,6 +50,8 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'restorative',
     defaultPrice: 2400000,
     defaultLabCost: 0,
+    defaultDurationMin: 45,
+    defaultSessionStep: 'تک‌جلسه‌ای (ترمیم و پالیش)',
     badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
   },
   {
@@ -40,6 +61,14 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'prostho',
     defaultPrice: 2600000,
     defaultLabCost: 650000,
+    defaultDurationMin: 45,
+    defaultSessionStep: 'جلسه ۲ (تراش پست و قالب‌گیری)',
+    nextFollowUp: {
+      shortLabel: 'روکش Z',
+      sessionStep: 'جلسه ۳ (تحویل روکش Z و سمان)',
+      durationMin: 30,
+      recommendedDaysLater: 7,
+    },
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   {
@@ -49,6 +78,8 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'prostho',
     defaultPrice: 6500000,
     defaultLabCost: 1950000,
+    defaultDurationMin: 30,
+    defaultSessionStep: 'پرو فریم / تحویل نهایی روکش Z',
     badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
   },
   {
@@ -58,6 +89,8 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'prostho',
     defaultPrice: 4900000,
     defaultLabCost: 1400000,
+    defaultDurationMin: 30,
+    defaultSessionStep: 'پرو فریم / تحویل نهایی روکش P',
     badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   },
   {
@@ -67,6 +100,8 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'prostho',
     defaultPrice: 7800000,
     defaultLabCost: 2400000,
+    defaultDurationMin: 30,
+    defaultSessionStep: 'تحویل و باندینگ نهایی روکش E',
     badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
   },
   {
@@ -76,6 +111,14 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'surgery',
     defaultPrice: 16500000,
     defaultLabCost: 0,
+    defaultDurationMin: 90,
+    defaultSessionStep: 'مرحله ۱ (جراحی کاشت فیکسچر)',
+    nextFollowUp: {
+      shortLabel: 'هیلینگ',
+      sessionStep: 'مرحله ۲ (بستن هیلینگ اباتمنت)',
+      durationMin: 30,
+      recommendedDaysLater: 60,
+    },
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   },
   {
@@ -85,6 +128,14 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'implant',
     defaultPrice: 1800000,
     defaultLabCost: 0,
+    defaultDurationMin: 30,
+    defaultSessionStep: 'مرحله ۲ ایمپلنت (بستن هیلینگ)',
+    nextFollowUp: {
+      shortLabel: 'قالب‌گیری',
+      sessionStep: 'مرحله ۳ ایمپلنت (باز کردن هیلینگ و قالب‌گیری)',
+      durationMin: 45,
+      recommendedDaysLater: 14,
+    },
     badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
   },
   {
@@ -94,6 +145,14 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'prostho',
     defaultPrice: 1500000,
     defaultLabCost: 0,
+    defaultDurationMin: 45,
+    defaultSessionStep: 'قالب‌گیری و ارسال به لابراتوار',
+    nextFollowUp: {
+      shortLabel: 'روکش Z',
+      sessionStep: 'تحویل روکش از لابراتوار و چک بایت',
+      durationMin: 30,
+      recommendedDaysLater: 7,
+    },
     badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
   },
   {
@@ -103,6 +162,8 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     category: 'restorative',
     defaultPrice: 4200000,
     defaultLabCost: 0,
+    defaultDurationMin: 60,
+    defaultSessionStep: 'لیرینگ زیبایی و پالیش نهایی',
     badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
   },
 ];

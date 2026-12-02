@@ -178,6 +178,8 @@ export function addDaysToJalaliKey(key: string, offsetDays: number): string {
   return jalaliToKey(next.jy, next.jm, next.jd);
 }
 
+export const addJalaliDays = addDaysToJalaliKey;
+
 export function diffJalaliDays(fromKey: string, toKey: string): number {
   const a = parseJalaliKey(fromKey);
   const b = parseJalaliKey(toKey);

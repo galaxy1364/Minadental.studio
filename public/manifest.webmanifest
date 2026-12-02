@@ -1,0 +1,63 @@
+{
+  "id": "/",
+  "name": "مینادنتال — مدیریت هوشمند مطب دندانپزشکی",
+  "short_name": "مینادنتال",
+  "description": "سیستم جامع مدیریت کلینیک دندانپزشکی، پرونده پالمر، لابراتوار، ایمپلنت، تقویم ایرانی و مالی",
+  "theme_color": "#8B5CF6",
+  "background_color": "#F6F5FB",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "fa",
+  "start_url": "/",
+  "scope": "/",
+  "prefer_related_applications": false,
+  "categories": ["medical", "productivity", "business"],
+  "shortcuts": [
+    {
+      "name": "ثبت نوبت جدید",
+      "short_name": "نوبت جدید",
+      "url": "/?module=appointments",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "پرونده بیماران و پالمر",
+      "short_name": "بیماران",
+      "url": "/?module=patients",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "چک، اقساط و مالی",
+      "short_name": "مالی",
+      "url": "/?module=finance",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "تقویم شمسی مطب",
+      "short_name": "تقویم",
+      "url": "/?module=calendar",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

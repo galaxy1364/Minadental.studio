@@ -94,6 +94,9 @@ export interface Appointment {
   time: string;
   durationMin: number;
   reason: string;
+  toothPalmer?: string;
+  sessionStep?: string;
+  estimatedCost?: number;
   status: 'scheduled' | 'arrived' | 'completed' | 'cancelled' | 'waitlist';
   reminderDaysBefore: number;
   notes: string;

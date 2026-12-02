@@ -1,16 +1,23 @@
-name: MinaDental Multi-Platform Release (PWA + APK + IPA)
+name: MinaDental Multi-Platform Release & GitHub Pages Live PWA (PWA + APK + IPA)
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: false
 
 jobs:
   build-and-verify:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,11 +34,21 @@ jobs:
       - name: TypeScript & ESLint check
         run: npm run lint
 
-      - name: Build synchronized PWA + APK + IPA manifests
+      - name: Build synchronized PWA + APK + IPA manifests for GitHub Pages
+        env:
+          GITHUB_PAGES: 'true'
         run: npm run build
 
       - name: Verify triple-platform endpoints & Cloud SQL security gate
         run: npm run verify:platforms
+
+      - name: Prepare SPA 404 fallback for GitHub Pages
+        run: cp dist/index.html dist/404.html
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
 
       - name: Package synchronized release artifacts
         run: |
@@ -58,3 +75,14 @@ jobs:
             capacitor.config.json
             public/version.json
           generate_release_notes: true
+
+  deploy-github-pages:
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy live PWA to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

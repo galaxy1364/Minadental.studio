@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IncomingCallModal } from './components/IncomingCallModal';
-import { OfflineIndicator } from './components/PWAInstall';
+import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
 import { TopAndBottomDock } from './components/TopAndBottomDock';
 import { ClinicProvider } from './context/ClinicContext';
 import { AppointmentsAndCalendarModule } from './modules/AppointmentsAndCalendarModule';
@@ -132,6 +132,7 @@ const MinaDentalShell: React.FC = () => {
         }}
       />
 
+      <PWAInstallAutoModal />
       <OfflineIndicator />
     </div>
   );
