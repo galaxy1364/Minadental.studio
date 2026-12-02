@@ -3,6 +3,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { ImplantStage3DIcon, Lab3DIcon } from '../components/Clinical3DIcons';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerToothPicker } from '../components/PalmerBadge';
@@ -300,14 +301,26 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                   onToggleExpand={() => setExpanded((p) => ({ ...p, [l.id]: !isOpen }))}
                 >
                   <div className="space-y-2.5">
-                    <div className="rounded-2xl bg-amber-50/70 p-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
-                      <span>
-                        لابراتوار: <strong>{l.labName}</strong> ({l.labType === 'fixed' ? 'ثابت' : 'متحرک'}) · کد رنگ:{' '}
-                        <strong>{l.shade}</strong>
-                      </span>
-                      <span className="tabular-nums">
-                        تاریخ ارسال: {formatJalaliDisplay(l.sendDateKey)}
-                      </span>
+                    <div className="rounded-2xl bg-amber-50/80 border border-amber-200/80 p-3 text-xs flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Lab3DIcon stage={l.stage} size={40} />
+                        <div className="min-w-0">
+                          <span className="block text-[10.5px] font-black text-amber-800">
+                            لابراتوار {l.labName} ({l.labType === 'fixed' ? 'ثابت' : 'متحرک'})
+                          </span>
+                          <p className="font-black text-slate-900 truncate">
+                            {l.workType} · کد رنگ {l.shade}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-left shrink-0 tabular-nums">
+                        <span className="block text-[10px] font-bold text-amber-800">
+                          تاریخ ارسال
+                        </span>
+                        <span className="font-extrabold text-amber-950">
+                          {formatJalaliDisplay(l.sendDateKey)}
+                        </span>
+                      </div>
                     </div>
                     <div className="grid grid-cols-5 gap-1.5">
                       {LAB_STEPS.map((step, idx) => {
@@ -612,52 +625,63 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 onToggleExpand={() => setExpanded((p) => ({ ...p, [im.id]: !isOpen }))}
               >
                 <div className="space-y-3">
-                  {/* 5-Stage Dates Grid */}
+                  {/* Interactive 5-Stage 3D Visual Stepper & Dates Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] tabular-nums">
-                    <div className="rounded-2xl bg-slate-50 p-2">
-                      <span className="text-slate-400">جراحی:</span>
-                      <p className="font-bold text-slate-800">{formatJalaliDisplay(im.surgeryDateKey)}</p>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-2">
-                      <span className="text-slate-400">هیلینگ:</span>
-                      <p className="font-bold text-slate-800">{formatJalaliDisplay(im.healingDateKey)}</p>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-2">
-                      <span className="text-slate-400">قالب‌گیری:</span>
-                      <p className="font-bold text-slate-800">{formatJalaliDisplay(im.impressionDateKey)}</p>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-2">
-                      <span className="text-slate-400">لابراتوار:</span>
-                      <p className="font-bold text-slate-800">{formatJalaliDisplay(im.labOrderDateKey)}</p>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 p-2">
-                      <span className="text-slate-400">تحویل:</span>
-                      <p className="font-bold text-slate-800">{formatJalaliDisplay(im.deliveryDateKey)}</p>
-                    </div>
-                  </div>
-
-                  {/* Interactive Stage Progress */}
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {IMPLANT_STEPS.map((st, sIdx) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        disabled={!canManageImplant}
-                        onClick={() => {
-                          void upsertImplant({ ...im, stage: st.id });
-                          setFeedback(
-                            `روند ایمپلنت ${im.patientName} به مرحله «${st.label}» تغییر یافت و یادآور مرحله بعدی به صورت خودکار ثبت شد.`
-                          );
-                        }}
-                        className={`py-2 px-1 rounded-2xl text-[10.5px] font-extrabold text-center transition disabled:opacity-75 ${
-                          sIdx <= idx
-                            ? 'bg-teal-600 text-white shadow-xs'
-                            : 'bg-slate-100 text-slate-600 hover:bg-teal-50'
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
+                    {[
+                      { id: 'surgery' as ImplantStage, label: '۱. جراحی کاشت', dateKey: im.surgeryDateKey },
+                      { id: 'healing' as ImplantStage, label: '۲. بستن هیلینگ', dateKey: im.healingDateKey },
+                      { id: 'impression' as ImplantStage, label: '۳. قالب‌گیری', dateKey: im.impressionDateKey },
+                      { id: 'lab' as ImplantStage, label: '۴. سفارش لابراتوار', dateKey: im.labOrderDateKey },
+                      { id: 'delivered' as ImplantStage, label: '۵. تحویل روکش', dateKey: im.deliveryDateKey },
+                    ].map((st, sIdx) => {
+                      const isActive = sIdx === idx;
+                      const isDone = sIdx <= idx;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          disabled={!canManageImplant}
+                          onClick={() => {
+                            void upsertImplant({ ...im, stage: st.id });
+                            setFeedback(
+                              `روند ایمپلنت ${im.patientName} به مرحله «${st.label}» تغییر یافت و یادآور مرحله بعدی به صورت خودکار ثبت شد.`
+                            );
+                          }}
+                          className={`rounded-2xl p-2.5 border text-right transition flex flex-col justify-between gap-1.5 ${
+                            isActive
+                              ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                              : isDone
+                              ? 'bg-teal-50/90 text-teal-950 border-teal-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-teal-50/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5 w-full">
+                            <ImplantStage3DIcon stage={st.id} size={30} />
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-black ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : isDone
+                                  ? 'bg-teal-100 text-teal-800'
+                                  : 'bg-slate-200/70 text-slate-600'
+                              }`}
+                            >
+                              {isActive ? 'مرحله فعلی' : isDone ? 'انجام شد' : 'در انتظار'}
+                            </span>
+                          </div>
+                          <div>
+                            <p className="font-black text-[11px] truncate">{st.label}</p>
+                            <p
+                              className={`text-[10px] font-bold mt-0.5 ${
+                                isActive ? 'text-teal-100' : 'text-slate-500'
+                              }`}
+                            >
+                              {formatJalaliDisplay(st.dateKey)}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {canEditLockedPrices && (

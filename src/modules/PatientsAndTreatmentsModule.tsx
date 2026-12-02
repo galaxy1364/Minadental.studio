@@ -11,6 +11,7 @@ import {
   Trash2,
   UserPlus,
 } from 'lucide-react';
+import { ImplantStage3DIcon, Lab3DIcon } from '../components/Clinical3DIcons';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
@@ -729,16 +730,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       {pLabs.map((l) => (
                         <div
                           key={l.id}
-                          className="rounded-2xl bg-amber-50/75 p-3 ring-1 ring-amber-200/80 text-xs space-y-1"
+                          className="rounded-2xl bg-gradient-to-l from-amber-50/90 via-yellow-50/75 to-white p-3 ring-1 ring-amber-200/80 text-xs space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Lab3DIcon stage={l.stage} size={36} />
                               <PalmerBadge code={l.toothPalmer} accentHex="#D97706" size="xs" />
-                              <span className="font-black text-amber-950">
+                              <span className="font-black text-amber-950 truncate">
                                 {l.workType} (رنگ {l.shade}) — {l.labName}
                               </span>
                             </div>
-                            <span className="px-2 py-0.5 rounded-lg bg-amber-200/70 text-amber-900 font-extrabold text-[10.5px]">
+                            <span className="px-2 py-0.5 rounded-lg bg-amber-200/70 text-amber-900 font-extrabold text-[10.5px] shrink-0">
                               {LAB_STAGES_FA[l.stage]}
                             </span>
                           </div>
@@ -751,16 +753,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       {pImplants.map((im) => (
                         <div
                           key={im.id}
-                          className="rounded-2xl bg-teal-50/75 p-3 ring-1 ring-teal-200/80 text-xs space-y-1"
+                          className="rounded-2xl bg-gradient-to-l from-teal-50/90 via-cyan-50/75 to-white p-3 ring-1 ring-teal-200/80 text-xs space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <ImplantStage3DIcon stage={im.stage} size={36} />
                               <PalmerBadge code={im.toothPalmer} accentHex="#0D9488" size="xs" />
-                              <span className="font-black text-teal-950">
+                              <span className="font-black text-teal-950 truncate">
                                 ایمپلنت {im.brand} — مرحله فعلی: {IMPLANT_STAGES_FA[im.stage]}
                               </span>
                             </div>
-                            <span className="px-2 py-0.5 rounded-lg bg-teal-200/70 text-teal-900 font-extrabold text-[10.5px]">
+                            <span className="px-2 py-0.5 rounded-lg bg-teal-200/70 text-teal-900 font-extrabold text-[10.5px] shrink-0">
                               {IMPLANT_STAGES_FA[im.stage]}
                             </span>
                           </div>

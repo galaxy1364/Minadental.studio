@@ -187,10 +187,6 @@ export function inferClinicalProcedureTag(
     if (matchedPreset) {
       return { shortLabel: matchedPreset.shortLabel, badgeClass: matchedPreset.badgeClass };
     }
-    return {
-      shortLabel: explicitTag.trim(),
-      badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
-    };
   }
 
   if (!combined && !toothPalmer) return null;
@@ -258,7 +254,12 @@ export function inferClinicalProcedureTag(
     };
   }
 
-  if (normalized.includes('عصب') || normalized.includes('ریشه') || normalized.includes('اندو') || normalized.includes('endo')) {
+  if (
+    normalized.includes('عصب') ||
+    normalized.includes('ریشه') ||
+    normalized.includes('اندو') ||
+    normalized.includes('endo')
+  ) {
     if (normalized.includes('ترمیم') || normalized.includes('بیلدآپ')) {
       return {
         shortLabel: 'عصب‌کشی + ترمیم',
@@ -272,16 +273,15 @@ export function inferClinicalProcedureTag(
   }
 
   if (normalized.includes('هیلینگ') || normalized.includes('healing')) {
+    if (normalized.includes('قالب')) {
+      return {
+        shortLabel: 'هیلینگ + قالب‌گیری',
+        badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+      };
+    }
     return {
       shortLabel: 'هیلینگ',
       badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
-    };
-  }
-
-  if (normalized.includes('جراحی') || normalized.includes('فیکسچر') || normalized.includes('ایمپلنت') || normalized.includes('کاشت')) {
-    return {
-      shortLabel: 'جراحی ایمپلنت',
-      badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     };
   }
 
@@ -292,6 +292,18 @@ export function inferClinicalProcedureTag(
     };
   }
 
+  if (
+    normalized.includes('جراحی') ||
+    normalized.includes('فیکسچر') ||
+    normalized.includes('ایمپلنت') ||
+    normalized.includes('کاشت')
+  ) {
+    return {
+      shortLabel: 'جراحی ایمپلنت',
+      badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    };
+  }
+
   if (normalized.includes('ونیر') || normalized.includes('لمینت')) {
     return {
       shortLabel: 'ونیر کامپوزیت',
@@ -299,7 +311,13 @@ export function inferClinicalProcedureTag(
     };
   }
 
-  if (normalized.includes('ترمیم') || normalized.includes('تریم') || normalized.includes('کامپوزیت') || normalized.includes('آمالگام') || normalized.includes('بیلدآپ')) {
+  if (
+    normalized.includes('ترمیم') ||
+    normalized.includes('تریم') ||
+    normalized.includes('کامپوزیت') ||
+    normalized.includes('آمالگام') ||
+    normalized.includes('بیلدآپ')
+  ) {
     return {
       shortLabel: 'ترمیم',
       badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
@@ -313,13 +331,20 @@ export function inferClinicalProcedureTag(
     };
   }
 
+  if (explicitTag && explicitTag.trim() && explicitTag.trim().length <= 16) {
+    return {
+      shortLabel: explicitTag.trim(),
+      badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
+    };
+  }
+
   if (toothPalmer && toothPalmer.trim() && toothPalmer.trim() !== 'کل دهان') {
     const shortClean = combined
       .replace(/·\s*تماس:.*$/g, '')
       .replace(/·\s*هشدار:.*$/g, '')
       .trim();
     return {
-      shortLabel: shortClean.length > 0 && shortClean.length <= 22 ? shortClean : 'درمان دندان',
+      shortLabel: shortClean.length > 0 && shortClean.length <= 16 ? shortClean : 'درمان دندان',
       badgeClass: 'bg-slate-100 text-slate-800 border-slate-200',
     };
   }
