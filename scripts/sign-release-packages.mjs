@@ -270,14 +270,51 @@ function run() {
     signatureHmacSha256: hmacSignPayload(canonicalPayload, secretSeed),
   };
 
+  const masterSigningBundle = {
+    ...releaseSignature,
+    masterSigningCredentials: {
+      signingSeedSecret: secretSeed,
+      defaultKeystorePassword: 'MinaDentalRelease2026!',
+      keytoolCommand:
+        'keytool -genkeypair -v -keystore minadental-release.keystore -alias minadental-release-key -keyalg RSA -keysize 2048 -validity 10000 -storepass "MinaDentalRelease2026!" -keypass "MinaDentalRelease2026!" -dname "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR"',
+      githubSecretsMap: {
+        MINADENTAL_SIGNING_SECRET: secretSeed,
+        ANDROID_SHA256_CERT_FINGERPRINT: certSha256Fingerprint,
+        ANDROID_KEYSTORE_PASSWORD: 'MinaDentalRelease2026!',
+      },
+    },
+    digitalAssetLinks: assetLinksPayload,
+    appleAppSiteAssociation: {
+      applinks: {
+        apps: [],
+        details: [{ appID: 'MINADENTAL.ir.minadental.ios', paths: ['/*', '/?module=*'] }],
+      },
+      webcredentials: { apps: ['MINADENTAL.ir.minadental.ios'] },
+    },
+    iosMobileConfigIds: {
+      webClipPayloadIdentifier: 'ir.minadental.ios.webclip',
+      webClipPayloadUuid: SIGNING_IDENTITY.iosProfileUuid,
+      profilePayloadIdentifier: 'ir.minadental.ios.profile.signed',
+      profilePayloadUuid: '71b9c630-895c-415c-8814-97a3451c113c',
+    },
+  };
+
   fs.writeFileSync(
     path.resolve(root, 'public/RELEASE_SIGNATURE.json'),
     JSON.stringify(releaseSignature, null, 2) + '\n'
+  );
+  fs.writeFileSync(
+    path.resolve(root, 'public/MinaDental-Master-Signing-Key.json'),
+    JSON.stringify(masterSigningBundle, null, 2) + '\n'
   );
   if (fs.existsSync(distDir)) {
     fs.writeFileSync(
       path.join(distDir, 'RELEASE_SIGNATURE.json'),
       JSON.stringify(releaseSignature, null, 2) + '\n'
+    );
+    fs.writeFileSync(
+      path.join(distDir, 'MinaDental-Master-Signing-Key.json'),
+      JSON.stringify(masterSigningBundle, null, 2) + '\n'
     );
   }
 

@@ -304,13 +304,31 @@ async function startServer() {
     const apk = readJsonSafe('twa-manifest.json');
     const ipa = readJsonSafe('ios-ipa-manifest.json');
     const capacitor = readJsonSafe('capacitor.config.json');
+    const masterSigning =
+      readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
+      readJsonSafe('dist/MinaDental-Master-Signing-Key.json');
     res.json({
       ok: true,
       version,
       apk,
       ipa,
       capacitor,
+      masterSigning,
     });
+  });
+
+  app.get('/api/platform/signing-bundle', (_req, res) => {
+    const bundle =
+      readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
+      readJsonSafe('dist/MinaDental-Master-Signing-Key.json') ??
+      readJsonSafe('public/RELEASE_SIGNATURE.json');
+    if (!bundle) {
+      res.status(404).json({ error: 'Signing bundle not found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="MinaDental-Master-Signing-Key.json"');
+    res.send(JSON.stringify(bundle, null, 2));
   });
 
   app.get('/api/ios/webclip.mobileconfig', (req, res) => {

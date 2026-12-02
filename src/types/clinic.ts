@@ -90,6 +90,7 @@ export interface Appointment {
   patientName: string;
   patientPhone: string;
   doctorName: string;
+  unitName?: string;
   dateKey: string;
   time: string;
   durationMin: number;
@@ -234,14 +235,19 @@ export interface ClinicNotification {
   title: string;
   subtitle: string;
   dueDateKey: string;
+  triggerDateKey?: string;
+  reminderDaysBefore?: number;
   daysLeft: number;
   urgency: 'urgent' | 'soon' | 'normal';
   targetModule: ModuleId;
   patientId?: string;
   patientName?: string;
   patientPhone?: string;
+  doctorName?: string;
+  unitName?: string;
   toothPalmer?: string;
   procedureTag?: string;
   amount?: number;
 }
+
 

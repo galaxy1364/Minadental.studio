@@ -90,7 +90,7 @@ import {
   upsertSqlEntity,
 } from '../utils/sqlSyncClient';
 import { dispatchGlobalReminders } from '../utils/globalReminders';
-import { diffJalaliDays, getTodayJalaliKey } from '../utils/jalali';
+import { addDaysToJalaliKey, diffJalaliDays, getTodayJalaliKey } from '../utils/jalali';
 import { syncAppIconBadge } from '../utils/iosCapabilities';
 import { formatPalmerUnicode } from '../components/PalmerBadge';
 
@@ -706,6 +706,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         patientName: String(d.patientName ?? ''),
         patientPhone: String(d.patientPhone ?? ''),
         doctorName: String(d.doctorName ?? ''),
+        unitName: d.unitName ? String(d.unitName) : 'یونیت ۱ (جراحی و ایمپلنت)',
         dateKey: String(d.dateKey ?? getTodayJalaliKey()),
         time: String(d.time ?? '10:00'),
         durationMin: Number(d.durationMin ?? 30),
@@ -1996,12 +1997,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         title: `${label} ${f.patientName}`,
         subtitle: `${f.title} (${f.amount.toLocaleString('en-US')} تومان)`,
         dueDateKey: f.dueDateKey,
+        triggerDateKey: addDaysToJalaliKey(f.dueDateKey, -lead),
+        reminderDaysBefore: lead,
         daysLeft,
         urgency: f.status === 'bounced' || daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
         targetModule: 'finance',
         patientId: f.patientId,
         patientName: f.patientName,
         patientPhone: findPatientPhone(f.patientId, f.patientName),
+        doctorName: f.doctorName || 'کلینیک مینادنتال',
         toothPalmer: f.toothPalmer,
         procedureTag: f.title,
         amount: f.amount,
@@ -2014,6 +2018,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       {
         patientId: string;
         patientName: string;
+        doctorName: string;
         amount: number;
         toothPalmer: string;
         latestTitle: string;
@@ -2033,6 +2038,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         debtByPatient.set(key, {
           patientId: t.patientId,
           patientName: t.patientName,
+          doctorName: t.doctorName || 'دکتر مهدی امیری',
           amount: rem,
           toothPalmer: t.toothPalmer,
           latestTitle: t.title,
@@ -2049,37 +2055,47 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         title: `بدهی درمان ${debt.patientName}`,
         subtitle: `${debt.latestTitle} — مانده بدهی: ${debt.amount.toLocaleString('en-US')} تومان`,
         dueDateKey: debt.latestDateKey,
+        triggerDateKey: debt.latestDateKey,
+        reminderDaysBefore: 0,
         daysLeft,
         urgency: daysLeft <= 0 ? 'urgent' : 'soon',
         targetModule: 'patients',
         patientId: debt.patientId,
         patientName: debt.patientName,
         patientPhone: findPatientPhone(debt.patientId, debt.patientName),
+        doctorName: debt.doctorName,
         toothPalmer: debt.toothPalmer,
         procedureTag: debt.latestTitle,
         amount: debt.amount,
       });
     });
 
-    // 3. Appointments (یادآوری هوشمند نوبت‌ها)
+    // 3. Appointments (یادآوری هوشمند نوبت‌ها — متصل به چند پزشک، چند یونیت و تقویم شمسی)
     appointments.forEach((a) => {
       if (a.status === 'cancelled' || a.status === 'completed') return;
       const daysLeft = diffJalaliDays(today, a.dateKey);
       const lead = a.reminderDaysBefore ?? reminderPrefs.appointmentDaysBefore;
+      const unitLabel = a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)';
       if (daysLeft >= -1) {
         list.push({
           id: `not-apt-${a.id}`,
           category: 'appointment',
           title: `نوبت ${a.patientName}`,
-          subtitle: `ساعت ${a.time} · ${a.doctorName} — ${a.reason}`,
+          subtitle: `ساعت ${a.time} · ${a.doctorName} · ${unitLabel} — ${a.reason}`,
           dueDateKey: a.dateKey,
+          triggerDateKey: addDaysToJalaliKey(a.dateKey, -lead),
+          reminderDaysBefore: lead,
           daysLeft,
           urgency: daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
           targetModule: 'appointments',
           patientId: a.patientId,
           patientName: a.patientName,
           patientPhone: a.patientPhone || findPatientPhone(a.patientId, a.patientName),
+          doctorName: a.doctorName,
+          unitName: unitLabel,
+          toothPalmer: a.toothPalmer,
           procedureTag: a.reason,
+          amount: a.estimatedCost,
         });
       }
     });
@@ -2103,12 +2119,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         title: `لابراتوار ${l.patientName} (${labStageLabels[l.stage]})`,
         subtitle: `${l.workType} · دندان ${formatPalmerUnicode(l.toothPalmer)} · ${l.labName}`,
         dueDateKey: l.dueDateKey,
+        triggerDateKey: addDaysToJalaliKey(l.dueDateKey, -lead),
+        reminderDaysBefore: lead,
         daysLeft,
         urgency: l.stage === 'received' || daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
         targetModule: 'lab',
         patientId: l.patientId,
         patientName: l.patientName,
         patientPhone: findPatientPhone(l.patientId, l.patientName),
+        doctorName: l.doctorName,
         toothPalmer: l.toothPalmer,
         procedureTag: l.workType,
         amount: l.cost,
@@ -2151,12 +2170,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         title: `روند ایمپلنت ${im.patientName} (${implantStageShortTags[im.stage]})`,
         subtitle: `${implantNextStageLabels[im.stage]} · دندان ${formatPalmerUnicode(im.toothPalmer)} · برند ${im.brand}`,
         dueDateKey: targetDate,
+        triggerDateKey: addDaysToJalaliKey(targetDate, -lead),
+        reminderDaysBefore: lead,
         daysLeft,
         urgency: daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
         targetModule: 'implant',
         patientId: im.patientId,
         patientName: im.patientName,
         patientPhone: findPatientPhone(im.patientId, im.patientName),
+        doctorName: im.doctorName,
         toothPalmer: im.toothPalmer,
         procedureTag: implantStageShortTags[im.stage],
       });
@@ -2171,6 +2193,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           title: `کمبود انبار: ${item.name}`,
           subtitle: `موجودی فعلی ${item.quantity} ${item.unit} (حداقل ${item.minQuantity})`,
           dueDateKey: today,
+          triggerDateKey: today,
+          reminderDaysBefore: 0,
           daysLeft: 0,
           urgency: 'urgent',
           targetModule: 'inventory',

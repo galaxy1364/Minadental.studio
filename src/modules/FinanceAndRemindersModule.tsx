@@ -728,21 +728,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               }
               statusLabel={n.urgency === 'urgent' ? 'فوری' : n.urgency === 'soon' ? 'هشدار' : 'زمان‌بندی'}
               statusTone={n.urgency === 'urgent' ? 'danger' : n.urgency === 'soon' ? 'warning' : 'info'}
-              doctorName="کلینیک مینادنتال"
-              dateLabel="تاریخ سررسید"
+              doctorName={
+                n.doctorName
+                  ? n.unitName
+                    ? `${n.doctorName} · ${n.unitName.split(' ')[0]} ${n.unitName.split(' ')[1] || ''}`
+                    : n.doctorName
+                  : 'کلینیک مینادنتال'
+              }
+              dateLabel="تاریخ سررسید / نوبت"
               dateText={formatJalaliDisplay(n.dueDateKey)}
-              amountLabel={n.amount ? 'مبلغ مرتبط' : 'دسته‌بندی'}
+              amountLabel={n.triggerDateKey ? 'موعد یادآوری خودکار' : n.amount ? 'مبلغ مرتبط' : 'دسته‌بندی'}
               amountText={
-                n.amount
+                n.triggerDateKey
+                  ? `${formatJalaliDisplay(n.triggerDateKey)} (${toPersianDigits(n.reminderDaysBefore ?? 0)} روز قبل)`
+                  : n.amount
                   ? formatToman(n.amount)
-                  : n.category === 'check'
-                  ? 'چک'
-                  : n.category === 'installment'
-                  ? 'قسط / بدهی'
-                  : n.category === 'lab'
-                  ? 'لابراتوار'
-                  : n.category === 'implant'
-                  ? 'ایمپلنت'
                   : 'نوبت ویزیت'
               }
               balanceLabel="وضعیت سررسید"

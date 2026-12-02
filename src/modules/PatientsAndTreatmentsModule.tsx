@@ -120,6 +120,56 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [feedbackMsg, setFeedbackMsg] = useState('');
 
   useEffect(() => {
+    const raw = sessionStorage.getItem('minadental_focus_patient_treatment');
+    if (!raw) return;
+    sessionStorage.removeItem('minadental_focus_patient_treatment');
+    try {
+      const payload = JSON.parse(raw) as {
+        patientId?: string;
+        patientName?: string;
+        toothPalmer?: string;
+        reason?: string;
+        sessionStep?: string;
+        doctorName?: string;
+        unitName?: string;
+      };
+      const matchedPat = patients.find(
+        (p) =>
+          (payload.patientId && p.id === payload.patientId) ||
+          (payload.patientName && p.fullName.trim() === payload.patientName.trim())
+      );
+      setActiveChip('list');
+      if (payload.patientName) {
+        setSearchQuery(payload.patientName);
+      }
+      if (matchedPat) {
+        setExpandedPatients((prev) => ({ ...prev, [matchedPat.id]: true }));
+        setSelectedPatientId(matchedPat.id);
+        setTrtPatientId(matchedPat.id);
+      }
+      if (payload.toothPalmer) {
+        setQuickFileTooth(payload.toothPalmer);
+        setSelectedTooth(payload.toothPalmer);
+      }
+      if (payload.reason) {
+        const tag = inferClinicalProcedureTag(payload.reason, undefined, payload.toothPalmer);
+        const preset = CLINICAL_PROCEDURE_PRESETS.find((pr) => pr.shortLabel === tag?.shortLabel);
+        if (preset) {
+          setQuickFilePresetId(preset.id);
+        }
+      }
+      setQuickFileNotes(
+        [payload.sessionStep, payload.unitName].filter(Boolean).join(' · ')
+      );
+      setFeedbackMsg(
+        `ورود مستقیم به پرونده درمان «${payload.patientName || matchedPat?.fullName || ''}» — دندان ${formatPalmerUnicode(payload.toothPalmer || 'LR 6')} (${payload.reason || 'ادامه درمان'}) آماده ثبت کار جلسه است.`
+      );
+    } catch {
+      // ignore invalid payload
+    }
+  }, [patients]);
+
+  useEffect(() => {
     const q = searchQuery.trim();
     if (mode !== 'patients' || q.length < 2) return;
     const timer = window.setTimeout(() => {
