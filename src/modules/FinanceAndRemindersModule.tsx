@@ -298,11 +298,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 return (
                   <UnifiedRecordCard
                     key={f.id}
+                    patientId={f.patientId}
                     patientName={f.patientName}
+                    patientPhone={pat?.phone}
                     fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
                     recordTitle={`${FIN_KIND_LABELS[f.kind]} · ${f.title}${
                       f.checkNumber ? ` · چک ${toPersianDigits(f.checkNumber)} (${f.bankName})` : ''
                     }`}
+                    procedureTag={f.title}
                     toothPalmer={f.toothPalmer}
                     statusLabel={FIN_STATUS_LABELS[f.status]}
                     statusTone={
@@ -321,6 +324,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     balanceText={f.status === 'paid' ? 'تسویه شده' : formatToman(f.amount)}
                     balanceTone={f.status === 'paid' ? 'success' : 'danger'}
                     accentHex={theme.primaryHex}
+                    smsContextHint="debt"
                   />
                 );
               }}
@@ -340,11 +344,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               return (
                 <UnifiedRecordCard
                   key={f.id}
+                  patientId={f.patientId}
                   patientName={f.patientName}
+                  patientPhone={pat?.phone}
                   fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
                   recordTitle={`${f.title}${
                     f.checkNumber ? ` · شماره چک: ${toPersianDigits(f.checkNumber)} (بانک ${f.bankName})` : ''
                   }`}
+                  procedureTag={f.title}
                   toothPalmer={f.toothPalmer}
                   statusLabel={FIN_STATUS_LABELS[f.status]}
                   statusTone={
@@ -363,6 +370,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   balanceText={f.status === 'paid' ? 'تسویه شده' : formatToman(f.amount)}
                   balanceTone={f.status === 'paid' ? 'success' : 'danger'}
                   accentHex={theme.primaryHex}
+                  smsContextHint="debt"
                   footerActions={
                     canManageFinance ? (
                       <div className="flex flex-wrap items-center justify-between gap-2 w-full">
@@ -412,12 +420,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             return (
               <UnifiedRecordCard
                 key={d.patient.id}
+                patientId={d.patient.id}
                 patientName={d.patient.fullName}
+                patientPhone={d.patient.phone}
                 fileNumber={toPersianDigits(d.patient.fileNumber)}
-                recordTitle={`تماس: ${toPersianDigits(d.patient.phone)} · ${toPersianDigits(
-                  d.treatments.length
-                )} درمان`}
-                toothPalmer={latestTrt?.toothPalmer || 'پرونده'}
+                recordTitle={
+                  latestTrt
+                    ? `${latestTrt.title} (${toPersianDigits(d.treatments.length)} درمان)`
+                    : `${toPersianDigits(d.treatments.length)} درمان ثبت‌شده`
+                }
+                procedureTag={latestTrt?.title}
+                toothPalmer={latestTrt?.toothPalmer || 'UR 1'}
                 statusLabel="بدهکار"
                 statusTone="danger"
                 doctorName={latestTrt?.doctorName || 'دکتر مهدی امیری'}
@@ -429,6 +442,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 balanceText={formatToman(d.remaining)}
                 balanceTone="danger"
                 accentHex="#E11D48"
+                smsContextHint="debt"
               >
                 <div className="space-y-2">
                   {d.treatments.map((t) => {
@@ -436,9 +450,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     return (
                       <UnifiedRecordCard
                         key={t.id}
+                        patientId={d.patient.id}
                         patientName={t.patientName}
+                        patientPhone={d.patient.phone}
                         fileNumber={toPersianDigits(d.patient.fileNumber)}
                         recordTitle={t.title}
+                        procedureTag={t.title}
                         toothPalmer={t.toothPalmer}
                         doctorName={t.doctorName}
                         dateLabel="تاریخ درمان"
@@ -449,6 +466,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         balanceText={tRem > 0 ? formatToman(tRem) : 'تسویه شده'}
                         balanceTone={tRem > 0 ? 'danger' : 'success'}
                         accentHex="#E11D48"
+                        smsContextHint="debt"
                       />
                     );
                   })}
@@ -548,6 +566,43 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           className="rounded-3xl bg-white p-5 border border-indigo-100 shadow-sm space-y-3"
         >
           <h3 className="text-base font-black text-slate-900">ثبت قسط، چک یا چک ضمانت جدید</h3>
+
+          {/* 1-Tap Procedure Tag Selection for the Selected Tooth on Check/Installment */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-extrabold text-slate-600">
+              انتخاب سریع کار درمانی مرتبط با دندان (عصب‌کشی، ترمیم، پست، روکش Z/P/E، جراحی، هیلینگ):
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'عصب‌کشی',
+                'ترمیم',
+                'پست و کور',
+                'روکش Z',
+                'روکش P',
+                'روکش E',
+                'جراحی ایمپلنت',
+                'هیلینگ',
+              ].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() =>
+                    setFinTitle(
+                      `${finKind === 'installment' ? 'قسط' : 'چک'} ${tag}`
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold transition ${
+                    finTitle.includes(tag)
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                  }`}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <select
               value={finPatientId}
@@ -574,7 +629,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               type="text"
               value={finTitle}
               onChange={(e) => setFinTitle(e.target.value)}
-              placeholder="عنوان سند"
+              placeholder="عنوان سند و کار انجام شده..."
               className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
             />
             <input
@@ -631,12 +686,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             type="submit"
             className="w-full py-3 rounded-2xl bg-indigo-600 text-white text-sm font-extrabold"
           >
-            ثبت سند مالی
+            ثبت سند مالی و فعال‌سازی یادآور هوشمند
           </button>
         </form>
       )}
 
-      {/* SMART REMINDERS MODULE (UNIFIED FIXED CARD) */}
+      {/* SMART REMINDERS MODULE (100% LIVE-SYNCED ACROSS FINANCE, APPOINTMENTS, PATIENTS, INSTALLMENTS, LAB & IMPLANTS) */}
       {mode === 'reminders' && activeChip !== 'rem_settings' && (
         <PaginatedCardList
           items={notifications.filter((n) => {
@@ -654,10 +709,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           renderItem={(n) => (
             <UnifiedRecordCard
               key={n.id}
-              patientName={n.title}
-              recordTitle={n.subtitle}
+              patientId={n.patientId}
+              patientName={n.patientName || n.title}
+              patientPhone={n.patientPhone}
+              recordTitle={`${n.title} — ${n.subtitle}`}
+              procedureTag={n.procedureTag}
               toothPalmer={
-                n.category === 'check'
+                n.toothPalmer ||
+                (n.category === 'check'
                   ? 'چک'
                   : n.category === 'installment'
                   ? 'قسط'
@@ -665,31 +724,48 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   ? 'لابراتوار'
                   : n.category === 'implant'
                   ? 'ایمپلنت'
-                  : 'نوبت'
+                  : 'نوبت')
               }
-              statusLabel={n.urgency === 'urgent' ? 'فوری' : 'هشدار'}
-              statusTone={n.urgency === 'urgent' ? 'danger' : 'warning'}
+              statusLabel={n.urgency === 'urgent' ? 'فوری' : n.urgency === 'soon' ? 'هشدار' : 'زمان‌بندی'}
+              statusTone={n.urgency === 'urgent' ? 'danger' : n.urgency === 'soon' ? 'warning' : 'info'}
               doctorName="کلینیک مینادنتال"
               dateLabel="تاریخ سررسید"
               dateText={formatJalaliDisplay(n.dueDateKey)}
-              amountLabel="دسته‌بندی"
+              amountLabel={n.amount ? 'مبلغ مرتبط' : 'دسته‌بندی'}
               amountText={
-                n.category === 'check'
+                n.amount
+                  ? formatToman(n.amount)
+                  : n.category === 'check'
                   ? 'چک'
                   : n.category === 'installment'
-                  ? 'قسط'
+                  ? 'قسط / بدهی'
                   : n.category === 'lab'
                   ? 'لابراتوار'
                   : n.category === 'implant'
                   ? 'ایمپلنت'
-                  : 'ویزیت'
+                  : 'نوبت ویزیت'
               }
-              balanceLabel="زمان باقیمانده"
+              balanceLabel="وضعیت سررسید"
               balanceText={
-                n.daysLeft <= 0 ? 'فوری / امروز' : `${toPersianDigits(n.daysLeft)} روز مانده`
+                n.daysLeft < 0
+                  ? `${toPersianDigits(Math.abs(n.daysLeft))} روز گذشته`
+                  : n.daysLeft === 0
+                  ? 'فوری / امروز'
+                  : `${toPersianDigits(n.daysLeft)} روز مانده`
               }
               balanceTone={n.daysLeft <= 0 ? 'danger' : 'warning'}
               accentHex={theme.primaryHex}
+              smsContextHint={
+                n.category === 'appointment'
+                  ? 'appointment'
+                  : n.category === 'check' || n.category === 'installment'
+                  ? 'debt'
+                  : n.category === 'implant'
+                  ? 'implant'
+                  : n.category === 'lab'
+                  ? 'lab'
+                  : undefined
+              }
               onClick={() => onNavigate(n.targetModule)}
             />
           )}

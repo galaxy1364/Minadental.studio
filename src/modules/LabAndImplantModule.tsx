@@ -267,7 +267,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             pageSize={30}
             renderItem={(l) => {
               const stageIdx = LAB_STEPS.findIndex((s) => s.id === l.stage);
-              const isOpen = expanded[l.id] ?? true;
+              const isOpen = expanded[l.id] ?? false;
               const pat = patients.find((p) => p.id === l.patientId);
               const pBalance = treatments
                 .filter((t) => t.patientId === l.patientId)
@@ -276,30 +276,39 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
               return (
                 <UnifiedRecordCard
                   key={l.id}
+                  patientId={l.patientId}
                   patientName={l.patientName}
+                  patientPhone={pat?.phone}
                   fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
-                  recordTitle={`${l.workType} (رنگ ${l.shade}) · ${l.labName} (${
-                    l.labType === 'fixed' ? 'ثابت' : 'متحرک'
-                  })`}
+                  recordTitle={`${l.workType} (رنگ ${l.shade}) · ${l.labName}`}
+                  procedureTag={l.workType}
                   toothPalmer={l.toothPalmer}
                   statusLabel={LAB_STEPS[stageIdx]?.label || 'ارسال'}
                   statusTone={l.stage === 'delivered' ? 'success' : 'warning'}
                   doctorName={l.doctorName}
                   dateLabel="موعد تحویل"
-                  dateText={`${formatJalaliDisplay(l.dueDateKey)} · ارسال ${formatJalaliDisplay(
-                    l.sendDateKey
-                  )}`}
+                  dateText={formatJalaliDisplay(l.dueDateKey)}
                   amountLabel="هزینه لابراتوار"
                   amountText={formatToman(l.cost)}
                   balanceLabel="باقیمانده بیمار"
                   balanceText={pBalance > 0 ? formatToman(pBalance) : 'تسویه شده'}
                   balanceTone={pBalance > 0 ? 'danger' : 'success'}
                   accentHex={theme.primaryHex}
+                  smsContextHint="lab"
                   collapsible
                   expanded={isOpen}
                   onToggleExpand={() => setExpanded((p) => ({ ...p, [l.id]: !isOpen }))}
                 >
                   <div className="space-y-2.5">
+                    <div className="rounded-2xl bg-amber-50/70 p-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        لابراتوار: <strong>{l.labName}</strong> ({l.labType === 'fixed' ? 'ثابت' : 'متحرک'}) · کد رنگ:{' '}
+                        <strong>{l.shade}</strong>
+                      </span>
+                      <span className="tabular-nums">
+                        تاریخ ارسال: {formatJalaliDisplay(l.sendDateKey)}
+                      </span>
+                    </div>
                     <div className="grid grid-cols-5 gap-1.5">
                       {LAB_STEPS.map((step, idx) => {
                         const done = idx <= stageIdx;
@@ -308,7 +317,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                             key={step.id}
                             type="button"
                             disabled={!canManageLab}
-                            onClick={() =>
+                            onClick={() => {
                               void upsertLabOrder({
                                 ...l,
                                 stage: step.id,
@@ -316,8 +325,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                                   step.id === 'received' || step.id === 'delivered'
                                     ? today
                                     : l.receivedDateKey,
-                              })
-                            }
+                              });
+                              setFeedback(
+                                `مرحله لابراتوار ${l.patientName} به «${step.label}» تغییر یافت و یادآور هوشمند آن به‌روزرسانی شد.`
+                              );
+                            }}
                             className={`p-2 rounded-2xl text-[10.5px] font-extrabold text-center transition active:scale-95 disabled:opacity-75 ${
                               done
                                 ? 'bg-amber-500 text-white shadow-xs'
@@ -355,6 +367,40 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
           className="rounded-3xl bg-white p-5 border border-amber-100 shadow-sm space-y-3"
         >
           <h3 className="text-base font-black text-slate-900">ثبت سفارش ارسالی به لابراتوار</h3>
+
+          {/* 1-Tap Prosthetic Procedure Presets (روکش Z، روکش P، روکش E، پست و کور، قالب‌گیری) */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-extrabold text-slate-600">
+              انتخاب سریع نوع روکش / کار پروتزی روی دندان انتخاب‌شده:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: 'روکش Z', full: 'روکش تمام سرامیک زیرکونیا (روکش Z)', cost: 1950000 },
+                { label: 'روکش P', full: 'روکش پرسلن باند شده به فلز (روکش P - PFM)', cost: 1400000 },
+                { label: 'روکش E', full: 'روکش زیبایی تمام سرامیک ایمکس (روکش E - E-Max)', cost: 2400000 },
+                { label: 'پست و کور', full: 'پست و کور ریختگی / فایبر پست', cost: 650000 },
+                { label: 'پست + روکش Z', full: 'پست و کور + روکش زیرکونیا (روکش Z)', cost: 2500000 },
+                { label: 'روکش ایمپلنت Z', full: 'روکش زیرکونیا ایمپلنت (روکش Z)', cost: 2600000 },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => {
+                    setWorkType(item.full);
+                    setLabCost(item.cost);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-black transition ${
+                    workType === item.full
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <select
               value={labPatientId}
@@ -454,7 +500,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             type="submit"
             className="w-full py-3 rounded-2xl bg-amber-600 text-white text-sm font-extrabold"
           >
-            ثبت ارسال به لابراتوار
+            ثبت ارسال به لابراتوار و فعال‌سازی یادآور هوشمند
           </button>
         </form>
       )}
@@ -533,7 +579,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
           pageSize={30}
           renderItem={(im) => {
             const idx = IMPLANT_STEPS.findIndex((s) => s.id === im.stage);
-            const isOpen = expanded[im.id] ?? true;
+            const isOpen = expanded[im.id] ?? false;
             const pat = patients.find((p) => p.id === im.patientId);
             const pBalance = treatments
               .filter((t) => t.patientId === im.patientId)
@@ -542,9 +588,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             return (
               <UnifiedRecordCard
                 key={im.id}
+                patientId={im.patientId}
                 patientName={im.patientName}
+                patientPhone={pat?.phone}
                 fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
                 recordTitle={`ایمپلنت ${im.brand}`}
+                procedureTag={IMPLANT_STEPS[idx]?.label || 'جراحی ایمپلنت'}
                 toothPalmer={im.toothPalmer}
                 statusLabel={IMPLANT_STEPS[idx]?.label || 'جراحی'}
                 statusTone={im.stage === 'delivered' ? 'success' : 'info'}
@@ -557,6 +606,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 balanceText={pBalance > 0 ? formatToman(pBalance) : 'تسویه شده'}
                 balanceTone={pBalance > 0 ? 'danger' : 'success'}
                 accentHex={theme.primaryHex}
+                smsContextHint="implant"
                 collapsible
                 expanded={isOpen}
                 onToggleExpand={() => setExpanded((p) => ({ ...p, [im.id]: !isOpen }))}
@@ -593,7 +643,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                         key={st.id}
                         type="button"
                         disabled={!canManageImplant}
-                        onClick={() => void upsertImplant({ ...im, stage: st.id })}
+                        onClick={() => {
+                          void upsertImplant({ ...im, stage: st.id });
+                          setFeedback(
+                            `روند ایمپلنت ${im.patientName} به مرحله «${st.label}» تغییر یافت و یادآور مرحله بعدی به صورت خودکار ثبت شد.`
+                          );
+                        }}
                         className={`py-2 px-1 rounded-2xl text-[10.5px] font-extrabold text-center transition disabled:opacity-75 ${
                           sIdx <= idx
                             ? 'bg-teal-600 text-white shadow-xs'

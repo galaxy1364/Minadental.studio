@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarPlus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  MessageSquareText,
   PhoneCall,
   Plus,
   Share2,
@@ -12,11 +14,13 @@ import {
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
-import { PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
+import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
+import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { Appointment, ModuleId } from '../types/clinic';
+import { CLINICAL_PROCEDURE_PRESETS } from '../utils/clinicalProcedures';
 import { downloadAppointmentIcs, shareClinicContent } from '../utils/iosCapabilities';
 import {
   formatJalaliDisplay,
@@ -63,6 +67,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     labOrders,
     implants,
     reminderPrefs,
+    getPatientDebtInfo,
     updateClinicCatalogs,
     upsertAppointment,
     deleteAppointment,
@@ -81,6 +86,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     prefillAppointment ? 'book' : mode === 'appointments' ? 'today' : 'month'
   );
   const [searchQuery, setSearchQuery] = useState('');
+  const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
 
   // Calendar cursor state
   const [viewYear, setViewYear] = useState(today.jy);
@@ -99,7 +105,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [aptDoctor, setAptDoctor] = useState(doctors[0]?.name || 'دکتر مهدی امیری');
   const [aptDateKey, setAptDateKey] = useState(selectedDayKey);
   const [aptTime, setAptTime] = useState('10:00');
-  const [aptReason, setAptReason] = useState('معاینه و طرح درمان');
+  const [aptReason, setAptReason] = useState('عصب‌کشی و ترمیم');
   const [aptStatus, setAptStatus] = useState<Appointment['status']>('scheduled');
   const [aptReminderDays, setAptReminderDays] = useState(reminderPrefs.appointmentDaysBefore);
   const [feedback, setFeedback] = useState('');
@@ -109,6 +115,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [quickTitle, setQuickTitle] = useState('');
   const [quickAmount, setQuickAmount] = useState(2000000);
   const [quickTooth, setQuickTooth] = useState('UR 1');
+
+  // Live Debtor Detection for Selected Patient During Appointment Booking
+  const selectedBookingDebt = useMemo(
+    () => getPatientDebtInfo(aptPatientId, aptPatientName, aptPhone),
+    [getPatientDebtInfo, aptPatientId, aptPatientName, aptPhone]
+  );
 
   const chips: ModuleChip[] =
     mode === 'appointments'
@@ -147,7 +159,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       reminderDaysBefore: aptReminderDays,
       notes: '',
     });
-    setFeedback(`نوبت ${aptPatientName} برای ${formatJalaliDisplay(aptDateKey)} ساعت ${aptTime} ثبت شد.`);
+    setFeedback(`نوبت ${aptPatientName} برای ${formatJalaliDisplay(aptDateKey)} ساعت ${aptTime} ثبت و یادآور هوشمند آن فعال شد.`);
     if (mode === 'appointments') setActiveChip('today');
   };
 
@@ -168,7 +180,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         reminderDaysBefore: reminderPrefs.appointmentDaysBefore,
         notes: '',
       });
-      setFeedback(`نوبت در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`);
+      setFeedback(`نوبت در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت و یادآور هوشمند آن فعال شد.`);
     } else {
       await upsertFinancial({
         patientId: pat?.id || 'quick',
@@ -185,7 +197,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         reminderDaysBefore: reminderPrefs.checkDaysBefore,
         notes: '',
       });
-      setFeedback(`سند مالی در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`);
+      setFeedback(`سند مالی در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت و در یادآوری هوشمند سینک شد.`);
     }
     setQuickTitle('');
     setActiveChip('day');
@@ -245,6 +257,28 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time));
   }, [appointments, mode, activeChip, todayKey, searchQuery]);
 
+  // Debtor patients matched in appointment search
+  const matchedSearchDebtors = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    const seen = new Set<string>();
+    const list: { patientId?: string; patientName: string; patientPhone: string; totalDebt: number }[] = [];
+    filteredAppointments.forEach((a) => {
+      const key = a.patientId || a.patientName;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const info = getPatientDebtInfo(a.patientId, a.patientName, a.patientPhone);
+      if (info.totalDebt > 0) {
+        list.push({
+          patientId: a.patientId,
+          patientName: a.patientName,
+          patientPhone: a.patientPhone,
+          totalDebt: info.totalDebt,
+        });
+      }
+    });
+    return list;
+  }, [searchQuery, filteredAppointments, getPatientDebtInfo]);
+
   const stepMonth = (delta: number) => {
     let m = viewMonth + delta;
     let y = viewYear;
@@ -292,6 +326,43 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         </div>
       )}
 
+      {/* SEARCH DEBTOR WARNING BANNER IN APPOINTMENTS */}
+      {searchQuery.trim() && matchedSearchDebtors.length > 0 && (
+        <div className="mb-3 rounded-2xl bg-red-50 border border-red-200 p-3.5 space-y-2">
+          <div className="flex items-center gap-2 text-red-700 font-black text-xs">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>
+              هشدار بدهکاری در نتایج جستجو ({toPersianDigits(matchedSearchDebtors.length)} بیمار بدهکار):
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {matchedSearchDebtors.map((d) => (
+              <div
+                key={d.patientId || d.patientName}
+                className="rounded-xl bg-white px-3 py-1.5 border border-red-200 flex items-center gap-2 text-xs"
+              >
+                <span className="font-extrabold text-slate-900">{d.patientName}:</span>
+                <span className="font-black text-red-600 tabular-nums">{formatToman(d.totalDebt)}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSmsTarget({
+                      patientId: d.patientId,
+                      patientName: d.patientName,
+                      patientPhone: d.patientPhone,
+                      preferredContext: 'debt',
+                    })
+                  }
+                  className="px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10.5px] font-bold"
+                >
+                  پیامک بدهی
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* APPOINTMENTS LIST VIEW */}
       {mode === 'appointments' &&
         (activeChip === 'today' || activeChip === 'all' || activeChip === 'waitlist') && (
@@ -314,18 +385,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             renderItem={(a) => {
                 const pat = patients.find((p) => p.id === a.patientId);
                 const pTrts = treatments.filter((t) => t.patientId === a.patientId);
-                const pBalance = pTrts.reduce(
-                  (sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount),
-                  0
-                );
+                const debtInfo = getPatientDebtInfo(a.patientId, a.patientName, a.patientPhone);
+                const pBalance = debtInfo.totalDebt;
                 const tooth = pTrts[0]?.toothPalmer || 'ویزیت';
+                const performedWork = pTrts[0]?.title || a.reason;
 
                 return (
                   <UnifiedRecordCard
                     key={a.id}
+                    patientId={a.patientId}
                     patientName={a.patientName}
+                    patientPhone={a.patientPhone}
                     fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
-                    recordTitle={`${a.reason} · تماس: ${toPersianDigits(a.patientPhone)}`}
+                    recordTitle={a.reason}
+                    procedureTag={performedWork}
                     toothPalmer={tooth}
                     statusLabel={APT_STATUS_LABELS[a.status]}
                     statusTone={
@@ -346,6 +419,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     balanceText={pBalance > 0 ? formatToman(pBalance) : 'تسویه شده'}
                     balanceTone={pBalance > 0 ? 'danger' : 'success'}
                     accentHex={theme.primaryHex}
+                    smsContextHint="appointment"
                     footerActions={
                       <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                         {canWriteAppointments ? (
@@ -428,13 +502,63 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           />
         )}
 
-      {/* BOOK NEW APPOINTMENT */}
+      {/* BOOK NEW APPOINTMENT WITH LIVE DEBTOR WARNING ALERT */}
       {mode === 'appointments' && activeChip === 'book' && (
         <form
           onSubmit={handleBookAppointment}
           className="rounded-3xl bg-white p-5 border border-sky-100 shadow-sm space-y-3.5"
         >
           <h3 className="text-base font-black text-slate-900">ثبت نوبت جدید</h3>
+
+          {/* VIVID RED DEBTOR WARNING ALERT DURING APPOINTMENT BOOKING */}
+          {selectedBookingDebt.totalDebt > 0 && (
+            <div className="rounded-2xl bg-red-50 border-2 border-red-200 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-red-700">
+                  <AlertTriangle className="w-5 h-5 shrink-0 text-red-600" />
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black">
+                      هشدار بدهکاری بیمار هنگام نوبت‌دهی: {formatToman(selectedBookingDebt.totalDebt)}
+                    </h4>
+                    <p className="text-[11px] font-bold text-red-600 mt-0.5">
+                      مانده درمان: {formatToman(selectedBookingDebt.treatmentDebt)} · چک و اقساط باز:{' '}
+                      {formatToman(selectedBookingDebt.financialDebt)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSmsTarget({
+                      patientId: aptPatientId,
+                      patientName: aptPatientName,
+                      patientPhone: aptPhone,
+                      preferredContext: 'debt',
+                    })
+                  }
+                  className="px-3 py-2 rounded-xl bg-red-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-red-700 shrink-0"
+                >
+                  <MessageSquareText className="w-3.5 h-3.5" />
+                  ارسال پیامک بدهی
+                </button>
+              </div>
+              {selectedBookingDebt.unpaidTreatments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {selectedBookingDebt.unpaidTreatments.map((t) => (
+                    <span
+                      key={t.id}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border border-red-200 text-[11px] font-extrabold text-red-700"
+                    >
+                      <span>دندان {formatPalmerUnicode(t.toothPalmer)}:</span>
+                      <span>{t.title}</span>
+                      <span>({formatToman(Math.max(0, t.finalPrice - t.paidAmount))})</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">انتخاب از بیماران موجود</label>
@@ -451,11 +575,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
               >
                 <option value="">-- بیمار جدید / ورود دستی --</option>
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.fullName} ({p.fileNumber})
-                  </option>
-                ))}
+                {patients.map((p) => {
+                  const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.fullName} ({p.fileNumber})
+                      {dInfo.totalDebt > 0 ? ` — ⚠️ بدهکار: ${formatToman(dInfo.totalDebt)}` : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>
@@ -521,9 +649,33 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
             </div>
           </div>
+
+          {/* 1-Tap Clinical Procedure Presets for Appointment Reason */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-extrabold text-slate-500">
+              انتخاب سریع کار درمانی (عصب‌کشی، ترمیم، پست، روکش Z/P/E، هیلینگ، جراحی):
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {CLINICAL_PROCEDURE_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setAptReason(preset.shortLabel)}
+                  className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold transition ${
+                    aptReason.includes(preset.shortLabel)
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : preset.badgeClass
+                  }`}
+                >
+                  {preset.shortLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">علت مراجعه</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">علت مراجعه / کار انجام شده</label>
               <input
                 type="text"
                 value={aptReason}
@@ -532,7 +684,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">یادآوری چند روز قبل؟</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">یادآوری هوشمند چند روز قبل؟</label>
               <input
                 type="number"
                 min={0}
@@ -547,7 +699,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             type="submit"
             className="w-full py-3 rounded-2xl bg-sky-600 text-white font-extrabold text-sm hover:bg-sky-700"
           >
-            ثبت نوبت و همگام‌سازی فوری
+            ثبت نوبت و فعال‌سازی یادآور هوشمند
           </button>
         </form>
       )}
@@ -844,16 +996,50 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             ))}
           </div>
 
+          {selectedBookingDebt.totalDebt > 0 && (
+            <div className="rounded-2xl bg-red-50 border border-red-200 p-3 flex items-center justify-between gap-2 text-xs">
+              <span className="font-black text-red-700 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                هشدار بدهکاری بیمار: {formatToman(selectedBookingDebt.totalDebt)}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSmsTarget({
+                    patientId: aptPatientId,
+                    patientName: selectedBookingDebt.patient?.fullName || aptPatientName,
+                    patientPhone: selectedBookingDebt.patient?.phone || aptPhone,
+                    preferredContext: 'debt',
+                  })
+                }
+                className="px-2.5 py-1 rounded-xl bg-red-600 text-white font-bold text-[11px]"
+              >
+                پیامک بدهی
+              </button>
+            </div>
+          )}
+
           <select
             value={aptPatientId}
-            onChange={(e) => setAptPatientId(e.target.value)}
+            onChange={(e) => {
+              const p = patients.find((x) => x.id === e.target.value);
+              setAptPatientId(e.target.value);
+              if (p) {
+                setAptPatientName(p.fullName);
+                setAptPhone(p.phone);
+              }
+            }}
             className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
           >
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.fullName} ({p.fileNumber})
-              </option>
-            ))}
+            {patients.map((p) => {
+              const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+              return (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} ({p.fileNumber})
+                  {dInfo.totalDebt > 0 ? ` — ⚠️ بدهکار: ${formatToman(dInfo.totalDebt)}` : ''}
+                </option>
+              );
+            })}
           </select>
 
           <input
@@ -909,9 +1095,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             return (
               <UnifiedRecordCard
                 key={f.id}
+                patientId={f.patientId}
                 patientName={f.patientName}
+                patientPhone={pat?.phone}
                 fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
                 recordTitle={f.title}
+                procedureTag={f.title}
                 toothPalmer={f.toothPalmer}
                 statusLabel="در جریان"
                 statusTone="warning"
@@ -924,6 +1113,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 balanceText={formatToman(f.amount)}
                 balanceTone="danger"
                 accentHex={theme.primaryHex}
+                smsContextHint="debt"
                 onClick={() => onNavigate('finance')}
               />
             );
@@ -961,6 +1151,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           </div>
         </div>
       )}
+
+      <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
     </ModulePageShell>
   );
 };

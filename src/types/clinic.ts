@@ -234,4 +234,11 @@ export interface ClinicNotification {
   daysLeft: number;
   urgency: 'urgent' | 'soon' | 'normal';
   targetModule: ModuleId;
+  patientId?: string;
+  patientName?: string;
+  patientPhone?: string;
+  toothPalmer?: string;
+  procedureTag?: string;
+  amount?: number;
 }
+

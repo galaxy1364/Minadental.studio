@@ -9,6 +9,7 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  Firestore,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -38,8 +39,14 @@ export const SCOPES = [
 
 const app = initializeApp(firebaseConfig);
 
-function createDb() {
-  const databaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+const configuredFirestoreDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const HAS_FIRESTORE_DB = Boolean(configuredFirestoreDbId);
+
+function createDb(): Firestore | null {
+  if (!configuredFirestoreDbId) {
+    // Cloud SQL + Firebase Auth mode: do not connect to an unprovisioned (default) Firestore database
+    return null;
+  }
   try {
     return initializeFirestore(
       app,
@@ -49,14 +56,14 @@ function createDb() {
           tabManager: persistentMultipleTabManager(),
         }),
       },
-      databaseId
+      configuredFirestoreDbId
     );
   } catch {
-    return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+    return getFirestore(app, configuredFirestoreDbId);
   }
 }
 
-export const db = createDb();
+export const db: Firestore | null = createDb();
 export const auth = getAuth(app);
 
 const googleProvider = new GoogleAuthProvider();
@@ -105,7 +112,7 @@ export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
+): void {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -123,17 +130,17 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.warn('Firestore mirror notice:', JSON.stringify(errInfo));
 }
 
 export async function testConnection(): Promise<boolean> {
+  if (!db) return true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.warn('Firestore offline notice.');
       return false;
     }
     return true;

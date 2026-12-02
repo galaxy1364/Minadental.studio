@@ -106,6 +106,16 @@ function mergeById<T extends { id: string }>(existing: T[], incoming: T[]): T[] 
   return Array.from(map.values());
 }
 
+export interface PatientDebtSummary {
+  patient?: Patient;
+  treatmentDebt: number;
+  financialDebt: number;
+  overdueFinancialDebt: number;
+  totalDebt: number;
+  unpaidTreatments: Treatment[];
+  pendingFinancials: FinancialItem[];
+}
+
 interface ClinicContextValue {
   firebaseUser: User | null;
   authReady: boolean;
@@ -139,6 +149,11 @@ interface ClinicContextValue {
   messages: ClinicMessage[];
   backups: ClinicBackup[];
   notifications: ClinicNotification[];
+  getPatientDebtInfo: (
+    patientId?: string,
+    patientName?: string,
+    patientPhone?: string
+  ) => PatientDebtSummary;
   signInGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   refreshDriveBackups: () => Promise<void>;
@@ -402,15 +417,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     });
 
-    const unsubSync = onSnapshotsInSync(db, () => {
-      setHasPendingCloudWrites(false);
-    });
+    const unsubSync = db
+      ? onSnapshotsInSync(db, () => {
+          setHasPendingCloudWrites(false);
+        })
+      : () => {};
 
     const onReconnect = () => {
       void testConnection();
-      void waitForPendingWrites(db)
-        .then(() => setHasPendingCloudWrites(false))
-        .catch(() => {});
+      if (db) {
+        void waitForPendingWrites(db)
+          .then(() => setHasPendingCloudWrites(false))
+          .catch(() => {});
+      }
     };
     window.addEventListener('online', onReconnect);
 
@@ -421,9 +440,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
-  // Seed clinic into Firestore on first admin sign-in if empty
+  // Seed clinic into Firestore on first admin sign-in if empty (only when Firestore DB is configured)
   const seedCloudIfEmpty = useCallback(async (user: User) => {
-    const clinicRef = doc(db, 'clinics', CLINIC_ID);
+    if (!db) return;
+    const firestoreDb = db;
+    const clinicRef = doc(firestoreDb, 'clinics', CLINIC_ID);
     try {
       const snap = await getDoc(clinicRef);
       if (snap.exists()) return;
@@ -437,7 +458,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ])
       ).slice(0, 20);
 
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestoreDb);
       batch.set(clinicRef, {
         clinicId: CLINIC_ID,
         clinicName: snapshot.clinicName,
@@ -452,7 +473,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       snapshot.staff.forEach((s) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'staff', s.id), {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'staff', s.id), {
           clinicId: CLINIC_ID,
           staffEmails,
           name: s.name,
@@ -467,7 +488,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        batch.set(doc(db, 'staffLookup', s.email.toLowerCase()), {
+        batch.set(doc(firestoreDb, 'staffLookup', s.email.toLowerCase()), {
           clinicId: CLINIC_ID,
           email: s.email.toLowerCase(),
           role: s.role,
@@ -476,8 +497,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       });
 
-      snapshot.patients.forEach((p) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'patients', p.id), {
+      snapshot.patients.forEach(({ id, ...p }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'patients', id), {
           ...p,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -486,8 +507,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       });
-      snapshot.appointments.forEach((a) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'appointments', a.id), {
+      snapshot.appointments.forEach(({ id, ...a }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'appointments', id), {
           ...a,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -495,8 +516,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       });
-      snapshot.treatments.forEach((t) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'treatments', t.id), {
+      snapshot.treatments.forEach(({ id, ...t }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'treatments', id), {
           ...t,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -504,8 +525,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       });
-      snapshot.labOrders.forEach((l) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'labOrders', l.id), {
+      snapshot.labOrders.forEach(({ id, ...l }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'labOrders', id), {
           ...l,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -513,8 +534,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       });
-      snapshot.implants.forEach((im) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'implants', im.id), {
+      snapshot.implants.forEach(({ id, ...im }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'implants', id), {
           ...im,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -522,8 +543,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       });
-      snapshot.financials.forEach((f) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'financials', f.id), {
+      snapshot.financials.forEach(({ id, ...f }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'financials', id), {
           ...f,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -531,8 +552,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       });
-      snapshot.inventory.forEach((inv) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'inventory', inv.id), {
+      snapshot.inventory.forEach(({ id, ...inv }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'inventory', id), {
           ...inv,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -540,8 +561,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       });
-      snapshot.messages.forEach((msg) => {
-        batch.set(doc(db, 'clinics', CLINIC_ID, 'messages', msg.id), {
+      snapshot.messages.forEach(({ id, ...msg }) => {
+        batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, 'messages', id), {
           ...msg,
           clinicId: CLINIC_ID,
           staffEmails,
@@ -556,12 +577,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  // Attach windowed real-time Firestore listeners (bounded for mobile RAM & 60fps UI)
+  // Attach windowed real-time Firestore listeners only when a Firestore database is configured
   useEffect(() => {
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
+    if (!db || !authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
       return;
     }
 
+    const firestoreDb = db;
     const userEmail = firebaseUser.email.toLowerCase();
     let active = true;
     const unsubs: (() => void)[] = [];
@@ -570,7 +592,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await seedCloudIfEmpty(firebaseUser);
       if (!active) return;
 
-      const clinicRef = doc(db, 'clinics', CLINIC_ID);
+      const clinicRef = doc(firestoreDb, 'clinics', CLINIC_ID);
       unsubs.push(
         onSnapshot(
           clinicRef,
@@ -596,14 +618,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       // Server-side O(1) exact counts (never downloads millions of docs)
       if (userEmail === OWNER_EMAIL) {
-        void getCountFromServer(collection(db, 'clinics', CLINIC_ID, 'patients'))
+        void getCountFromServer(collection(firestoreDb, 'clinics', CLINIC_ID, 'patients'))
           .then((agg) => {
             if (active) setTotalCloudPatients(agg.data().count);
           })
           .catch(() => {});
 
         void getCountFromServer(
-          query(collection(db, 'clinics', CLINIC_ID, 'financials'), where('status', '==', 'pending'))
+          query(collection(firestoreDb, 'clinics', CLINIC_ID, 'financials'), where('status', '==', 'pending'))
         )
           .then((agg) => {
             if (active) setTotalOpenFinancials(agg.data().count);
@@ -612,7 +634,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const buildBoundedQuery = (colName: string, docLimit = LIVE_WINDOW_LIMIT) => {
-        const colRef = collection(db, 'clinics', CLINIC_ID, colName);
+        const colRef = collection(firestoreDb, 'clinics', CLINIC_ID, colName);
         if (userEmail === OWNER_EMAIL) {
           return query(colRef, orderBy('updatedAt', 'desc'), limit(docLimit));
         }
@@ -797,7 +819,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         unsubs.push(
           onSnapshot(
             query(
-              collection(db, 'clinics', CLINIC_ID, 'financials'),
+              collection(firestoreDb, 'clinics', CLINIC_ID, 'financials'),
               where('status', '==', 'pending'),
               limit(1000)
             ),
@@ -838,7 +860,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (userEmail === OWNER_EMAIL) {
         const bkpCol = query(
-          collection(db, 'clinics', CLINIC_ID, 'backups'),
+          collection(firestoreDb, 'clinics', CLINIC_ID, 'backups'),
           orderBy('createdAt', 'desc'),
           limit(25)
         );
@@ -1022,6 +1044,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // fallback to Firestore cursor if SQL unavailable
       }
       if (
+        db &&
         firebaseUser.email?.toLowerCase() === OWNER_EMAIL &&
         lastPatientDocRef.current
       ) {
@@ -1058,10 +1081,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         return sqlResults;
       } catch {
-        // fallback to Firestore
+        // fallback to Firestore if configured
       }
 
-      if (firebaseUser.email?.toLowerCase() !== OWNER_EMAIL) return [];
+      if (!db || firebaseUser.email?.toLowerCase() !== OWNER_EMAIL) return [];
 
       const colRef = collection(db, 'clinics', CLINIC_ID, 'patients');
       const queries = [
@@ -1185,36 +1208,37 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 2. Mirror to Firestore real-time listeners
-      const path = `clinics/${CLINIC_ID}/${colName}/${id}`;
-      const ref = doc(db, 'clinics', CLINIC_ID, colName, id);
-      const opPromise = isNew
-        ? setDoc(ref, {
-            ...data,
-            clinicId: CLINIC_ID,
-            staffEmails: getStaffEmails(),
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        : updateDoc(ref, {
-            ...data,
-            staffEmails: getStaffEmails(),
-            updatedAt: serverTimestamp(),
-          });
+      // 2. Mirror to Firestore real-time listeners when Firestore DB is configured
+      if (db) {
+        const { id: _omitId, ...cleanData } = data;
+        const path = `clinics/${CLINIC_ID}/${colName}/${id}`;
+        const ref = doc(db, 'clinics', CLINIC_ID, colName, id);
+        const opPromise = isNew
+          ? setDoc(ref, {
+              ...cleanData,
+              clinicId: CLINIC_ID,
+              staffEmails: getStaffEmails(),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          : updateDoc(ref, {
+              ...cleanData,
+              staffEmails: getStaffEmails(),
+              updatedAt: serverTimestamp(),
+            });
 
-      const guarded = opPromise.catch((err) => {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-        console.warn(`Cloud mirror notice (${path}):`, err instanceof Error ? err.message : err);
-      });
+        const guarded = opPromise.catch((err) => {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+          console.warn(`Cloud mirror notice (${path}):`, err instanceof Error ? err.message : err);
+        });
 
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return;
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          await Promise.race([
+            guarded,
+            new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+          ]);
+        }
       }
-
-      await Promise.race([
-        guarded,
-        new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
-      ]);
       setHasPendingCloudWrites(false);
     },
     [firebaseUser, getStaffEmails, ENTITY_TYPE_MAP]
@@ -1259,19 +1283,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      const guarded = deleteDoc(doc(db, 'clinics', CLINIC_ID, colName, id)).catch((err) => {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-        console.warn(`Delete mirror notice (${colName}/${id}):`, err instanceof Error ? err.message : err);
-      });
+      if (db) {
+        const guarded = deleteDoc(doc(db, 'clinics', CLINIC_ID, colName, id)).catch((err) => {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+          console.warn(`Delete mirror notice (${colName}/${id}):`, err instanceof Error ? err.message : err);
+        });
 
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return;
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          await Promise.race([
+            guarded,
+            new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+          ]);
+        }
       }
-
-      await Promise.race([
-        guarded,
-        new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
-      ]);
       setHasPendingCloudWrites(false);
     },
     [firebaseUser, ENTITY_TYPE_MAP]
@@ -1517,13 +1541,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         firebaseUser.email?.toLowerCase() === OWNER_EMAIL
       ) {
         await writeDocCloud('staff', record.id, record as unknown as Record<string, unknown>, isNew);
-        await setDoc(doc(db, 'staffLookup', record.email), {
-          clinicId: CLINIC_ID,
-          email: record.email,
-          role: record.role,
-          active: record.active,
-          updatedAt: serverTimestamp(),
-        });
+        if (db) {
+          await setDoc(doc(db, 'staffLookup', record.email), {
+            clinicId: CLINIC_ID,
+            email: record.email,
+            role: record.role,
+            active: record.active,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
       }
       return record;
     },
@@ -1536,7 +1562,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setStaff((prev) => prev.filter((x) => x.id !== id));
       if (target && firebaseUser?.email?.toLowerCase() === OWNER_EMAIL) {
         await deleteDocCloud('staff', id);
-        await deleteDoc(doc(db, 'staffLookup', target.email.toLowerCase()));
+        if (db) {
+          await deleteDoc(doc(db, 'staffLookup', target.email.toLowerCase())).catch(() => {});
+        }
       }
     },
     [staff, firebaseUser, deleteDocCloud]
@@ -1576,17 +1604,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } catch {
           // fallback queued if offline
         }
-        try {
-          await updateDoc(doc(db, 'clinics', CLINIC_ID), {
-            clinicName: nextName,
-            staffEmails: getStaffEmails(),
-            servicesJson: JSON.stringify(nextServices),
-            labsJson: JSON.stringify(nextLabs),
-            reminderPrefsJson: JSON.stringify(nextPrefs),
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          console.warn('Catalog mirror notice:', err instanceof Error ? err.message : err);
+        if (db) {
+          try {
+            await updateDoc(doc(db, 'clinics', CLINIC_ID), {
+              clinicName: nextName,
+              staffEmails: getStaffEmails(),
+              servicesJson: JSON.stringify(nextServices),
+              labsJson: JSON.stringify(nextLabs),
+              reminderPrefsJson: JSON.stringify(nextPrefs),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (err) {
+            console.warn('Catalog mirror notice:', err instanceof Error ? err.message : err);
+          }
         }
       }
     },
@@ -1648,29 +1678,31 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } catch {
           // local IndexedDB backup still saved
         }
-        try {
-          const cloudPayloadJson =
-            payloadJson.length <= FIRESTORE_BACKUP_CHAR_LIMIT
-              ? payloadJson
-              : JSON.stringify({
-                  mode: 'indexeddb_and_file_offload',
-                  notice: 'Backup exceeds 700KB Firestore document limit; full file stored in local IndexedDB / Cloud SQL / Drive.',
-                  patientsCount: patients.length,
-                  treatmentsCount: treatments.length,
-                });
-          await setDoc(doc(db, 'clinics', CLINIC_ID, 'backups', backup.id), {
-            clinicId: CLINIC_ID,
-            staffEmails: getStaffEmails(),
-            label: backup.label,
-            jalaliDateKey: backup.jalaliDateKey,
-            jalaliTime: backup.jalaliTime,
-            createdBy: backup.createdBy,
-            summary: backup.summary,
-            payloadJson: cloudPayloadJson,
-            createdAt: serverTimestamp(),
-          });
-        } catch (err) {
-          console.warn('Firestore backup mirror notice:', err instanceof Error ? err.message : err);
+        if (db) {
+          try {
+            const cloudPayloadJson =
+              payloadJson.length <= FIRESTORE_BACKUP_CHAR_LIMIT
+                ? payloadJson
+                : JSON.stringify({
+                    mode: 'indexeddb_and_file_offload',
+                    notice: 'Backup exceeds 700KB Firestore document limit; full file stored in local IndexedDB / Cloud SQL / Drive.',
+                    patientsCount: patients.length,
+                    treatmentsCount: treatments.length,
+                  });
+            await setDoc(doc(db, 'clinics', CLINIC_ID, 'backups', backup.id), {
+              clinicId: CLINIC_ID,
+              staffEmails: getStaffEmails(),
+              label: backup.label,
+              jalaliDateKey: backup.jalaliDateKey,
+              jalaliTime: backup.jalaliTime,
+              createdBy: backup.createdBy,
+              summary: backup.summary,
+              payloadJson: cloudPayloadJson,
+              createdAt: serverTimestamp(),
+            });
+          } catch (err) {
+            console.warn('Firestore backup mirror notice:', err instanceof Error ? err.message : err);
+          }
         }
       }
       return backup;
@@ -1803,31 +1835,33 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (
+        db &&
         firebaseUser &&
         firebaseUser.emailVerified &&
         firebaseUser.email?.toLowerCase() === OWNER_EMAIL
       ) {
+        const firestoreDb = db;
         const staffEmails = getStaffEmails(nextStaff);
         const queue: { col: string; id: string; data: Record<string, unknown> }[] = [
-          ...nextPatients.map((p) => ({
+          ...nextPatients.map(({ id, ...p }) => ({
             col: 'patients',
-            id: p.id,
+            id,
             data: { ...p, createdByUid: p.createdByUid || firebaseUser.uid },
           })),
-          ...nextAppointments.map((a) => ({ col: 'appointments', id: a.id, data: { ...a } })),
-          ...nextTreatments.map((t) => ({ col: 'treatments', id: t.id, data: { ...t } })),
-          ...nextLabOrders.map((l) => ({ col: 'labOrders', id: l.id, data: { ...l } })),
-          ...nextImplants.map((im) => ({ col: 'implants', id: im.id, data: { ...im } })),
-          ...nextFinancials.map((f) => ({ col: 'financials', id: f.id, data: { ...f } })),
-          ...nextInventory.map((inv) => ({ col: 'inventory', id: inv.id, data: { ...inv } })),
-          ...nextMessages.map((msg) => ({ col: 'messages', id: msg.id, data: { ...msg } })),
+          ...nextAppointments.map(({ id, ...a }) => ({ col: 'appointments', id, data: { ...a } })),
+          ...nextTreatments.map(({ id, ...t }) => ({ col: 'treatments', id, data: { ...t } })),
+          ...nextLabOrders.map(({ id, ...l }) => ({ col: 'labOrders', id, data: { ...l } })),
+          ...nextImplants.map(({ id, ...im }) => ({ col: 'implants', id, data: { ...im } })),
+          ...nextFinancials.map(({ id, ...f }) => ({ col: 'financials', id, data: { ...f } })),
+          ...nextInventory.map(({ id, ...inv }) => ({ col: 'inventory', id, data: { ...inv } })),
+          ...nextMessages.map(({ id, ...msg }) => ({ col: 'messages', id, data: { ...msg } })),
         ];
 
         for (let i = 0; i < queue.length; i += 350) {
           const chunk = queue.slice(i, i + 350);
-          const batch = writeBatch(db);
+          const batch = writeBatch(firestoreDb);
           chunk.forEach((item) => {
-            batch.set(doc(db, 'clinics', CLINIC_ID, item.col, item.id), {
+            batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, item.col, item.id), {
               ...item.data,
               clinicId: CLINIC_ID,
               staffEmails,
@@ -1835,7 +1869,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               updatedAt: serverTimestamp(),
             });
           });
-          await batch.commit();
+          await batch.commit().catch(() => {});
         }
       }
     },
@@ -1873,95 +1907,259 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
-  // Compute smart clinic notifications
+  const getPatientDebtInfo = useCallback(
+    (patientId?: string, patientName?: string, patientPhone?: string): PatientDebtSummary => {
+      const today = getTodayJalaliKey();
+      const normName = (patientName || '').trim();
+      const normPhone = (patientPhone || '').replace(/\s+/g, '');
+
+      const matchedPatient = patients.find(
+        (p) =>
+          (patientId && p.id === patientId) ||
+          (normName && p.fullName.trim() === normName) ||
+          (normPhone && p.phone.replace(/\s+/g, '') === normPhone)
+      );
+
+      const resolvedId = patientId || matchedPatient?.id;
+      const resolvedName = normName || matchedPatient?.fullName.trim() || '';
+
+      const matchesPatient = (rec: { patientId?: string; patientName?: string }) => {
+        if (resolvedId && rec.patientId && rec.patientId === resolvedId) return true;
+        if (resolvedName && rec.patientName && rec.patientName.trim() === resolvedName) return true;
+        return false;
+      };
+
+      const unpaidTreatments = treatments.filter(
+        (t) => matchesPatient(t) && Math.max(0, t.finalPrice - t.paidAmount) > 0
+      );
+      const treatmentDebt = unpaidTreatments.reduce(
+        (sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount),
+        0
+      );
+
+      const pendingFinancials = financials.filter(
+        (f) => matchesPatient(f) && (f.status === 'pending' || f.status === 'bounced')
+      );
+      const financialDebt = pendingFinancials.reduce((sum, f) => sum + f.amount, 0);
+      const overdueFinancialDebt = pendingFinancials
+        .filter((f) => f.status === 'bounced' || diffJalaliDays(today, f.dueDateKey) <= 0)
+        .reduce((sum, f) => sum + f.amount, 0);
+
+      return {
+        patient: matchedPatient,
+        treatmentDebt,
+        financialDebt,
+        overdueFinancialDebt,
+        totalDebt: treatmentDebt + financialDebt,
+        unpaidTreatments,
+        pendingFinancials,
+      };
+    },
+    [patients, treatments, financials]
+  );
+
+  // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory
   const notifications = useMemo<ClinicNotification[]>(() => {
     const today = getTodayJalaliKey();
     const list: ClinicNotification[] = [];
 
+    const findPatientPhone = (patientId?: string, patientName?: string): string => {
+      const found = patients.find(
+        (p) =>
+          (patientId && p.id === patientId) ||
+          (patientName && p.fullName.trim() === patientName.trim())
+      );
+      return found?.phone || '';
+    };
+
+    // 1. Checks, Guarantee Checks, and Installments (مالی، چک و اقساط)
     financials.forEach((f) => {
-      if (f.status !== 'pending') return;
+      if (f.status !== 'pending' && f.status !== 'bounced') return;
       const daysLeft = diffJalaliDays(today, f.dueDateKey);
       const lead =
         f.reminderDaysBefore ||
         (f.kind === 'installment' ? reminderPrefs.installmentDaysBefore : reminderPrefs.checkDaysBefore);
-      if (daysLeft <= lead) {
-        const label = f.kind === 'guarantee_check' ? 'چک ضمانت' : f.kind === 'check' ? 'چک' : 'قسط';
-        list.push({
-          id: `not-fin-${f.id}`,
-          category: f.kind === 'installment' ? 'installment' : 'check',
-          title: `${label} ${f.patientName}`,
-          subtitle: `${f.title} (${f.amount.toLocaleString('en-US')} تومان)`,
-          dueDateKey: f.dueDateKey,
-          daysLeft,
-          urgency: daysLeft <= 0 ? 'urgent' : 'soon',
-          targetModule: 'finance',
+      const label =
+        f.status === 'bounced'
+          ? 'چک/قسط برگشتی'
+          : f.kind === 'guarantee_check'
+          ? 'چک ضمانت'
+          : f.kind === 'check'
+          ? 'چک'
+          : 'قسط';
+      list.push({
+        id: `not-fin-${f.id}`,
+        category: f.kind === 'installment' ? 'installment' : 'check',
+        title: `${label} ${f.patientName}`,
+        subtitle: `${f.title} (${f.amount.toLocaleString('en-US')} تومان)`,
+        dueDateKey: f.dueDateKey,
+        daysLeft,
+        urgency: f.status === 'bounced' || daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
+        targetModule: 'finance',
+        patientId: f.patientId,
+        patientName: f.patientName,
+        patientPhone: findPatientPhone(f.patientId, f.patientName),
+        toothPalmer: f.toothPalmer,
+        procedureTag: f.title,
+        amount: f.amount,
+      });
+    });
+
+    // 2. Patient Unpaid Treatment Balance Debt (یادآوری هوشمند بدهکاری درمان بیماران)
+    const debtByPatient = new Map<
+      string,
+      {
+        patientId: string;
+        patientName: string;
+        amount: number;
+        toothPalmer: string;
+        latestTitle: string;
+        latestDateKey: string;
+      }
+    >();
+
+    treatments.forEach((t) => {
+      const rem = Math.max(0, t.finalPrice - t.paidAmount);
+      if (rem <= 0) return;
+      const key = t.patientId || t.patientName.trim();
+      const existing = debtByPatient.get(key);
+      if (existing) {
+        existing.amount += rem;
+        if (!existing.toothPalmer && t.toothPalmer) existing.toothPalmer = t.toothPalmer;
+      } else {
+        debtByPatient.set(key, {
+          patientId: t.patientId,
+          patientName: t.patientName,
+          amount: rem,
+          toothPalmer: t.toothPalmer,
+          latestTitle: t.title,
+          latestDateKey: t.dateKey || today,
         });
       }
     });
 
+    debtByPatient.forEach((debt, key) => {
+      const daysLeft = diffJalaliDays(today, debt.latestDateKey);
+      list.push({
+        id: `not-debt-${key}`,
+        category: 'installment',
+        title: `بدهی درمان ${debt.patientName}`,
+        subtitle: `${debt.latestTitle} — مانده بدهی: ${debt.amount.toLocaleString('en-US')} تومان`,
+        dueDateKey: debt.latestDateKey,
+        daysLeft,
+        urgency: daysLeft <= 0 ? 'urgent' : 'soon',
+        targetModule: 'patients',
+        patientId: debt.patientId,
+        patientName: debt.patientName,
+        patientPhone: findPatientPhone(debt.patientId, debt.patientName),
+        toothPalmer: debt.toothPalmer,
+        procedureTag: debt.latestTitle,
+        amount: debt.amount,
+      });
+    });
+
+    // 3. Appointments (یادآوری هوشمند نوبت‌ها)
     appointments.forEach((a) => {
       if (a.status === 'cancelled' || a.status === 'completed') return;
       const daysLeft = diffJalaliDays(today, a.dateKey);
       const lead = a.reminderDaysBefore ?? reminderPrefs.appointmentDaysBefore;
-      if (daysLeft >= 0 && daysLeft <= lead) {
+      if (daysLeft >= -1) {
         list.push({
           id: `not-apt-${a.id}`,
           category: 'appointment',
           title: `نوبت ${a.patientName}`,
-          subtitle: `ساعت ${a.time} — ${a.reason}`,
+          subtitle: `ساعت ${a.time} · ${a.doctorName} — ${a.reason}`,
           dueDateKey: a.dateKey,
           daysLeft,
-          urgency: daysLeft === 0 ? 'urgent' : 'soon',
+          urgency: daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
           targetModule: 'appointments',
+          patientId: a.patientId,
+          patientName: a.patientName,
+          patientPhone: a.patientPhone || findPatientPhone(a.patientId, a.patientName),
+          procedureTag: a.reason,
         });
       }
     });
 
+    // 4. Lab Orders & Stages (یادآوری هوشمند مراحل لابراتوار رفت و برگشت)
+    const labStageLabels: Record<LabOrder['stage'], string> = {
+      impression: 'قالب‌گیری (آماده ارسال به لب)',
+      sent: 'ارسال‌شده به لابراتوار',
+      try_in: 'پرو و امتحان فریم (Try-in)',
+      received: 'دریافت از لب (آماده تحویل به بیمار)',
+      delivered: 'تحویل‌شده',
+    };
+
     labOrders.forEach((l) => {
-      if (l.stage === 'delivered' || l.stage === 'received') return;
+      if (l.stage === 'delivered') return;
       const daysLeft = diffJalaliDays(today, l.dueDateKey);
       const lead = l.reminderDaysBefore ?? reminderPrefs.labDaysBefore;
-      if (daysLeft <= lead) {
-        list.push({
-          id: `not-lab-${l.id}`,
-          category: 'lab',
-          title: `تحویل لابراتوار ${l.patientName}`,
-          subtitle: `${l.workType} · ${l.labName}`,
-          dueDateKey: l.dueDateKey,
-          daysLeft,
-          urgency: daysLeft <= 0 ? 'urgent' : 'soon',
-          targetModule: 'lab',
-        });
-      }
+      list.push({
+        id: `not-lab-${l.id}`,
+        category: 'lab',
+        title: `لابراتوار ${l.patientName} (${labStageLabels[l.stage]})`,
+        subtitle: `${l.workType} · دندان ${formatPalmerUnicode(l.toothPalmer)} · ${l.labName}`,
+        dueDateKey: l.dueDateKey,
+        daysLeft,
+        urgency: l.stage === 'received' || daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
+        targetModule: 'lab',
+        patientId: l.patientId,
+        patientName: l.patientName,
+        patientPhone: findPatientPhone(l.patientId, l.patientName),
+        toothPalmer: l.toothPalmer,
+        procedureTag: l.workType,
+        amount: l.cost,
+      });
     });
+
+    // 5. Implants & Implant Stage Progression (یادآوری هوشمند ایمپلنت و روند مراحل ایمپلنت)
+    const implantNextStageLabels: Record<ImplantCase['stage'], string> = {
+      surgery: 'فراخوان بستن هیلینگ پس از جراحی',
+      healing: 'فراخوان قالب‌گیری پس از هیلینگ',
+      impression: 'پیگیری سفارش روکش ایمپلنت در لابراتوار',
+      lab: 'تحویل نهایی روکش ایمپلنت به بیمار',
+      delivered: 'تحویل‌شده',
+    };
+
+    const implantStageShortTags: Record<ImplantCase['stage'], string> = {
+      surgery: 'جراحی ایمپلنت',
+      healing: 'هیلینگ',
+      impression: 'قالب‌گیری',
+      lab: 'روکش ایمپلنت',
+      delivered: 'تحویل روکش',
+    };
 
     implants.forEach((im) => {
       if (im.stage === 'delivered') return;
       const targetDate =
         im.stage === 'surgery'
-          ? im.healingDateKey
+          ? im.healingDateKey || im.surgeryDateKey
           : im.stage === 'healing'
-          ? im.impressionDateKey
+          ? im.impressionDateKey || im.healingDateKey
           : im.stage === 'impression'
-          ? im.labOrderDateKey
-          : im.deliveryDateKey;
+          ? im.labOrderDateKey || im.impressionDateKey
+          : im.deliveryDateKey || im.labOrderDateKey;
       if (!targetDate) return;
       const daysLeft = diffJalaliDays(today, targetDate);
       const lead = im.reminderDaysBefore ?? reminderPrefs.implantDaysBefore;
-      if (daysLeft <= lead) {
-        list.push({
-          id: `not-imp-${im.id}`,
-          category: 'implant',
-          title: `مرحله ایمپلنت ${im.patientName}`,
-          subtitle: `دندان ${formatPalmerUnicode(im.toothPalmer)} · برند ${im.brand}`,
-          dueDateKey: targetDate,
-          daysLeft,
-          urgency: daysLeft <= 0 ? 'urgent' : 'soon',
-          targetModule: 'implant',
-        });
-      }
+      list.push({
+        id: `not-imp-${im.id}`,
+        category: 'implant',
+        title: `روند ایمپلنت ${im.patientName} (${implantStageShortTags[im.stage]})`,
+        subtitle: `${implantNextStageLabels[im.stage]} · دندان ${formatPalmerUnicode(im.toothPalmer)} · برند ${im.brand}`,
+        dueDateKey: targetDate,
+        daysLeft,
+        urgency: daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
+        targetModule: 'implant',
+        patientId: im.patientId,
+        patientName: im.patientName,
+        patientPhone: findPatientPhone(im.patientId, im.patientName),
+        toothPalmer: im.toothPalmer,
+        procedureTag: implantStageShortTags[im.stage],
+      });
     });
 
+    // 6. Low Inventory Alerts (هشدار کمبود انبار)
     inventory.forEach((item) => {
       if (item.quantity <= item.minQuantity) {
         list.push({
@@ -1978,7 +2176,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     return list.sort((a, b) => a.daysLeft - b.daysLeft);
-  }, [financials, appointments, labOrders, implants, inventory, reminderPrefs]);
+  }, [patients, financials, treatments, appointments, labOrders, implants, inventory, reminderPrefs]);
 
   // Dispatch OS-level global reminders & iOS Home Screen app badge count automatically
   useEffect(() => {
@@ -2035,6 +2233,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     messages,
     backups,
     notifications,
+    getPatientDebtInfo,
     signInGoogle: async () => {
       setAuthDeniedMessage(null);
       await signInWithGoogleClinic();

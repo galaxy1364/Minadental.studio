@@ -9,6 +9,8 @@ import {
   Grid2x2,
   Home,
   LogOut,
+  MessageSquareText,
+  Phone,
   Plus,
   ShieldAlert,
   Stethoscope,
@@ -25,6 +27,7 @@ import {
 } from '../utils/globalReminders';
 import { formatJalaliDisplay, toPersianDigits } from '../utils/jalali';
 import { PWAInstallButton } from './PWAInstall';
+import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
 interface TopAndBottomDockProps {
   activeModule: ModuleId;
@@ -53,6 +56,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   const [accountOpen, setAccountOpen] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'finance' | 'clinical'>('all');
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
+  const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
 
   const filteredNotifs = notifications.filter((n) => {
     if (notifFilter === 'finance') return n.category === 'check' || n.category === 'installment';
@@ -174,26 +178,6 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Side-Docked QBank Floating Notification Bell Tab (Positioned cleanly above tile row) */}
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.92, x: -3 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-        onClick={() => {
-          triggerHaptic('medium');
-          setNotifOpen(true);
-        }}
-        aria-label="باز کردن کشوی یادآوری‌ها"
-        className="fixed right-0 top-[28%] z-20 rounded-l-2xl bg-white/95 backdrop-blur-md shadow-[0_6px_20px_rgba(15,23,42,0.12)] border border-r-0 border-violet-100 px-2 py-2.5 flex items-center justify-center"
-      >
-        <div className="relative text-rose-600">
-          <Bell className={`w-4.5 h-4.5 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
-          {notifications.length > 0 && (
-            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-600" />
-          )}
-        </div>
-      </motion.button>
-
       {/* Authentic QBank Floating Capsule Dock + Detached Circular More Button */}
       <nav
         aria-label="منوی اصلی"
@@ -292,7 +276,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   <div>
                     <h2 className="text-base font-black">مرکز اعلان‌ها و هشدارها</h2>
                     <p className="text-xs text-white/90">
-                      {toPersianDigits(notifications.length)} مورد نیازمند پیگیری
+                      {toPersianDigits(notifications.length)} مورد نیازمند پیگیری هوشمند
                     </p>
                   </div>
                 </div>
@@ -312,8 +296,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 <div className="flex items-center gap-1.5">
                   {[
                     { id: 'all', label: 'همه' },
-                    { id: 'finance', label: 'چک و قسط' },
-                    { id: 'clinical', label: 'نوبت، لب، انبار' },
+                    { id: 'finance', label: 'مالی، چک و قسط' },
+                    { id: 'clinical', label: 'نوبت، لب، ایمپلنت' },
                   ].map((t) => (
                     <button
                       key={t.id}
@@ -358,38 +342,91 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   </div>
                 ) : (
                   filteredNotifs.map((n) => (
-                    <motion.button
+                    <div
                       key={n.id}
-                      type="button"
-                      whileTap={{ scale: 0.97 }}
                       onClick={() => {
                         triggerHaptic('light');
                         setNotifOpen(false);
                         onNavigate(n.targetModule);
                       }}
-                      className="w-full text-right rounded-2xl p-3.5 border border-slate-100 bg-gradient-to-l from-white to-slate-50 hover:border-violet-200 shadow-xs transition"
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setNotifOpen(false);
+                          onNavigate(n.targetModule);
+                        }
+                      }}
+                      className="w-full text-right rounded-2xl p-3.5 bg-slate-50/90 hover:bg-violet-50/50 ring-1 ring-slate-200/75 transition cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-sm font-extrabold text-slate-900">{n.title}</span>
-                        <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${
-                            n.urgency === 'urgent'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {n.daysLeft < 0
-                            ? `${toPersianDigits(Math.abs(n.daysLeft))} روز گذشته`
-                            : n.daysLeft === 0
-                            ? 'امروز'
-                            : `${toPersianDigits(n.daysLeft)} روز مانده`}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {n.patientPhone && (
+                            <a
+                              href={`tel:${n.patientPhone}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerHaptic('light');
+                              }}
+                              title={`تماس با ${n.patientName || ''}`}
+                              className="w-7.5 h-7.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                          {n.patientName && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerHaptic('medium');
+                                setSmsTarget({
+                                  patientId: n.patientId,
+                                  patientName: n.patientName || n.title,
+                                  patientPhone: n.patientPhone,
+                                  preferredContext:
+                                    n.category === 'appointment'
+                                      ? 'appointment'
+                                      : n.category === 'check' || n.category === 'installment'
+                                      ? 'debt'
+                                      : n.category === 'implant'
+                                      ? 'implant'
+                                      : n.category === 'lab'
+                                      ? 'lab'
+                                      : undefined,
+                                  customSubtitle: n.subtitle,
+                                });
+                              }}
+                              title="ارسال پیامک هوشمند متناسب با شرایط بیمار"
+                              className="w-7.5 h-7.5 rounded-xl bg-violet-50 text-violet-700 hover:bg-violet-100 flex items-center justify-center"
+                            >
+                              <MessageSquareText className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <span
+                            className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-lg shrink-0 ${
+                              n.urgency === 'urgent'
+                                ? 'bg-rose-100 text-rose-700'
+                                : n.urgency === 'soon'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-sky-100 text-sky-800'
+                            }`}
+                          >
+                            {n.daysLeft < 0
+                              ? `${toPersianDigits(Math.abs(n.daysLeft))} روز گذشته`
+                              : n.daysLeft === 0
+                              ? 'امروز'
+                              : `${toPersianDigits(n.daysLeft)} روز مانده`}
+                          </span>
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-600 mt-1">{n.subtitle}</p>
-                      <p className="text-[11px] text-slate-400 mt-1.5">
+                      <p className="text-xs font-semibold text-slate-600 mt-1">{n.subtitle}</p>
+                      <p className="text-[11px] font-bold text-slate-400 mt-1.5">
                         سررسید: {formatJalaliDisplay(n.dueDateKey)}
                       </p>
-                    </motion.button>
+                    </div>
                   ))
                 )}
               </div>
@@ -571,6 +608,9 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Smart Condition-Based Pre-Filled SMS Modal from Top Notification Drawer */}
+      <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
     </>
   );
 };
