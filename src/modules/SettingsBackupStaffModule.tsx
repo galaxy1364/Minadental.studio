@@ -4,16 +4,20 @@ import {
   CheckCircle2,
   Cloud,
   Download,
+  FolderSync,
   Plus,
   RefreshCw,
   RotateCcw,
+  Share2,
   ShieldCheck,
   Smartphone,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PWAInstallButton } from '../components/PWAInstall';
+import { shareClinicContent } from '../utils/iosCapabilities';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
@@ -52,8 +56,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     reminderPrefs,
     firebaseUser,
     cloudSynced,
+    driveConnected,
+    driveFiles,
+    driveBusy,
+    hasPermission,
     canManageStaffAndBackup,
     signInGoogle,
+    refreshDriveBackups,
+    backupToGoogleDrive,
+    restoreFromGoogleDriveFile,
+    deleteFromGoogleDriveFile,
     updateClinicCatalogs,
     upsertStaff,
     deleteStaff,
@@ -61,6 +73,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     restoreFromBackupPayload,
     exportClinicJson,
   } = useClinic();
+
+  const canManageSettings = hasPermission('settings_manage');
+  const canManageBackups = hasPermission('backup_manage');
+
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   const theme = MODULE_THEMES.settings;
   const [activeChip, setActiveChip] = useState('services');
@@ -96,8 +119,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const chips: ModuleChip[] = [
     { id: 'services', label: 'خدمات و تعرفه‌ها', count: services.length },
-    { id: 'staff', label: 'پرسنل و سطح دسترسی', count: staff.length },
-    { id: 'backup', label: 'پشتیبان ابری و گوگل درایو', count: backups.length },
+    ...(canManageSettings ? [{ id: 'staff', label: 'پرسنل و سطح دسترسی', count: staff.length }] : []),
+    ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان ابری و گوگل درایو', count: backups.length }] : []),
     { id: 'pwa', label: 'نصب آیفون و اندروید' },
     { id: 'clinic', label: 'مشخصات مطب' },
   ];
@@ -430,7 +453,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       )}
 
       {/* CLOUD, LOCAL & GOOGLE DRIVE BACKUP + RESTORE */}
-      {activeChip === 'backup' && (
+      {activeChip === 'backup' && canManageBackups && (
         <div className="space-y-4">
           <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -438,22 +461,33 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <Cloud className="w-5 h-5 text-violet-600" />
                 <div>
                   <h3 className="text-sm font-black text-slate-900">
-                    پشتیبان‌گیری ابری، لوکال و خروجی گوگل درایو
+                    پشتیبان‌گیری ابری، لوکال و پوشه اختصاصی گوگل درایو
                   </h3>
                   <p className="text-xs text-slate-500">
-                    {firebaseUser && cloudSynced
-                      ? 'همگام‌سازی ابری لحظه‌ای فعال است'
-                      : 'برای ذخیره در فضای ابری گوگل وارد شوید'}
+                    {firebaseUser && driveConnected
+                      ? 'متصل به پوشه MinaDental_Backups در گوگل درایو و Cloud SQL'
+                      : firebaseUser && cloudSynced
+                      ? 'همگام‌سازی ابری لحظه‌ای فعال است (برای اتصال درایو روی دکمه گوگل بزنید)'
+                      : 'برای ذخیره در فضای ابری و گوگل درایو وارد شوید'}
                   </p>
                 </div>
               </div>
-              {!firebaseUser && (
+              {(!firebaseUser || !driveConnected) && (
                 <button
                   type="button"
-                  onClick={() => void signInGoogle()}
-                  className="px-3.5 py-2 rounded-2xl bg-violet-600 text-white text-xs font-bold"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    void signInGoogle();
+                  }}
+                  className="gsi-material-button"
                 >
-                  اتصال به حساب گوگل
+                  <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                  </svg>
+                  <span>{firebaseUser ? 'اتصال مجدد به گوگل درایو' : 'ورود و اتصال گوگل درایو'}</span>
                 </button>
               )}
             </div>
@@ -469,13 +503,34 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <button
                 type="button"
                 onClick={async () => {
+                  triggerHaptic('success');
                   await createBackup(backupLabel);
-                  setFeedback('نسخه پشتیبان با تاریخ و ساعت دقیق ایجاد و ذخیره شد.');
+                  setFeedback('نسخه پشتیبان در حافظه دستگاه و Cloud SQL ثبت شد.');
                 }}
                 className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold"
               >
-                ثبت بکاپ آنی
+                ثبت بکاپ آنی (SQL و لوکال)
               </button>
+              {driveConnected && (
+                <button
+                  type="button"
+                  disabled={driveBusy}
+                  onClick={async () => {
+                    try {
+                      triggerHaptic('medium');
+                      await backupToGoogleDrive(backupLabel);
+                      triggerHaptic('success');
+                      setFeedback('فایل پشتیبان در پوشه MinaDental_Backups گوگل درایو آپلود شد.');
+                    } catch {
+                      setFeedback('دسترسی گوگل درایو منقضی شده؛ لطفاً مجدد متصل شوید.');
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-2xl bg-sky-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <FolderSync className="w-4 h-4" />
+                  {driveBusy ? 'در حال آپلود...' : 'پشتیبان آنی در گوگل درایو'}
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-2 pt-1">
@@ -485,7 +540,25 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 className="px-4 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5"
               >
                 <Download className="w-4 h-4" />
-                دانلود فایل بکاپ (برای گوگل درایو / گوشی)
+                دانلود فایل JSON
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const json = exportClinicJson();
+                  const blob = new Blob([json], { type: 'application/json' });
+                  const res = await shareClinicContent({
+                    title: 'پشتیبان کامل کلینیک مینادنتال',
+                    text: 'نسخه پشتیبان کامل اطلاعات بیماران، درمان‌ها و مالی مطب مینادنتال',
+                    fileName: `MinaDental-Backup-${new Date().toISOString().slice(0, 10)}.json`,
+                    fileBlob: blob,
+                  });
+                  if (res === 'copied') setFeedback('فایل پشتیبان کپی شد.');
+                }}
+                className="px-4 py-2.5 rounded-2xl bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold flex items-center gap-1.5"
+              >
+                <Share2 className="w-4 h-4" />
+                ارسال فایل بکاپ با آیفون / AirDrop
               </button>
               <label className="cursor-pointer px-4 py-2.5 rounded-2xl bg-indigo-50 text-indigo-800 text-xs font-bold flex items-center gap-1.5 border border-indigo-200">
                 <Upload className="w-4 h-4" />
@@ -494,6 +567,89 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </label>
             </div>
           </div>
+
+          {driveConnected && (
+            <div className="rounded-3xl bg-white p-4 border border-sky-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black text-sky-950 flex items-center gap-1.5">
+                  <FolderSync className="w-4 h-4 text-sky-600" />
+                  فایل‌های پوشه MinaDental_Backups در گوگل درایو
+                </h4>
+                <button
+                  type="button"
+                  disabled={driveBusy}
+                  onClick={() => void refreshDriveBackups()}
+                  className="text-xs font-bold text-sky-700 flex items-center gap-1"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${driveBusy ? 'animate-spin' : ''}`} />
+                  بروزرسانی لیست
+                </button>
+              </div>
+              {driveFiles.length === 0 ? (
+                <p className="text-xs text-slate-500 py-2">
+                  هنوز فایلی در پوشه پشتیبان گوگل درایو شما نیست؛ روی «پشتیبان آنی در گوگل درایو» کلیک کنید.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {driveFiles.map((df) => (
+                    <div
+                      key={df.id}
+                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-slate-900 truncate dir-ltr text-right">
+                          {df.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          {df.modifiedTime ? new Date(df.modifiedTime).toLocaleString('fa-IR') : '—'}
+                          {df.size ? ` · ${toPersianDigits(Math.max(1, Math.round(Number(df.size) / 1024)))} KB` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingConfirm({
+                              title: 'تایید بازیابی از گوگل درایو',
+                              message: `آیا مطمئن هستید که داده‌های فعلی مطب با فایل «${df.name}» جایگزین شود؟ پیش از بازیابی، یک بکاپ حفاظتی خودکار گرفته می‌شود.`,
+                              confirmLabel: 'بله، بازیابی شود',
+                              onConfirm: async () => {
+                                await restoreFromGoogleDriveFile(df.id, df.name);
+                                setFeedback(`اطلاعات از فایل گوگل درایو «${df.name}» بازیابی شد.`);
+                              },
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 text-xs font-bold flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          بازیابی
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingConfirm({
+                              title: 'حذف فایل از گوگل درایو',
+                              message: `آیا فایل «${df.name}» برای همیشه از پوشه گوگل درایو حذف شود؟`,
+                              confirmLabel: 'حذف فایل',
+                              danger: true,
+                              onConfirm: async () => {
+                                await deleteFromGoogleDriveFile(df.id);
+                                setFeedback(`فایل «${df.name}» از گوگل درایو حذف شد.`);
+                              },
+                            })
+                          }
+                          className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                          aria-label="حذف از درایو"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2.5">
             <h4 className="text-xs font-extrabold text-slate-600">نقاط بازیابی ذخیره‌شده</h4>
@@ -511,7 +667,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 </div>
                 <button
                   type="button"
-                  onClick={async () => {
+                  onClick={() => {
                     try {
                       const parsed = JSON.parse(b.payloadJson) as ClinicSnapshotPayload & { mode?: string };
                       if (parsed?.mode === 'indexeddb_and_file_offload') {
@@ -520,8 +676,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         );
                         return;
                       }
-                      await restoreFromBackupPayload(parsed);
-                      setFeedback(`اطلاعات به نسخه «${b.label}» بازیابی شد.`);
+                      setPendingConfirm({
+                        title: 'تایید بازیابی تاریخ مشخص',
+                        message: `آیا داده‌های فعلی مطب به نقطه بازیابی «${b.label}» برگردانده شود؟`,
+                        confirmLabel: 'بازیابی و همگام‌سازی',
+                        onConfirm: async () => {
+                          await restoreFromBackupPayload(parsed);
+                          setFeedback(`اطلاعات به نسخه «${b.label}» بازیابی شد.`);
+                        },
+                      });
                     } catch {
                       setFeedback('خطا در خواندن بکاپ.');
                     }
@@ -757,6 +920,48 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     tapticSoundOn ? 'left-0.5' : 'left-[22px]'
                   }`}
                 />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom RTL Confirmation Modal (Zero window.confirm) */}
+      {pendingConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-base font-black text-slate-900">{pendingConfirm.title}</h4>
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">{pendingConfirm.message}</p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = pendingConfirm.onConfirm;
+                  setPendingConfirm(null);
+                  triggerHaptic(pendingConfirm.danger ? 'warning' : 'success');
+                  await fn();
+                }}
+                className={`flex-1 py-2.5 rounded-2xl text-white text-xs font-extrabold ${
+                  pendingConfirm.danger ? 'bg-red-600 hover:bg-red-700' : 'bg-violet-600 hover:bg-violet-700'
+                }`}
+              >
+                {pendingConfirm.confirmLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                انصراف
               </button>
             </div>
           </div>

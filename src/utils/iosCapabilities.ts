@@ -1,0 +1,150 @@
+import { jalaliToGregorian, parseJalaliKey } from './jalali';
+import { triggerHaptic } from './haptics';
+
+export function isAppleDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+/**
+ * Builds an iOS-compatible or Android-compatible SMS URI.
+ * iOS uses `sms:number&body=...` whereas Android uses `sms:number?body=...`.
+ */
+export function buildSmsHref(phone: string, body: string): string {
+  const cleanPhone = phone.replace(/[^\d+]/g, '');
+  const sep = isAppleDevice() ? '&' : '?';
+  return `sms:${cleanPhone}${sep}body=${encodeURIComponent(body)}`;
+}
+
+/**
+ * Syncs native iOS Home Screen / Android PWA icon badge count (`navigator.setAppBadge`).
+ */
+export async function syncAppIconBadge(count: number): Promise<void> {
+  if (typeof navigator === 'undefined') return;
+  const nav = navigator as Navigator & {
+    setAppBadge?: (c?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  try {
+    if (count > 0 && typeof nav.setAppBadge === 'function') {
+      await nav.setAppBadge(count);
+    } else if (typeof nav.clearAppBadge === 'function') {
+      await nav.clearAppBadge();
+    }
+  } catch {
+    // ignore unsupported contexts
+  }
+}
+
+/**
+ * Triggers native iPhone Share Sheet (AirDrop, WhatsApp, Messages, Files).
+ * Returns true if shared or copied to clipboard.
+ */
+export async function shareClinicContent(opts: {
+  title: string;
+  text: string;
+  fileName?: string;
+  fileBlob?: Blob;
+}): Promise<'shared' | 'copied' | 'unsupported'> {
+  triggerHaptic('selection');
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      if (opts.fileBlob && opts.fileName) {
+        const file = new File([opts.fileBlob], opts.fileName, {
+          type: opts.fileBlob.type || 'application/octet-stream',
+        });
+        const navShare = navigator as Navigator & {
+          canShare?: (data: ShareData) => boolean;
+        };
+        if (!navShare.canShare || navShare.canShare({ files: [file] })) {
+          await navigator.share({
+            title: opts.title,
+            text: opts.text,
+            files: [file],
+          });
+          triggerHaptic('success');
+          return 'shared';
+        }
+      }
+      await navigator.share({
+        title: opts.title,
+        text: opts.text,
+      });
+      triggerHaptic('success');
+      return 'shared';
+    } catch {
+      // fall through to clipboard if cancelled or unsupported
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(`${opts.title}\n${opts.text}`);
+      triggerHaptic('success');
+      return 'copied';
+    } catch {
+      return 'unsupported';
+    }
+  }
+
+  return 'unsupported';
+}
+
+/**
+ * Exports a dental appointment directly to Apple Calendar (.ics) on iPhone / iPad.
+ */
+export function downloadAppointmentIcs(apt: {
+  patientName: string;
+  doctorName: string;
+  reason: string;
+  dateKey: string;
+  time: string;
+  durationMin: number;
+}): void {
+  triggerHaptic('success');
+  const parsed = parseJalaliKey(apt.dateKey);
+  const g = jalaliToGregorian(parsed.jy, parsed.jm, parsed.jd);
+  const [hhStr, mmStr] = (apt.time || '10:00').split(':');
+  const start = new Date(g.gy, g.gm - 1, g.gd, Number(hhStr) || 10, Number(mmStr) || 0, 0);
+  const end = new Date(start.getTime() + (apt.durationMin || 45) * 60_000);
+
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(
+      2,
+      '0'
+    )}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//MinaDental//Dental Clinic iOS Calendar//FA',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:apt-${Date.now()}@minadental.ir`,
+    `DTSTAMP:${fmt(new Date())}`,
+    `DTSTART:${fmt(start)}`,
+    `DTEND:${fmt(end)}`,
+    `SUMMARY:نوبت دندانپزشکی: ${apt.patientName}`,
+    `DESCRIPTION:${apt.reason} — ${apt.doctorName} (کلینیک مینادنتال)`,
+    'LOCATION:کلینیک تخصصی دندانپزشکی مینادنتال',
+    'BEGIN:VALARM',
+    'TRIGGER:-PT60M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:یادآوری نوبت ${apt.patientName}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `MinaDental-${apt.dateKey}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
+}

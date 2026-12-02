@@ -2,16 +2,19 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Lock,
   Plus,
+  Share2,
   Trash2,
   UserPlus,
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
+import { formatPalmerUnicode, PalmerBadge } from '../components/PalmerBadge';
 import { PalmerChart } from '../components/PalmerChart';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ModuleId, Patient } from '../types/clinic';
+import { shareClinicContent } from '../utils/iosCapabilities';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 
 interface PatientsAndTreatmentsModuleProps {
@@ -53,12 +56,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     loadingMorePatients,
     loadMorePatientsCloud,
     searchPatientsCloud,
+    hasPermission,
     canEditLockedPrices,
     upsertPatient,
     deletePatient,
     upsertTreatment,
     deleteTreatment,
   } = useClinic();
+
+  const canWritePatients = hasPermission('patients_write');
+  const canWriteTreatments = hasPermission('treatments_write');
 
   const theme = MODULE_THEMES[mode];
   const [activeChip, setActiveChip] = useState<string>(
@@ -106,13 +113,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     mode === 'patients'
       ? [
           { id: 'list', label: 'پرونده بیماران', count: totalCloudPatients ?? patients.length },
-          { id: 'add', label: 'ثبت بیمار جدید' },
+          ...(canWritePatients ? [{ id: 'add', label: 'ثبت بیمار جدید' }] : []),
           { id: 'palmer', label: 'چارت پالمر' },
           { id: 'timeline', label: 'روند زنده درمان‌ها' },
           { id: 'settings', label: 'تنظیمات پرونده' },
         ]
       : [
-          { id: 'new_treatment', label: 'ثبت درمان جدید' },
+          ...(canWriteTreatments ? [{ id: 'new_treatment', label: 'ثبت درمان جدید' }] : []),
           { id: 'records', label: 'سوابق درمان‌ها', count: treatments.length },
           { id: 'catalog', label: 'تعرفه خدمات', count: services.length },
           { id: 'settings', label: 'قوانین قیمت و تخفیف' },
@@ -231,7 +238,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtNotes('');
     setTrtDiscount(0);
     setTrtPaidAmount(0);
-    setFeedbackMsg(`درمان ${trtTitle} برای دندان ${selectedTooth} بیمار ${patient.fullName} ثبت شد.`);
+    setFeedbackMsg(`درمان ${trtTitle} برای دندان ${formatPalmerUnicode(selectedTooth)} بیمار ${patient.fullName} ثبت شد.`);
     if (mode === 'treatments') setActiveChip('records');
   };
 
@@ -251,18 +258,20 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       onBack={onBack}
       headerAction={
         mode === 'patients' ? (
-          <button
-            type="button"
-            onClick={() => {
-              setEditingPatientId(undefined);
-              setActiveChip('add');
-            }}
-            className="px-3 py-2 rounded-2xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1 shadow-sm"
-          >
-            <UserPlus className="w-4 h-4" />
-            بیمار جدید
-          </button>
-        ) : (
+          canWritePatients ? (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingPatientId(undefined);
+                setActiveChip('add');
+              }}
+              className="px-3 py-2 rounded-2xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+            >
+              <UserPlus className="w-4 h-4" />
+              بیمار جدید
+            </button>
+          ) : undefined
+        ) : canWriteTreatments ? (
           <button
             type="button"
             onClick={() => setActiveChip('new_treatment')}
@@ -271,7 +280,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             <Plus className="w-4 h-4" />
             درمان جدید
           </button>
-        )
+        ) : undefined
       }
     >
       {feedbackMsg && (
@@ -340,9 +349,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           key={l.id}
                           type="button"
                           onClick={() => onNavigate('lab')}
-                          className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200"
+                          className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1"
                         >
-                          لابراتوار ({l.toothPalmer}): {LAB_STAGES_FA[l.stage]}
+                          <span>لابراتوار</span>
+                          <PalmerBadge code={l.toothPalmer} accentHex="#D97706" size="xs" />
+                          <span>: {LAB_STAGES_FA[l.stage]}</span>
                         </button>
                       ))}
                       {pImplants.map((im) => (
@@ -350,9 +361,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           key={im.id}
                           type="button"
                           onClick={() => onNavigate('implant')}
-                          className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-teal-50 text-teal-800 border border-teal-200"
+                          className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1"
                         >
-                          ایمپلنت ({im.toothPalmer}): {IMPLANT_STAGES_FA[im.stage]}
+                          <span>ایمپلنت</span>
+                          <PalmerBadge code={im.toothPalmer} accentHex="#0D9488" size="xs" />
+                          <span>: {IMPLANT_STAGES_FA[im.stage]}</span>
                         </button>
                       ))}
                     </div>
@@ -452,7 +465,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           amountText={formatToman(f.amount)}
                           balanceLabel="باقیمانده"
                           balanceText={f.status === 'paid' ? 'تسویه شده' : formatToman(f.amount)}
-                          balanceTone={f.status === 'paid' ? 'success' : 'warning'}
+                          balanceTone={f.status === 'paid' ? 'success' : 'danger'}
                           accentHex="#4F46E5"
                         />
                       ))}
@@ -460,20 +473,36 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleEditPatient(p)}
-                        className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
-                      >
-                        ویرایش پرونده و شماره
-                      </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canWritePatients && (
+                        <button
+                          type="button"
+                          onClick={() => handleEditPatient(p)}
+                          className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                        >
+                          ویرایش پرونده و شماره
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onNavigate('finance')}
                         className="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold"
                       >
                         اقساط و چک
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await shareClinicContent({
+                            title: `پرونده ${p.fullName} — مینادنتال`,
+                            text: `نام بیمار: ${p.fullName}\nشماره پرونده: ${p.fileNumber}\nموبایل: ${p.phone}\nجمع درمان: ${formatToman(totalFee)}\nمانده: ${balance > 0 ? formatToman(balance) : 'تسویه شده'}`,
+                          });
+                          if (res === 'copied') setFeedbackMsg('خلاصه پرونده در کلیپ‌بورد کپی شد.');
+                        }}
+                        className="px-3 py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-bold flex items-center gap-1"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        اشتراک‌گذاری آیفون
                       </button>
                     </div>
                     {canEditLockedPrices && (
@@ -634,8 +663,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             onSubmit={handleSaveTreatment}
             className="rounded-3xl bg-white p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-3"
           >
-            <h4 className="text-sm font-black text-slate-900">
-              ثبت درمان اتوماتیک روی دندان <span className="text-rose-700">{selectedTooth}</span>
+            <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
+              <span>ثبت درمان اتوماتیک روی دندان</span>
+              <PalmerBadge code={selectedTooth} accentHex="#E11D48" size="sm" />
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -787,7 +817,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     return (
                       <div key={l.id} className="rounded-2xl bg-amber-50/70 p-3 border border-amber-100">
                         <p className="text-xs font-bold text-amber-900">
-                          لابراتوار {l.workType} ({l.toothPalmer}) — {LAB_STAGES_FA[l.stage]}
+                          لابراتوار {l.workType} ({formatPalmerUnicode(l.toothPalmer)}) — {LAB_STAGES_FA[l.stage]}
                         </p>
                         <div className="mt-2 grid grid-cols-5 gap-1">
                           {steps.map((st, sIdx) => (
@@ -808,7 +838,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     return (
                       <div key={im.id} className="rounded-2xl bg-teal-50/70 p-3 border border-teal-100">
                         <p className="text-xs font-bold text-teal-900">
-                          ایمپلنت {im.brand} ({im.toothPalmer}) — {IMPLANT_STAGES_FA[im.stage]}
+                          ایمپلنت {im.brand} ({formatPalmerUnicode(im.toothPalmer)}) — {IMPLANT_STAGES_FA[im.stage]}
                         </p>
                         <div className="mt-2 grid grid-cols-5 gap-1">
                           {steps.map((st, sIdx) => (

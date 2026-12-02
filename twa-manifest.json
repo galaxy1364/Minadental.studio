@@ -1,0 +1,52 @@
+{
+  "packageId": "ir.minadental.app",
+  "name": "مینادنتال",
+  "launcherName": "مینادنتال",
+  "display": "standalone",
+  "themeColor": "#8B5CF6",
+  "navigationColor": "#F6F5FB",
+  "navigationColorDark": "#0F172A",
+  "navigationDividerColor": "#E2E8F0",
+  "backgroundColor": "#F6F5FB",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "/pwa-512x512.png",
+  "maskableIconUrl": "/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 250,
+  "appVersion": "1.2.0",
+  "appVersionCode": 10217,
+  "orientation": "portrait",
+  "fallbackType": "customtabs",
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "minSdkVersion": 23,
+  "targetSdkVersion": 35,
+  "shortcuts": [
+    {
+      "name": "ثبت نوبت جدید",
+      "shortName": "نوبت جدید",
+      "url": "/?module=appointments",
+      "chosenIconUrl": "/pwa-192x192.png"
+    },
+    {
+      "name": "پرونده بیماران و پالمر",
+      "shortName": "بیماران",
+      "url": "/?module=patients",
+      "chosenIconUrl": "/pwa-192x192.png"
+    },
+    {
+      "name": "چک، اقساط و مالی",
+      "shortName": "مالی",
+      "url": "/?module=finance",
+      "chosenIconUrl": "/pwa-192x192.png"
+    },
+    {
+      "name": "تقویم شمسی مطب",
+      "shortName": "تقویم",
+      "url": "/?module=calendar",
+      "chosenIconUrl": "/pwa-192x192.png"
+    }
+  ],
+  "generatorApp": "MinaDental-PWA-APK-IPA-Sync",
+  "webManifestUrl": "/manifest.webmanifest"
+}

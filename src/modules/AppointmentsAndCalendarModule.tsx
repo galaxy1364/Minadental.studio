@@ -7,14 +7,17 @@ import {
   Clock,
   PhoneCall,
   Plus,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
+import { PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { Appointment, ModuleId } from '../types/clinic';
+import { downloadAppointmentIcs, shareClinicContent } from '../utils/iosCapabilities';
 import {
   formatJalaliDisplay,
   formatToman,
@@ -64,8 +67,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     upsertAppointment,
     deleteAppointment,
     upsertFinancial,
+    hasPermission,
     canEditLockedPrices,
   } = useClinic();
+
+  const canWriteAppointments = hasPermission('appointments_write');
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalali();
@@ -102,16 +108,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [quickKind, setQuickKind] = useState<'appointment' | 'installment' | 'check'>('appointment');
   const [quickTitle, setQuickTitle] = useState('');
   const [quickAmount, setQuickAmount] = useState(2000000);
+  const [quickTooth, setQuickTooth] = useState('UR 1');
 
   const chips: ModuleChip[] =
     mode === 'appointments'
       ? [
-          {
-            id: 'today',
-            label: 'نوبت‌های امروز',
-            count: appointments.filter((a) => a.dateKey === todayKey).length,
-          },
-          { id: 'book', label: 'ثبت نوبت جدید' },
+          { id: 'today', label: 'نوبت‌های امروز', count: appointments.filter((a) => a.dateKey === todayKey).length },
+          ...(canWriteAppointments ? [{ id: 'book', label: 'ثبت نوبت جدید' }] : []),
           { id: 'all', label: 'همه نوبت‌ها', count: appointments.length },
           {
             id: 'waitlist',
@@ -123,7 +126,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       : [
           { id: 'month', label: 'تقویم ماهانه' },
           { id: 'day', label: 'نمای روزانه و رویدادها' },
-          { id: 'quick_add', label: 'ثبت صفر تا صد از تقویم' },
+          ...(canWriteAppointments ? [{ id: 'quick_add', label: 'ثبت صفر تا صد از تقویم' }] : []),
           { id: 'finance_cal', label: 'تقویم چک و اقساط' },
           { id: 'settings', label: 'مناسبت‌ها و تنظیمات' },
         ];
@@ -171,7 +174,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         patientId: pat?.id || 'quick',
         patientName: pat?.fullName || aptPatientName || 'بیمار',
         doctorName: aptDoctor,
-        toothPalmer: 'UR 1',
+        toothPalmer: quickTooth,
         kind: quickKind,
         title: quickTitle.trim() || (quickKind === 'check' ? 'چک درمان' : 'قسط درمان'),
         amount: quickAmount,
@@ -267,15 +270,17 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       searchPlaceholder="جستجو در نام بیمار، شماره تماس یا پزشک..."
       onBack={onBack}
       headerAction={
-        <button
-          type="button"
-          onClick={() => setActiveChip(mode === 'appointments' ? 'book' : 'quick_add')}
-          className="px-3 py-2 rounded-2xl text-white text-xs font-bold flex items-center gap-1 shadow-sm"
-          style={{ backgroundColor: theme.primaryHex }}
-        >
-          <Plus className="w-4 h-4" />
-          ثبت جدید
-        </button>
+        canWriteAppointments ? (
+          <button
+            type="button"
+            onClick={() => setActiveChip(mode === 'appointments' ? 'book' : 'quick_add')}
+            className="px-3 py-2 rounded-2xl text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+            style={{ backgroundColor: theme.primaryHex }}
+          >
+            <Plus className="w-4 h-4" />
+            ثبت جدید
+          </button>
+        ) : undefined
       }
     >
       {feedback && (
@@ -343,25 +348,60 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     accentHex={theme.primaryHex}
                     footerActions={
                       <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {(['scheduled', 'arrived', 'completed', 'cancelled'] as Appointment['status'][]).map(
-                            (st) => (
-                              <button
-                                key={st}
-                                type="button"
-                                onClick={() => void upsertAppointment({ ...a, status: st })}
-                                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                                  a.status === st
-                                    ? 'bg-sky-600 text-white'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                }`}
-                              >
-                                {APT_STATUS_LABELS[st]}
-                              </button>
-                            )
-                          )}
-                        </div>
+                        {canWriteAppointments ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(['scheduled', 'arrived', 'completed', 'cancelled'] as Appointment['status'][]).map(
+                              (st) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() => void upsertAppointment({ ...a, status: st })}
+                                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                                    a.status === st
+                                      ? 'bg-sky-600 text-white'
+                                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                  }`}
+                                >
+                                  {APT_STATUS_LABELS[st]}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-bold text-slate-500">فقط خواندنی</span>
+                        )}
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadAppointmentIcs({
+                                patientName: a.patientName,
+                                doctorName: a.doctorName,
+                                reason: a.reason,
+                                dateKey: a.dateKey,
+                                time: a.time,
+                                durationMin: a.durationMin,
+                              })
+                            }
+                            className="p-2 rounded-xl bg-indigo-50 text-indigo-700"
+                            title="افزودن به تقویم آیفون (.ics)"
+                          >
+                            <CalendarPlus className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await shareClinicContent({
+                                title: `نوبت ${a.patientName} — مینادنتال`,
+                                text: `بیمار: ${a.patientName}\nتاریخ: ${formatJalaliDisplay(a.dateKey, true)}\nساعت: ${a.time}\nپزشک: ${a.doctorName}\nعلت: ${a.reason}`,
+                              });
+                              if (res === 'copied') setFeedback('مشخصات نوبت در کلیپ‌بورد کپی شد.');
+                            }}
+                            className="p-2 rounded-xl bg-sky-50 text-sky-700"
+                            title="اشتراک‌گذاری آیفون"
+                          >
+                            <Share2 className="w-4 h-4" />
+                          </button>
                           <a
                             href={`tel:${a.patientPhone}`}
                             className="p-2 rounded-xl bg-emerald-50 text-emerald-700"
@@ -691,8 +731,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   onClick={() => onNavigate('lab')}
                   className="cursor-pointer rounded-2xl bg-amber-50 p-3 border border-amber-100 flex items-center justify-between"
                 >
-                  <span className="font-extrabold text-amber-950">
-                    تحویل لابراتوار: {l.patientName} ({l.workType})
+                  <span className="font-extrabold text-amber-950 flex items-center gap-1.5">
+                    <span>تحویل لابراتوار: {l.patientName} ({l.workType})</span>
+                    <PalmerBadge code={l.toothPalmer} accentHex="#D97706" size="xs" />
                   </span>
                   <span className="font-bold text-amber-800">{l.labName}</span>
                 </div>
@@ -703,8 +744,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   onClick={() => onNavigate('implant')}
                   className="cursor-pointer rounded-2xl bg-teal-50 p-3 border border-teal-100 flex items-center justify-between"
                 >
-                  <span className="font-extrabold text-teal-950">
-                    ایمپلنت: {im.patientName} ({im.toothPalmer})
+                  <span className="font-extrabold text-teal-950 flex items-center gap-1.5">
+                    <span>ایمپلنت: {im.patientName}</span>
+                    <PalmerBadge code={im.toothPalmer} accentHex="#0D9488" size="xs" />
                   </span>
                   <span className="font-bold text-teal-800">{im.brand}</span>
                 </div>
@@ -830,13 +872,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm"
             />
           ) : (
-            <input
-              type="number"
-              value={quickAmount}
-              onChange={(e) => setQuickAmount(Number(e.target.value))}
-              placeholder="مبلغ به تومان"
-              className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums"
-            />
+            <div className="space-y-3">
+              <input
+                type="number"
+                value={quickAmount}
+                onChange={(e) => setQuickAmount(Number(e.target.value))}
+                placeholder="مبلغ به تومان"
+                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums"
+              />
+              <PalmerToothPicker
+                value={quickTooth}
+                onChange={setQuickTooth}
+                accentHex={theme.primaryHex}
+              />
+            </div>
           )}
 
           <button

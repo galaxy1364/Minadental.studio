@@ -1,0 +1,268 @@
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+
+// Authenticated clinic users linked to Firebase Auth UID
+export const users = pgTable('users', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  email: text('email').notNull(),
+  displayName: text('display_name').default('').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Clinic root settings & catalogs
+export const clinics = pgTable('clinics', {
+  id: serial('id').primaryKey(),
+  clinicId: text('clinic_id').notNull().unique(),
+  clinicName: text('clinic_name').notNull(),
+  ownerEmail: text('owner_email').notNull(),
+  servicesJson: text('services_json').default('[]').notNull(),
+  labsJson: text('labs_json').default('[]').notNull(),
+  reminderPrefsJson: text('reminder_prefs_json').default('{}').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Staff members & role permissions
+export const staffMembers = pgTable(
+  'staff_members',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    phone: text('phone').default('').notNull(),
+    role: text('role').notNull(),
+    shareModel: text('share_model').notNull(),
+    sharePercent: integer('share_percent').default(50).notNull(),
+    fixedSurgeryFee: integer('fixed_surgery_fee').default(0).notNull(),
+    permissionsJson: text('permissions_json').default('[]').notNull(),
+    active: boolean('active').default(true).notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('staff_clinic_email_idx').on(table.clinicId, table.email)]
+);
+
+// Patients table indexed for millions of records (cursor & search)
+export const patients = pgTable(
+  'patients',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    fileNumber: text('file_number').notNull(),
+    fullName: text('full_name').notNull(),
+    phone: text('phone').notNull(),
+    nationalId: text('national_id').default('').notNull(),
+    birthYear: text('birth_year').default('').notNull(),
+    medicalAlerts: text('medical_alerts').default('ندارد').notNull(),
+    notes: text('notes').default('').notNull(),
+    createdByUid: text('created_by_uid').default('').notNull(),
+    isLocked: boolean('is_locked').default(true).notNull(),
+    archivedAt: timestamp('archived_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('patients_clinic_updated_idx').on(table.clinicId, table.updatedAt),
+    index('patients_clinic_file_idx').on(table.clinicId, table.fileNumber),
+    index('patients_clinic_phone_idx').on(table.clinicId, table.phone),
+    index('patients_clinic_name_idx').on(table.clinicId, table.fullName),
+  ]
+);
+
+// Appointments table
+export const appointments = pgTable(
+  'appointments',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientName: text('patient_name').notNull(),
+    patientPhone: text('patient_phone').default('').notNull(),
+    doctorName: text('doctor_name').notNull(),
+    dateKey: text('date_key').notNull(),
+    time: text('time').notNull(),
+    durationMin: integer('duration_min').default(45).notNull(),
+    reason: text('reason').default('').notNull(),
+    status: text('status').default('scheduled').notNull(),
+    reminderDaysBefore: integer('reminder_days_before').default(1).notNull(),
+    notes: text('notes').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('appointments_clinic_date_idx').on(table.clinicId, table.dateKey),
+    index('appointments_patient_idx').on(table.clinicId, table.patientId),
+  ]
+);
+
+// Treatments table (with locked pricing support)
+export const treatments = pgTable(
+  'treatments',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientName: text('patient_name').notNull(),
+    doctorId: text('doctor_id').default('').notNull(),
+    doctorName: text('doctor_name').notNull(),
+    toothPalmer: text('tooth_palmer').default('').notNull(),
+    serviceId: text('service_id').default('').notNull(),
+    title: text('title').notNull(),
+    basePrice: integer('base_price').default(0).notNull(),
+    discount: integer('discount').default(0).notNull(),
+    finalPrice: integer('final_price').default(0).notNull(),
+    paidAmount: integer('paid_amount').default(0).notNull(),
+    labCost: integer('lab_cost').default(0).notNull(),
+    dateKey: text('date_key').notNull(),
+    status: text('status').default('completed').notNull(),
+    priceLocked: boolean('price_locked').default(true).notNull(),
+    notes: text('notes').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('treatments_clinic_patient_idx').on(table.clinicId, table.patientId),
+    index('treatments_clinic_date_idx').on(table.clinicId, table.dateKey),
+  ]
+);
+
+// Lab Orders table
+export const labOrders = pgTable(
+  'lab_orders',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientName: text('patient_name').notNull(),
+    toothPalmer: text('tooth_palmer').default('').notNull(),
+    doctorName: text('doctor_name').notNull(),
+    labName: text('lab_name').notNull(),
+    labType: text('lab_type').default('fixed').notNull(),
+    workType: text('work_type').notNull(),
+    shade: text('shade').default('A2').notNull(),
+    sendDateKey: text('send_date_key').notNull(),
+    dueDateKey: text('due_date_key').notNull(),
+    receivedDateKey: text('received_date_key').default('').notNull(),
+    cost: integer('cost').default(0).notNull(),
+    stage: text('stage').default('sent').notNull(),
+    reminderDaysBefore: integer('reminder_days_before').default(1).notNull(),
+    notes: text('notes').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('lab_orders_clinic_due_idx').on(table.clinicId, table.dueDateKey)]
+);
+
+// Implant Cases table
+export const implantCases = pgTable(
+  'implant_cases',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientName: text('patient_name').notNull(),
+    toothPalmer: text('tooth_palmer').default('').notNull(),
+    doctorName: text('doctor_name').notNull(),
+    brand: text('brand').notNull(),
+    surgeryDateKey: text('surgery_date_key').notNull(),
+    healingDateKey: text('healing_date_key').notNull(),
+    impressionDateKey: text('impression_date_key').notNull(),
+    labOrderDateKey: text('lab_order_date_key').notNull(),
+    deliveryDateKey: text('delivery_date_key').notNull(),
+    stage: text('stage').default('surgery').notNull(),
+    reminderDaysBefore: integer('reminder_days_before').default(2).notNull(),
+    notes: text('notes').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('implant_cases_clinic_patient_idx').on(table.clinicId, table.patientId)]
+);
+
+// Financials (Installments, Checks, Guarantee Checks, Payments)
+export const financialItems = pgTable(
+  'financial_items',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientName: text('patient_name').notNull(),
+    doctorName: text('doctor_name').default('').notNull(),
+    toothPalmer: text('tooth_palmer').default('').notNull(),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    amount: integer('amount').default(0).notNull(),
+    dueDateKey: text('due_date_key').notNull(),
+    status: text('status').default('pending').notNull(),
+    bankName: text('bank_name').default('').notNull(),
+    checkNumber: text('check_number').default('').notNull(),
+    reminderDaysBefore: integer('reminder_days_before').default(3).notNull(),
+    notes: text('notes').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('financials_clinic_status_due_idx').on(table.clinicId, table.status, table.dueDateKey),
+  ]
+);
+
+// Inventory Items table
+export const inventoryItems = pgTable('inventory_items', {
+  id: text('id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  name: text('name').notNull(),
+  category: text('category').notNull(),
+  quantity: integer('quantity').default(0).notNull(),
+  minQuantity: integer('min_quantity').default(0).notNull(),
+  unit: text('unit').default('عدد').notNull(),
+  expiryKey: text('expiry_key').default('').notNull(),
+  supplier: text('supplier').default('').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Messages & Campaigns table
+export const clinicMessages = pgTable('clinic_messages', {
+  id: text('id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  targetName: text('target_name').notNull(),
+  targetPhone: text('target_phone').default('').notNull(),
+  category: text('category').default('sms').notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  sentDateKey: text('sent_date_key').notNull(),
+  status: text('status').default('sent').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Immutable snapshots & restore checkpoints (with optional Google Drive file link)
+export const clinicBackups = pgTable('clinic_backups', {
+  id: text('id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  label: text('label').notNull(),
+  jalaliDateKey: text('jalali_date_key').notNull(),
+  jalaliTime: text('jalali_time').notNull(),
+  createdBy: text('created_by').notNull(),
+  summary: text('summary').default('').notNull(),
+  driveFileId: text('drive_file_id').default('').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// Immutable audit log ensuring patient & financial integrity
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: serial('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    actorUid: text('actor_uid').notNull(),
+    actorEmail: text('actor_email').notNull(),
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('audit_logs_clinic_created_idx').on(table.clinicId, table.createdAt)]
+);

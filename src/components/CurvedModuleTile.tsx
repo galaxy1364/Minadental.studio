@@ -37,14 +37,15 @@ export const CurvedModuleTile: React.FC<CurvedModuleTileProps> = ({
   return (
     <motion.button
       type="button"
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{
-        duration: 0.16,
-        delay: Math.min(index * 0.018, 0.14),
-        ease: [0.16, 1, 0.3, 1],
+        type: 'spring',
+        stiffness: 360,
+        damping: 26,
+        delay: Math.min(index * 0.02, 0.14),
       }}
-      whileTap={{ y: 3, scale: 0.97 }}
+      whileTap={{ y: 3.5, scale: 0.965 }}
       onClick={() => {
         triggerHaptic('keyPress');
         onClick();

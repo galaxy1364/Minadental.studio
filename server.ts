@@ -5,6 +5,22 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
+import {
+  assertClinicStaffAccess,
+  type ClinicEntityType,
+  deleteEntitySql,
+  getClinicBootstrapSql,
+  getClinicRevision,
+  getOrCreateUser,
+  restoreSnapshotSql,
+  saveBackupSql,
+  searchPatientsSql,
+  seedClinicIfEmpty,
+  updateClinicCatalogsSql,
+  upsertEntitySql,
+} from './src/db/clinicRepo.ts';
+import type { ClinicBackup, ClinicSnapshotPayload } from './src/types/clinic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,12 +39,240 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+const VALID_ENTITY_TYPES = new Set<ClinicEntityType>([
+  'patient',
+  'appointment',
+  'treatment',
+  'labOrder',
+  'implant',
+  'financial',
+  'inventory',
+  'message',
+  'staff',
+]);
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '12mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'MinaDental' });
+  });
+
+  async function resolveAuthorizedStaff(req: AuthRequest, res: express.Response) {
+    const email = req.user?.email?.toLowerCase();
+    if (!req.user?.uid || !email) {
+      res.status(401).json({ error: 'حساب کاربری معتبر نیست.' });
+      return null;
+    }
+    try {
+      await getOrCreateUser(req.user.uid, email, String(req.user.name || ''));
+      return await assertClinicStaffAccess(email);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'ACCESS_DENIED';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({
+          error: 'ایمیل شما توسط مدیر کلینیک (دکتر مهدی امیری) در لیست پرسنل مجاز تعریف نشده است.',
+          code: msg,
+        });
+        return null;
+      }
+      res.status(500).json({ error: 'خطا در بررسی دسترسی سرور' });
+      return null;
+    }
+  }
+
+  app.get('/api/sql/revision', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const rev = await getClinicRevision();
+      res.json({ ...rev, activeStaff: ctx.staff, isOwner: ctx.isOwner });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Sync error' });
+    }
+  });
+
+  app.get('/api/sql/bootstrap', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const patientsLimit = Number(req.query.patientsLimit || 300);
+      const patientsOffset = Number(req.query.patientsOffset || 0);
+      const sinceIso = typeof req.query.since === 'string' ? req.query.since : undefined;
+      const data = await getClinicBootstrapSql({ patientsLimit, patientsOffset, sinceIso });
+      res.json({ ...data, activeStaff: ctx.staff, isOwner: ctx.isOwner });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Bootstrap error' });
+    }
+  });
+
+  app.get('/api/sql/patients/search', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const patients = await searchPatientsSql(q);
+      res.json({ patients });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Search error' });
+    }
+  });
+
+  app.post('/api/sql/seed', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    try {
+      const payload = req.body as ClinicSnapshotPayload;
+      const out = await seedClinicIfEmpty(payload, req.user.uid, req.user.email.toLowerCase());
+      res.json(out);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Seed error' });
+    }
+  });
+
+  app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const { entityType, record } = req.body as {
+      entityType?: ClinicEntityType;
+      record?: Record<string, unknown>;
+    };
+    if (!entityType || !VALID_ENTITY_TYPES.has(entityType) || !record || typeof record !== 'object') {
+      res.status(400).json({ error: 'نوع رکورد یا داده نامعتبر است.' });
+      return;
+    }
+    try {
+      const rev = await upsertEntitySql({
+        entityType,
+        record,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Save error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/sql/entity/:type/:id', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const entityType = req.params.type as ClinicEntityType;
+    const id = req.params.id;
+    if (!VALID_ENTITY_TYPES.has(entityType) || !id) {
+      res.status(400).json({ error: 'شناسه رکورد نامعتبر است.' });
+      return;
+    }
+    try {
+      const rev = await deleteEntitySql({
+        entityType,
+        id,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Delete error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'حذف فقط توسط مدیر یا پزشک مجاز است.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.put('/api/sql/catalogs', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    try {
+      const { clinicName, services, labs, reminderPrefs } = req.body as {
+        clinicName?: string;
+        services?: unknown[];
+        labs?: unknown[];
+        reminderPrefs?: Record<string, unknown>;
+      };
+      const rev = await updateClinicCatalogsSql({
+        clinicName,
+        services,
+        labs,
+        reminderPrefs,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Catalog update error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'تغییر تعرفه و تنظیمات فقط با مجوز مدیر امکان‌پذیر است.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/sql/backups', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    try {
+      const backup = req.body as ClinicBackup;
+      if (!backup?.id || !backup?.payloadJson) {
+        res.status(400).json({ error: 'اطلاعات بکاپ ناقص است.' });
+        return;
+      }
+      const rev = await saveBackupSql({
+        backup,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Backup error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'شما مجوز ثبت نسخه پشتیبان را ندارید.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/sql/restore', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    try {
+      const { payload, preRestoreBackup } = req.body as {
+        payload?: ClinicSnapshotPayload;
+        preRestoreBackup?: ClinicBackup;
+      };
+      if (!payload || !preRestoreBackup) {
+        res.status(400).json({ error: 'فایل بازیابی نامعتبر است.' });
+        return;
+      }
+      const rev = await restoreSnapshotSql({
+        payload,
+        preRestoreBackup,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Restore error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'فقط مدیر مجاز به بازیابی نسخه پشتیبان است.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
   });
 
   const readJsonSafe = (relPath: string): unknown => {

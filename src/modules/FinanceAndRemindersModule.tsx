@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
+import { PalmerToothPicker } from '../components/PalmerBadge';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -68,8 +69,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     deleteFinancial,
     upsertStaff,
     updateClinicCatalogs,
+    hasPermission,
     canEditLockedPrices,
   } = useClinic();
+
+  const canManageFinance = hasPermission('finance_manage');
+  const canViewShares = hasPermission('doctor_shares_view');
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalaliKey();
@@ -113,8 +118,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             count: financials.filter((f) => f.kind === 'guarantee_check').length,
           },
           { id: 'debtors', label: 'بدهکاران' },
-          { id: 'shares', label: 'سهم‌بندی پزشکان' },
-          { id: 'add_fin', label: 'ثبت چک / قسط' },
+          ...(canViewShares ? [{ id: 'shares', label: 'سهم‌بندی پزشکان' }] : []),
+          ...(canManageFinance ? [{ id: 'add_fin', label: 'ثبت چک / قسط' }] : []),
         ]
       : [
           { id: 'all_rem', label: 'همه یادآوری‌ها', count: notifications.length },
@@ -232,7 +237,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       searchPlaceholder="جستجو در نام بیمار، شماره چک، بانک یا عنوان..."
       onBack={onBack}
       headerAction={
-        mode === 'finance' ? (
+        mode === 'finance' && canManageFinance ? (
           <button
             type="button"
             onClick={() => setActiveChip('add_fin')}
@@ -257,27 +262,27 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       {mode === 'finance' && activeChip === 'overview' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
-              <span className="text-xs text-slate-500">کل کارکرد درمان</span>
-              <p className="text-base sm:text-lg font-black text-slate-900 tabular-nums mt-1">
+            <div className="rounded-3xl bg-indigo-50/70 p-4 border border-indigo-200/80">
+              <span className="text-xs text-indigo-700 font-bold">کل کارکرد درمان</span>
+              <p className="text-xs sm:text-sm font-black text-indigo-950 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalRevenue)}
               </p>
             </div>
-            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
+            <div className="rounded-3xl bg-emerald-50/75 p-4 border border-emerald-200/80">
               <span className="text-xs text-emerald-700 font-bold">دریافتی کل</span>
-              <p className="text-base sm:text-lg font-black text-emerald-700 tabular-nums mt-1">
+              <p className="text-xs sm:text-sm font-black text-emerald-700 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalCollected)}
               </p>
             </div>
-            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
-              <span className="text-xs text-rose-700 font-bold">مانده طلب مطب</span>
-              <p className="text-base sm:text-lg font-black text-rose-700 tabular-nums mt-1">
+            <div className="rounded-3xl bg-red-50/85 p-4 border border-red-200">
+              <span className="text-xs text-red-600 font-extrabold">مانده طلب مطب</span>
+              <p className="text-xs sm:text-sm font-black text-red-600 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalOutstanding)}
               </p>
             </div>
-            <div className="rounded-3xl bg-white p-4 border border-indigo-100">
+            <div className="rounded-3xl bg-amber-50/75 p-4 border border-amber-200/80">
               <span className="text-xs text-amber-700 font-bold">هزینه لابراتوار</span>
-              <p className="text-base sm:text-lg font-black text-amber-700 tabular-nums mt-1">
+              <p className="text-xs sm:text-sm font-black text-amber-700 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalLabCosts)}
               </p>
             </div>
@@ -359,35 +364,37 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   balanceTone={f.status === 'paid' ? 'success' : 'danger'}
                   accentHex={theme.primaryHex}
                   footerActions={
-                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                      <div className="flex flex-wrap gap-1.5">
-                        {(['pending', 'paid', 'bounced', 'returned'] as FinancialItem['status'][]).map(
-                          (st) => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => void upsertFinancial({ ...f, status: st })}
-                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${
-                                f.status === st
-                                  ? 'bg-indigo-600 text-white'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              }`}
-                            >
-                              {FIN_STATUS_LABELS[st]}
-                            </button>
-                          )
+                    canManageFinance ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                        <div className="flex flex-wrap gap-1.5">
+                          {(['pending', 'paid', 'bounced', 'returned'] as FinancialItem['status'][]).map(
+                            (st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => void upsertFinancial({ ...f, status: st })}
+                                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${
+                                  f.status === st
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                }`}
+                              >
+                                {FIN_STATUS_LABELS[st]}
+                              </button>
+                            )
+                          )}
+                        </div>
+                        {canEditLockedPrices && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteFinancial(f.id)}
+                            className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
-                      {canEditLockedPrices && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteFinancial(f.id)}
-                          className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
+                    ) : undefined
                   }
                 />
               );
@@ -453,7 +460,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       )}
 
       {/* DOCTOR REVENUE SHARES (3 MODELS + ADMIN MEHDI AMIRI) */}
-      {mode === 'finance' && activeChip === 'shares' && (
+      {mode === 'finance' && activeChip === 'shares' && canViewShares && (
         <div className="space-y-3">
           {doctorShares.map(({ doc, count, gross, lab, net, doctorShare }) => (
             <div
@@ -584,12 +591,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               placeholder="تاریخ سررسید (YYYY-MM-DD)"
               className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
             />
-            <input
-              type="text"
+            <PalmerToothPicker
               value={finTooth}
-              onChange={(e) => setFinTooth(e.target.value)}
-              placeholder="دندان پالمر"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
+              onChange={setFinTooth}
+              label=""
+              accentHex={theme.primaryHex}
             />
             {finKind !== 'installment' && finKind !== 'payment' && (
               <>

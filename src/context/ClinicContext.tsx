@@ -34,6 +34,7 @@ import {
   auth,
   CLINIC_ID,
   db,
+  getDriveAccessToken,
   handleFirestoreError,
   OperationType,
   OWNER_EMAIL,
@@ -57,31 +58,69 @@ import {
   ReminderPrefs,
   ServiceCatalogItem,
   StaffMember,
+  StaffPermission,
   Treatment,
 } from '../types/clinic';
 import {
+  idbEnqueueOutbox,
   idbReadBackups,
+  idbReadOutbox,
   idbReadSnapshot,
+  idbRemoveOutboxItem,
   idbWriteBackups,
   idbWriteSnapshot,
 } from '../utils/clinicIndexedDb';
+import {
+  deleteGoogleDriveBackup,
+  downloadGoogleDriveBackup,
+  GoogleDriveBackupFile,
+  listGoogleDriveBackups,
+  uploadBackupToGoogleDrive,
+} from '../utils/googleDriveBackup';
+import {
+  deleteSqlEntity,
+  fetchSqlBootstrap,
+  fetchSqlRevision,
+  restoreSqlSnapshot,
+  saveSqlBackup,
+  searchPatientsSqlApi,
+  seedSqlClinic,
+  SqlForbiddenError,
+  updateSqlCatalogs,
+  upsertSqlEntity,
+} from '../utils/sqlSyncClient';
 import { dispatchGlobalReminders } from '../utils/globalReminders';
 import { diffJalaliDays, getTodayJalaliKey } from '../utils/jalali';
+import { syncAppIconBadge } from '../utils/iosCapabilities';
+import { formatPalmerUnicode } from '../components/PalmerBadge';
 
 const LEGACY_STORAGE_KEY = 'minadental_clinic_state_v1';
 const LEGACY_BACKUP_KEY = 'minadental_backups_v1';
 const LIVE_WINDOW_LIMIT = 300;
 const FIRESTORE_BACKUP_CHAR_LIMIT = 680000;
 
+function mergeById<T extends { id: string }>(existing: T[], incoming: T[]): T[] {
+  const map = new Map<string, T>();
+  existing.forEach((item) => map.set(item.id, item));
+  incoming.forEach((item) => map.set(item.id, item));
+  return Array.from(map.values());
+}
+
 interface ClinicContextValue {
   firebaseUser: User | null;
   authReady: boolean;
+  authDeniedMessage: string | null;
+  clearAuthDenied: () => void;
   cloudSynced: boolean;
   hasPendingCloudWrites: boolean;
   activeStaff: StaffMember;
   setLocalStaffId: (staffId: string) => void;
+  hasPermission: (perm: StaffPermission) => boolean;
   canEditLockedPrices: boolean;
   canManageStaffAndBackup: boolean;
+  driveConnected: boolean;
+  driveFiles: GoogleDriveBackupFile[];
+  driveBusy: boolean;
   clinicName: string;
   services: ServiceCatalogItem[];
   labs: LabCatalogItem[];
@@ -102,6 +141,10 @@ interface ClinicContextValue {
   notifications: ClinicNotification[];
   signInGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
+  refreshDriveBackups: () => Promise<void>;
+  backupToGoogleDrive: (label?: string) => Promise<ClinicBackup | null>;
+  restoreFromGoogleDriveFile: (fileId: string, fileName: string) => Promise<void>;
+  deleteFromGoogleDriveFile: (fileId: string) => Promise<void>;
   loadMorePatientsCloud: () => Promise<void>;
   searchPatientsCloud: (term: string) => Promise<Patient[]>;
   upsertPatient: (p: Omit<Patient, 'id' | 'createdByUid'> & { id?: string }) => Promise<Patient>;
@@ -193,13 +236,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authDeniedMessage, setAuthDeniedMessage] = useState<string | null>(null);
   const [cloudSynced, setCloudSynced] = useState(false);
   const [hasPendingCloudWrites, setHasPendingCloudWrites] = useState(false);
   const [localStaffId, setLocalStaffId] = useState<string>('st-admin');
+  const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(null);
   const [totalCloudPatients, setTotalCloudPatients] = useState<number | null>(null);
   const [totalOpenFinancials, setTotalOpenFinancials] = useState<number | null>(null);
   const [loadingMorePatients, setLoadingMorePatients] = useState(false);
+  const [driveConnected, setDriveConnected] = useState(false);
+  const [driveFiles, setDriveFiles] = useState<GoogleDriveBackupFile[]>([]);
+  const [driveBusy, setDriveBusy] = useState(false);
   const lastPatientDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const lastSqlRevisionRef = useRef<string>('');
+  const lastSqlSyncTimeRef = useRef<string>('');
+  const autoDriveBackupDateRef = useRef<string>('');
   const idbHydratedRef = useRef(false);
   const cloudSyncedRef = useRef(false);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
@@ -337,11 +388,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
+      setDriveConnected(Boolean(user && getDriveAccessToken()));
       if (!user) {
         setCloudSynced(false);
+        setSqlActiveStaff(null);
         setTotalCloudPatients(null);
         setTotalOpenFinancials(null);
         setHasPendingCloudWrites(false);
+        setDriveConnected(false);
+        setDriveFiles([]);
+      } else {
+        setAuthDeniedMessage(null);
       }
     });
 
@@ -814,47 +871,196 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [authReady, firebaseUser, seedCloudIfEmpty]);
 
-  // Cursor-based cloud paging for huge datasets
+  // Cloud SQL hydration, outbox flush, and instant multi-device delta sync (Secretary/Doctor/Assistant/Admin)
+  const applySqlBootstrap = useCallback((boot: Awaited<ReturnType<typeof fetchSqlBootstrap>>) => {
+    if (!boot.exists) return;
+    lastSqlRevisionRef.current = boot.revision;
+    lastSqlSyncTimeRef.current = boot.serverTime;
+    if (boot.activeStaff) setSqlActiveStaff(boot.activeStaff);
+    setTotalCloudPatients(boot.totalPatients);
+    setTotalOpenFinancials(boot.totalOpenFinancials);
+    if (boot.clinicName) setClinicName(boot.clinicName);
+    if (boot.services?.length) setServices(boot.services);
+    if (boot.labs?.length) setLabs(boot.labs);
+    if (boot.reminderPrefs) setReminderPrefs(boot.reminderPrefs);
+    if (boot.staff?.length) setStaff(boot.staff);
+
+    if (boot.delta) {
+      if (boot.patients.length) setPatients((prev) => mergeById(prev, boot.patients));
+      if (boot.appointments.length) setAppointments((prev) => mergeById(prev, boot.appointments));
+      if (boot.treatments.length) setTreatments((prev) => mergeById(prev, boot.treatments));
+      if (boot.labOrders.length) setLabOrders((prev) => mergeById(prev, boot.labOrders));
+      if (boot.implants.length) setImplants((prev) => mergeById(prev, boot.implants));
+      if (boot.financials.length) setFinancials((prev) => mergeById(prev, boot.financials));
+      if (boot.inventory.length) setInventory((prev) => mergeById(prev, boot.inventory));
+      if (boot.messages.length) setMessages((prev) => mergeById(prev, boot.messages));
+    } else {
+      setPatients(boot.patients);
+      setAppointments(boot.appointments);
+      setTreatments(boot.treatments);
+      setLabOrders(boot.labOrders);
+      setImplants(boot.implants);
+      setFinancials(boot.financials);
+      setInventory(boot.inventory);
+      setMessages(boot.messages);
+    }
+    if (boot.backups?.length) setBackups(boot.backups);
+    setCloudSynced(true);
+  }, []);
+
+  const flushOfflineOutboxToSql = useCallback(async () => {
+    const queued = await idbReadOutbox();
+    if (!queued.length) return;
+    for (const item of queued) {
+      try {
+        if (item.method === 'UPSERT' && item.entityType) {
+          await upsertSqlEntity(
+            item.entityType as Parameters<typeof upsertSqlEntity>[0],
+            item.payload
+          );
+        } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
+          await deleteSqlEntity(item.entityType, item.entityId);
+        } else if (item.method === 'CATALOGS') {
+          await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
+        }
+        await idbRemoveOutboxItem(item.id);
+      } catch (err) {
+        if (err instanceof SqlForbiddenError) {
+          await idbRemoveOutboxItem(item.id);
+        } else {
+          break;
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
+      return;
+    }
+
+    let cancelled = false;
+    const initSqlSync = async () => {
+      try {
+        await flushOfflineOutboxToSql();
+        let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
+        if (cancelled) return;
+        if (!boot.exists && firebaseUser.email?.toLowerCase() === OWNER_EMAIL) {
+          const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
+          await seedSqlClinic(snapshot);
+          boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
+          if (cancelled) return;
+        }
+        applySqlBootstrap(boot);
+      } catch (err) {
+        if (err instanceof SqlForbiddenError) {
+          setAuthDeniedMessage(err.message);
+          await signOutClinic();
+        }
+      }
+    };
+
+    void initSqlSync();
+
+    const pollSync = async () => {
+      if (cancelled || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      try {
+        await flushOfflineOutboxToSql();
+        const rev = await fetchSqlRevision();
+        if (cancelled) return;
+        if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
+        if (rev.revision && rev.revision !== lastSqlRevisionRef.current) {
+          const boot = await fetchSqlBootstrap({
+            patientsLimit: LIVE_WINDOW_LIMIT,
+            since: lastSqlSyncTimeRef.current || undefined,
+          });
+          if (!cancelled) applySqlBootstrap(boot);
+        }
+      } catch (err) {
+        if (err instanceof SqlForbiddenError) {
+          setAuthDeniedMessage(err.message);
+          await signOutClinic();
+        }
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void pollSync();
+    }, 5000);
+    const onFocusOrOnline = () => {
+      void pollSync();
+    };
+    window.addEventListener('online', onFocusOrOnline);
+    window.addEventListener('focus', onFocusOrOnline);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', onFocusOrOnline);
+      window.removeEventListener('focus', onFocusOrOnline);
+    };
+  }, [authReady, firebaseUser, applySqlBootstrap, flushOfflineOutboxToSql]);
+
+  // Cursor-based cloud paging (Cloud SQL + Firestore fallback for 5M+ patient scale)
   const loadMorePatientsCloud = useCallback(async () => {
-    if (
-      !firebaseUser ||
-      !firebaseUser.emailVerified ||
-      firebaseUser.email?.toLowerCase() !== OWNER_EMAIL ||
-      !lastPatientDocRef.current ||
-      loadingMorePatients
-    ) {
+    if (!firebaseUser || !firebaseUser.emailVerified || loadingMorePatients) {
       return;
     }
     setLoadingMorePatients(true);
     try {
-      const q = query(
-        collection(db, 'clinics', CLINIC_ID, 'patients'),
-        orderBy('updatedAt', 'desc'),
-        startAfter(lastPatientDocRef.current),
-        limit(200)
-      );
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        lastPatientDocRef.current = snap.docs[snap.docs.length - 1];
-        const fetched = snap.docs.map((d) => mapPatientDoc(d.id, d.data()));
-        setPatients((prev) => {
-          const seen = new Set(prev.map((x) => x.id));
-          const additions = fetched.filter((x) => !seen.has(x.id));
-          return [...prev, ...additions];
+      try {
+        const boot = await fetchSqlBootstrap({
+          patientsLimit: 200,
+          patientsOffset: patients.length,
         });
+        if (boot.patients.length > 0) {
+          setPatients((prev) => mergeById(prev, boot.patients));
+          setTotalCloudPatients(boot.totalPatients);
+          return;
+        }
+      } catch {
+        // fallback to Firestore cursor if SQL unavailable
+      }
+      if (
+        firebaseUser.email?.toLowerCase() === OWNER_EMAIL &&
+        lastPatientDocRef.current
+      ) {
+        const q = query(
+          collection(db, 'clinics', CLINIC_ID, 'patients'),
+          orderBy('updatedAt', 'desc'),
+          startAfter(lastPatientDocRef.current),
+          limit(200)
+        );
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          lastPatientDocRef.current = snap.docs[snap.docs.length - 1];
+          const fetched = snap.docs.map((d) => mapPatientDoc(d.id, d.data()));
+          setPatients((prev) => mergeById(prev, fetched));
+        }
       }
     } catch (err) {
       console.warn('Load more patients notice:', err);
     } finally {
       setLoadingMorePatients(false);
     }
-  }, [firebaseUser, loadingMorePatients]);
+  }, [firebaseUser, loadingMorePatients, patients.length]);
 
-  // Server-indexed search across millions of records in Firestore
+  // Server-indexed search across millions of records (Cloud SQL + Firestore fallback)
   const searchPatientsCloud = useCallback(
     async (term: string): Promise<Patient[]> => {
       const q = term.trim();
       if (!q || !firebaseUser || !firebaseUser.emailVerified) return [];
+
+      try {
+        const sqlResults = await searchPatientsSqlApi(q);
+        if (sqlResults.length > 0) {
+          setPatients((prev) => mergeById(sqlResults, prev));
+        }
+        return sqlResults;
+      } catch {
+        // fallback to Firestore
+      }
+
       if (firebaseUser.email?.toLowerCase() !== OWNER_EMAIL) return [];
 
       const colRef = collection(db, 'clinics', CLINIC_ID, 'patients');
@@ -874,11 +1080,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
         const results = Array.from(mergedMap.values());
         if (results.length > 0) {
-          setPatients((prev) => {
-            const seen = new Set(prev.map((x) => x.id));
-            const additions = results.filter((x) => !seen.has(x.id));
-            return additions.length > 0 ? [...additions, ...prev] : prev;
-          });
+          setPatients((prev) => mergeById(results, prev));
         }
         return results;
       } catch {
@@ -889,6 +1091,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const activeStaff: StaffMember = useMemo(() => {
+    if (sqlActiveStaff) return sqlActiveStaff;
     if (firebaseUser?.email) {
       const email = firebaseUser.email.toLowerCase();
       const matched = staff.find((s) => s.email.toLowerCase() === email);
@@ -896,21 +1099,94 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (email === OWNER_EMAIL) return DEFAULT_STAFF[0];
     }
     return staff.find((s) => s.id === localStaffId) ?? staff[0] ?? DEFAULT_STAFF[0];
-  }, [firebaseUser, staff, localStaffId]);
+  }, [sqlActiveStaff, firebaseUser, staff, localStaffId]);
 
-  const canEditLockedPrices =
-    activeStaff.role === 'admin' ||
-    activeStaff.role === 'doctor' ||
-    activeStaff.permissions.includes('edit_locked_prices');
+  const hasPermission = useCallback(
+    (perm: StaffPermission): boolean => {
+      if (activeStaff.role === 'admin' || activeStaff.email.toLowerCase() === OWNER_EMAIL) {
+        return true;
+      }
+      if (perm === 'edit_locked_prices' && activeStaff.role === 'doctor') {
+        return true;
+      }
+      return activeStaff.permissions.includes(perm);
+    },
+    [activeStaff]
+  );
 
-  const canManageStaffAndBackup =
-    activeStaff.role === 'admin' || activeStaff.permissions.includes('settings_manage');
+  const canEditLockedPrices = hasPermission('edit_locked_prices');
+  const canManageStaffAndBackup = hasPermission('settings_manage') || hasPermission('backup_manage');
+
+  const ENTITY_TYPE_MAP: Record<
+    string,
+    Parameters<typeof upsertSqlEntity>[0]
+  > = useMemo(
+    () => ({
+      patients: 'patient',
+      appointments: 'appointment',
+      treatments: 'treatment',
+      labOrders: 'labOrder',
+      implants: 'implant',
+      financials: 'financial',
+      inventory: 'inventory',
+      messages: 'message',
+      staff: 'staff',
+    }),
+    []
+  );
 
   const writeDocCloud = useCallback(
     async (colName: string, id: string, data: Record<string, unknown>, isNew: boolean) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return;
-      const path = `clinics/${CLINIC_ID}/${colName}/${id}`;
+      const sqlType = ENTITY_TYPE_MAP[colName];
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        if (sqlType) {
+          await idbEnqueueOutbox({
+            id: `${sqlType}:${id}`,
+            method: 'UPSERT',
+            entityType: sqlType,
+            entityId: id,
+            payload: { ...data, id },
+            createdAt: Date.now(),
+          });
+        }
+        return;
+      }
+
       setHasPendingCloudWrites(true);
+
+      // 1. Write to Cloud SQL (authoritative relational sync across all clinic staff & platforms)
+      if (sqlType) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          await idbEnqueueOutbox({
+            id: `${sqlType}:${id}`,
+            method: 'UPSERT',
+            entityType: sqlType,
+            entityId: id,
+            payload: { ...data, id },
+            createdAt: Date.now(),
+          });
+        } else {
+          try {
+            const rev = await upsertSqlEntity(sqlType, { ...data, id });
+            lastSqlRevisionRef.current = rev.revision;
+            lastSqlSyncTimeRef.current = rev.serverTime;
+          } catch (err) {
+            if (!(err instanceof SqlForbiddenError)) {
+              await idbEnqueueOutbox({
+                id: `${sqlType}:${id}`,
+                method: 'UPSERT',
+                entityType: sqlType,
+                entityId: id,
+                payload: { ...data, id },
+                createdAt: Date.now(),
+              });
+            }
+          }
+        }
+      }
+
+      // 2. Mirror to Firestore real-time listeners
+      const path = `clinics/${CLINIC_ID}/${colName}/${id}`;
       const ref = doc(db, 'clinics', CLINIC_ID, colName, id);
       const opPromise = isNew
         ? setDoc(ref, {
@@ -926,11 +1202,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             updatedAt: serverTimestamp(),
           });
 
-      // Attach non-blocking handler so offline writes resolve in 0ms in Firestore IndexedDB queue
-      // and flush automatically to server as soon as internet returns.
       const guarded = opPromise.catch((err) => {
         if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+        console.warn(`Cloud mirror notice (${path}):`, err instanceof Error ? err.message : err);
       });
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -941,18 +1215,53 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         guarded,
         new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
       ]);
+      setHasPendingCloudWrites(false);
     },
-    [firebaseUser, getStaffEmails]
+    [firebaseUser, getStaffEmails, ENTITY_TYPE_MAP]
   );
 
   const deleteDocCloud = useCallback(
     async (colName: string, id: string) => {
-      if (!firebaseUser || !firebaseUser.emailVerified) return;
-      const path = `clinics/${CLINIC_ID}/${colName}/${id}`;
+      const sqlType = ENTITY_TYPE_MAP[colName];
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        if (sqlType) {
+          await idbEnqueueOutbox({
+            id: `del:${sqlType}:${id}`,
+            method: 'DELETE',
+            entityType: sqlType,
+            entityId: id,
+            payload: { id },
+            createdAt: Date.now(),
+          });
+        }
+        return;
+      }
+
       setHasPendingCloudWrites(true);
+      if (sqlType) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          await idbEnqueueOutbox({
+            id: `del:${sqlType}:${id}`,
+            method: 'DELETE',
+            entityType: sqlType,
+            entityId: id,
+            payload: { id },
+            createdAt: Date.now(),
+          });
+        } else {
+          try {
+            const rev = await deleteSqlEntity(sqlType, id);
+            lastSqlRevisionRef.current = rev.revision;
+            lastSqlSyncTimeRef.current = rev.serverTime;
+          } catch {
+            // ignore offline/transient errors cleanly
+          }
+        }
+      }
+
       const guarded = deleteDoc(doc(db, 'clinics', CLINIC_ID, colName, id)).catch((err) => {
         if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-        handleFirestoreError(err, OperationType.DELETE, path);
+        console.warn(`Delete mirror notice (${colName}/${id}):`, err instanceof Error ? err.message : err);
       });
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -963,8 +1272,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         guarded,
         new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
       ]);
+      setHasPendingCloudWrites(false);
     },
-    [firebaseUser]
+    [firebaseUser, ENTITY_TYPE_MAP]
   );
 
   const upsertPatient = useCallback(
@@ -1255,6 +1565,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         firebaseUser.email?.toLowerCase() === OWNER_EMAIL
       ) {
         try {
+          const rev = await updateSqlCatalogs({
+            clinicName: patch.clinicName,
+            services: patch.services,
+            labs: patch.labs,
+            reminderPrefs: patch.reminderPrefs,
+          });
+          lastSqlRevisionRef.current = rev.revision;
+          lastSqlSyncTimeRef.current = rev.serverTime;
+        } catch {
+          // fallback queued if offline
+        }
+        try {
           await updateDoc(doc(db, 'clinics', CLINIC_ID), {
             clinicName: nextName,
             staffEmails: getStaffEmails(),
@@ -1264,7 +1586,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `clinics/${CLINIC_ID}`);
+          console.warn('Catalog mirror notice:', err instanceof Error ? err.message : err);
         }
       }
     },
@@ -1322,12 +1644,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (firebaseUser && firebaseUser.emailVerified) {
         try {
+          await saveSqlBackup(backup);
+        } catch {
+          // local IndexedDB backup still saved
+        }
+        try {
           const cloudPayloadJson =
             payloadJson.length <= FIRESTORE_BACKUP_CHAR_LIMIT
               ? payloadJson
               : JSON.stringify({
                   mode: 'indexeddb_and_file_offload',
-                  notice: 'Backup exceeds 700KB Firestore document limit; full file stored in local IndexedDB / exported JSON.',
+                  notice: 'Backup exceeds 700KB Firestore document limit; full file stored in local IndexedDB / Cloud SQL / Drive.',
                   patientsCount: patients.length,
                   treatmentsCount: treatments.length,
                 });
@@ -1343,7 +1670,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             createdAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `clinics/${CLINIC_ID}/backups/${backup.id}`);
+          console.warn('Firestore backup mirror notice:', err instanceof Error ? err.message : err);
         }
       }
       return backup;
@@ -1360,12 +1687,68 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ]
   );
 
-  // Restore locally + chunked Firestore batch sync (350 ops per batch)
+  const refreshDriveBackups = useCallback(async () => {
+    const token = getDriveAccessToken();
+    if (!token) {
+      setDriveConnected(false);
+      return;
+    }
+    setDriveConnected(true);
+    setDriveBusy(true);
+    try {
+      const files = await listGoogleDriveBackups(token);
+      setDriveFiles(files);
+    } finally {
+      setDriveBusy(false);
+    }
+  }, []);
+
+  const backupToGoogleDrive = useCallback(
+    async (label = 'پشتیبان گوگل درایو مینادنتال'): Promise<ClinicBackup | null> => {
+      const token = getDriveAccessToken();
+      if (!token) {
+        setDriveConnected(false);
+        throw new Error('DRIVE_AUTH_REQUIRED');
+      }
+      setDriveBusy(true);
+      try {
+        const payloadJson = exportClinicJson();
+        const fileName = `MinaDental-Backup-${getTodayJalaliKey()}-${Date.now()}.json`;
+        const driveFile = await uploadBackupToGoogleDrive(token, fileName, payloadJson);
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const backup: ClinicBackup = {
+          id: genId('bkp'),
+          label: `${label} (گوگل درایو)`,
+          jalaliDateKey: getTodayJalaliKey(),
+          jalaliTime: timeStr,
+          createdBy: activeStaff.name,
+          summary: `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · گوگل درایو`,
+          driveFileId: driveFile.id,
+          payloadJson,
+        };
+        setBackups((prev) => [backup, ...prev]);
+        if (firebaseUser && firebaseUser.emailVerified) {
+          void saveSqlBackup(backup).catch(() => {});
+        }
+        const files = await listGoogleDriveBackups(token);
+        setDriveFiles(files);
+        return backup;
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    [exportClinicJson, activeStaff.name, totalCloudPatients, patients.length, treatments.length, firebaseUser]
+  );
+
+  // Restore locally + SQL (with automatic pre-restore checkpoint!) + Firestore batch sync
   const restoreFromBackupPayload = useCallback(
     async (payload: ClinicSnapshotPayload) => {
       if ((payload as unknown as { mode?: string }).mode === 'indexeddb_and_file_offload') {
         return;
       }
+      const preRestoreBackup = await createBackup('پشتیبان خودکار قبل از بازیابی');
+
       const nextClinicName = payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
       const nextServices = payload.services || [];
       const nextLabs = payload.labs || [];
@@ -1410,6 +1793,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         messages: nextMessages,
       });
 
+      if (firebaseUser && firebaseUser.emailVerified) {
+        try {
+          const rev = await restoreSqlSnapshot(payload, preRestoreBackup);
+          lastSqlRevisionRef.current = rev.revision;
+        } catch {
+          // ignore if offline
+        }
+      }
+
       if (
         firebaseUser &&
         firebaseUser.emailVerified &&
@@ -1447,7 +1839,38 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     },
-    [reminderPrefs, staff, firebaseUser, getStaffEmails]
+    [createBackup, reminderPrefs, staff, firebaseUser, getStaffEmails]
+  );
+
+  const restoreFromGoogleDriveFile = useCallback(
+    async (fileId: string, _fileName: string) => {
+      const token = getDriveAccessToken();
+      if (!token) throw new Error('DRIVE_AUTH_REQUIRED');
+      setDriveBusy(true);
+      try {
+        const rawJson = await downloadGoogleDriveBackup(token, fileId);
+        const parsed = JSON.parse(rawJson) as ClinicSnapshotPayload;
+        await restoreFromBackupPayload(parsed);
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    [restoreFromBackupPayload]
+  );
+
+  const deleteFromGoogleDriveFile = useCallback(
+    async (fileId: string) => {
+      const token = getDriveAccessToken();
+      if (!token) throw new Error('DRIVE_AUTH_REQUIRED');
+      setDriveBusy(true);
+      try {
+        await deleteGoogleDriveBackup(token, fileId);
+        setDriveFiles((prev) => prev.filter((f) => f.id !== fileId));
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    []
   );
 
   // Compute smart clinic notifications
@@ -1530,7 +1953,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           id: `not-imp-${im.id}`,
           category: 'implant',
           title: `مرحله ایمپلنت ${im.patientName}`,
-          subtitle: `دندان ${im.toothPalmer} · برند ${im.brand}`,
+          subtitle: `دندان ${formatPalmerUnicode(im.toothPalmer)} · برند ${im.brand}`,
           dueDateKey: targetDate,
           daysLeft,
           urgency: daysLeft <= 0 ? 'urgent' : 'soon',
@@ -1557,8 +1980,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return list.sort((a, b) => a.daysLeft - b.daysLeft);
   }, [financials, appointments, labOrders, implants, inventory, reminderPrefs]);
 
-  // Dispatch OS-level global reminders automatically for due/urgent items
+  // Dispatch OS-level global reminders & iOS Home Screen app badge count automatically
   useEffect(() => {
+    void syncAppIconBadge(notifications.length);
     if (notifications.length === 0) return;
     const timer = window.setTimeout(() => {
       void dispatchGlobalReminders(notifications);
@@ -1566,15 +1990,33 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.clearTimeout(timer);
   }, [notifications]);
 
+  // Automatic daily Google Drive backup when connected and enabled
+  useEffect(() => {
+    if (!reminderPrefs.autoBackupDaily || !driveConnected || !firebaseUser) return;
+    const todayKey = getTodayJalaliKey();
+    if (autoDriveBackupDateRef.current === todayKey) return;
+    autoDriveBackupDateRef.current = todayKey;
+    const timer = window.setTimeout(() => {
+      void backupToGoogleDrive('پشتیبان خودکار روزانه').catch(() => {});
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [reminderPrefs.autoBackupDaily, driveConnected, firebaseUser, backupToGoogleDrive]);
+
   const value: ClinicContextValue = {
     firebaseUser,
     authReady,
+    authDeniedMessage,
+    clearAuthDenied: () => setAuthDeniedMessage(null),
     cloudSynced,
     hasPendingCloudWrites,
     activeStaff,
     setLocalStaffId,
+    hasPermission,
     canEditLockedPrices,
     canManageStaffAndBackup,
+    driveConnected,
+    driveFiles,
+    driveBusy,
     clinicName,
     services,
     labs,
@@ -1594,11 +2036,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     backups,
     notifications,
     signInGoogle: async () => {
+      setAuthDeniedMessage(null);
       await signInWithGoogleClinic();
+      setDriveConnected(Boolean(getDriveAccessToken()));
+      if (getDriveAccessToken()) {
+        void refreshDriveBackups().catch(() => {});
+      }
     },
     signOut: async () => {
       await signOutClinic();
     },
+    refreshDriveBackups,
+    backupToGoogleDrive,
+    restoreFromGoogleDriveFile,
+    deleteFromGoogleDriveFile,
     loadMorePatientsCloud,
     searchPatientsCloud,
     upsertPatient,

@@ -1,0 +1,25 @@
+{
+  "bundleId": "ir.minadental.ios",
+  "appName": "مینادنتال",
+  "displayName": "مینادنتال",
+  "version": "1.2.0",
+  "buildNumber": 10217,
+  "minimumOSVersion": "15.0",
+  "targetPlatform": "iOS",
+  "supportsIOS27GlassAndHaptics": true,
+  "supportsRTL": true,
+  "orientation": [
+    "UIInterfaceOrientationPortrait"
+  ],
+  "iconAsset": "/apple-touch-icon.png",
+  "statusBarStyle": "UIStatusBarStyleLightContent",
+  "capabilities": [
+    "push-notifications",
+    "background-fetch",
+    "associated-domains"
+  ],
+  "webFallbackUrl": "/",
+  "webClipProfileEndpoint": "/api/ios/webclip.mobileconfig",
+  "manifestUrl": "/manifest.webmanifest",
+  "generatorApp": "MinaDental-PWA-APK-IPA-Sync"
+}

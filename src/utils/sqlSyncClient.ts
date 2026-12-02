@@ -1,0 +1,147 @@
+import { getFirebaseIdToken } from '../firebase';
+import type {
+  ClinicBackup,
+  ClinicSnapshotPayload,
+  Patient,
+  StaffMember,
+} from '../types/clinic';
+
+export class SqlForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SqlForbiddenError';
+  }
+}
+
+async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const token = await getFirebaseIdToken();
+  if (!token) {
+    throw new Error('NO_ID_TOKEN');
+  }
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (res.status === 403) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new SqlForbiddenError(
+      data.error || 'ایمیل شما توسط مدیر مطب در لیست دسترسی تعریف نشده است.'
+    );
+  }
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return (await res.json()) as T;
+}
+
+export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
+  exists: boolean;
+  revision: string;
+  serverTime: string;
+  delta: boolean;
+  totalPatients: number;
+  totalOpenFinancials: number;
+  backups: ClinicBackup[];
+  activeStaff?: StaffMember;
+  isOwner?: boolean;
+}
+
+export async function fetchSqlRevision(): Promise<{
+  revision: string;
+  serverTime: string;
+  activeStaff?: StaffMember;
+}> {
+  return sqlFetch('/api/sql/revision', { cache: 'no-store' });
+}
+
+export async function fetchSqlBootstrap(opts?: {
+  patientsLimit?: number;
+  patientsOffset?: number;
+  since?: string;
+}): Promise<SqlBootstrapResponse> {
+  const params = new URLSearchParams();
+  if (opts?.patientsLimit) params.set('patientsLimit', String(opts.patientsLimit));
+  if (opts?.patientsOffset) params.set('patientsOffset', String(opts.patientsOffset));
+  if (opts?.since) params.set('since', opts.since);
+  const qs = params.toString();
+  return sqlFetch(`/api/sql/bootstrap${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+}
+
+export async function seedSqlClinic(payload: ClinicSnapshotPayload): Promise<{ seeded: boolean }> {
+  return sqlFetch('/api/sql/seed', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function searchPatientsSqlApi(term: string): Promise<Patient[]> {
+  const res = await sqlFetch<{ patients: Patient[] }>(
+    `/api/sql/patients/search?q=${encodeURIComponent(term)}`,
+    { cache: 'no-store' }
+  );
+  return res.patients ?? [];
+}
+
+export async function upsertSqlEntity(
+  entityType:
+    | 'patient'
+    | 'appointment'
+    | 'treatment'
+    | 'labOrder'
+    | 'implant'
+    | 'financial'
+    | 'inventory'
+    | 'message'
+    | 'staff',
+  record: unknown
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  return sqlFetch('/api/sql/entity', {
+    method: 'POST',
+    body: JSON.stringify({ entityType, record }),
+  });
+}
+
+export async function deleteSqlEntity(
+  entityType: string,
+  id: string
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  return sqlFetch(`/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateSqlCatalogs(patch: {
+  clinicName?: string;
+  services?: unknown[];
+  labs?: unknown[];
+  reminderPrefs?: unknown;
+}): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  return sqlFetch('/api/sql/catalogs', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function saveSqlBackup(
+  backup: ClinicBackup
+): Promise<{ ok: boolean; revision: string }> {
+  return sqlFetch('/api/sql/backups', {
+    method: 'POST',
+    body: JSON.stringify(backup),
+  });
+}
+
+export async function restoreSqlSnapshot(
+  payload: ClinicSnapshotPayload,
+  preRestoreBackup: ClinicBackup
+): Promise<{ ok: boolean; revision: string }> {
+  return sqlFetch('/api/sql/restore', {
+    method: 'POST',
+    body: JSON.stringify({ payload, preRestoreBackup }),
+  });
+}

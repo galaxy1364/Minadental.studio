@@ -1,0 +1,23 @@
+{
+  "appId": "ir.minadental.app",
+  "appName": "مینادنتال",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "https"
+  },
+  "android": {
+    "packageId": "ir.minadental.app",
+    "versionName": "1.2.0",
+    "versionCode": 10217,
+    "minWebViewVersion": 90
+  },
+  "ios": {
+    "bundleId": "ir.minadental.ios",
+    "version": "1.2.0",
+    "buildNumber": "10217",
+    "contentInset": "always",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

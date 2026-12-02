@@ -205,6 +205,7 @@ export interface ClinicBackup {
   jalaliTime: string;
   createdBy: string;
   summary: string;
+  driveFileId?: string;
   payloadJson: string;
 }
 

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
+import { PalmerBadge } from './PalmerBadge';
 
 export interface UnifiedRecordCardProps {
   /** Primary patient name — always anchored top-right */
@@ -25,6 +26,8 @@ export interface UnifiedRecordCardProps {
   amountLabel?: string;
   /** Fixed Slot 3 Value */
   amountText: string;
+  /** Optional semantic tone for Slot 3 amount */
+  amountTone?: 'neutral' | 'success' | 'danger' | 'warning';
   /** Fixed Slot 4 Label (e.g., باقیمانده) */
   balanceLabel?: string;
   /** Fixed Slot 4 Value */
@@ -50,13 +53,13 @@ const STATUS_TEXT_COLORS: Record<NonNullable<UnifiedRecordCardProps['statusTone'
   info: 'text-sky-700',
   success: 'text-emerald-700',
   warning: 'text-amber-700',
-  danger: 'text-rose-700',
+  danger: 'text-red-600',
 };
 
 const BALANCE_TEXT_COLORS: Record<NonNullable<UnifiedRecordCardProps['balanceTone']>, string> = {
   neutral: 'text-slate-900',
   success: 'text-emerald-700',
-  danger: 'text-rose-700',
+  danger: 'text-red-600',
   warning: 'text-amber-700',
 };
 
@@ -72,6 +75,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   dateText,
   amountLabel = 'مبلغ کل',
   amountText,
+  amountTone = 'neutral',
   balanceLabel = 'باقیمانده',
   balanceText,
   balanceTone = 'neutral',
@@ -93,7 +97,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   };
 
   return (
-    <div className="rounded-3xl bg-white/95 border border-slate-200/85 shadow-[0_6px_22px_rgba(15,23,42,0.04)] overflow-hidden transition">
+    <div className="rounded-3xl bg-white/95 border border-slate-200/85 shadow-[0_6px_22px_rgba(15,23,42,0.04)] overflow-hidden ios-card-press">
       {/* FIXED TOP BAR: Right = Patient Name + Title, Left = Palmer Tooth + Status + Disclosure */}
       <div
         onClick={handleHeaderClick}
@@ -126,16 +130,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
         {/* Fixed Top-Left Anchor: Palmer Tooth Box + Status + Chevron */}
         <div className="shrink-0 flex items-center gap-2">
           <div className="flex flex-col items-end gap-1">
-            <span
-              className="min-w-[60px] text-center px-2.5 py-1 rounded-xl text-xs font-black tracking-tight tabular-nums border"
-              style={{
-                backgroundColor: `${accentHex}14`,
-                borderColor: `${accentHex}33`,
-                color: accentHex,
-              }}
-            >
-              {toothPalmer?.trim() || 'عمومی'}
-            </span>
+            <PalmerBadge code={toothPalmer} accentHex={accentHex} size="sm" />
             {statusLabel && (
               <span className={`text-[11px] font-extrabold ${STATUS_TEXT_COLORS[statusTone]}`}>
                 {statusLabel}
@@ -153,30 +148,34 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
 
       {/* FIXED 4-SLOT UNIFORM METADATA GRID: Doctor | Date | Amount | Remaining Balance */}
       <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-slate-100 bg-slate-50/65 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-slate-200/70">
-        <div className="px-3.5 py-2.5 min-w-0">
+        <div className="px-3 py-2.5 min-w-0">
           <span className="block text-[10.5px] font-bold text-slate-400">پزشک معالج</span>
           <p className="text-xs font-extrabold text-slate-800 truncate mt-0.5">
             {doctorName?.trim() || '—'}
           </p>
         </div>
 
-        <div className="px-3.5 py-2.5 min-w-0">
+        <div className="px-3 py-2.5 min-w-0">
           <span className="block text-[10.5px] font-bold text-slate-400">{dateLabel}</span>
           <p className="text-xs font-extrabold text-slate-800 tabular-nums truncate mt-0.5">
             {dateText}
           </p>
         </div>
 
-        <div className="px-3.5 py-2.5 min-w-0">
+        <div className="px-3 py-2.5 min-w-0">
           <span className="block text-[10.5px] font-bold text-slate-400">{amountLabel}</span>
-          <p className="text-xs font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+          <p
+            className={`text-[11px] sm:text-xs font-extrabold tabular-nums whitespace-nowrap mt-0.5 ${BALANCE_TEXT_COLORS[amountTone]}`}
+          >
             {amountText}
           </p>
         </div>
 
-        <div className="px-3.5 py-2.5 min-w-0">
+        <div className="px-3 py-2.5 min-w-0">
           <span className="block text-[10.5px] font-bold text-slate-400">{balanceLabel}</span>
-          <p className={`text-xs font-black tabular-nums truncate mt-0.5 ${BALANCE_TEXT_COLORS[balanceTone]}`}>
+          <p
+            className={`text-[11px] sm:text-xs font-black tabular-nums whitespace-nowrap mt-0.5 ${BALANCE_TEXT_COLORS[balanceTone]}`}
+          >
             {balanceText}
           </p>
         </div>

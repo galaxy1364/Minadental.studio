@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
+import { formatPalmerUnicode, PalmerToothPicker } from '../components/PalmerBadge';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -52,8 +53,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
     upsertImplant,
     deleteImplant,
     updateClinicCatalogs,
+    hasPermission,
     canEditLockedPrices,
   } = useClinic();
+
+  const canManageLab = hasPermission('lab_manage');
+  const canManageImplant = hasPermission('implant_manage');
+  const canManageCurrent = mode === 'lab' ? canManageLab : canManageImplant;
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalaliKey();
@@ -110,13 +116,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             count: labOrders.filter((l) => l.stage === 'received' || l.stage === 'delivered').length,
           },
           { id: 'timeline', label: 'خط روند بیمار' },
-          { id: 'new_order', label: 'ثبت سفارش جدید' },
+          ...(canManageLab ? [{ id: 'new_order', label: 'ثبت سفارش جدید' }] : []),
           { id: 'labs_dir', label: 'لیست لابراتوارها', count: labs.length },
           { id: 'settings', label: 'تنظیمات یادآوری' },
         ]
       : [
           { id: 'cases', label: 'پرونده‌های ایمپلنت', count: implants.length },
-          { id: 'new_implant', label: 'ثبت ایمپلنت جدید' },
+          ...(canManageImplant ? [{ id: 'new_implant', label: 'ثبت ایمپلنت جدید' }] : []),
           { id: 'schedule', label: 'تقویم هیلینگ و قالب‌گیری' },
           { id: 'settings', label: 'تنظیم یادآور مراحل' },
         ];
@@ -210,7 +216,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       reminderDaysBefore: impRemDays,
       notes: '',
     });
-    setFeedback(`پرونده ایمپلنت ${p.fullName} (${impTooth}) با یادآور مراحل ثبت شد.`);
+    setFeedback(`پرونده ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با یادآور مراحل ثبت شد.`);
     setActiveChip('cases');
   };
 
@@ -229,15 +235,17 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       }
       onBack={onBack}
       headerAction={
-        <button
-          type="button"
-          onClick={() => setActiveChip(mode === 'lab' ? 'new_order' : 'new_implant')}
-          className="px-3 py-2 rounded-2xl text-white text-xs font-bold flex items-center gap-1 shadow-sm"
-          style={{ backgroundColor: theme.primaryHex }}
-        >
-          <Plus className="w-4 h-4" />
-          ثبت جدید
-        </button>
+        canManageCurrent ? (
+          <button
+            type="button"
+            onClick={() => setActiveChip(mode === 'lab' ? 'new_order' : 'new_implant')}
+            className="px-3 py-2 rounded-2xl text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+            style={{ backgroundColor: theme.primaryHex }}
+          >
+            <Plus className="w-4 h-4" />
+            ثبت جدید
+          </button>
+        ) : undefined
       }
     >
       {feedback && (
@@ -299,6 +307,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                           <button
                             key={step.id}
                             type="button"
+                            disabled={!canManageLab}
                             onClick={() =>
                               void upsertLabOrder({
                                 ...l,
@@ -309,7 +318,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                                     : l.receivedDateKey,
                               })
                             }
-                            className={`p-2 rounded-2xl text-[10.5px] font-extrabold text-center transition active:scale-95 ${
+                            className={`p-2 rounded-2xl text-[10.5px] font-extrabold text-center transition active:scale-95 disabled:opacity-75 ${
                               done
                                 ? 'bg-amber-500 text-white shadow-xs'
                                 : 'bg-slate-100 text-slate-600 hover:bg-amber-50'
@@ -358,12 +367,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 </option>
               ))}
             </select>
-            <input
-              type="text"
+            <PalmerToothPicker
               value={labTooth}
-              onChange={(e) => setLabTooth(e.target.value)}
-              placeholder="شماره دندان پالمر (مثال: LR 6)"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
+              onChange={setLabTooth}
+              label=""
+              accentHex={theme.primaryHex}
             />
             <select
               value={selectedLabName}
@@ -454,40 +462,42 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       {/* LAB DIRECTORY (FIXED & MOBILE) */}
       {mode === 'lab' && activeChip === 'labs_dir' && (
         <div className="space-y-4">
-          <form
-            onSubmit={handleAddLabDirectory}
-            className="rounded-3xl bg-white p-4 border border-amber-100 grid grid-cols-1 sm:grid-cols-4 gap-2.5"
-          >
-            <input
-              type="text"
-              required
-              value={newLabName}
-              onChange={(e) => setNewLabName(e.target.value)}
-              placeholder="نام لابراتوار جدید..."
-              className="rounded-2xl border border-slate-200 px-3 py-2 text-sm"
-            />
-            <select
-              value={newLabType}
-              onChange={(e) => setNewLabType(e.target.value as 'fixed' | 'mobile')}
-              className="rounded-2xl border border-slate-200 px-3 py-2 text-sm bg-slate-50"
+          {canManageLab && (
+            <form
+              onSubmit={handleAddLabDirectory}
+              className="rounded-3xl bg-white p-4 border border-amber-100 grid grid-cols-1 sm:grid-cols-4 gap-2.5"
             >
-              <option value="fixed">لابراتوار ثابت</option>
-              <option value="mobile">لابراتوار متحرک</option>
-            </select>
-            <input
-              type="tel"
-              value={newLabPhone}
-              onChange={(e) => setNewLabPhone(e.target.value)}
-              placeholder="شماره تماس"
-              className="rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-            />
-            <button
-              type="submit"
-              className="rounded-2xl bg-amber-600 text-white text-xs font-extrabold py-2.5"
-            >
-              افزودن لابراتوار
-            </button>
-          </form>
+              <input
+                type="text"
+                required
+                value={newLabName}
+                onChange={(e) => setNewLabName(e.target.value)}
+                placeholder="نام لابراتوار جدید..."
+                className="rounded-2xl border border-slate-200 px-3 py-2 text-sm"
+              />
+              <select
+                value={newLabType}
+                onChange={(e) => setNewLabType(e.target.value as 'fixed' | 'mobile')}
+                className="rounded-2xl border border-slate-200 px-3 py-2 text-sm bg-slate-50"
+              >
+                <option value="fixed">لابراتوار ثابت</option>
+                <option value="mobile">لابراتوار متحرک</option>
+              </select>
+              <input
+                type="tel"
+                value={newLabPhone}
+                onChange={(e) => setNewLabPhone(e.target.value)}
+                placeholder="شماره تماس"
+                className="rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+              />
+              <button
+                type="submit"
+                className="rounded-2xl bg-amber-600 text-white text-xs font-extrabold py-2.5"
+              >
+                افزودن لابراتوار
+              </button>
+            </form>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {labs.map((lb) => (
@@ -582,8 +592,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                       <button
                         key={st.id}
                         type="button"
+                        disabled={!canManageImplant}
                         onClick={() => void upsertImplant({ ...im, stage: st.id })}
-                        className={`py-2 px-1 rounded-2xl text-[10.5px] font-extrabold text-center transition ${
+                        className={`py-2 px-1 rounded-2xl text-[10.5px] font-extrabold text-center transition disabled:opacity-75 ${
                           sIdx <= idx
                             ? 'bg-teal-600 text-white shadow-xs'
                             : 'bg-slate-100 text-slate-600 hover:bg-teal-50'
@@ -632,12 +643,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 </option>
               ))}
             </select>
-            <input
-              type="text"
+            <PalmerToothPicker
               value={impTooth}
-              onChange={(e) => setImpTooth(e.target.value)}
-              placeholder="دندان پالمر"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
+              onChange={setImpTooth}
+              label=""
+              accentHex={theme.primaryHex}
             />
             <input
               type="text"

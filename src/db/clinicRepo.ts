@@ -1,0 +1,1353 @@
+import { and, desc, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
+import { db } from './index.ts';
+import {
+  appointments,
+  auditLogs,
+  clinicBackups,
+  clinicMessages,
+  clinics,
+  financialItems,
+  implantCases,
+  inventoryItems,
+  labOrders,
+  patients,
+  staffMembers,
+  treatments,
+  users,
+} from './schema.ts';
+import type {
+  Appointment,
+  ClinicBackup,
+  ClinicMessage,
+  ClinicSnapshotPayload,
+  FinancialItem,
+  ImplantCase,
+  InventoryItem,
+  LabOrder,
+  Patient,
+  StaffMember,
+  StaffPermission,
+  Treatment,
+} from '../types/clinic.ts';
+
+export const CLINIC_ID = 'minadental_main';
+export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
+
+export async function getOrCreateUser(uid: string, email: string, displayName = '') {
+  try {
+    const normalizedEmail = email.trim().toLowerCase();
+    const res = await db
+      .insert(users)
+      .values({
+        uid,
+        email: normalizedEmail,
+        displayName,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: users.uid,
+        set: {
+          email: normalizedEmail,
+          displayName,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return res[0];
+  } catch (error) {
+    console.error('Database getOrCreateUser failed:', error);
+    throw new Error('خطا در ثبت اطلاعات کاربر در پایگاه داده', { cause: error });
+  }
+}
+
+export interface AuthorizedStaffContext {
+  staff: StaffMember;
+  isOwner: boolean;
+}
+
+export async function assertClinicStaffAccess(email?: string): Promise<AuthorizedStaffContext> {
+  if (!email) {
+    throw new Error('UNAUTHORIZED_NO_EMAIL');
+  }
+  const normalized = email.trim().toLowerCase();
+  const isOwner = normalized === OWNER_EMAIL;
+
+  try {
+    const rows = await db
+      .select()
+      .from(staffMembers)
+      .where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.email, normalized)))
+      .limit(1);
+
+    if (rows[0]) {
+      const row = rows[0];
+      if (!row.active && !isOwner) {
+        throw new Error('FORBIDDEN_STAFF_INACTIVE');
+      }
+      let perms: StaffPermission[] = [];
+      try {
+        perms = JSON.parse(row.permissionsJson) as StaffPermission[];
+      } catch {
+        perms = [];
+      }
+      return {
+        isOwner,
+        staff: {
+          id: row.id,
+          name: row.name,
+          email: row.email,
+          phone: row.phone,
+          role: row.role as StaffMember['role'],
+          shareModel: row.shareModel as StaffMember['shareModel'],
+          sharePercent: row.sharePercent,
+          fixedSurgeryFee: row.fixedSurgeryFee,
+          permissions: perms,
+          active: row.active,
+        },
+      };
+    }
+
+    if (isOwner) {
+      return {
+        isOwner: true,
+        staff: {
+          id: 'st-admin',
+          name: 'دکتر مهدی امیری',
+          email: OWNER_EMAIL,
+          phone: '09121112233',
+          role: 'admin',
+          shareModel: 'owner_full',
+          sharePercent: 100,
+          fixedSurgeryFee: 0,
+          permissions: [
+            'patients_write',
+            'appointments_write',
+            'treatments_write',
+            'edit_locked_prices',
+            'finance_view',
+            'finance_manage',
+            'doctor_shares_view',
+            'lab_manage',
+            'implant_manage',
+            'inventory_manage',
+            'settings_manage',
+            'backup_manage',
+          ],
+          active: true,
+        },
+      };
+    }
+
+    throw new Error('FORBIDDEN_NOT_IN_ALLOWLIST');
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('FORBIDDEN_')) {
+      throw error;
+    }
+    console.error('Database staff access check failed:', error);
+    throw new Error('خطا در بررسی سطح دسترسی کاربر', { cause: error });
+  }
+}
+
+export function hasStaffPermission(ctx: AuthorizedStaffContext, perm: StaffPermission): boolean {
+  if (ctx.isOwner || ctx.staff.role === 'admin') return true;
+  if (perm === 'edit_locked_prices' && ctx.staff.role === 'doctor') return true;
+  return ctx.staff.permissions.includes(perm);
+}
+
+export async function getClinicRevision(): Promise<{ revision: string; serverTime: string }> {
+  try {
+    const [clinicRow, latestLog] = await Promise.all([
+      db.select({ updatedAt: clinics.updatedAt }).from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+      db
+        .select({ id: auditLogs.id, createdAt: auditLogs.createdAt })
+        .from(auditLogs)
+        .where(eq(auditLogs.clinicId, CLINIC_ID))
+        .orderBy(desc(auditLogs.id))
+        .limit(1),
+    ]);
+    const revId = latestLog[0]?.id ?? 0;
+    const ts = latestLog[0]?.createdAt?.toISOString() ?? clinicRow[0]?.updatedAt?.toISOString() ?? '';
+    return { revision: `${revId}:${ts}`, serverTime: new Date().toISOString() };
+  } catch (error) {
+    console.error('Database revision query failed:', error);
+    throw new Error('خطا در دریافت وضعیت همگام‌سازی', { cause: error });
+  }
+}
+
+export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid: string, actorEmail: string) {
+  try {
+    const existing = await db
+      .select({ id: clinics.id })
+      .from(clinics)
+      .where(eq(clinics.clinicId, CLINIC_ID))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return { seeded: false };
+    }
+
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(clinics)
+        .values({
+          clinicId: CLINIC_ID,
+          clinicName: payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+          ownerEmail: OWNER_EMAIL,
+          servicesJson: JSON.stringify(payload.services || []),
+          labsJson: JSON.stringify(payload.labs || []),
+          reminderPrefsJson: JSON.stringify(payload.reminderPrefs || {}),
+          updatedAt: new Date(),
+        })
+        .onConflictDoNothing();
+
+      for (const s of payload.staff || []) {
+        await tx
+          .insert(staffMembers)
+          .values({
+            id: s.id,
+            clinicId: CLINIC_ID,
+            name: s.name,
+            email: s.email.trim().toLowerCase(),
+            phone: s.phone || '',
+            role: s.role,
+            shareModel: s.shareModel,
+            sharePercent: s.sharePercent ?? 0,
+            fixedSurgeryFee: s.fixedSurgeryFee ?? 0,
+            permissionsJson: JSON.stringify(s.permissions || []),
+            active: s.active ?? true,
+            updatedAt: new Date(),
+          })
+          .onConflictDoNothing();
+      }
+
+      for (const p of payload.patients || []) {
+        await tx
+          .insert(patients)
+          .values({
+            id: p.id,
+            clinicId: CLINIC_ID,
+            fileNumber: p.fileNumber,
+            fullName: p.fullName,
+            phone: p.phone,
+            nationalId: p.nationalId || '',
+            birthYear: p.birthYear || '',
+            medicalAlerts: p.medicalAlerts || 'ندارد',
+            notes: p.notes || '',
+            createdByUid: p.createdByUid || actorUid,
+            isLocked: true,
+            updatedAt: new Date(),
+          })
+          .onConflictDoNothing();
+      }
+
+      for (const a of payload.appointments || []) {
+        await tx
+          .insert(appointments)
+          .values({ ...a, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+
+      for (const t of payload.treatments || []) {
+        await tx
+          .insert(treatments)
+          .values({ ...t, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+
+      for (const l of payload.labOrders || []) {
+        await tx
+          .insert(labOrders)
+          .values({ ...l, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+
+      for (const im of payload.implants || []) {
+        await tx
+          .insert(implantCases)
+          .values({ ...im, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+
+      for (const f of payload.financials || []) {
+        await tx
+          .insert(financialItems)
+          .values({ ...f, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+
+      for (const inv of payload.inventory || []) {
+        await tx
+          .insert(inventoryItems)
+          .values({ ...inv, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+
+      for (const msg of payload.messages || []) {
+        await tx
+          .insert(clinicMessages)
+          .values({ ...msg, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .onConflictDoNothing();
+      }
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid,
+        actorEmail,
+        action: 'SEED_CLINIC',
+        entityType: 'clinic',
+        entityId: CLINIC_ID,
+      });
+    });
+
+    return { seeded: true };
+  } catch (error) {
+    console.error('Database seed failed:', error);
+    throw new Error('خطا در راه‌اندازی اولیه پایگاه داده مطب', { cause: error });
+  }
+}
+
+export async function getClinicBootstrapSql(opts: {
+  patientsLimit?: number;
+  patientsOffset?: number;
+  sinceIso?: string;
+}) {
+  const patientsLimit = Math.min(Math.max(opts.patientsLimit ?? 300, 1), 1000);
+  const patientsOffset = Math.max(opts.patientsOffset ?? 0, 0);
+  const sinceDate = opts.sinceIso ? new Date(opts.sinceIso) : null;
+  const validSince = sinceDate && !Number.isNaN(sinceDate.getTime()) ? sinceDate : null;
+
+  try {
+    const [
+      clinicRows,
+      staffRows,
+      patientRows,
+      patientCountRows,
+      openFinCountRows,
+      aptRows,
+      trtRows,
+      labRows,
+      impRows,
+      finRows,
+      invRows,
+      msgRows,
+      bkpRows,
+      rev,
+    ] = await Promise.all([
+      db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+      db.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
+      db
+        .select()
+        .from(patients)
+        .where(
+          validSince
+            ? and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt), gt(patients.updatedAt, validSince))
+            : and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))
+        )
+        .orderBy(desc(patients.updatedAt))
+        .limit(patientsLimit)
+        .offset(patientsOffset),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(patients)
+        .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(financialItems)
+        .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.status, 'pending'))),
+      db
+        .select()
+        .from(appointments)
+        .where(
+          validSince
+            ? and(eq(appointments.clinicId, CLINIC_ID), gt(appointments.updatedAt, validSince))
+            : eq(appointments.clinicId, CLINIC_ID)
+        )
+        .orderBy(desc(appointments.updatedAt))
+        .limit(500),
+      db
+        .select()
+        .from(treatments)
+        .where(
+          validSince
+            ? and(eq(treatments.clinicId, CLINIC_ID), gt(treatments.updatedAt, validSince))
+            : eq(treatments.clinicId, CLINIC_ID)
+        )
+        .orderBy(desc(treatments.updatedAt))
+        .limit(500),
+      db
+        .select()
+        .from(labOrders)
+        .where(
+          validSince
+            ? and(eq(labOrders.clinicId, CLINIC_ID), gt(labOrders.updatedAt, validSince))
+            : eq(labOrders.clinicId, CLINIC_ID)
+        )
+        .orderBy(desc(labOrders.updatedAt))
+        .limit(400),
+      db
+        .select()
+        .from(implantCases)
+        .where(
+          validSince
+            ? and(eq(implantCases.clinicId, CLINIC_ID), gt(implantCases.updatedAt, validSince))
+            : eq(implantCases.clinicId, CLINIC_ID)
+        )
+        .orderBy(desc(implantCases.updatedAt))
+        .limit(400),
+      db
+        .select()
+        .from(financialItems)
+        .where(
+          validSince
+            ? and(eq(financialItems.clinicId, CLINIC_ID), gt(financialItems.updatedAt, validSince))
+            : eq(financialItems.clinicId, CLINIC_ID)
+        )
+        .orderBy(desc(financialItems.updatedAt))
+        .limit(1000),
+      db
+        .select()
+        .from(inventoryItems)
+        .where(eq(inventoryItems.clinicId, CLINIC_ID))
+        .orderBy(desc(inventoryItems.updatedAt))
+        .limit(400),
+      db
+        .select()
+        .from(clinicMessages)
+        .where(eq(clinicMessages.clinicId, CLINIC_ID))
+        .orderBy(desc(clinicMessages.updatedAt))
+        .limit(300),
+      db
+        .select()
+        .from(clinicBackups)
+        .where(eq(clinicBackups.clinicId, CLINIC_ID))
+        .orderBy(desc(clinicBackups.createdAt))
+        .limit(25),
+      getClinicRevision(),
+    ]);
+
+    const c = clinicRows[0];
+    return {
+      exists: Boolean(c),
+      revision: rev.revision,
+      serverTime: rev.serverTime,
+      delta: Boolean(validSince),
+      totalPatients: patientCountRows[0]?.count ?? patientRows.length,
+      totalOpenFinancials: openFinCountRows[0]?.count ?? 0,
+      clinicName: c?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+      services: c ? JSON.parse(c.servicesJson) : [],
+      labs: c ? JSON.parse(c.labsJson) : [],
+      reminderPrefs: c ? JSON.parse(c.reminderPrefsJson) : null,
+      staff: staffRows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        email: r.email,
+        phone: r.phone,
+        role: r.role,
+        shareModel: r.shareModel,
+        sharePercent: r.sharePercent,
+        fixedSurgeryFee: r.fixedSurgeryFee,
+        permissions: JSON.parse(r.permissionsJson || '[]'),
+        active: r.active,
+      })),
+      patients: patientRows.map((p) => ({
+        id: p.id,
+        fileNumber: p.fileNumber,
+        fullName: p.fullName,
+        phone: p.phone,
+        nationalId: p.nationalId,
+        birthYear: p.birthYear,
+        medicalAlerts: p.medicalAlerts,
+        notes: p.notes,
+        createdByUid: p.createdByUid,
+      })),
+      appointments: aptRows,
+      treatments: trtRows,
+      labOrders: labRows,
+      implants: impRows,
+      financials: finRows,
+      inventory: invRows,
+      messages: msgRows,
+      backups: bkpRows.map((b) => ({
+        id: b.id,
+        label: b.label,
+        jalaliDateKey: b.jalaliDateKey,
+        jalaliTime: b.jalaliTime,
+        createdBy: b.createdBy,
+        summary: b.summary,
+        driveFileId: b.driveFileId || undefined,
+        payloadJson: b.payloadJson,
+      })),
+    };
+  } catch (error) {
+    console.error('Database bootstrap failed:', error);
+    throw new Error('خطا در بارگذاری اطلاعات کلینیک از سرور', { cause: error });
+  }
+}
+
+export async function searchPatientsSql(term: string): Promise<Patient[]> {
+  const q = term.trim();
+  if (!q) return [];
+  const pattern = `%${q}%`;
+  try {
+    const rows = await db
+      .select()
+      .from(patients)
+      .where(
+        and(
+          eq(patients.clinicId, CLINIC_ID),
+          isNull(patients.archivedAt),
+          or(
+            ilike(patients.fullName, pattern),
+            ilike(patients.phone, pattern),
+            ilike(patients.fileNumber, pattern),
+            ilike(patients.nationalId, pattern)
+          )
+        )
+      )
+      .orderBy(desc(patients.updatedAt))
+      .limit(50);
+
+    return rows.map((p) => ({
+      id: p.id,
+      fileNumber: p.fileNumber,
+      fullName: p.fullName,
+      phone: p.phone,
+      nationalId: p.nationalId,
+      birthYear: p.birthYear,
+      medicalAlerts: p.medicalAlerts,
+      notes: p.notes,
+      createdByUid: p.createdByUid,
+    }));
+  } catch (error) {
+    console.error('Database searchPatients failed:', error);
+    throw new Error('خطا در جستجوی پرونده بیماران', { cause: error });
+  }
+}
+
+export type ClinicEntityType =
+  | 'patient'
+  | 'appointment'
+  | 'treatment'
+  | 'labOrder'
+  | 'implant'
+  | 'financial'
+  | 'inventory'
+  | 'message'
+  | 'staff';
+
+export async function upsertEntitySql(params: {
+  entityType: ClinicEntityType;
+  record: Record<string, unknown>;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  const { entityType, record, actorUid, actorEmail, ctx } = params;
+  const id = String(record.id || '');
+  if (!id) throw new Error('BAD_REQUEST_MISSING_ID');
+
+  try {
+    await db.transaction(async (tx) => {
+      if (entityType === 'patient') {
+        if (!hasStaffPermission(ctx, 'patients_write')) throw new Error('FORBIDDEN_PERMISSION');
+        const p = record as unknown as Patient;
+        await tx
+          .insert(patients)
+          .values({
+            id: p.id,
+            clinicId: CLINIC_ID,
+            fileNumber: p.fileNumber,
+            fullName: p.fullName,
+            phone: p.phone,
+            nationalId: p.nationalId || '',
+            birthYear: p.birthYear || '',
+            medicalAlerts: p.medicalAlerts || 'ندارد',
+            notes: p.notes || '',
+            createdByUid: p.createdByUid || actorUid,
+            isLocked: true,
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: patients.id,
+            set: {
+              fileNumber: p.fileNumber,
+              fullName: p.fullName,
+              phone: p.phone,
+              nationalId: p.nationalId || '',
+              birthYear: p.birthYear || '',
+              medicalAlerts: p.medicalAlerts || 'ندارد',
+              notes: p.notes || '',
+              archivedAt: null,
+              updatedAt: new Date(),
+            },
+          });
+      } else if (entityType === 'appointment') {
+        if (!hasStaffPermission(ctx, 'appointments_write')) throw new Error('FORBIDDEN_PERMISSION');
+        const a = record as unknown as Appointment;
+        const aptPayload = {
+          id: String(a.id),
+          clinicId: CLINIC_ID,
+          patientId: String(a.patientId || ''),
+          patientName: String(a.patientName || ''),
+          patientPhone: String(a.patientPhone || ''),
+          doctorName: String(a.doctorName || ''),
+          dateKey: String(a.dateKey || ''),
+          time: String(a.time || '10:00'),
+          durationMin: Number(a.durationMin || 45),
+          reason: String(a.reason || ''),
+          status: String(a.status || 'scheduled'),
+          reminderDaysBefore: Number(a.reminderDaysBefore ?? 1),
+          notes: String(a.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(appointments)
+          .values(aptPayload)
+          .onConflictDoUpdate({
+            target: appointments.id,
+            set: {
+              patientId: aptPayload.patientId,
+              patientName: aptPayload.patientName,
+              patientPhone: aptPayload.patientPhone,
+              doctorName: aptPayload.doctorName,
+              dateKey: aptPayload.dateKey,
+              time: aptPayload.time,
+              durationMin: aptPayload.durationMin,
+              reason: aptPayload.reason,
+              status: aptPayload.status,
+              reminderDaysBefore: aptPayload.reminderDaysBefore,
+              notes: aptPayload.notes,
+              updatedAt: aptPayload.updatedAt,
+            },
+          });
+      } else if (entityType === 'treatment') {
+        if (!hasStaffPermission(ctx, 'treatments_write') && !hasStaffPermission(ctx, 'finance_manage')) {
+          throw new Error('FORBIDDEN_PERMISSION');
+        }
+        const t = record as unknown as Treatment;
+        const existingRows = await tx.select().from(treatments).where(eq(treatments.id, t.id)).limit(1);
+        const existing = existingRows[0];
+        const canEditPrices = hasStaffPermission(ctx, 'edit_locked_prices');
+        const safeBasePrice = existing && existing.priceLocked && !canEditPrices ? existing.basePrice : Number(t.basePrice || 0);
+        const safeDiscount = existing && existing.priceLocked && !canEditPrices ? existing.discount : Number(t.discount || 0);
+        const safeFinalPrice = existing && existing.priceLocked && !canEditPrices ? existing.finalPrice : Number(t.finalPrice || 0);
+        const trtPayload = {
+          id: String(t.id),
+          clinicId: CLINIC_ID,
+          patientId: String(t.patientId || ''),
+          patientName: String(t.patientName || ''),
+          doctorId: String(t.doctorId || ''),
+          doctorName: String(t.doctorName || ''),
+          toothPalmer: String(t.toothPalmer || ''),
+          serviceId: String(t.serviceId || ''),
+          title: String(t.title || ''),
+          basePrice: safeBasePrice,
+          discount: safeDiscount,
+          finalPrice: safeFinalPrice,
+          paidAmount: Number(t.paidAmount || 0),
+          labCost: Number(t.labCost || 0),
+          dateKey: String(t.dateKey || ''),
+          status: String(t.status || 'completed'),
+          priceLocked: Boolean(t.priceLocked ?? true),
+          notes: String(t.notes || ''),
+          updatedAt: new Date(),
+        };
+
+        await tx
+          .insert(treatments)
+          .values(trtPayload)
+          .onConflictDoUpdate({
+            target: treatments.id,
+            set: {
+              patientName: trtPayload.patientName,
+              doctorId: trtPayload.doctorId,
+              doctorName: trtPayload.doctorName,
+              toothPalmer: trtPayload.toothPalmer,
+              title: trtPayload.title,
+              basePrice: trtPayload.basePrice,
+              discount: trtPayload.discount,
+              finalPrice: trtPayload.finalPrice,
+              paidAmount: trtPayload.paidAmount,
+              labCost: trtPayload.labCost,
+              dateKey: trtPayload.dateKey,
+              status: trtPayload.status,
+              priceLocked: trtPayload.priceLocked,
+              notes: trtPayload.notes,
+              updatedAt: trtPayload.updatedAt,
+            },
+          });
+      } else if (entityType === 'labOrder') {
+        if (!hasStaffPermission(ctx, 'lab_manage')) throw new Error('FORBIDDEN_PERMISSION');
+        const l = record as unknown as LabOrder;
+        const labPayload = {
+          id: String(l.id),
+          clinicId: CLINIC_ID,
+          patientId: String(l.patientId || ''),
+          patientName: String(l.patientName || ''),
+          toothPalmer: String(l.toothPalmer || ''),
+          doctorName: String(l.doctorName || ''),
+          labName: String(l.labName || ''),
+          labType: String(l.labType || 'fixed'),
+          workType: String(l.workType || ''),
+          shade: String(l.shade || 'A2'),
+          sendDateKey: String(l.sendDateKey || ''),
+          dueDateKey: String(l.dueDateKey || ''),
+          receivedDateKey: String(l.receivedDateKey || ''),
+          cost: Number(l.cost || 0),
+          stage: String(l.stage || 'sent'),
+          reminderDaysBefore: Number(l.reminderDaysBefore ?? 1),
+          notes: String(l.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(labOrders)
+          .values(labPayload)
+          .onConflictDoUpdate({
+            target: labOrders.id,
+            set: {
+              patientName: labPayload.patientName,
+              toothPalmer: labPayload.toothPalmer,
+              doctorName: labPayload.doctorName,
+              labName: labPayload.labName,
+              labType: labPayload.labType,
+              workType: labPayload.workType,
+              shade: labPayload.shade,
+              sendDateKey: labPayload.sendDateKey,
+              dueDateKey: labPayload.dueDateKey,
+              receivedDateKey: labPayload.receivedDateKey,
+              cost: labPayload.cost,
+              stage: labPayload.stage,
+              reminderDaysBefore: labPayload.reminderDaysBefore,
+              notes: labPayload.notes,
+              updatedAt: labPayload.updatedAt,
+            },
+          });
+      } else if (entityType === 'implant') {
+        if (!hasStaffPermission(ctx, 'implant_manage')) throw new Error('FORBIDDEN_PERMISSION');
+        const im = record as unknown as ImplantCase;
+        const impPayload = {
+          id: String(im.id),
+          clinicId: CLINIC_ID,
+          patientId: String(im.patientId || ''),
+          patientName: String(im.patientName || ''),
+          toothPalmer: String(im.toothPalmer || ''),
+          doctorName: String(im.doctorName || ''),
+          brand: String(im.brand || ''),
+          surgeryDateKey: String(im.surgeryDateKey || ''),
+          healingDateKey: String(im.healingDateKey || ''),
+          impressionDateKey: String(im.impressionDateKey || ''),
+          labOrderDateKey: String(im.labOrderDateKey || ''),
+          deliveryDateKey: String(im.deliveryDateKey || ''),
+          stage: String(im.stage || 'surgery'),
+          reminderDaysBefore: Number(im.reminderDaysBefore ?? 2),
+          notes: String(im.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(implantCases)
+          .values(impPayload)
+          .onConflictDoUpdate({
+            target: implantCases.id,
+            set: {
+              patientName: impPayload.patientName,
+              toothPalmer: impPayload.toothPalmer,
+              doctorName: impPayload.doctorName,
+              brand: impPayload.brand,
+              surgeryDateKey: impPayload.surgeryDateKey,
+              healingDateKey: impPayload.healingDateKey,
+              impressionDateKey: impPayload.impressionDateKey,
+              labOrderDateKey: impPayload.labOrderDateKey,
+              deliveryDateKey: impPayload.deliveryDateKey,
+              stage: impPayload.stage,
+              reminderDaysBefore: impPayload.reminderDaysBefore,
+              notes: impPayload.notes,
+              updatedAt: impPayload.updatedAt,
+            },
+          });
+      } else if (entityType === 'financial') {
+        if (!hasStaffPermission(ctx, 'finance_manage')) {
+          throw new Error('FORBIDDEN_PERMISSION');
+        }
+        const f = record as unknown as FinancialItem;
+        const finPayload = {
+          id: String(f.id),
+          clinicId: CLINIC_ID,
+          patientId: String(f.patientId || ''),
+          patientName: String(f.patientName || ''),
+          doctorName: String(f.doctorName || ''),
+          toothPalmer: String(f.toothPalmer || ''),
+          kind: String(f.kind || 'installment'),
+          title: String(f.title || ''),
+          amount: Number(f.amount || 0),
+          dueDateKey: String(f.dueDateKey || ''),
+          status: String(f.status || 'pending'),
+          bankName: String(f.bankName || ''),
+          checkNumber: String(f.checkNumber || ''),
+          reminderDaysBefore: Number(f.reminderDaysBefore ?? 3),
+          notes: String(f.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(financialItems)
+          .values(finPayload)
+          .onConflictDoUpdate({
+            target: financialItems.id,
+            set: {
+              patientName: finPayload.patientName,
+              doctorName: finPayload.doctorName,
+              toothPalmer: finPayload.toothPalmer,
+              kind: finPayload.kind,
+              title: finPayload.title,
+              amount: finPayload.amount,
+              dueDateKey: finPayload.dueDateKey,
+              status: finPayload.status,
+              bankName: finPayload.bankName,
+              checkNumber: finPayload.checkNumber,
+              reminderDaysBefore: finPayload.reminderDaysBefore,
+              notes: finPayload.notes,
+              updatedAt: finPayload.updatedAt,
+            },
+          });
+      } else if (entityType === 'inventory') {
+        if (!hasStaffPermission(ctx, 'inventory_manage') && !ctx.isOwner) {
+          throw new Error('FORBIDDEN_PERMISSION');
+        }
+        const inv = record as unknown as InventoryItem;
+        const invPayload = {
+          id: String(inv.id),
+          clinicId: CLINIC_ID,
+          name: String(inv.name || ''),
+          category: String(inv.category || ''),
+          quantity: Number(inv.quantity || 0),
+          minQuantity: Number(inv.minQuantity || 0),
+          unit: String(inv.unit || 'عدد'),
+          expiryKey: String(inv.expiryKey || ''),
+          supplier: String(inv.supplier || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(inventoryItems)
+          .values(invPayload)
+          .onConflictDoUpdate({
+            target: inventoryItems.id,
+            set: {
+              name: invPayload.name,
+              category: invPayload.category,
+              quantity: invPayload.quantity,
+              minQuantity: invPayload.minQuantity,
+              unit: invPayload.unit,
+              expiryKey: invPayload.expiryKey,
+              supplier: invPayload.supplier,
+              updatedAt: invPayload.updatedAt,
+            },
+          });
+      } else if (entityType === 'message') {
+        const msg = record as unknown as ClinicMessage;
+        const msgPayload = {
+          id: String(msg.id),
+          clinicId: CLINIC_ID,
+          targetName: String(msg.targetName || ''),
+          targetPhone: String(msg.targetPhone || ''),
+          category: String(msg.category || 'sms'),
+          title: String(msg.title || ''),
+          body: String(msg.body || ''),
+          sentDateKey: String(msg.sentDateKey || ''),
+          status: String(msg.status || 'sent'),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(clinicMessages)
+          .values(msgPayload)
+          .onConflictDoUpdate({
+            target: clinicMessages.id,
+            set: {
+              targetName: msgPayload.targetName,
+              targetPhone: msgPayload.targetPhone,
+              category: msgPayload.category,
+              title: msgPayload.title,
+              body: msgPayload.body,
+              sentDateKey: msgPayload.sentDateKey,
+              status: msgPayload.status,
+              updatedAt: msgPayload.updatedAt,
+            },
+          });
+      } else if (entityType === 'staff') {
+        if (!hasStaffPermission(ctx, 'settings_manage')) throw new Error('FORBIDDEN_PERMISSION');
+        const st = record as unknown as StaffMember;
+        await tx
+          .insert(staffMembers)
+          .values({
+            id: st.id,
+            clinicId: CLINIC_ID,
+            name: st.name,
+            email: st.email.trim().toLowerCase(),
+            phone: st.phone || '',
+            role: st.role,
+            shareModel: st.shareModel,
+            sharePercent: st.sharePercent ?? 0,
+            fixedSurgeryFee: st.fixedSurgeryFee ?? 0,
+            permissionsJson: JSON.stringify(st.permissions || []),
+            active: st.active ?? true,
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: staffMembers.id,
+            set: {
+              name: st.name,
+              email: st.email.trim().toLowerCase(),
+              phone: st.phone || '',
+              role: st.role,
+              shareModel: st.shareModel,
+              sharePercent: st.sharePercent ?? 0,
+              fixedSurgeryFee: st.fixedSurgeryFee ?? 0,
+              permissionsJson: JSON.stringify(st.permissions || []),
+              active: st.active ?? true,
+              updatedAt: new Date(),
+            },
+          });
+      }
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid,
+        actorEmail,
+        action: 'UPSERT',
+        entityType,
+        entityId: id,
+      });
+    });
+
+    return await getClinicRevision();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith('FORBIDDEN_') || error.message.startsWith('BAD_REQUEST_'))
+    ) {
+      throw error;
+    }
+    console.error('Database upsertEntity failed:', error);
+    throw new Error('خطا در ذخیره اطلاعات در پایگاه داده ابری', { cause: error });
+  }
+}
+
+export async function deleteEntitySql(params: {
+  entityType: ClinicEntityType;
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  const { entityType, id, actorUid, actorEmail, ctx } = params;
+  if (!hasStaffPermission(ctx, 'edit_locked_prices') && !ctx.isOwner) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      if (entityType === 'patient') {
+        // Patient records are NEVER permanently purged — archive with timestamp so zero patient data is ever lost
+        await tx
+          .update(patients)
+          .set({ archivedAt: new Date(), updatedAt: new Date() })
+          .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID)));
+      } else if (entityType === 'appointment') {
+        await tx.delete(appointments).where(and(eq(appointments.id, id), eq(appointments.clinicId, CLINIC_ID)));
+      } else if (entityType === 'treatment') {
+        await tx.delete(treatments).where(and(eq(treatments.id, id), eq(treatments.clinicId, CLINIC_ID)));
+      } else if (entityType === 'labOrder') {
+        await tx.delete(labOrders).where(and(eq(labOrders.id, id), eq(labOrders.clinicId, CLINIC_ID)));
+      } else if (entityType === 'implant') {
+        await tx.delete(implantCases).where(and(eq(implantCases.id, id), eq(implantCases.clinicId, CLINIC_ID)));
+      } else if (entityType === 'financial') {
+        await tx.delete(financialItems).where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
+      } else if (entityType === 'inventory') {
+        await tx.delete(inventoryItems).where(and(eq(inventoryItems.id, id), eq(inventoryItems.clinicId, CLINIC_ID)));
+      } else if (entityType === 'staff') {
+        await tx.delete(staffMembers).where(and(eq(staffMembers.id, id), eq(staffMembers.clinicId, CLINIC_ID)));
+      }
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid,
+        actorEmail,
+        action: entityType === 'patient' ? 'ARCHIVE_PATIENT' : 'DELETE',
+        entityType,
+        entityId: id,
+      });
+    });
+    return await getClinicRevision();
+  } catch (error) {
+    console.error('Database deleteEntity failed:', error);
+    throw new Error('خطا در بروزرسانی رکورد در پایگاه داده', { cause: error });
+  }
+}
+
+export async function updateClinicCatalogsSql(params: {
+  clinicName?: string;
+  services?: unknown[];
+  labs?: unknown[];
+  reminderPrefs?: Record<string, unknown>;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  if (!hasStaffPermission(params.ctx, 'settings_manage') && !hasStaffPermission(params.ctx, 'lab_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  try {
+    const existing = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+    const cur = existing[0];
+    await db
+      .insert(clinics)
+      .values({
+        clinicId: CLINIC_ID,
+        clinicName: params.clinicName ?? cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+        ownerEmail: OWNER_EMAIL,
+        servicesJson: params.services ? JSON.stringify(params.services) : cur?.servicesJson ?? '[]',
+        labsJson: params.labs ? JSON.stringify(params.labs) : cur?.labsJson ?? '[]',
+        reminderPrefsJson: params.reminderPrefs
+          ? JSON.stringify(params.reminderPrefs)
+          : cur?.reminderPrefsJson ?? '{}',
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: clinics.clinicId,
+        set: {
+          clinicName: params.clinicName ?? cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+          servicesJson: params.services ? JSON.stringify(params.services) : cur?.servicesJson ?? '[]',
+          labsJson: params.labs ? JSON.stringify(params.labs) : cur?.labsJson ?? '[]',
+          reminderPrefsJson: params.reminderPrefs
+            ? JSON.stringify(params.reminderPrefs)
+            : cur?.reminderPrefsJson ?? '{}',
+          updatedAt: new Date(),
+        },
+      });
+    await db.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'UPDATE_CATALOGS',
+      entityType: 'clinic',
+      entityId: CLINIC_ID,
+    });
+    return await getClinicRevision();
+  } catch (error) {
+    console.error('Database updateClinicCatalogs failed:', error);
+    throw new Error('خطا در ذخیره تنظیمات کلینیک', { cause: error });
+  }
+}
+
+export async function saveBackupSql(params: {
+  backup: ClinicBackup;
+  actorUid: string;
+  actorEmail: string;
+  ctx?: AuthorizedStaffContext;
+}) {
+  if (params.ctx && !hasStaffPermission(params.ctx, 'backup_manage') && !params.ctx.isOwner) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  try {
+    await db
+      .insert(clinicBackups)
+      .values({
+        id: params.backup.id,
+        clinicId: CLINIC_ID,
+        label: params.backup.label,
+        jalaliDateKey: params.backup.jalaliDateKey,
+        jalaliTime: params.backup.jalaliTime,
+        createdBy: params.backup.createdBy,
+        summary: params.backup.summary,
+        driveFileId: params.backup.driveFileId || '',
+        payloadJson: params.backup.payloadJson,
+      })
+      .onConflictDoUpdate({
+        target: clinicBackups.id,
+        set: {
+          driveFileId: params.backup.driveFileId || '',
+          summary: params.backup.summary,
+        },
+      });
+
+    await db.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'BACKUP',
+      entityType: 'backup',
+      entityId: params.backup.id,
+    });
+    return await getClinicRevision();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('FORBIDDEN_')) {
+      throw error;
+    }
+    console.error('Database saveBackup failed:', error);
+    throw new Error('خطا در ذخیره نسخه پشتیبان در پایگاه داده', { cause: error });
+  }
+}
+
+export async function restoreSnapshotSql(params: {
+  payload: ClinicSnapshotPayload;
+  preRestoreBackup: ClinicBackup;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  if (!hasStaffPermission(params.ctx, 'backup_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  const { payload, preRestoreBackup, actorUid, actorEmail } = params;
+
+  try {
+    await db.transaction(async (tx) => {
+      // 1. Always preserve a pre-restore safety snapshot inside PostgreSQL so patient data is NEVER lost
+      await tx.insert(clinicBackups).values({
+        id: preRestoreBackup.id,
+        clinicId: CLINIC_ID,
+        label: preRestoreBackup.label,
+        jalaliDateKey: preRestoreBackup.jalaliDateKey,
+        jalaliTime: preRestoreBackup.jalaliTime,
+        createdBy: preRestoreBackup.createdBy,
+        summary: preRestoreBackup.summary,
+        driveFileId: preRestoreBackup.driveFileId || '',
+        payloadJson: preRestoreBackup.payloadJson,
+      });
+
+      await tx
+        .insert(clinics)
+        .values({
+          clinicId: CLINIC_ID,
+          clinicName: payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+          ownerEmail: OWNER_EMAIL,
+          servicesJson: JSON.stringify(payload.services || []),
+          labsJson: JSON.stringify(payload.labs || []),
+          reminderPrefsJson: JSON.stringify(payload.reminderPrefs || {}),
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: clinics.clinicId,
+          set: {
+            clinicName: payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+            servicesJson: JSON.stringify(payload.services || []),
+            labsJson: JSON.stringify(payload.labs || []),
+            reminderPrefsJson: JSON.stringify(payload.reminderPrefs || {}),
+            updatedAt: new Date(),
+          },
+        });
+
+      for (const p of payload.patients || []) {
+        await tx
+          .insert(patients)
+          .values({
+            id: String(p.id),
+            clinicId: CLINIC_ID,
+            fileNumber: String(p.fileNumber || ''),
+            fullName: String(p.fullName || ''),
+            phone: String(p.phone || ''),
+            nationalId: String(p.nationalId || ''),
+            birthYear: String(p.birthYear || ''),
+            medicalAlerts: String(p.medicalAlerts || 'ندارد'),
+            notes: String(p.notes || ''),
+            createdByUid: String(p.createdByUid || actorUid),
+            isLocked: true,
+            archivedAt: null,
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: patients.id,
+            set: {
+              fileNumber: String(p.fileNumber || ''),
+              fullName: String(p.fullName || ''),
+              phone: String(p.phone || ''),
+              nationalId: String(p.nationalId || ''),
+              birthYear: String(p.birthYear || ''),
+              medicalAlerts: String(p.medicalAlerts || 'ندارد'),
+              notes: String(p.notes || ''),
+              archivedAt: null,
+              updatedAt: new Date(),
+            },
+          });
+      }
+
+      for (const a of payload.appointments || []) {
+        const aptPayload = {
+          id: String(a.id),
+          clinicId: CLINIC_ID,
+          patientId: String(a.patientId || ''),
+          patientName: String(a.patientName || ''),
+          patientPhone: String(a.patientPhone || ''),
+          doctorName: String(a.doctorName || ''),
+          dateKey: String(a.dateKey || ''),
+          time: String(a.time || '10:00'),
+          durationMin: Number(a.durationMin || 45),
+          reason: String(a.reason || ''),
+          status: String(a.status || 'scheduled'),
+          reminderDaysBefore: Number(a.reminderDaysBefore ?? 1),
+          notes: String(a.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(appointments)
+          .values(aptPayload)
+          .onConflictDoUpdate({ target: appointments.id, set: aptPayload });
+      }
+
+      for (const t of payload.treatments || []) {
+        const trtPayload = {
+          id: String(t.id),
+          clinicId: CLINIC_ID,
+          patientId: String(t.patientId || ''),
+          patientName: String(t.patientName || ''),
+          doctorId: String(t.doctorId || ''),
+          doctorName: String(t.doctorName || ''),
+          toothPalmer: String(t.toothPalmer || ''),
+          serviceId: String(t.serviceId || ''),
+          title: String(t.title || ''),
+          basePrice: Number(t.basePrice || 0),
+          discount: Number(t.discount || 0),
+          finalPrice: Number(t.finalPrice || 0),
+          paidAmount: Number(t.paidAmount || 0),
+          labCost: Number(t.labCost || 0),
+          dateKey: String(t.dateKey || ''),
+          status: String(t.status || 'completed'),
+          priceLocked: Boolean(t.priceLocked ?? true),
+          notes: String(t.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(treatments)
+          .values(trtPayload)
+          .onConflictDoUpdate({ target: treatments.id, set: trtPayload });
+      }
+
+      for (const l of payload.labOrders || []) {
+        const labPayload = {
+          id: String(l.id),
+          clinicId: CLINIC_ID,
+          patientId: String(l.patientId || ''),
+          patientName: String(l.patientName || ''),
+          toothPalmer: String(l.toothPalmer || ''),
+          doctorName: String(l.doctorName || ''),
+          labName: String(l.labName || ''),
+          labType: String(l.labType || 'fixed'),
+          workType: String(l.workType || ''),
+          shade: String(l.shade || 'A2'),
+          sendDateKey: String(l.sendDateKey || ''),
+          dueDateKey: String(l.dueDateKey || ''),
+          receivedDateKey: String(l.receivedDateKey || ''),
+          cost: Number(l.cost || 0),
+          stage: String(l.stage || 'sent'),
+          reminderDaysBefore: Number(l.reminderDaysBefore ?? 1),
+          notes: String(l.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(labOrders)
+          .values(labPayload)
+          .onConflictDoUpdate({ target: labOrders.id, set: labPayload });
+      }
+
+      for (const im of payload.implants || []) {
+        const impPayload = {
+          id: String(im.id),
+          clinicId: CLINIC_ID,
+          patientId: String(im.patientId || ''),
+          patientName: String(im.patientName || ''),
+          toothPalmer: String(im.toothPalmer || ''),
+          doctorName: String(im.doctorName || ''),
+          brand: String(im.brand || ''),
+          surgeryDateKey: String(im.surgeryDateKey || ''),
+          healingDateKey: String(im.healingDateKey || ''),
+          impressionDateKey: String(im.impressionDateKey || ''),
+          labOrderDateKey: String(im.labOrderDateKey || ''),
+          deliveryDateKey: String(im.deliveryDateKey || ''),
+          stage: String(im.stage || 'surgery'),
+          reminderDaysBefore: Number(im.reminderDaysBefore ?? 2),
+          notes: String(im.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(implantCases)
+          .values(impPayload)
+          .onConflictDoUpdate({ target: implantCases.id, set: impPayload });
+      }
+
+      for (const f of payload.financials || []) {
+        const finPayload = {
+          id: String(f.id),
+          clinicId: CLINIC_ID,
+          patientId: String(f.patientId || ''),
+          patientName: String(f.patientName || ''),
+          doctorName: String(f.doctorName || ''),
+          toothPalmer: String(f.toothPalmer || ''),
+          kind: String(f.kind || 'installment'),
+          title: String(f.title || ''),
+          amount: Number(f.amount || 0),
+          dueDateKey: String(f.dueDateKey || ''),
+          status: String(f.status || 'pending'),
+          bankName: String(f.bankName || ''),
+          checkNumber: String(f.checkNumber || ''),
+          reminderDaysBefore: Number(f.reminderDaysBefore ?? 3),
+          notes: String(f.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(financialItems)
+          .values(finPayload)
+          .onConflictDoUpdate({ target: financialItems.id, set: finPayload });
+      }
+
+      for (const inv of payload.inventory || []) {
+        const invPayload = {
+          id: String(inv.id),
+          clinicId: CLINIC_ID,
+          name: String(inv.name || ''),
+          category: String(inv.category || ''),
+          quantity: Number(inv.quantity || 0),
+          minQuantity: Number(inv.minQuantity || 0),
+          unit: String(inv.unit || 'عدد'),
+          expiryKey: String(inv.expiryKey || ''),
+          supplier: String(inv.supplier || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(inventoryItems)
+          .values(invPayload)
+          .onConflictDoUpdate({ target: inventoryItems.id, set: invPayload });
+      }
+
+      for (const msg of payload.messages || []) {
+        const msgPayload = {
+          id: String(msg.id),
+          clinicId: CLINIC_ID,
+          targetName: String(msg.targetName || ''),
+          targetPhone: String(msg.targetPhone || ''),
+          category: String(msg.category || 'sms'),
+          title: String(msg.title || ''),
+          body: String(msg.body || ''),
+          sentDateKey: String(msg.sentDateKey || ''),
+          status: String(msg.status || 'sent'),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(clinicMessages)
+          .values(msgPayload)
+          .onConflictDoUpdate({ target: clinicMessages.id, set: msgPayload });
+      }
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid,
+        actorEmail,
+        action: 'RESTORE_SNAPSHOT',
+        entityType: 'backup',
+        entityId: preRestoreBackup.id,
+      });
+    });
+
+    return await getClinicRevision();
+  } catch (error) {
+    console.error('Database restore failed:', error);
+    throw new Error('خطا در بازیابی اطلاعات نسخه پشتیبان', { cause: error });
+  }
+}

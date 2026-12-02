@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { triggerHaptic } from '../utils/haptics';
 import { toPersianDigits } from '../utils/jalali';
+import { formatPalmerUnicode, PalmerBadge } from './PalmerBadge';
 
 interface PalmerChartProps {
   selectedTooth: string;
@@ -51,11 +52,23 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
             ? 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
             : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300'
         }`}
-        title={`دندان ${code}`}
+        title={`دندان ${formatPalmerUnicode(code)} (${code})`}
       >
-        <span className="tabular-nums">{dentition === 'permanent' ? toPersianDigits(num) : num}</span>
+        <span
+          className={`inline-flex items-center justify-center leading-none tabular-nums ${
+            quadrant === 'UR'
+              ? 'border-b border-r pr-1 pb-0.5'
+              : quadrant === 'UL'
+              ? 'border-b border-l pl-1 pb-0.5'
+              : quadrant === 'LR'
+              ? 'border-t border-r pr-1 pt-0.5'
+              : 'border-t border-l pl-1 pt-0.5'
+          } ${isSelected ? 'border-white/90' : 'border-slate-400/70'}`}
+        >
+          {dentition === 'permanent' ? toPersianDigits(num) : num}
+        </span>
         {info && (
-          <span className="text-[9px] leading-none opacity-80">
+          <span className="text-[9px] leading-none opacity-80 mt-0.5">
             {toPersianDigits(info.count)}
           </span>
         )}
@@ -68,9 +81,10 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
       <div dir="rtl" className="flex items-center justify-between gap-2 mb-3">
         <div>
           <h4 className="text-sm font-extrabold text-slate-900">چارت دندانپزشکی سیستم پالمر (Palmer)</h4>
-          <p className="text-[11px] text-slate-500">
-            دندان انتخابی: <strong className="text-rose-700">{selectedTooth || 'انتخاب نشده'}</strong>
-          </p>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <span className="text-[11px] text-slate-500">دندان انتخابی:</span>
+            <PalmerBadge code={selectedTooth} accentHex="#E11D48" size="xs" />
+          </div>
         </div>
         <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl">
           <button

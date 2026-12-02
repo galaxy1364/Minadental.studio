@@ -94,8 +94,14 @@ async function run() {
     assert.ok(mobileconfigXml.includes('<key>FullScreen</key>'));
     assert.ok(mobileconfigXml.includes('<string>ir.minadental.ios.webclip</string>'));
 
+    // 4. Verify Cloud SQL endpoints enforce Firebase ID Token (HTTP 401 unauthenticated)
+    const revUnauth = await fetch(`http://127.0.0.1:${port}/api/sql/revision`);
+    assert.equal(revUnauth.status, 401, '/api/sql/revision must reject unauthenticated callers with 401');
+    const bootUnauth = await fetch(`http://127.0.0.1:${port}/api/sql/bootstrap`);
+    assert.equal(bootUnauth.status, 401, '/api/sql/bootstrap must reject unauthenticated callers with 401');
+
     console.log(
-      `PASS: PWA + Android APK (v${distVersion.versionCode}) + iOS IPA (build ${distVersion.ipaBuildNumber}) verified across all ${endpoints.length} endpoints.`
+      `PASS: PWA + Android APK (v${distVersion.versionCode}) + iOS IPA (build ${distVersion.ipaBuildNumber}) + SQL auth gate verified across all ${endpoints.length + 2} checks.`
     );
   } finally {
     child.kill('SIGTERM');

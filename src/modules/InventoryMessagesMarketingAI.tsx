@@ -1,12 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Bot,
-  Megaphone,
-  MessageSquare,
   Minus,
   Plus,
   Send,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
@@ -14,6 +12,7 @@ import { PaginatedCardList } from '../components/PaginatedCardList';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
+import { buildSmsHref, shareClinicContent } from '../utils/iosCapabilities';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 
 interface InventoryMessagesMarketingAIProps {
@@ -39,8 +38,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     upsertInventory,
     deleteInventory,
     upsertMessage,
+    hasPermission,
     canEditLockedPrices,
   } = useClinic();
+
+  const canManageInventory = hasPermission('inventory_manage');
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalaliKey();
@@ -86,7 +88,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       ? [
           { id: 'stock', label: 'موجودی انبار', count: inventory.length },
           { id: 'low', label: 'آلارم کمبود', count: lowStockItems.length },
-          { id: 'add_inv', label: 'افزودن کالا' },
+          ...(canManageInventory ? [{ id: 'add_inv', label: 'افزودن کالا' }] : []),
           { id: 'settings', label: 'تنظیمات انبار' },
         ]
       : mode === 'messages'
@@ -216,7 +218,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         </div>
       )}
 
-      {/* INVENTORY */}
+      {/* INVENTORY (UNIFIED FIXED CARD) */}
       {mode === 'inventory' && (activeChip === 'stock' || activeChip === 'low') && (
         <PaginatedCardList
           items={filteredInventory}
@@ -224,63 +226,67 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           renderItem={(item) => {
             const isLow = item.quantity <= item.minQuantity;
             return (
-              <div
+              <UnifiedRecordCard
                 key={item.id}
-                className={`rounded-3xl bg-white p-4 border shadow-xs flex flex-wrap items-center justify-between gap-3 ${
-                  isLow ? 'border-rose-300 bg-rose-50/30' : 'border-lime-100'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-black text-slate-900">{item.name}</h4>
-                    {isLow && (
-                      <span className="text-[11px] font-extrabold text-rose-700 flex items-center gap-1">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        آلارم کمبود
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    دسته: {item.category} · حداقل مجاز: {toPersianDigits(item.minQuantity)} {item.unit}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void upsertInventory({
-                        ...item,
-                        quantity: Math.max(0, item.quantity - 1),
-                      })
-                    }
-                    className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <span className="min-w-[54px] text-center text-sm font-black tabular-nums">
-                    {toPersianDigits(item.quantity)} {item.unit}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void upsertInventory({ ...item, quantity: item.quantity + 1 })
-                    }
-                    className="w-9 h-9 rounded-xl bg-lime-600 text-white flex items-center justify-center"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                  {canEditLockedPrices && (
-                    <button
-                      type="button"
-                      onClick={() => void deleteInventory(item.id)}
-                      className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
+                patientName={item.name}
+                recordTitle={`دسته: ${item.category} · تأمین‌کننده: ${item.supplier || 'مطب'}`}
+                toothPalmer={item.unit}
+                statusLabel={isLow ? 'آلارم کمبود' : 'موجود'}
+                statusTone={isLow ? 'danger' : 'success'}
+                doctorName={item.supplier || 'انبار کلینیک'}
+                dateLabel="تاریخ انقضا"
+                dateText={item.expiryKey ? formatJalaliDisplay(item.expiryKey) : '—'}
+                amountLabel="حداقل مجاز"
+                amountText={`${toPersianDigits(item.minQuantity)} ${item.unit}`}
+                balanceLabel="موجودی فعلی"
+                balanceText={`${toPersianDigits(item.quantity)} ${item.unit}`}
+                balanceTone={isLow ? 'danger' : 'success'}
+                accentHex={isLow ? '#DC2626' : theme.primaryHex}
+                footerActions={
+                  canManageInventory ? (
+                    <div className="flex items-center justify-between w-full gap-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void upsertInventory({
+                              ...item,
+                              quantity: Math.max(0, item.quantity - 1),
+                            })
+                          }
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center"
+                          aria-label="کاهش موجودی"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="min-w-[54px] text-center text-xs font-black tabular-nums">
+                          {toPersianDigits(item.quantity)} {item.unit}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void upsertInventory({ ...item, quantity: item.quantity + 1 })
+                          }
+                          className="w-8 h-8 rounded-xl bg-lime-600 text-white flex items-center justify-center"
+                          aria-label="افزایش موجودی"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                      {canEditLockedPrices && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteInventory(item.id)}
+                          className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                          aria-label="حذف کالا"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ) : undefined
+                }
+              />
             );
           }}
         />
@@ -398,12 +404,26 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </button>
             {msgTargetPhone && (
               <a
-                href={`sms:${msgTargetPhone}?body=${encodeURIComponent(msgBody)}`}
+                href={buildSmsHref(msgTargetPhone, msgBody)}
                 className="px-4 py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold"
               >
                 باز کردن پیامک گوشی
               </a>
             )}
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await shareClinicContent({
+                  title: msgTitle,
+                  text: msgBody,
+                });
+                if (res === 'copied') setFeedback('متن پیام در کلیپ‌بورد کپی شد.');
+              }}
+              className="px-3.5 py-3 rounded-2xl bg-sky-50 text-sky-800 text-xs font-extrabold flex items-center gap-1"
+            >
+              <Share2 className="w-4 h-4" />
+              اشتراک آیفون
+            </button>
           </div>
         </form>
       )}
@@ -451,20 +471,23 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           items={messages.filter((m) => (mode === 'marketing' ? m.category === 'campaign' : true))}
           pageSize={30}
           renderItem={(m) => (
-            <div key={m.id} className="rounded-3xl bg-white p-4 border border-slate-100 space-y-1">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                  {mode === 'marketing' ? (
-                    <Megaphone className="w-4 h-4 text-pink-600" />
-                  ) : (
-                    <MessageSquare className="w-4 h-4 text-blue-600" />
-                  )}
-                  {m.title}
-                </h4>
-                <span className="text-xs text-slate-500">{m.targetName}</span>
-              </div>
-              <p className="text-xs text-slate-600">{m.body}</p>
-            </div>
+            <UnifiedRecordCard
+              key={m.id}
+              patientName={m.targetName || 'مخاطبان کلینیک'}
+              recordTitle={`${m.title} — ${m.body}`}
+              toothPalmer={m.category === 'campaign' ? 'کمپین' : 'پیامک'}
+              statusLabel={m.status === 'sent' ? 'ارسال شد' : m.status === 'scheduled' ? 'زمان‌بندی' : 'پیش‌نویس'}
+              statusTone={m.status === 'sent' ? 'success' : 'info'}
+              doctorName="پذیرش و ارتباطات"
+              dateLabel="تاریخ ارسال"
+              dateText={m.sentDateKey ? formatJalaliDisplay(m.sentDateKey) : '—'}
+              amountLabel="شماره / گروه"
+              amountText={m.targetPhone ? toPersianDigits(m.targetPhone) : 'همه بیماران'}
+              balanceLabel="وضعیت"
+              balanceText={m.status === 'sent' ? 'تکمیل' : 'آماده ارسال'}
+              balanceTone={m.status === 'sent' ? 'success' : 'warning'}
+              accentHex={theme.primaryHex}
+            />
           )}
         />
       )}
@@ -541,7 +564,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
             <div className="flex flex-wrap gap-2">
               {[
-                'طرح درمان پیشنهادی برای ایمپلنت دندان LR 6 و مراقبت پس از جراحی بنویس.',
+                'طرح درمان پیشنهادی برای ایمپلنت دندان ۶┐ و مراقبت پس از جراحی بنویس.',
                 'یک پیامک مودبانه برای یادآوری قسط بیمار و دعوت به تحویل روکش بنویس.',
                 'خلاصه وضعیت مالی، نوبت‌ها و اولویت‌های امروز مطب را تحلیل کن.',
               ].map((q) => (

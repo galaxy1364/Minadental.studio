@@ -8,9 +8,9 @@ import {
   CloudOff,
   Grid2x2,
   Home,
-  LogIn,
   LogOut,
   Plus,
+  ShieldAlert,
   Stethoscope,
   User as UserIcon,
   Users,
@@ -40,6 +40,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     staff,
     setLocalStaffId,
     firebaseUser,
+    authDeniedMessage,
+    clearAuthDenied,
     cloudSynced,
     hasPendingCloudWrites,
     signInGoogle,
@@ -143,16 +145,46 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         </div>
       </header>
 
-      {/* Side-Docked QBank Floating Notification Bell Tab (Slides drawer from side) */}
+      {/* Unauthorized Gmail Notice Banner */}
+      <AnimatePresence>
+        {authDeniedMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+            className="mx-3 mt-2 rounded-2xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700 flex items-center justify-between gap-2 shadow-xs"
+          >
+            <span className="flex items-center gap-1.5">
+              <ShieldAlert className="w-4 h-4 shrink-0 text-red-600" />
+              {authDeniedMessage}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                clearAuthDenied();
+              }}
+              className="p-1 rounded-lg hover:bg-red-100 text-red-700 shrink-0"
+              aria-label="بستن پیام"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Side-Docked QBank Floating Notification Bell Tab (Positioned cleanly above tile row) */}
       <motion.button
         type="button"
         whileTap={{ scale: 0.92, x: -3 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 24 }}
         onClick={() => {
           triggerHaptic('medium');
           setNotifOpen(true);
         }}
         aria-label="باز کردن کشوی یادآوری‌ها"
-        className="fixed right-0 top-[48%] z-20 rounded-l-2xl bg-white/95 backdrop-blur-md shadow-[0_6px_20px_rgba(15,23,42,0.12)] border border-r-0 border-violet-100 px-2 py-2.5 flex items-center justify-center"
+        className="fixed right-0 top-[28%] z-20 rounded-l-2xl bg-white/95 backdrop-blur-md shadow-[0_6px_20px_rgba(15,23,42,0.12)] border border-r-0 border-violet-100 px-2 py-2.5 flex items-center justify-center"
       >
         <div className="relative text-rose-600">
           <Bell className={`w-4.5 h-4.5 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
@@ -240,7 +272,16 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
-              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+              drag="x"
+              dragConstraints={{ left: -380, right: 0 }}
+              dragElastic={0.14}
+              onDragEnd={(_e, info) => {
+                if (info.offset.x < -90 || info.velocity.x < -380) {
+                  triggerHaptic('light');
+                  setNotifOpen(false);
+                }
+              }}
+              transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
               className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white/95 backdrop-blur-2xl shadow-2xl flex flex-col"
             >
               <div className="p-4 bg-gradient-to-l from-rose-500 via-orange-500 to-amber-500 text-white flex items-center justify-between">
@@ -369,12 +410,22 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               onClick={() => setAccountOpen(false)}
             />
             <motion.div
-              initial={{ opacity: 0, y: 40, scale: 0.95 }}
+              initial={{ opacity: 0, y: 48, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 30, scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              exit={{ opacity: 0, y: 40, scale: 0.96 }}
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 260 }}
+              dragElastic={0.18}
+              onDragEnd={(_e, info) => {
+                if (info.offset.y > 95 || info.velocity.y > 420) {
+                  triggerHaptic('light');
+                  setAccountOpen(false);
+                }
+              }}
+              transition={{ type: 'spring', stiffness: 380, damping: 29, mass: 0.85 }}
               className="relative z-10 w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-2xl p-5 shadow-2xl border border-white space-y-4 max-h-[88vh] overflow-y-auto"
             >
+              <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <img
@@ -455,10 +506,15 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       triggerHaptic('medium');
                       void signInGoogle();
                     }}
-                    className="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold flex items-center gap-1 shrink-0 hover:bg-violet-700"
+                    className="gsi-material-button shrink-0"
                   >
-                    <LogIn className="w-3.5 h-3.5" />
-                    ورود گوگل
+                    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
+                      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                    </svg>
+                    <span>ورود با گوگل</span>
                   </button>
                 )}
               </div>

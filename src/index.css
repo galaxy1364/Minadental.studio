@@ -10,6 +10,8 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    scroll-behavior: smooth;
   }
 
   body {
@@ -17,6 +19,8 @@
     height: auto;
     overflow-x: clip;
     touch-action: pan-y pinch-zoom;
+    overscroll-behavior-y: auto;
+    padding-top: env(safe-area-inset-top);
   }
 
   .tabular-nums {
@@ -76,9 +80,24 @@
   animation: bellSwing 2.6s ease-in-out infinite;
 }
 
-/* Lightweight iOS 27 Liquid Glass Surface Material (scroll-safe on mobile GPUs) */
+/* iOS 27 Smooth Spring Physics & Liquid Glass Surfaces */
+.ios-spring {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-duration: 240ms;
+}
+
+.ios-card-press {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ios-card-press:active {
+  transform: scale(0.975);
+}
+
 .ios27-glass {
   background: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.78) 100%);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
   box-shadow:
     inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
     inset 0 -1px 2px rgba(15, 23, 42, 0.04),
@@ -93,6 +112,55 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
     0 -8px 28px rgba(124, 58, 237, 0.09);
+}
+
+/* Official Google Sign-In Material Button Styling */
+.gsi-material-button {
+  -moz-user-select: none;
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  -webkit-appearance: none;
+  background-color: #ffffff;
+  background-image: none;
+  border: 1px solid #747775;
+  border-radius: 20px;
+  box-sizing: border-box;
+  color: #1f1f1f;
+  cursor: pointer;
+  font-family: 'Vazirmatn', 'Roboto', Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  height: 40px;
+  letter-spacing: 0.15px;
+  outline: none;
+  overflow: hidden;
+  padding: 0 14px;
+  position: relative;
+  text-align: center;
+  transition: background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s, box-shadow 0.2s, transform 0.16s;
+  vertical-align: middle;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.gsi-material-button:hover {
+  box-shadow: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+  background-color: #f8f9fa;
+}
+
+.gsi-material-button:active {
+  transform: scale(0.97);
+  background-color: #f1f3f4;
+}
+
+.gsi-material-button:disabled {
+  cursor: default;
+  background-color: #ffffff61;
+  border-color: #1f1f1f1f;
+  opacity: 0.6;
 }
 
 .no-scrollbar::-webkit-scrollbar {

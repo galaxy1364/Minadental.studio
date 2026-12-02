@@ -43,12 +43,22 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
             onClick={onClose}
           />
           <motion.div
-            initial={{ opacity: 0, y: 40, scale: 0.94 }}
+            initial={{ opacity: 0, y: 48, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 30, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            exit={{ opacity: 0, y: 36, scale: 0.95 }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 240 }}
+            dragElastic={0.18}
+            onDragEnd={(_e, info) => {
+              if (info.offset.y > 90 || info.velocity.y > 400) {
+                triggerHaptic('light');
+                onClose();
+              }
+            }}
+            transition={{ type: 'spring', stiffness: 380, damping: 29, mass: 0.85 }}
             className="relative z-10 w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-2xl p-5 shadow-2xl border border-white space-y-4"
           >
+            <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
@@ -118,7 +128,9 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                   </h4>
                   <p className="text-xs text-slate-600 mt-1">
                     هشدار پزشکی: {matchedPatient.medicalAlerts} · مانده حساب:{' '}
-                    <strong>{formatToman(patientBalance)}</strong>
+                    <strong className={patientBalance > 0 ? 'text-red-600 font-black' : 'text-emerald-600 font-bold'}>
+                      {patientBalance > 0 ? formatToman(patientBalance) : 'تسویه شده'}
+                    </strong>
                   </p>
                 </div>
                 <motion.button
