@@ -3,7 +3,7 @@
   "appName": "مینادنتال",
   "displayName": "مینادنتال",
   "version": "1.2.0",
-  "buildNumber": 10217,
+  "buildNumber": 10220,
   "minimumOSVersion": "15.0",
   "targetPlatform": "iOS",
   "supportsIOS27GlassAndHaptics": true,
@@ -21,5 +21,14 @@
   "webFallbackUrl": "/",
   "webClipProfileEndpoint": "/api/ios/webclip.mobileconfig",
   "manifestUrl": "/manifest.webmanifest",
-  "generatorApp": "MinaDental-PWA-APK-IPA-Sync"
+  "generatorApp": "MinaDental-PWA-APK-IPA-Sync",
+  "signingIdentity": {
+    "teamId": "MINADENTAL",
+    "bundleId": "ir.minadental.ios",
+    "appIdentifierPrefix": "MINADENTAL.",
+    "provisioningProfileUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
+    "certificateSubject": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
+    "codeSignAlgorithm": "Apple Distribution / SHA-256 CMS Signature",
+    "sha256Fingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+  }
 }

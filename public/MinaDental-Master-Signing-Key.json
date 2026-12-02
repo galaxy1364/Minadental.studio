@@ -1,0 +1,84 @@
+{
+  "app": "مینادنتال (MinaDental)",
+  "version": "1.2.0",
+  "apkVersionCode": 10220,
+  "ipaBuildNumber": 10220,
+  "signedAt": "2026-12-02T23:12:26.214Z",
+  "authority": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
+  "androidApkSigning": {
+    "packageId": "ir.minadental.app",
+    "keyAlias": "minadental-release-key",
+    "scheme": "APK Signature Scheme v2/v3 (RSA-2048 / SHA-256)",
+    "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+  },
+  "iosIpaSigning": {
+    "bundleId": "ir.minadental.ios",
+    "teamId": "MINADENTAL",
+    "provisioningProfileUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
+    "scheme": "Apple Distribution CMS / SHA-256",
+    "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+  },
+  "artifactSha256Checksums": {
+    "package.json": "527d69a669e126015c82ffdc94bcd0eab23ac00876de7bd157420307412cff27",
+    "twa-manifest.json": "3f4fc0cd99ffecdc57a014e7d034600a08fbb697a09c95ed14d6f935f689f071",
+    "ios-ipa-manifest.json": "df5c89aa9ef27db7042e717640742442077293c90e5d4b9baa229f5b551f2f7d",
+    "capacitor.config.json": "19e78cb474186b56a52bf373f6041bc27c87e654ac073a45ec845d15db656f80",
+    "public/version.json": "02296dc71759ab3001cfa0fb0cc095b2c2b10e9fc6cf4211262bab54298f670e",
+    "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
+    "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
+    "public/MinaDental-iOS-Signed.mobileconfig": "ee9476cb1c7c40b7045057bafcd336535032525bf98fd94fa7518d167bd9f329",
+    "dist/manifest.webmanifest": "da0442b391d1ff1c54a30d4bdb31a1531293db63ec79c2d59399bc130b3621f1",
+    "dist/index.html": "ffcac6bc907a8d981fda6e492247797cd13c7bf9f72b891047ee83c59874232a"
+  },
+  "signatureHmacSha256": "1061781c191d4f60f1f381e1947dfeccde24754277c0ce93be3f0a135dd18921",
+  "masterSigningCredentials": {
+    "signingSeedSecret": "ir.minadental.app:ir.minadental.ios:9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
+    "defaultKeystorePassword": "MinaDentalRelease2026!",
+    "keytoolCommand": "keytool -genkeypair -v -keystore minadental-release.keystore -alias minadental-release-key -keyalg RSA -keysize 2048 -validity 10000 -storepass \"MinaDentalRelease2026!\" -keypass \"MinaDentalRelease2026!\" -dname \"CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR\"",
+    "githubSecretsMap": {
+      "MINADENTAL_SIGNING_SECRET": "ir.minadental.app:ir.minadental.ios:9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
+      "ANDROID_SHA256_CERT_FINGERPRINT": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF",
+      "ANDROID_KEYSTORE_PASSWORD": "MinaDentalRelease2026!"
+    }
+  },
+  "digitalAssetLinks": [
+    {
+      "relation": [
+        "delegate_permission/common.handle_all_urls",
+        "delegate_permission/common.get_login_creds"
+      ],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "ir.minadental.app",
+        "sha256_cert_fingerprints": [
+          "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+        ]
+      }
+    }
+  ],
+  "appleAppSiteAssociation": {
+    "applinks": {
+      "apps": [],
+      "details": [
+        {
+          "appID": "MINADENTAL.ir.minadental.ios",
+          "paths": [
+            "/*",
+            "/?module=*"
+          ]
+        }
+      ]
+    },
+    "webcredentials": {
+      "apps": [
+        "MINADENTAL.ir.minadental.ios"
+      ]
+    }
+  },
+  "iosMobileConfigIds": {
+    "webClipPayloadIdentifier": "ir.minadental.ios.webclip",
+    "webClipPayloadUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
+    "profilePayloadIdentifier": "ir.minadental.ios.profile.signed",
+    "profilePayloadUuid": "71b9c630-895c-415c-8814-97a3451c113c"
+  }
+}
