@@ -1,20 +1,21 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  BarChart3,
   Bell,
   CalendarDays,
   CheckCircle2,
   Cloud,
   CloudOff,
-  Grid2x2,
   Home,
   LogOut,
   MessageSquareText,
+  MoreHorizontal,
   Phone,
   Plus,
   ShieldAlert,
-  Stethoscope,
-  User as UserIcon,
+  Sparkles,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
@@ -65,106 +66,155 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   });
 
   const roleLabels: Record<string, string> = {
-    admin: 'مدیر کل و پزشک',
+    admin: 'مدیر و پزشک',
     doctor: 'پزشک معالج',
     secretary: 'منشی پذیرش',
-    assistant: 'دستیار دندانپزشک',
+    assistant: 'دستیار',
   };
 
-  const dockItems: { id: ModuleId; label: string; icon: React.ReactNode; color: string }[] = [
-    { id: 'dashboard', label: 'خانه', icon: <Home className="w-5 h-5" />, color: '#7C3AED' },
-    { id: 'appointments', label: 'نوبت‌دهی', icon: <Stethoscope className="w-5 h-5" />, color: '#0284C7' },
-    { id: 'patients', label: 'بیماران', icon: <Users className="w-5 h-5" />, color: '#E11D48' },
-    { id: 'calendar', label: 'تقویم', icon: <CalendarDays className="w-5 h-5" />, color: '#C026D3' },
-    { id: 'more', label: 'بیشتر', icon: <Grid2x2 className="w-5 h-5" />, color: '#9333EA' },
+  // Classic 5-item QBank bottom dock (داشبورد · نوبت‌ها · بیماران · مالی · بیشتر)
+  const dockItems: {
+    id: ModuleId;
+    label: string;
+    icon: React.ReactNode;
+    activeModules: ModuleId[];
+  }[] = [
+    {
+      id: 'dashboard',
+      label: 'داشبورد',
+      icon: <Home className="w-5 h-5" />,
+      activeModules: ['dashboard'],
+    },
+    {
+      id: 'appointments',
+      label: 'نوبت‌ها',
+      icon: <CalendarDays className="w-5 h-5" />,
+      activeModules: ['appointments', 'calendar'],
+    },
+    {
+      id: 'patients',
+      label: 'بیماران',
+      icon: <Users className="w-5 h-5" />,
+      activeModules: ['patients', 'treatments'],
+    },
+    {
+      id: 'finance',
+      label: 'مالی',
+      icon: <BarChart3 className="w-5 h-5" />,
+      activeModules: ['finance', 'reminders'],
+    },
+    {
+      id: 'more',
+      label: 'بیشتر',
+      icon: <MoreHorizontal className="w-5 h-5" />,
+      activeModules: ['more', 'lab', 'implant', 'inventory', 'messages', 'marketing', 'ai', 'settings'],
+    },
   ];
-
-  const primaryDockItems = dockItems.slice(0, 4);
-  const moreDockItem = dockItems[4];
-  const isMoreActive = !['dashboard', 'appointments', 'patients', 'calendar'].includes(activeModule);
 
   return (
     <>
-      {/* Clean, Clutter-Free Top Bar with Centered User Name & Small Jalali Date Underneath */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-violet-100/80 px-3 sm:px-5 h-13 flex items-center justify-between gap-2">
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.96 }}
-          onClick={() => {
-            triggerHaptic('light');
-            onNavigate('dashboard');
-          }}
-          className="flex items-center gap-2 shrink-0 focus-visible:outline-none"
-        >
-          <div className="w-8 h-8 rounded-xl overflow-hidden bg-violet-100 border border-white shadow-xs shrink-0">
-            <img
-              src={`${import.meta.env.BASE_URL}src/assets/images/minadental_logo_1796206019340.jpg`}
-              alt="لوگوی مینادنتال"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg`;
-              }}
-            />
-          </div>
-          <span className="text-sm sm:text-base font-black tracking-tight text-violet-950 whitespace-nowrap">
-            مینادنتال
-          </span>
-        </motion.button>
-
-        {/* Center of Top Dock: Logged-in Person Name (Small) + Today's Jalali Date Underneath (Tiny) */}
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            setAccountOpen(true);
-          }}
-          className="flex flex-col items-center justify-center min-w-0 flex-1 px-1 text-center focus-visible:outline-none"
-        >
-          <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight truncate max-w-[145px] sm:max-w-[240px]">
-            {activeStaff.name}
-          </span>
-          <span className="text-[9.5px] sm:text-[10.5px] font-semibold text-slate-500 leading-tight truncate mt-0.5">
-            {formatJalaliDisplay(getTodayJalaliKey(), true)}
-          </span>
-        </button>
-
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <PWAInstallButton compact />
-
+      {/* Edge-to-Edge Clean Frosted Top Header Bar */}
+      <div className="sticky top-0 z-30 px-1.5 sm:px-3 pt-1.5 pb-1">
+        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-3 py-2 flex items-center justify-between gap-2">
+          {/* Right (RTL Start): MinaDental Logo + Title + Jalali Date */}
           <motion.button
             type="button"
-            whileTap={{ scale: 0.9, y: 2 }}
-            onClick={() => {
-              triggerHaptic('medium');
-              setNotifOpen(true);
-            }}
-            className="relative w-9 h-9 sm:w-9.5 sm:h-9.5 rounded-2xl bg-gradient-to-br from-amber-100 via-rose-100 to-violet-100 text-rose-600 border border-rose-200/70 flex items-center justify-center"
-            aria-label="اعلان‌ها و یادآوری‌ها"
-          >
-            <Bell className={`w-4.5 h-4.5 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
-            {notifications.length > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center tabular-nums">
-                {toPersianDigits(notifications.length)}
-              </span>
-            )}
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.9, y: 2 }}
+            whileTap={{ scale: 0.97 }}
             onClick={() => {
               triggerHaptic('light');
-              setAccountOpen(true);
+              onNavigate('dashboard');
             }}
-            className="w-9 h-9 sm:w-9.5 sm:h-9.5 rounded-2xl bg-violet-100/90 text-violet-800 border border-violet-200/80 flex items-center justify-center"
-            aria-label="حساب کاربری"
-            title={activeStaff.name}
+            className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none"
           >
-            <UserIcon className="w-4.5 h-4.5" />
+            <div className="w-9.5 h-9.5 rounded-[13px] overflow-hidden bg-gradient-to-br from-violet-400 to-purple-500 border border-violet-200/70 shadow-xs shrink-0">
+              <img
+                src={`${import.meta.env.BASE_URL}src/assets/images/minadental_logo_1796206019340.jpg`}
+                alt="لوگوی مینادنتال"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg`;
+                }}
+              />
+            </div>
+            <div className="text-right min-w-0">
+              <span className="block text-sm sm:text-base font-black tracking-tight text-slate-900 leading-tight truncate">
+                مینادنتال
+              </span>
+              <span className="block text-[10.5px] font-bold text-slate-500 leading-tight truncate mt-0.5 tabular-nums">
+                {formatJalaliDisplay(getTodayJalaliKey())}
+              </span>
+            </div>
           </motion.button>
-        </div>
-      </header>
+
+          {/* Left (RTL End): AI, User Account Icon, Swinging Colorful Notification Bell */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <PWAInstallButton compact />
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={() => {
+                triggerHaptic('selection');
+                onNavigate('ai');
+              }}
+              className={`w-9.5 h-9.5 rounded-2xl flex items-center justify-center transition ${
+                activeModule === 'ai'
+                  ? 'bg-violet-600 text-white shadow-sm'
+                  : 'bg-violet-50 text-violet-600 hover:bg-violet-100'
+              }`}
+              aria-label="هوش مصنوعی"
+              title="هوش مصنوعی"
+            >
+              <Sparkles className="w-4.5 h-4.5" />
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={() => {
+                triggerHaptic('light');
+                setAccountOpen(true);
+              }}
+              className="relative w-9.5 h-9.5 rounded-2xl bg-sky-50 hover:bg-sky-100 text-sky-700 flex items-center justify-center transition"
+              aria-label="حساب کاربری"
+              title={activeStaff.name}
+            >
+              <UserRound className="w-4.5 h-4.5" />
+              {firebaseUser && (
+                <span
+                  className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ring-2 ring-white ${
+                    hasPendingCloudWrites
+                      ? 'bg-amber-400'
+                      : cloudSynced
+                      ? 'bg-emerald-500'
+                      : 'bg-sky-500'
+                  }`}
+                />
+              )}
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={() => {
+                triggerHaptic('medium');
+                setNotifOpen(true);
+              }}
+              className="relative w-9.5 h-9.5 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-500 flex items-center justify-center transition"
+              aria-label="اعلان‌ها"
+              title="اعلان‌ها"
+            >
+              <Bell className={`w-4.5 h-4.5 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
+              {notifications.length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center tabular-nums shadow">
+                  {toPersianDigits(notifications.length)}
+                </span>
+              )}
+            </motion.button>
+          </div>
+        </header>
+      </div>
 
       {/* Unauthorized Gmail Notice Banner */}
       <AnimatePresence>
@@ -174,88 +224,67 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-            className="mx-3 mt-2 rounded-2xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700 flex items-center justify-between gap-2 shadow-xs"
+            className="max-w-6xl mx-auto px-2 mt-1"
           >
-            <span className="flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4 shrink-0 text-red-600" />
-              {authDeniedMessage}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                clearAuthDenied();
-              }}
-              className="p-1 rounded-lg hover:bg-red-100 text-red-700 shrink-0"
-              aria-label="بستن پیام"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="rounded-2xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700 flex items-center justify-between gap-2 shadow-xs">
+              <span className="flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 shrink-0 text-red-600" />
+                {authDeniedMessage}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  clearAuthDenied();
+                }}
+                className="p-1 rounded-lg hover:bg-red-100 text-red-700 shrink-0"
+                aria-label="بستن پیام"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Authentic QBank Floating Capsule Dock + Detached Circular More Button */}
+      {/* Beloved Classic 5-Item Floating QBank Bottom Dock Pill (داشبورد · نوبت‌ها · بیماران · مالی · بیشتر) */}
       <nav
         aria-label="منوی اصلی"
-        className="fixed bottom-3 left-2.5 right-2.5 z-30 pb-[env(safe-area-inset-bottom)] flex items-center justify-center gap-2 max-w-md mx-auto pointer-events-none"
+        className="fixed bottom-2 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none"
       >
-        {/* Main Floating Capsule (4 Core Tabs) */}
-        <div className="pointer-events-auto flex-1 h-14 rounded-full bg-slate-900/92 backdrop-blur-xl px-2 flex items-center justify-around shadow-[0_12px_32px_rgba(15,23,42,0.28)] border border-white/15">
-          {primaryDockItems.map((item) => {
-            const isActive = activeModule === item.id;
-            return (
-              <motion.button
-                key={item.id}
-                type="button"
-                whileTap={{ y: 4, scale: 0.92 }}
-                transition={{ type: 'spring', stiffness: 460, damping: 24 }}
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onNavigate(item.id);
-                }}
-                className={`relative flex items-center justify-center gap-1.5 h-10 rounded-full transition-all duration-150 focus-visible:outline-none ${
-                  isActive ? 'px-3.5 bg-white/14 shadow-inner' : 'w-11 text-white/70 hover:text-white'
-                }`}
-                style={isActive ? { border: `1px solid ${item.color}66` } : undefined}
-              >
-                <span
-                  className="shrink-0"
-                  style={isActive ? { color: '#FFFFFF' } : undefined}
+        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-full px-2 py-1.5">
+          <div className="grid grid-cols-5 items-center gap-1">
+            {dockItems.map((item) => {
+              const isActive = item.activeModules.includes(activeModule);
+              return (
+                <motion.button
+                  key={item.id}
+                  type="button"
+                  whileTap={{ scale: 0.92, y: 2 }}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onNavigate(item.id);
+                  }}
+                  aria-label={item.label}
+                  className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors min-h-[48px] focus-visible:outline-none ${
+                    isActive
+                      ? 'bg-blue-50/90 text-[#0066FF]'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
                 >
-                  {item.icon}
-                </span>
-                {isActive && (
+                  <span className="flex items-center justify-center">{item.icon}</span>
                   <span
-                    className="text-xs font-extrabold whitespace-nowrap"
-                    style={{ color: item.color === '#7C3AED' ? '#DDD6FE' : '#FFFFFF' }}
+                    className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
+                      isActive ? 'font-black text-[#0066FF]' : 'font-bold text-slate-500'
+                    }`}
                   >
                     {item.label}
                   </span>
-                )}
-              </motion.button>
-            );
-          })}
+                </motion.button>
+              );
+            })}
+          </div>
         </div>
-
-        {/* Detached Circular More Button (Exact QBank 4-Square Button) */}
-        <motion.button
-          type="button"
-          whileTap={{ y: 4, scale: 0.9 }}
-          transition={{ type: 'spring', stiffness: 460, damping: 24 }}
-          onClick={() => {
-            triggerHaptic('selection');
-            onNavigate(moreDockItem.id);
-          }}
-          aria-label="همه بخش‌ها"
-          className={`pointer-events-auto w-14 h-14 rounded-full backdrop-blur-xl flex items-center justify-center shadow-[0_12px_32px_rgba(15,23,42,0.28)] border transition-colors shrink-0 focus-visible:outline-none ${
-            isMoreActive
-              ? 'bg-violet-700 text-white border-violet-300/60'
-              : 'bg-slate-900/92 text-white border-white/15'
-          }`}
-        >
-          {moreDockItem.icon}
-        </motion.button>
       </nav>
 
       {/* Slide-Over Side Notification Drawer */}
@@ -266,7 +295,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-950/50 backdrop-blur-xs"
               onClick={() => setNotifOpen(false)}
             />
             <motion.aside
@@ -283,9 +312,9 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 }
               }}
               transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
-              className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white/95 backdrop-blur-2xl shadow-2xl flex flex-col"
+              className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white/98 backdrop-blur-2xl shadow-2xl flex flex-col"
             >
-              <div className="p-4 bg-gradient-to-l from-rose-500 via-orange-500 to-amber-500 text-white flex items-center justify-between">
+              <div className="p-4 bg-gradient-to-l from-rose-500 via-red-500 to-amber-500 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center">
                     <Bell className="w-5 h-5 animate-bell-swing" />
@@ -325,7 +354,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       }}
                       className={`flex-1 py-2 rounded-xl text-xs font-bold transition ${
                         notifFilter === t.id
-                          ? 'bg-slate-900 text-white shadow-sm'
+                          ? 'bg-slate-900 text-white shadow-xs'
                           : 'bg-white text-slate-600 border border-slate-200'
                       }`}
                     >
@@ -339,11 +368,9 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     type="button"
                     onClick={async () => {
                       const ok = await sendTestGlobalNotification();
-                      setNotifPerm(
-                        ok ? 'granted' : getNotificationPermissionState()
-                      );
+                      setNotifPerm(ok ? 'granted' : getNotificationPermissionState());
                     }}
-                    className="w-full py-2 px-3 rounded-xl bg-violet-100 text-violet-900 text-xs font-extrabold hover:bg-violet-200 transition"
+                    className="w-full py-2 px-3 rounded-xl bg-red-50 text-red-700 text-xs font-extrabold hover:bg-red-100 transition"
                   >
                     فعال‌سازی اعلان گوشی
                   </button>
@@ -374,7 +401,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                           onNavigate(n.targetModule);
                         }
                       }}
-                      className="w-full text-right rounded-2xl p-3.5 bg-slate-50/90 hover:bg-violet-50/50 ring-1 ring-slate-200/75 transition cursor-pointer"
+                      className="w-full text-right rounded-2xl p-3.5 bg-slate-50/90 hover:bg-slate-100 ring-1 ring-slate-200/75 transition cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-sm font-extrabold text-slate-900">{n.title}</span>
@@ -416,7 +443,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                                 });
                               }}
                               title="ارسال پیامک"
-                              className="w-7.5 h-7.5 rounded-xl bg-violet-50 text-violet-700 hover:bg-violet-100 flex items-center justify-center"
+                              className="w-7.5 h-7.5 rounded-xl bg-sky-50 text-sky-700 hover:bg-sky-100 flex items-center justify-center"
                             >
                               <MessageSquareText className="w-3.5 h-3.5" />
                             </button>
@@ -454,29 +481,20 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       {/* Clean User Account & Cloud Sync Sheet */}
       <AnimatePresence>
         {accountOpen && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/45 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-950/55 backdrop-blur-xs"
               onClick={() => setAccountOpen(false)}
             />
             <motion.div
               initial={{ opacity: 0, y: 48, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 40, scale: 0.96 }}
-              drag="y"
-              dragConstraints={{ top: 0, bottom: 260 }}
-              dragElastic={0.18}
-              onDragEnd={(_e, info) => {
-                if (info.offset.y > 95 || info.velocity.y > 420) {
-                  triggerHaptic('light');
-                  setAccountOpen(false);
-                }
-              }}
               transition={{ type: 'spring', stiffness: 380, damping: 29, mass: 0.85 }}
-              className="relative z-10 w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-2xl p-5 shadow-2xl border border-white space-y-4 max-h-[88vh] overflow-y-auto"
+              className="relative z-10 w-full max-w-md rounded-3xl bg-white/98 backdrop-blur-2xl p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[88vh] overflow-y-auto"
             >
               <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
               <div className="flex items-center justify-between">
@@ -485,14 +503,14 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     src="/src/assets/images/doctor_avatar_1796206018199.jpg"
                     alt="پروفایل کاربر"
                     referrerPolicy="no-referrer"
-                    className="w-12 h-12 rounded-2xl object-cover border border-violet-200"
+                    className="w-12 h-12 rounded-2xl object-cover border border-sky-200"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).style.display = 'none';
                     }}
                   />
                   <div>
                     <h3 className="text-base font-black text-slate-900">{activeStaff.name}</h3>
-                    <p className="text-xs font-semibold text-violet-700">
+                    <p className="text-xs font-semibold text-indigo-600">
                       {roleLabels[activeStaff.role] ?? activeStaff.role}
                     </p>
                     <p className="text-[11px] text-slate-500 dir-ltr text-right">
@@ -513,26 +531,24 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 className={`rounded-2xl p-3.5 border flex items-center justify-between gap-3 ${
                   firebaseUser
                     ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                    : 'bg-violet-50/70 border-violet-200 text-violet-900'
+                    : 'bg-sky-50/70 border-sky-200 text-sky-900'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   {firebaseUser ? (
                     <Cloud className="w-5 h-5 text-emerald-600 shrink-0" />
                   ) : (
-                    <CloudOff className="w-5 h-5 text-violet-600 shrink-0" />
+                    <CloudOff className="w-5 h-5 text-sky-600 shrink-0" />
                   )}
-                  <div>
-                    <p className="text-xs font-extrabold">
-                      {firebaseUser
-                        ? hasPendingCloudWrites
-                          ? 'در صف همگام‌سازی'
-                          : cloudSynced
-                          ? 'همگام‌سازی فعال'
-                          : 'متصل به گوگل'
-                        : 'حالت محلی'}
-                    </p>
-                  </div>
+                  <p className="text-xs font-extrabold">
+                    {firebaseUser
+                      ? hasPendingCloudWrites
+                        ? 'در صف همگام‌سازی'
+                        : cloudSynced
+                        ? 'همگام‌سازی فعال'
+                        : 'متصل به گوگل'
+                      : 'حالت محلی'}
+                  </p>
                 </div>
 
                 {firebaseUser ? (
@@ -569,7 +585,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
               {!firebaseUser && (
                 <div className="space-y-2">
-                  <p className="text-xs font-extrabold text-slate-700">تغییر کاربر در دستگاه مطب:</p>
+                  <p className="text-xs font-extrabold text-slate-700">تغییر کاربر:</p>
                   <div className="space-y-1.5">
                     {staff.filter((s) => s.active).map((member) => (
                       <button
@@ -582,7 +598,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         }}
                         className={`w-full flex items-center justify-between p-3 rounded-2xl border text-right transition ${
                           member.id === activeStaff.id
-                            ? 'bg-violet-50 border-violet-300 text-violet-950'
+                            ? 'bg-indigo-50 border-indigo-300 text-indigo-950'
                             : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white'
                         }`}
                       >
@@ -593,7 +609,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                           </p>
                         </div>
                         {member.id === activeStaff.id && (
-                          <span className="text-xs font-bold text-violet-700">فعال</span>
+                          <span className="text-xs font-bold text-indigo-700">فعال</span>
                         )}
                       </button>
                     ))}
@@ -612,7 +628,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   className="flex-1 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-800"
                 >
                   <Plus className="w-4 h-4" />
-                  افزودن کاربر / سطح دسترسی
+                  مدیریت پرسنل و دسترسی
                 </button>
               </div>
             </motion.div>
@@ -620,7 +636,6 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Smart Condition-Based Pre-Filled SMS Modal from Top Notification Drawer */}
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
     </>
   );

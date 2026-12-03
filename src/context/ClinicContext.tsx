@@ -49,6 +49,7 @@ import {
   ClinicMessage,
   ClinicNotification,
   ClinicSnapshotPayload,
+  CustomReminder,
   FinancialItem,
   ImplantCase,
   InventoryItem,
@@ -163,6 +164,10 @@ interface ClinicContextValue {
   messages: ClinicMessage[];
   backups: ClinicBackup[];
   notifications: ClinicNotification[];
+  customReminders: CustomReminder[];
+  upsertCustomReminder: (r: Omit<CustomReminder, 'id'> & { id?: string }) => Promise<CustomReminder>;
+  deleteCustomReminder: (id: string) => Promise<void>;
+  toggleCustomReminderDone: (id: string) => Promise<void>;
   hiddenRemindersCount: number;
   dismissReminder: (notificationId: string) => Promise<void>;
   snoozeReminder: (notificationId: string, days?: number) => Promise<void>;
@@ -198,6 +203,7 @@ interface ClinicContextValue {
   upsertInventory: (i: Omit<InventoryItem, 'id'> & { id?: string }) => Promise<InventoryItem>;
   deleteInventory: (id: string) => Promise<void>;
   upsertMessage: (m: Omit<ClinicMessage, 'id'> & { id?: string }) => Promise<ClinicMessage>;
+  deleteMessage: (id: string) => Promise<void>;
   upsertStaff: (s: Omit<StaffMember, 'id'> & { id?: string }) => Promise<StaffMember>;
   deleteStaff: (id: string) => Promise<void>;
   updateClinicCatalogs: (patch: {
@@ -247,7 +253,11 @@ function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
     phone: String(d.phone ?? ''),
     nationalId: String(d.nationalId ?? ''),
     birthYear: String(d.birthYear ?? ''),
+    bloodGroup: d.bloodGroup ? String(d.bloodGroup) : undefined,
+    insurance: d.insurance ? String(d.insurance) : undefined,
     medicalAlerts: String(d.medicalAlerts ?? ''),
+    medications: d.medications ? String(d.medications) : undefined,
+    address: d.address ? String(d.address) : undefined,
     notes: String(d.notes ?? ''),
     createdByUid: String(d.createdByUid ?? ''),
   };
@@ -1834,11 +1844,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const existing = implants.find((i) => i.id === input.id);
       const record: ImplantCase = { ...input, id: input.id ?? genId('imp') };
       const impStages: Record<ImplantCase['stage'], string> = {
-        surgery: '۱. جراحی فیکسچر',
-        healing: '۲. بستن هیلینگ',
-        impression: '۳. قالب‌گیری ایمپلنت',
-        lab: '۴. سفارش روکش لب',
-        delivered: '۵. تحویل نهایی روکش',
+        planned: 'برنامه‌ریزی',
+        surgery: 'جراحی فیکسچر',
+        osseointegration: 'استئواینتگریشن',
+        healing: 'بستن هیلینگ',
+        impression: 'قالب‌گیری ایمپلنت',
+        lab: 'سفارش روکش لب',
+        delivered: 'تحویل نهایی روکش',
       };
 
       await requestTwoStepConfirmation({
@@ -1940,13 +1952,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         installment: 'قسط بیمار',
         check: 'چک بانکی',
         guarantee_check: 'چک ضمانت',
-        payment: 'پرداخت نقدی / کارتخوان',
+        payment: 'پرداخت',
+        promissory_note: 'سفته',
+        expense: 'هزینه مطب',
       };
       const finStatusLabels: Record<FinancialItem['status'], string> = {
-        pending: 'در انتظار سررسید',
+        pending: 'در جریان',
         paid: 'وصول و تسویه شده',
-        bounced: 'برگشتی / معوق',
-        returned: 'عودت چک ضمانت',
+        bounced: 'برگشتی',
+        returned: 'عودت‌شده',
       };
 
       await requestTwoStepConfirmation({
@@ -2134,6 +2148,22 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return record;
     },
     [writeDocCloud, requestTwoStepConfirmation]
+  );
+
+  const deleteMessage = useCallback(
+    async (id: string) => {
+      const target = messages.find((m) => m.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'پیام‌ها',
+        actionTitle: `حذف پیام (${target?.title || ''})`,
+        summaryText: target?.targetName || 'حذف پیام',
+        fields: [{ label: 'عنوان پیام', afterValue: target?.title || '—' }],
+      });
+      setMessages((prev) => prev.filter((x) => x.id !== id));
+      await deleteDocCloud('messages', id);
+    },
+    [messages, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertStaff = useCallback(
@@ -2646,7 +2676,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
 
       const pendingFinancials = financials.filter(
-        (f) => matchesPatient(f) && (f.status === 'pending' || f.status === 'bounced')
+        (f) =>
+          matchesPatient(f) &&
+          f.kind !== 'expense' &&
+          f.kind !== 'payment' &&
+          (f.status === 'pending' || f.status === 'bounced')
       );
       // Guarantee checks are collateral unless bounced — do not inflate active cash debt
       const guaranteeCheckTotal = pendingFinancials
@@ -2724,6 +2758,59 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [reminderPrefs, firebaseUser]);
 
+  const customReminders = useMemo(
+    () => reminderPrefs.customReminders ?? [],
+    [reminderPrefs.customReminders]
+  );
+
+  const upsertCustomReminder = useCallback(
+    async (input: Omit<CustomReminder, 'id'> & { id?: string }): Promise<CustomReminder> => {
+      const isNew = !input.id;
+      const record: CustomReminder = { ...input, id: input.id ?? genId('rem') };
+      const current = reminderPrefs.customReminders ?? [];
+      const nextList = isNew
+        ? [record, ...current]
+        : current.map((r) => (r.id === record.id ? record : r));
+      const nextPrefs: ReminderPrefs = { ...reminderPrefs, customReminders: nextList };
+      setReminderPrefs(nextPrefs);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
+      return record;
+    },
+    [reminderPrefs, firebaseUser]
+  );
+
+  const deleteCustomReminder = useCallback(
+    async (id: string) => {
+      const current = reminderPrefs.customReminders ?? [];
+      const nextPrefs: ReminderPrefs = {
+        ...reminderPrefs,
+        customReminders: current.filter((r) => r.id !== id),
+      };
+      setReminderPrefs(nextPrefs);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
+    },
+    [reminderPrefs, firebaseUser]
+  );
+
+  const toggleCustomReminderDone = useCallback(
+    async (id: string) => {
+      const current = reminderPrefs.customReminders ?? [];
+      const nextPrefs: ReminderPrefs = {
+        ...reminderPrefs,
+        customReminders: current.map((r) => (r.id === id ? { ...r, done: !r.done } : r)),
+      };
+      setReminderPrefs(nextPrefs);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
+    },
+    [reminderPrefs, firebaseUser]
+  );
+
   // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory
   const notifications = useMemo<ClinicNotification[]>(() => {
     const today = getTodayJalaliKey();
@@ -2738,8 +2825,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return found?.phone || '';
     };
 
-    // 1. Checks, Guarantee Checks, and Installments (مالی، چک و اقساط)
+    // 1. Checks, Guarantee Checks, Promissory Notes, and Installments
     financials.forEach((f) => {
+      if (f.kind === 'payment' || f.kind === 'expense') return;
       if (f.status !== 'pending' && f.status !== 'bounced') return;
       const daysLeft = diffJalaliDays(today, f.dueDateKey);
       const lead =
@@ -2747,7 +2835,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (f.kind === 'installment' ? reminderPrefs.installmentDaysBefore : reminderPrefs.checkDaysBefore);
       const label =
         f.status === 'bounced'
-          ? 'چک/قسط برگشتی'
+          ? 'برگشتی'
+          : f.kind === 'promissory_note'
+          ? 'سفته'
           : f.kind === 'guarantee_check'
           ? 'چک ضمانت'
           : f.kind === 'check'
@@ -2757,7 +2847,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: `not-fin-${f.id}`,
         category: f.kind === 'installment' ? 'installment' : 'check',
         title: `${label} ${f.patientName}`,
-        subtitle: `${f.title} (${f.amount.toLocaleString('en-US')} تومان)`,
+        subtitle: `${f.title} (${formatToman(f.amount)})`,
         dueDateKey: f.dueDateKey,
         triggerDateKey: addDaysToJalaliKey(f.dueDateKey, -lead),
         reminderDaysBefore: lead,
@@ -2815,7 +2905,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: `not-debt-${key}`,
         category: 'installment',
         title: `بدهی درمان ${debt.patientName}`,
-        subtitle: `${debt.latestTitle} — مانده بدهی: ${debt.amount.toLocaleString('en-US')} تومان`,
+        subtitle: `${debt.latestTitle} — مانده: ${formatToman(debt.amount)}`,
         dueDateKey: debt.latestDateKey,
         triggerDateKey: debt.latestDateKey,
         reminderDaysBefore: 0,
@@ -2903,27 +2993,33 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     });
 
-    // 5. Implants & Implant Stage Progression (یادآوری هوشمند ایمپلنت و روند مراحل ایمپلنت)
+    // 5. Implants & Implant Stage Progression (7 stages)
     const implantNextStageLabels: Record<ImplantCase['stage'], string> = {
-      surgery: 'فراخوان بستن هیلینگ پس از جراحی',
-      healing: 'فراخوان قالب‌گیری پس از هیلینگ',
-      impression: 'پیگیری سفارش روکش ایمپلنت در لابراتوار',
-      lab: 'تحویل نهایی روکش ایمپلنت به بیمار',
+      planned: 'زمان جراحی فیکسچر',
+      surgery: 'فراخوان بستن هیلینگ',
+      osseointegration: 'بررسی جوش‌خوردن استخوان',
+      healing: 'فراخوان قالب‌گیری ایمپلنت',
+      impression: 'پیگیری روکش در لابراتوار',
+      lab: 'تحویل نهایی روکش ایمپلنت',
       delivered: 'تحویل‌شده',
     };
 
     const implantStageShortTags: Record<ImplantCase['stage'], string> = {
-      surgery: 'جراحی ایمپلنت',
+      planned: 'برنامه‌ریزی',
+      surgery: 'جراحی',
+      osseointegration: 'استئواینتگریشن',
       healing: 'هیلینگ',
       impression: 'قالب‌گیری',
-      lab: 'روکش ایمپلنت',
+      lab: 'روکش لب',
       delivered: 'تحویل روکش',
     };
 
     implants.forEach((im) => {
       if (im.stage === 'delivered') return;
       const targetDate =
-        im.stage === 'surgery'
+        im.stage === 'planned'
+          ? im.surgeryDateKey
+          : im.stage === 'surgery' || im.stage === 'osseointegration'
           ? im.healingDateKey || im.surgeryDateKey
           : im.stage === 'healing'
           ? im.impressionDateKey || im.healingDateKey
@@ -2936,8 +3032,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       list.push({
         id: `not-imp-${im.id}`,
         category: 'implant',
-        title: `روند ایمپلنت ${im.patientName} (${implantStageShortTags[im.stage]})`,
-        subtitle: `${implantNextStageLabels[im.stage]} · دندان ${formatPalmerUnicode(im.toothPalmer)} · برند ${im.brand}`,
+        title: `ایمپلنت ${im.patientName} (${implantStageShortTags[im.stage]})`,
+        subtitle: `${implantNextStageLabels[im.stage]} · دندان ${formatPalmerUnicode(im.toothPalmer)} · ${im.brand}`,
         dueDateKey: targetDate,
         triggerDateKey: addDaysToJalaliKey(targetDate, -lead),
         reminderDaysBefore: lead,
@@ -2953,14 +3049,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     });
 
-    // 6. Low Inventory Alerts (هشدار کمبود انبار)
+    // 6. Low Inventory Alerts
     inventory.forEach((item) => {
       if (item.quantity <= item.minQuantity) {
         list.push({
           id: `not-inv-${item.id}`,
           category: 'inventory',
           title: `کمبود انبار: ${item.name}`,
-          subtitle: `موجودی فعلی ${item.quantity} ${item.unit} (حداقل ${item.minQuantity})`,
+          subtitle: `موجودی ${toPersianDigits(item.quantity)} ${item.unit} (حداقل ${toPersianDigits(item.minQuantity)})`,
           dueDateKey: today,
           triggerDateKey: today,
           reminderDaysBefore: 0,
@@ -2969,6 +3065,40 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           targetModule: 'inventory',
         });
       }
+    });
+
+    // 7. Manual Custom Clinic Reminders
+    (reminderPrefs.customReminders ?? []).forEach((cr) => {
+      if (cr.done) return;
+      const daysLeft = diffJalaliDays(today, cr.dueDateKey);
+      const targetMod: ClinicNotification['targetModule'] =
+        cr.category === 'appointment'
+          ? 'appointments'
+          : cr.category === 'lab'
+          ? 'lab'
+          : cr.category === 'implant'
+          ? 'implant'
+          : cr.category === 'inventory'
+          ? 'inventory'
+          : 'finance';
+      list.push({
+        id: `not-custom-${cr.id}`,
+        category: cr.category,
+        title: cr.title,
+        subtitle: cr.notes || (cr.patientName ? `بیمار: ${cr.patientName}` : 'یادآوری مطب'),
+        dueDateKey: cr.dueDateKey,
+        triggerDateKey: cr.dueDateKey,
+        reminderDaysBefore: 0,
+        daysLeft,
+        urgency: cr.priority === 'high' || daysLeft <= 0 ? 'urgent' : cr.priority === 'medium' ? 'soon' : 'normal',
+        targetModule: targetMod,
+        patientId: cr.patientId,
+        patientName: cr.patientName,
+        patientPhone: findPatientPhone(cr.patientId, cr.patientName),
+        isCustom: true,
+        customReminderId: cr.id,
+        time: cr.time,
+      });
     });
 
     const dismissedSet = new Set(reminderPrefs.dismissedReminderIds ?? []);
@@ -3047,6 +3177,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     messages,
     backups,
     notifications,
+    customReminders,
+    upsertCustomReminder,
+    deleteCustomReminder,
+    toggleCustomReminderDone,
     hiddenRemindersCount,
     dismissReminder,
     snoozeReminder,
@@ -3084,6 +3218,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     upsertInventory,
     deleteInventory,
     upsertMessage,
+    deleteMessage,
     upsertStaff,
     deleteStaff,
     updateClinicCatalogs,

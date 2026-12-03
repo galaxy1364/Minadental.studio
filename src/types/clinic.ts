@@ -43,6 +43,7 @@ export interface StaffMember {
   fixedSurgeryFee: number;
   permissions: StaffPermission[];
   active: boolean;
+  monthlySalary?: number;
 }
 
 export interface ServiceCatalogItem {
@@ -72,6 +73,19 @@ export interface DoctorShiftSchedule {
   preferredUnit: string;
 }
 
+export interface CustomReminder {
+  id: string;
+  title: string;
+  notes?: string;
+  patientId?: string;
+  patientName?: string;
+  dueDateKey: string;
+  time?: string;
+  category: 'appointment' | 'check' | 'installment' | 'lab' | 'implant' | 'inventory';
+  priority: 'high' | 'medium' | 'low';
+  done: boolean;
+}
+
 export interface ReminderPrefs {
   checkDaysBefore: number;
   installmentDaysBefore: number;
@@ -82,6 +96,7 @@ export interface ReminderPrefs {
   doctorShifts?: DoctorShiftSchedule[];
   dismissedReminderIds?: string[];
   snoozedReminders?: Record<string, string>;
+  customReminders?: CustomReminder[];
 }
 
 export interface Patient {
@@ -91,7 +106,11 @@ export interface Patient {
   phone: string;
   nationalId: string;
   birthYear: string;
+  bloodGroup?: string;
+  insurance?: string;
   medicalAlerts: string;
+  medications?: string;
+  address?: string;
   notes: string;
   createdByUid: string;
 }
@@ -123,6 +142,14 @@ export interface Appointment {
   notes: string;
 }
 
+export interface TreatmentServiceLine {
+  id: string;
+  title: string;
+  toothPalmer: string;
+  price: number;
+  note?: string;
+}
+
 export interface Treatment {
   id: string;
   patientId: string;
@@ -132,11 +159,16 @@ export interface Treatment {
   toothPalmer: string;
   serviceId: string;
   title: string;
+  diagnosis?: string;
+  treatmentPlan?: string;
+  serviceItems?: TreatmentServiceLine[];
   basePrice: number;
   discount: number;
   finalPrice: number;
   paidAmount: number;
   labCost: number;
+  materialCost?: number;
+  otherCost?: number;
   dateKey: string;
   status: 'planned' | 'in_progress' | 'completed';
   priceLocked: boolean;
@@ -154,6 +186,7 @@ export interface LabOrder {
   labName: string;
   labType: 'fixed' | 'mobile';
   workType: string;
+  material?: string;
   shade: string;
   sendDateKey: string;
   dueDateKey: string;
@@ -164,7 +197,14 @@ export interface LabOrder {
   notes: string;
 }
 
-export type ImplantStage = 'surgery' | 'healing' | 'impression' | 'lab' | 'delivered';
+export type ImplantStage =
+  | 'planned'
+  | 'surgery'
+  | 'osseointegration'
+  | 'healing'
+  | 'impression'
+  | 'lab'
+  | 'delivered';
 
 export interface ImplantCase {
   id: string;
@@ -173,11 +213,14 @@ export interface ImplantCase {
   toothPalmer: string;
   doctorName: string;
   brand: string;
+  implantSize?: string;
   surgeryDateKey: string;
   healingDateKey: string;
   impressionDateKey: string;
   labOrderDateKey: string;
   deliveryDateKey: string;
+  totalCost?: number;
+  paidAmount?: number;
   stage: ImplantStage;
   reminderDaysBefore: number;
   notes: string;
@@ -189,13 +232,21 @@ export interface FinancialItem {
   patientName: string;
   doctorName: string;
   toothPalmer: string;
-  kind: 'installment' | 'check' | 'guarantee_check' | 'payment';
+  kind: 'installment' | 'check' | 'guarantee_check' | 'payment' | 'promissory_note' | 'expense';
   title: string;
   amount: number;
+  issueDateKey?: string;
   dueDateKey: string;
   status: 'pending' | 'paid' | 'bounced' | 'returned';
+  paymentMethod?: 'card' | 'cash' | 'transfer' | 'pos';
   bankName: string;
   checkNumber: string;
+  guarantorName?: string;
+  guarantorPhone?: string;
+  installmentTotalCount?: number;
+  installmentPaidCount?: number;
+  installmentAmountEach?: number;
+  installmentPlanId?: string;
   reminderDaysBefore: number;
   notes: string;
 }
@@ -219,6 +270,10 @@ export interface ClinicMessage {
   title: string;
   body: string;
   sentDateKey: string;
+  sentTime?: string;
+  senderName?: string;
+  priority?: 'urgent' | 'important' | 'normal';
+  read?: boolean;
   status: 'draft' | 'sent' | 'scheduled';
 }
 
@@ -268,6 +323,7 @@ export interface ClinicNotification {
   toothPalmer?: string;
   procedureTag?: string;
   amount?: number;
+  isCustom?: boolean;
+  customReminderId?: string;
+  time?: string;
 }
-
-

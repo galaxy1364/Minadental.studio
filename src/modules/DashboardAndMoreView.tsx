@@ -137,10 +137,10 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     ];
 
     return (
-      <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-3 pb-28 space-y-3">
-        <div className="rounded-3xl bg-white border border-slate-200/80 px-4 py-2.5 shadow-[0_4px_16px_rgba(15,23,42,0.03)] flex items-center justify-between">
+      <div className="max-w-6xl mx-auto px-1.5 sm:px-3 pt-2 pb-28 space-y-2.5">
+        <div className="rounded-[22px] glass-surface px-3.5 py-2.5 flex items-center justify-between">
           <h1 className="text-sm sm:text-base font-black text-slate-800">همه بخش‌ها</h1>
-          <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+          <span className="text-[11px] font-bold text-slate-600 tabular-nums">
             {toPersianDigits(allModules.length)} بخش
           </span>
         </div>
@@ -239,13 +239,13 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
   ];
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-2.5 pb-28 space-y-3.5">
+    <div className="max-w-6xl mx-auto px-1.5 sm:px-3 pt-2 pb-28 space-y-3">
       {/* Clean At-a-Glance Clinic Summary Card */}
       <motion.section
         initial={{ opacity: 0, y: 5 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.15 }}
-        className="rounded-[26px] bg-white border border-slate-200/80 p-3 sm:p-4 shadow-[0_6px_20px_rgba(15,23,42,0.035)] space-y-2.5"
+        className="rounded-[26px] glass-surface p-3 sm:p-4 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-black text-slate-800">وضعیت امروز</span>
@@ -339,7 +339,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
 
       {/* Clean Upcoming Appointments Strip ('نوبت‌های بعدی') */}
       {upcomingAppointments.length > 0 && (
-        <section className="rounded-[24px] bg-white border border-slate-200/80 p-3.5 shadow-[0_4px_16px_rgba(15,23,42,0.03)] space-y-2">
+        <section className="rounded-[24px] glass-surface p-3.5 space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="text-xs sm:text-sm font-black text-slate-900">نوبت‌های بعدی</h2>
             <button
@@ -404,14 +404,14 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       {/* Clean Mellow Pastel QBank Notched Module Tiles Grid */}
       <div className="space-y-2.5">
         <div className="px-1 flex items-center justify-between">
-          <h2 className="text-xs sm:text-sm font-black text-slate-800">بخش‌ها</h2>
+          <h2 className="text-xs sm:text-sm font-black text-slate-900">بخش‌ها</h2>
           <button
             type="button"
             onClick={() => {
               triggerHaptic('selection');
               onNavigate('more');
             }}
-            className="px-2.5 py-1 rounded-xl bg-white border border-slate-200/80 text-[11px] font-extrabold text-violet-700 hover:bg-violet-50 transition"
+            className="px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-[11px] font-extrabold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
           >
             همه ({toPersianDigits(13)})
           </button>

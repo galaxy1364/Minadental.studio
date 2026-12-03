@@ -1,17 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bot,
+  Calendar,
+  Check,
+  Mail,
+  MailOpen,
+  Megaphone,
   Minus,
+  Package,
+  Phone,
   Plus,
   Send,
   Share2,
   Trash2,
 } from 'lucide-react';
+import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
-import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
+import { PalmerBadge } from '../components/PalmerBadge';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
+import { ClinicMessage } from '../types/clinic';
+import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, shareClinicContent } from '../utils/iosCapabilities';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 
@@ -38,6 +50,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     upsertInventory,
     deleteInventory,
     upsertMessage,
+    deleteMessage,
+    activeStaff,
     hasPermission,
     canEditLockedPrices,
   } = useClinic();
@@ -51,13 +65,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     mode === 'inventory'
       ? 'stock'
       : mode === 'messages'
-      ? 'compose'
+      ? 'history'
       : mode === 'marketing'
       ? 'campaigns'
       : 'clinical'
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [msgFilter, setMsgFilter] = useState<'all' | 'unread'>('all');
+  const [invModalOpen, setInvModalOpen] = useState(false);
+  const [msgModalOpen, setMsgModalOpen] = useState(false);
+  const [msgPriority, setMsgPriority] = useState<NonNullable<ClinicMessage['priority']>>('normal');
 
   // Inventory form
   const [invName, setInvName] = useState('');
@@ -66,6 +84,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [invMin, setInvMin] = useState(3);
   const [invUnit, setInvUnit] = useState('عدد');
   const [invExp, setInvExp] = useState('1407-01-01');
+  const [invSupplier, setInvSupplier] = useState('تامین‌کننده مطب');
 
   // Message / Marketing form
   const [msgTargetName, setMsgTargetName] = useState(patients[0]?.fullName ?? '');
@@ -88,14 +107,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       ? [
           { id: 'stock', label: 'موجودی', count: inventory.length },
           { id: 'low', label: 'کمبود', count: lowStockItems.length },
-          ...(canManageInventory ? [{ id: 'add_inv', label: 'کالای جدید' }] : []),
           { id: 'settings', label: 'تنظیمات' },
         ]
       : mode === 'messages'
       ? [
-          { id: 'compose', label: 'ارسال پیامک' },
+          { id: 'history', label: 'پیام‌ها', count: messages.length },
           { id: 'templates', label: 'قالب‌ها' },
-          { id: 'history', label: 'تاریخچه', count: messages.length },
           { id: 'settings', label: 'تنظیمات' },
         ]
       : mode === 'marketing'
@@ -105,7 +122,6 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             label: 'کمپین‌ها',
             count: messages.filter((m) => m.category === 'campaign').length,
           },
-          { id: 'new_campaign', label: 'کمپین جدید' },
           {
             id: 'inactive_patients',
             label: 'پیگیری',
@@ -139,26 +155,32 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       minQuantity: invMin,
       unit: invUnit,
       expiryKey: invExp,
-      supplier: 'تامین‌کننده مطب',
+      supplier: invSupplier.trim() || 'تامین‌کننده مطب',
     });
     setInvName('');
-    setFeedback('کالا با موفقیت به انبار اضافه شد.');
-    setActiveChip('stock');
+    setInvModalOpen(false);
+    setFeedback('کالا به انبار اضافه شد.');
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!msgBody.trim()) return;
+    const nowTime = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
     await upsertMessage({
-      targetName: msgTargetName || 'بیمار کلینیک',
+      targetName: msgTargetName || 'کلینیک',
       targetPhone: msgTargetPhone || '',
       category: mode === 'marketing' ? 'campaign' : 'sms',
-      title: msgTitle,
-      body: msgBody,
+      title: msgTitle.trim() || 'پیام جدید',
+      body: msgBody.trim(),
       sentDateKey: today,
+      sentTime: nowTime,
+      senderName: activeStaff.name,
+      priority: msgPriority,
+      read: false,
       status: 'sent',
     });
-    setFeedback('پیام با موفقیت ثبت و آماده ارسال شد.');
+    setMsgModalOpen(false);
+    setFeedback(mode === 'marketing' ? 'کمپین ثبت شد.' : 'پیام ثبت شد.');
     setActiveChip(mode === 'marketing' ? 'campaigns' : 'history');
   };
 
@@ -206,11 +228,59 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       onSelectChip={setActiveChip}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
-      searchPlaceholder="جستجو در این بخش..."
+      searchPlaceholder={
+        mode === 'inventory'
+          ? 'جستجو کالا یا دسته...'
+          : mode === 'messages'
+          ? 'جستجو پیام...'
+          : 'جستجو در این بخش...'
+      }
       onBack={onBack}
+      headerAction={
+        mode === 'inventory' && canManageInventory ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setInvModalOpen(true);
+            }}
+            className="w-10 h-10 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-sm hover:bg-amber-700 active:scale-95 transition"
+            aria-label="کالای جدید"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        ) : mode === 'messages' ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setMsgModalOpen(true);
+            }}
+            className="w-10 h-10 rounded-full bg-sky-600 text-white flex items-center justify-center shadow-sm hover:bg-sky-700 active:scale-95 transition"
+            aria-label="پیام جدید"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        ) : mode === 'marketing' ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setMsgTargetName('همه بیماران');
+              setMsgTargetPhone('');
+              setMsgTitle('جشنواره چکاپ و جرم‌گیری');
+              setMsgModalOpen(true);
+            }}
+            className="w-10 h-10 rounded-full bg-pink-600 text-white flex items-center justify-center shadow-sm hover:bg-pink-700 active:scale-95 transition"
+            aria-label="کمپین جدید"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        ) : undefined
+      }
     >
       {feedback && (
-        <div className="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between">
+        <div className="mb-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
           <span>{feedback}</span>
           <button type="button" onClick={() => setFeedback('')} className="underline">
             بستن
@@ -218,56 +288,117 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         </div>
       )}
 
-      {/* INVENTORY (UNIFIED FIXED CARD) */}
+      {/* ==================== INVENTORY ==================== */}
       {mode === 'inventory' && (activeChip === 'stock' || activeChip === 'low') && (
-        <PaginatedCardList
-          items={filteredInventory}
-          pageSize={30}
-          renderItem={(item) => {
-            const isLow = item.quantity <= item.minQuantity;
-            return (
-              <UnifiedRecordCard
-                key={item.id}
-                patientName={item.name}
-                recordTitle={`دسته: ${item.category} · تأمین‌کننده: ${item.supplier || 'مطب'}`}
-                toothPalmer={item.unit}
-                statusLabel={isLow ? 'آلارم کمبود' : 'موجود'}
-                statusTone={isLow ? 'danger' : 'success'}
-                doctorName={item.supplier || 'انبار کلینیک'}
-                dateLabel="تاریخ انقضا"
-                dateText={item.expiryKey ? formatJalaliDisplay(item.expiryKey) : '—'}
-                amountLabel="حداقل مجاز"
-                amountText={`${toPersianDigits(item.minQuantity)} ${item.unit}`}
-                balanceLabel="موجودی فعلی"
-                balanceText={`${toPersianDigits(item.quantity)} ${item.unit}`}
-                balanceTone={isLow ? 'danger' : 'success'}
-                accentHex={isLow ? '#DC2626' : theme.primaryHex}
-                footerActions={
-                  canManageInventory ? (
-                    <div className="flex items-center justify-between w-full gap-2">
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
+              <div>
+                <span className="text-[11px] font-bold text-slate-500">کل اقلام انبار</span>
+                <p className="text-lg font-black text-slate-900 tabular-nums mt-0.5">
+                  {toPersianDigits(inventory.length)}
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <Package className="w-5 h-5" />
+              </div>
+            </div>
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
+              <div>
+                <span className="text-[11px] font-bold text-slate-500">کمبود و آلارم</span>
+                <p
+                  className={`text-lg font-black tabular-nums mt-0.5 ${
+                    lowStockItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'
+                  }`}
+                >
+                  {toPersianDigits(lowStockItems.length)}
+                </p>
+              </div>
+              <div
+                className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
+                  lowStockItems.length > 0
+                    ? 'bg-rose-50 text-rose-600'
+                    : 'bg-emerald-50 text-emerald-600'
+                }`}
+              >
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+            </div>
+          </div>
+
+          <PaginatedCardList
+            items={filteredInventory}
+            pageSize={30}
+            renderItem={(item) => {
+              const isLow = item.quantity <= item.minQuantity;
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0 ${
+                          isLow ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600'
+                        }`}
+                      >
+                        <Package className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-black text-slate-900 truncate">{item.name}</h3>
+                        <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5">
+                          {item.category}
+                          {item.supplier ? ` · ${item.supplier}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10.5px] font-black shrink-0 ${
+                        isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      {isLow ? 'آلارم کمبود' : 'موجود'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-bold text-slate-500 tabular-nums">
+                    <span className="flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      انقضا: {item.expiryKey ? formatJalaliDisplay(item.expiryKey) : '—'}
+                    </span>
+                    <span>
+                      حداقل: {toPersianDigits(item.minQuantity)} {item.unit}
+                    </span>
+                  </div>
+
+                  {canManageInventory && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            triggerHaptic('light');
                             void upsertInventory({
                               ...item,
                               quantity: Math.max(0, item.quantity - 1),
-                            })
-                          }
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center"
+                            });
+                          }}
+                          className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
                           aria-label="کاهش موجودی"
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="min-w-[54px] text-center text-xs font-black tabular-nums">
+                        <span className="min-w-[64px] text-center text-xs font-black text-slate-900 tabular-nums">
                           {toPersianDigits(item.quantity)} {item.unit}
                         </span>
                         <button
                           type="button"
-                          onClick={() =>
-                            void upsertInventory({ ...item, quantity: item.quantity + 1 })
-                          }
-                          className="w-8 h-8 rounded-xl bg-lime-600 text-white flex items-center justify-center"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            void upsertInventory({ ...item, quantity: item.quantity + 1 });
+                          }}
+                          className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center hover:bg-amber-700"
                           aria-label="افزایش موجودی"
                         >
                           <Plus className="w-4 h-4" />
@@ -277,159 +408,157 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         <button
                           type="button"
                           onClick={() => void deleteInventory(item.id)}
-                          className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                          className="px-3 py-2 rounded-xl bg-slate-100 text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center gap-1"
                           aria-label="حذف کالا"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>حذف</span>
                         </button>
                       )}
                     </div>
-                  ) : undefined
-                }
-              />
-            );
-          }}
-        />
+                  )}
+                </div>
+              );
+            }}
+          />
+        </div>
       )}
 
-      {mode === 'inventory' && activeChip === 'add_inv' && (
-        <form
-          onSubmit={handleAddInventory}
-          className="rounded-3xl bg-white p-5 border border-lime-100 space-y-3"
-        >
-          <h3 className="text-base font-black text-slate-900">افزودن متریال و تجهیزات به انبار</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              value={invName}
-              onChange={(e) => setInvName(e.target.value)}
-              placeholder="نام کالا / متریال"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-            />
-            <input
-              type="text"
-              value={invCat}
-              onChange={(e) => setInvCat(e.target.value)}
-              placeholder="دسته‌بندی"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-            />
-            <input
-              type="number"
-              value={invQty}
-              onChange={(e) => setInvQty(Number(e.target.value))}
-              placeholder="موجودی فعلی"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
-            />
-            <input
-              type="number"
-              value={invMin}
-              onChange={(e) => setInvMin(Number(e.target.value))}
-              placeholder="حداقل آلارم"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
-            />
-            <input
-              type="text"
-              value={invUnit}
-              onChange={(e) => setInvUnit(e.target.value)}
-              placeholder="واحد (عدد، بسته، سرنگ)"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-            />
-            <input
-              type="text"
-              value={invExp}
-              onChange={(e) => setInvExp(e.target.value)}
-              placeholder="تاریخ انقضا شمسی"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
-            />
-          </div>
-          <button
-            type="submit"
-            className="w-full py-3 rounded-2xl bg-lime-600 text-white text-sm font-extrabold"
-          >
-            ثبت در انبار
-          </button>
-        </form>
-      )}
-
-      {/* MESSAGES & MARKETING */}
-      {((mode === 'messages' && activeChip === 'compose') ||
-        (mode === 'marketing' && activeChip === 'new_campaign')) && (
-        <form
-          onSubmit={handleSendMessage}
-          className="rounded-3xl bg-white p-5 border border-blue-100 space-y-3"
-        >
-          <h3 className="text-base font-black text-slate-900">
-            {mode === 'marketing' ? 'طراحی کمپین تبلیغاتی و تخفیف' : 'ارسال پیامک به بیمار'}
-          </h3>
-          {mode === 'messages' && (
-            <select
-              onChange={(e) => {
-                const p = patients.find((x) => x.id === e.target.value);
-                if (p) {
-                  setMsgTargetName(p.fullName);
-                  setMsgTargetPhone(p.phone);
-                }
-              }}
-              className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
-            >
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} — {p.phone}
-                </option>
-              ))}
-            </select>
-          )}
-          <input
-            type="text"
-            value={msgTitle}
-            onChange={(e) => setMsgTitle(e.target.value)}
-            placeholder="عنوان پیام یا کمپین"
-            className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-          />
-          <textarea
-            rows={3}
-            value={msgBody}
-            onChange={(e) => setMsgBody(e.target.value)}
-            className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="submit"
-              className="flex-1 py-3 rounded-2xl text-white text-sm font-extrabold flex items-center justify-center gap-1.5"
-              style={{ backgroundColor: theme.primaryHex }}
-            >
-              <Send className="w-4 h-4" />
-              ثبت و ارسال
-            </button>
-            {msgTargetPhone && (
-              <a
-                href={buildSmsHref(msgTargetPhone, msgBody)}
-                className="px-4 py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold"
+      {/* ==================== MESSAGES (MATCHING 001608) ==================== */}
+      {mode === 'messages' && activeChip === 'history' && (
+        <div className="space-y-3">
+          {/* Unread / All Filter Strip */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMsgFilter('all')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-black transition ${
+                  msgFilter === 'all'
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
               >
-                باز کردن پیامک گوشی
-              </a>
-            )}
+                همه ({toPersianDigits(messages.length)})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMsgFilter('unread')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-black transition ${
+                  msgFilter === 'unread'
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                خوانده‌نشده ({toPersianDigits(messages.filter((m) => !m.read).length)})
+              </button>
+            </div>
             <button
               type="button"
-              onClick={async () => {
-                const res = await shareClinicContent({
-                  title: msgTitle,
-                  text: msgBody,
-                });
-                if (res === 'copied') setFeedback('متن پیام در کلیپ‌بورد کپی شد.');
-              }}
-              className="px-3.5 py-3 rounded-2xl bg-sky-50 text-sky-800 text-xs font-extrabold flex items-center gap-1"
+              onClick={() => setMsgModalOpen(true)}
+              className="px-3 py-1.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-xs font-black flex items-center gap-1"
             >
-              <Share2 className="w-4 h-4" />
-              اشتراک آیفون
+              <Plus className="w-3.5 h-3.5" />
+              پیام جدید
             </button>
           </div>
-        </form>
+
+          <PaginatedCardList
+            items={messages.filter((m) => {
+              if (msgFilter === 'unread' && m.read) return false;
+              const q = searchQuery.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                m.title.toLowerCase().includes(q) ||
+                m.body.toLowerCase().includes(q) ||
+                m.targetName.toLowerCase().includes(q)
+              );
+            })}
+            pageSize={30}
+            renderItem={(m) => {
+              const pri = m.priority ?? 'normal';
+              const priMeta =
+                pri === 'urgent'
+                  ? { label: 'فوری', cls: 'bg-rose-100 text-rose-700', boxCls: 'bg-rose-50 text-rose-600' }
+                  : pri === 'important'
+                  ? { label: 'مهم', cls: 'bg-amber-100 text-amber-800', boxCls: 'bg-amber-50 text-amber-600' }
+                  : { label: 'عادی', cls: 'bg-sky-100 text-sky-700', boxCls: 'bg-sky-50 text-sky-600' };
+              return (
+                <div
+                  key={m.id}
+                  className={`rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5 ${
+                    !m.read ? 'ring-2 ring-sky-400/50' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                          m.read ? 'bg-slate-100 text-slate-500' : priMeta.boxCls
+                        }`}
+                      >
+                        {m.read ? <MailOpen className="w-4.5 h-4.5" /> : <Mail className="w-4.5 h-4.5" />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h4 className="text-sm font-black text-slate-900 truncate">{m.title}</h4>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${priMeta.cls}`}>
+                            {priMeta.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-400 mt-0.5">
+                          {m.targetName || 'کلینیک'}
+                          {m.senderName ? ` · ${m.senderName}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[10.5px] font-bold text-slate-400 tabular-nums shrink-0">
+                      {m.sentDateKey ? formatJalaliDisplay(m.sentDateKey) : '—'}
+                      {m.sentTime ? ` · ${toPersianDigits(m.sentTime)}` : ''}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-700 leading-relaxed bg-slate-50/80 rounded-2xl p-3">
+                    {m.body}
+                  </p>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void upsertMessage({ ...m, read: !m.read })}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 hover:bg-slate-200"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        {m.read ? 'خوانده‌نشده' : 'خوانده شد'}
+                      </button>
+                      {m.targetPhone && (
+                        <a
+                          href={buildSmsHref(m.targetPhone, m.body)}
+                          className="px-3 py-1.5 rounded-xl bg-sky-50 text-sky-700 text-[11px] font-bold"
+                        >
+                          ارسال پیامک
+                        </a>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void deleteMessage(m.id)}
+                      className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                      aria-label="حذف پیام"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            }}
+          />
+        </div>
       )}
 
       {mode === 'messages' && activeChip === 'templates' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {[
             {
               title: 'یادآوری نوبت فردا',
@@ -454,40 +583,68 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               onClick={() => {
                 setMsgTitle(tpl.title);
                 setMsgBody(tpl.body);
-                setActiveChip('compose');
+                setMsgModalOpen(true);
               }}
-              className="text-right rounded-3xl bg-white p-4 border border-blue-100 hover:border-blue-300 transition"
+              className="text-right rounded-[22px] bg-white/95 p-3.5 border border-slate-200/80 hover:border-sky-300 transition shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
             >
               <h4 className="text-sm font-black text-slate-900">{tpl.title}</h4>
-              <p className="text-xs text-slate-600 mt-1">{tpl.body}</p>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">{tpl.body}</p>
             </button>
           ))}
         </div>
       )}
 
-      {((mode === 'messages' && activeChip === 'history') ||
-        (mode === 'marketing' && activeChip === 'campaigns')) && (
+      {/* ==================== MARKETING ==================== */}
+      {mode === 'marketing' && activeChip === 'campaigns' && (
         <PaginatedCardList
-          items={messages.filter((m) => (mode === 'marketing' ? m.category === 'campaign' : true))}
+          items={messages.filter((m) => m.category === 'campaign')}
           pageSize={30}
           renderItem={(m) => (
-            <UnifiedRecordCard
+            <div
               key={m.id}
-              patientName={m.targetName || 'مخاطبان کلینیک'}
-              recordTitle={`${m.title} — ${m.body}`}
-              toothPalmer={m.category === 'campaign' ? 'کمپین' : 'پیامک'}
-              statusLabel={m.status === 'sent' ? 'ارسال شد' : m.status === 'scheduled' ? 'زمان‌بندی' : 'پیش‌نویس'}
-              statusTone={m.status === 'sent' ? 'success' : 'info'}
-              doctorName="پذیرش و ارتباطات"
-              dateLabel="تاریخ ارسال"
-              dateText={m.sentDateKey ? formatJalaliDisplay(m.sentDateKey) : '—'}
-              amountLabel="شماره / گروه"
-              amountText={m.targetPhone ? toPersianDigits(m.targetPhone) : 'همه بیماران'}
-              balanceLabel="وضعیت"
-              balanceText={m.status === 'sent' ? 'تکمیل' : 'آماده ارسال'}
-              balanceTone={m.status === 'sent' ? 'success' : 'warning'}
-              accentHex={theme.primaryHex}
-            />
+              className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-11 h-11 rounded-[15px] bg-pink-50 text-pink-600 flex items-center justify-center shrink-0">
+                    <Megaphone className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-black text-slate-900 truncate">{m.title}</h3>
+                    <p className="text-[11px] font-bold text-slate-400 mt-0.5">
+                      {m.targetName || 'همه بیماران'} · {m.sentDateKey ? formatJalaliDisplay(m.sentDateKey) : '—'}
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[10.5px] font-black bg-emerald-100 text-emerald-700 shrink-0">
+                  {m.status === 'sent' ? 'ارسال شد' : 'آماده'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-700 bg-slate-50/80 rounded-2xl p-3 leading-relaxed">
+                {m.body}
+              </p>
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await shareClinicContent({ title: m.title, text: m.body });
+                    if (res === 'copied') setFeedback('متن کمپین کپی شد.');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-pink-50 text-pink-700 text-xs font-black flex items-center gap-1"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  اشتراک‌گذاری
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteMessage(m.id)}
+                  className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                  aria-label="حذف کمپین"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           )}
         />
       )}
@@ -506,63 +663,72 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             const balance = Math.max(0, totalFee - totalPaid);
             const latestTrt = pTrts[0];
             return (
-              <UnifiedRecordCard
+              <div
                 key={p.id}
-                patientName={p.fullName}
-                fileNumber={toPersianDigits(p.fileNumber)}
-                recordTitle={`تماس: ${toPersianDigits(p.phone)} · پیگیری چکاپ`}
-                toothPalmer={latestTrt?.toothPalmer || 'چکاپ'}
-                doctorName={latestTrt?.doctorName || 'دکتر مهدی امیری'}
-                dateLabel="آخرین مراجعه"
-                dateText={latestTrt ? formatJalaliDisplay(latestTrt.dateKey) : 'تشکیل پرونده'}
-                amountLabel="جمع درمان"
-                amountText={formatToman(totalFee)}
-                balanceLabel="باقیمانده"
-                balanceText={balance > 0 ? formatToman(balance) : 'تسویه شده'}
-                balanceTone={balance > 0 ? 'danger' : 'success'}
-                accentHex={theme.primaryHex}
-                footerActions={
-                  <div className="flex justify-end w-full">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMsgTargetName(p.fullName);
-                        setMsgTargetPhone(p.phone);
-                        setMsgTitle('دعوت چکاپ ۶ ماهه');
-                        setMsgBody(
-                          `${p.fullName} عزیز، ۶ ماه از آخرین ویزیت شما گذشته است. کلینیک مینادنتال ۱۵٪ تخفیف چکاپ برای شما در نظر گرفته است.`
-                        );
-                        setActiveChip('new_campaign');
-                      }}
-                      className="px-3.5 py-2 rounded-2xl bg-pink-600 text-white text-xs font-bold"
-                    >
-                      ارسال پیشنهاد پیگیری
-                    </button>
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-black text-slate-900 truncate">{p.fullName}</h4>
+                    <p className="text-[11px] font-bold text-slate-400 tabular-nums mt-0.5">
+                      {toPersianDigits(p.phone)} · {latestTrt ? formatJalaliDisplay(latestTrt.dateKey) : 'تشکیل پرونده'}
+                    </p>
                   </div>
-                }
-              />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {latestTrt?.toothPalmer && (
+                      <PalmerBadge code={latestTrt.toothPalmer} accentHex="#DB2777" size="xs" />
+                    )}
+                    <span className={`text-xs font-black tabular-nums ${balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      {balance > 0 ? formatToman(balance) : 'تسویه'}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMsgTargetName(p.fullName);
+                      setMsgTargetPhone(p.phone);
+                      setMsgTitle('دعوت چکاپ ۶ ماهه');
+                      setMsgBody(
+                        `${p.fullName} عزیز، ۶ ماه از آخرین ویزیت شما گذشته است. کلینیک مینادنتال ۱۵٪ تخفیف چکاپ برای شما در نظر گرفته است.`
+                      );
+                      setMsgModalOpen(true);
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-pink-600 text-white text-xs font-black"
+                  >
+                    ارسال پیشنهاد چکاپ
+                  </button>
+                  <a
+                    href={`tel:${p.phone}`}
+                    className="w-9 h-9 rounded-xl bg-slate-100 text-emerald-700 flex items-center justify-center"
+                  >
+                    <Phone className="w-4 h-4" />
+                  </a>
+                </div>
+              </div>
             );
           }}
         />
       )}
 
-      {/* MINADENTAL GEMINI AI ASSISTANT */}
+      {/* ==================== MINADENTAL AI ASSISTANT ==================== */}
       {mode === 'ai' && (
-        <div className="space-y-4">
-          <div className="rounded-3xl bg-white p-4 border border-purple-100 shadow-xs space-y-3">
+        <div className="space-y-3">
+          <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_4px_16px_rgba(15,23,42,0.04)] p-4 space-y-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center">
-                <Bot className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-[15px] bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+                <Bot className="w-5.5 h-5.5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-900">دستیار هوشمند مطب مینادنتال</h3>
-                <p className="text-xs text-slate-500">
-                  طرح درمان پالمر، پروتکل ایمپلنت، نگارش پیامک و تحلیل مالی کلینیک
+                <h3 className="text-sm font-black text-slate-900">دستیار مطب مینادنتال</h3>
+                <p className="text-[11px] font-bold text-slate-400">
+                  پالمر، پروتکل ایمپلنت، پیامک و تحلیل مالی
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {[
                 'طرح درمان پیشنهادی برای ایمپلنت دندان ۶┐ و مراقبت پس از جراحی بنویس.',
                 'یک پیامک مودبانه برای یادآوری قسط بیمار و دعوت به تحویل روکش بنویس.',
@@ -587,16 +753,16 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 rows={2}
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="سوال تخصصی دندانپزشکی، متن پیامک یا تحلیل مالی را بنویسید..."
-                className="flex-1 rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+                placeholder="سوال دندانپزشکی، متن پیامک یا تحلیل مالی..."
+                className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
               />
               <button
                 type="button"
                 disabled={aiLoading}
                 onClick={() => void handleAskAI()}
-                className="px-5 py-3 rounded-2xl bg-purple-700 text-white text-sm font-extrabold hover:bg-purple-800 disabled:opacity-50 shrink-0"
+                className="px-5 py-3 rounded-2xl bg-purple-700 text-white text-sm font-black hover:bg-purple-800 disabled:opacity-50 shrink-0"
               >
-                {aiLoading ? 'در حال پردازش...' : 'ارسال به هوش مصنوعی'}
+                {aiLoading ? 'در حال پردازش...' : 'ارسال'}
               </button>
             </div>
 
@@ -616,10 +782,186 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       )}
 
       {activeChip === 'settings' && mode !== 'ai' && (
-        <div className="rounded-3xl bg-white p-5 border border-slate-200 text-xs text-slate-600 leading-relaxed">
-          تنظیمات اختصاصی این بخش به صورت خودکار با تقویم شمسی و حساب کاربری مطب مینادنتال همگام‌سازی می‌شود.
+        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 text-xs font-bold text-slate-600">
+          همگام‌سازی خودکار این بخش با حساب کلینیک فعال است.
         </div>
       )}
+
+      {/* ==================== NEW INVENTORY ITEM SHEET ==================== */}
+      <GlassBottomSheet
+        open={invModalOpen}
+        onClose={() => setInvModalOpen(false)}
+        title="کالای جدید انبار"
+        accentHex="#D97706"
+        icon={<Package className="w-5 h-5" />}
+      >
+        <form onSubmit={handleAddInventory} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">نام کالا / متریال</label>
+            <input
+              type="text"
+              required
+              value={invName}
+              onChange={(e) => setInvName(e.target.value)}
+              placeholder="مثلاً کامپوزیت A2"
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
+              <input
+                type="text"
+                value={invCat}
+                onChange={(e) => setInvCat(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تامین‌کننده</label>
+              <input
+                type="text"
+                value={invSupplier}
+                onChange={(e) => setInvSupplier(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">موجودی فعلی</label>
+              <input
+                type="number"
+                min={0}
+                value={invQty}
+                onChange={(e) => setInvQty(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">حداقل آلارم</label>
+              <input
+                type="number"
+                min={0}
+                value={invMin}
+                onChange={(e) => setInvMin(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">واحد</label>
+              <input
+                type="text"
+                value={invUnit}
+                onChange={(e) => setInvUnit(e.target.value)}
+                placeholder="عدد، بسته، سرنگ"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ انقضا</label>
+              <JalaliDatePicker value={invExp} onChange={setInvExp} />
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black shadow-md"
+          >
+            ذخیره در انبار
+          </button>
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== NEW MESSAGE / CAMPAIGN MODAL SHEET ==================== */}
+      <GlassBottomSheet
+        open={msgModalOpen}
+        onClose={() => setMsgModalOpen(false)}
+        title={mode === 'marketing' ? 'کمپین جدید' : 'پیام جدید'}
+        accentHex={mode === 'marketing' ? '#DB2777' : '#0284C7'}
+        icon={mode === 'marketing' ? <Megaphone className="w-5 h-5" /> : <Mail className="w-5 h-5" />}
+      >
+        <form onSubmit={handleSendMessage} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">گیرنده</label>
+            <select
+              onChange={(e) => {
+                const p = patients.find((x) => x.id === e.target.value);
+                if (p) {
+                  setMsgTargetName(p.fullName);
+                  setMsgTargetPhone(p.phone);
+                } else {
+                  setMsgTargetName(e.target.value);
+                  setMsgTargetPhone('');
+                }
+              }}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+            >
+              <option value="همه پرسنل مطب">همه پرسنل مطب</option>
+              <option value="همه بیماران">همه بیماران</option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} — {p.phone}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="col-span-2">
+              <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
+              <input
+                type="text"
+                required
+                value={msgTitle}
+                onChange={(e) => setMsgTitle(e.target.value)}
+                placeholder="موضوع"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">اولویت</label>
+              <select
+                value={msgPriority}
+                onChange={(e) =>
+                  setMsgPriority(e.target.value as NonNullable<ClinicMessage['priority']>)
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-white px-2.5 py-2.5 text-sm font-bold"
+              >
+                <option value="normal">عادی</option>
+                <option value="important">مهم</option>
+                <option value="urgent">فوری</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">متن</label>
+            <textarea
+              rows={3}
+              required
+              value={msgBody}
+              onChange={(e) => setMsgBody(e.target.value)}
+              placeholder="متن پیام..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className={`flex-1 py-3 rounded-2xl text-white text-sm font-black flex items-center justify-center gap-1.5 shadow-md ${
+                mode === 'marketing' ? 'bg-pink-600 hover:bg-pink-700' : 'bg-sky-600 hover:bg-sky-700'
+              }`}
+            >
+              <Send className="w-4 h-4" />
+              ثبت و ارسال
+            </button>
+            {msgTargetPhone && (
+              <a
+                href={buildSmsHref(msgTargetPhone, msgBody)}
+                className="px-4 py-3 rounded-2xl bg-white border border-slate-200 text-slate-800 text-xs font-black"
+              >
+                پیامک گوشی
+              </a>
+            )}
+          </div>
+        </form>
+      </GlassBottomSheet>
     </ModulePageShell>
   );
 };

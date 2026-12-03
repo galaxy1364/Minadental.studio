@@ -1,19 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Anchor,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CircleDot,
+  FlaskConical,
   Plus,
   Printer,
+  Send,
   Trash2,
 } from 'lucide-react';
-import { ImplantStage3DIcon, Lab3DIcon } from '../components/Clinical3DIcons';
+import { ImplantStage3DIcon } from '../components/Clinical3DIcons';
+import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
-import { formatPalmerUnicode, PalmerToothPicker } from '../components/PalmerBadge';
+import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
-import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ImplantStage, LabCatalogItem, LabStage } from '../types/clinic';
+import { triggerHaptic } from '../utils/haptics';
 import {
   addDaysToJalaliKey,
   formatJalaliDisplay,
@@ -27,21 +37,27 @@ interface LabAndImplantModuleProps {
   onBack: () => void;
 }
 
-const LAB_STEPS: { id: LabStage; label: string }[] = [
-  { id: 'impression', label: 'قالب‌گیری' },
-  { id: 'sent', label: 'ارسال به لب' },
-  { id: 'try_in', label: 'امتحان فریم' },
-  { id: 'received', label: 'دریافت از لب' },
-  { id: 'delivered', label: 'تحویل بیمار' },
+const LAB_STEPS: { id: LabStage; label: string; badgeCls: string }[] = [
+  { id: 'impression', label: 'قالب‌گیری', badgeCls: 'bg-slate-100 text-slate-700' },
+  { id: 'sent', label: 'ارسال‌شده', badgeCls: 'bg-amber-100 text-amber-800' },
+  { id: 'try_in', label: 'در حال ساخت', badgeCls: 'bg-sky-100 text-sky-700' },
+  { id: 'received', label: 'دریافت‌شده', badgeCls: 'bg-emerald-100 text-emerald-700' },
+  { id: 'delivered', label: 'تحویل بیمار', badgeCls: 'bg-violet-100 text-violet-700' },
 ];
 
-const IMPLANT_STEPS: { id: ImplantStage; label: string }[] = [
-  { id: 'surgery', label: 'جراحی کاشت' },
-  { id: 'healing', label: 'بستن هیلینگ' },
-  { id: 'impression', label: 'قالب‌گیری' },
-  { id: 'lab', label: 'سفارش لابراتوار' },
-  { id: 'delivered', label: 'تحویل روکش' },
+const IMPLANT_STEPS: { id: ImplantStage; label: string; badgeCls: string }[] = [
+  { id: 'planned', label: 'برنامه‌ریزی', badgeCls: 'bg-sky-100 text-sky-700' },
+  { id: 'surgery', label: 'جراحی کاشت', badgeCls: 'bg-cyan-100 text-cyan-800' },
+  { id: 'osseointegration', label: 'استئواینتگریشن', badgeCls: 'bg-violet-100 text-violet-700' },
+  { id: 'healing', label: 'بستن هیلینگ', badgeCls: 'bg-indigo-100 text-indigo-700' },
+  { id: 'impression', label: 'قالب‌گیری', badgeCls: 'bg-amber-100 text-amber-800' },
+  { id: 'lab', label: 'سفارش لابراتوار', badgeCls: 'bg-pink-100 text-pink-700' },
+  { id: 'delivered', label: 'تحویل روکش', badgeCls: 'bg-emerald-100 text-emerald-700' },
 ];
+
+function shortToman(val: number): string {
+  return `${toPersianDigits(Math.round(val).toLocaleString('en-US'))} ت`;
+}
 
 export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, onBack }) => {
   const {
@@ -70,12 +86,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
   const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
 
   const [activeChip, setActiveChip] = useState<string>(
-    mode === 'lab' ? 'sent_list' : 'cases'
+    mode === 'lab' ? 'all' : 'cases'
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState('');
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
+  const [labSheetOpen, setLabSheetOpen] = useState(false);
+  const [implantSheetOpen, setImplantSheetOpen] = useState(false);
 
   // New Lab Order state
   const [labPatientId, setLabPatientId] = useState(patients[0]?.id ?? '');
@@ -83,12 +101,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
   const [labDoctor, setLabDoctor] = useState(doctors[0]?.name ?? 'دکتر مهدی امیری');
   const [selectedLabName, setSelectedLabName] = useState(labs[0]?.name ?? '');
   const [labType, setLabType] = useState<'fixed' | 'mobile'>(labs[0]?.type ?? 'fixed');
-  const [workType, setWorkType] = useState('روکش تمام سرامیک زیرکونیا');
+  const [workType, setWorkType] = useState('روکش زیرکونیا');
+  const [labMaterial, setLabMaterial] = useState('زیرکونیا');
   const [shade, setShade] = useState('A2');
+  const [labInitialStage, setLabInitialStage] = useState<LabStage>('sent');
   const [sendDate, setSendDate] = useState(today);
   const [dueDate, setDueDate] = useState(addDaysToJalaliKey(today, 5));
-  const [labCost, setLabCost] = useState(2400000);
+  const [labCost, setLabCost] = useState(1800000);
   const [labRemDays, setLabRemDays] = useState(reminderPrefs.labDaysBefore);
+  const [labNotes, setLabNotes] = useState('');
 
   // New Lab Directory Item state
   const [newLabName, setNewLabName] = useState('');
@@ -99,35 +120,48 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
   const [impPatientId, setImpPatientId] = useState(patients[0]?.id ?? '');
   const [impTooth, setImpTooth] = useState('UR 4');
   const [impDoctor, setImpDoctor] = useState(doctors[0]?.name ?? 'دکتر مهدی امیری');
-  const [impBrand, setImpBrand] = useState('Osstem TS III');
+  const [impBrand, setImpBrand] = useState('Straumann');
+  const [impSize, setImpSize] = useState('4.3 × 10 mm');
+  const [impStage, setImpStage] = useState<ImplantStage>('planned');
+  const [impTotalCost, setImpTotalCost] = useState(12000000);
+  const [impPaidAmount, setImpPaidAmount] = useState(0);
   const [surgeryDate, setSurgeryDate] = useState(today);
   const [healingDate, setHealingDate] = useState(addDaysToJalaliKey(today, 60));
   const [impressionDate, setImpressionDate] = useState(addDaysToJalaliKey(today, 75));
   const [labOrderDate, setLabOrderDate] = useState(addDaysToJalaliKey(today, 77));
   const [deliveryDate, setDeliveryDate] = useState(addDaysToJalaliKey(today, 84));
   const [impRemDays, setImpRemDays] = useState(reminderPrefs.implantDaysBefore);
+  const [impNotes, setImpNotes] = useState('');
 
   const chips: ModuleChip[] =
     mode === 'lab'
       ? [
+          { id: 'all', label: 'همه', count: labOrders.length },
           {
-            id: 'sent_list',
-            label: 'ارسالی',
-            count: labOrders.filter((l) => l.stage !== 'received' && l.stage !== 'delivered').length,
+            id: 'sent',
+            label: 'ارسال‌شده',
+            count: labOrders.filter((l) => l.stage === 'sent' || l.stage === 'impression').length,
           },
           {
-            id: 'received_list',
-            label: 'دریافتی',
-            count: labOrders.filter((l) => l.stage === 'received' || l.stage === 'delivered').length,
+            id: 'try_in',
+            label: 'در حال ساخت',
+            count: labOrders.filter((l) => l.stage === 'try_in').length,
           },
-          { id: 'timeline', label: 'روند بیمار' },
-          ...(canManageLab ? [{ id: 'new_order', label: 'سفارش جدید' }] : []),
+          {
+            id: 'received',
+            label: 'دریافت‌شده',
+            count: labOrders.filter((l) => l.stage === 'received').length,
+          },
+          {
+            id: 'delivered',
+            label: 'تحویل بیمار',
+            count: labOrders.filter((l) => l.stage === 'delivered').length,
+          },
           { id: 'labs_dir', label: 'لابراتوارها', count: labs.length },
           { id: 'settings', label: 'تنظیمات' },
         ]
       : [
           { id: 'cases', label: 'پرونده‌ها', count: implants.length },
-          ...(canManageImplant ? [{ id: 'new_implant', label: 'ایمپلنت جدید' }] : []),
           { id: 'schedule', label: 'زمان‌بندی' },
           { id: 'settings', label: 'تنظیمات' },
         ];
@@ -135,10 +169,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
   const filteredLabs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return labOrders.filter((l) => {
-      if (activeChip === 'sent_list' && (l.stage === 'received' || l.stage === 'delivered'))
-        return false;
-      if (activeChip === 'received_list' && l.stage !== 'received' && l.stage !== 'delivered')
-        return false;
+      if (activeChip === 'sent' && l.stage !== 'sent' && l.stage !== 'impression') return false;
+      if (activeChip === 'try_in' && l.stage !== 'try_in') return false;
+      if (activeChip === 'received' && l.stage !== 'received') return false;
+      if (activeChip === 'delivered' && l.stage !== 'delivered') return false;
       if (!q) return true;
       return (
         l.patientName.toLowerCase().includes(q) ||
@@ -171,18 +205,21 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       doctorName: labDoctor,
       labName: selectedLabName || labs[0]?.name || 'لابراتوار پارس',
       labType,
-      workType,
-      shade,
+      workType: workType.trim() || 'روکش',
+      material: labMaterial,
+      shade: shade.trim() || 'A2',
       sendDateKey: sendDate,
       dueDateKey: dueDate,
-      receivedDateKey: '',
+      receivedDateKey:
+        labInitialStage === 'received' || labInitialStage === 'delivered' ? today : '',
       cost: labCost,
-      stage: 'sent',
+      stage: labInitialStage,
       reminderDaysBefore: labRemDays,
-      notes: '',
+      notes: labNotes.trim(),
     });
-    setFeedback(`سفارش لابراتوار ${p.fullName} با موفقیت ثبت شد.`);
-    setActiveChip('sent_list');
+    setLabSheetOpen(false);
+    setLabNotes('');
+    setFeedback(`سفارش لابراتوار ${p.fullName} ثبت شد.`);
   };
 
   const handleAddLabDirectory = async (e: React.FormEvent) => {
@@ -199,7 +236,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
     await updateClinicCatalogs({ labs: [...labs, item] });
     setNewLabName('');
     setNewLabPhone('');
-    setFeedback(`لابراتوار «${item.name}» به لیست اضافه شد.`);
+    setFeedback(`لابراتوار «${item.name}» اضافه شد.`);
   };
 
   const handleSaveImplant = async (e: React.FormEvent) => {
@@ -211,18 +248,22 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       patientName: p.fullName,
       toothPalmer: impTooth,
       doctorName: impDoctor,
-      brand: impBrand,
+      brand: impBrand.trim() || 'Straumann',
+      implantSize: impSize.trim() || undefined,
+      totalCost: impTotalCost || undefined,
+      paidAmount: impPaidAmount || undefined,
       surgeryDateKey: surgeryDate,
       healingDateKey: healingDate,
       impressionDateKey: impressionDate,
       labOrderDateKey: labOrderDate,
       deliveryDateKey: deliveryDate,
-      stage: 'surgery',
+      stage: impStage,
       reminderDaysBefore: impRemDays,
-      notes: '',
+      notes: impNotes.trim(),
     });
-    setFeedback(`پرونده ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با یادآور مراحل ثبت شد.`);
-    setActiveChip('cases');
+    setImplantSheetOpen(false);
+    setImpNotes('');
+    setFeedback(`ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) ثبت شد.`);
   };
 
   return (
@@ -234,27 +275,29 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder={
-        mode === 'lab'
-          ? 'جستجو بر اساس بیمار، لابراتوار، دندان پالمر...'
-          : 'جستجو بر اساس بیمار، برند ایمپلنت یا دندان...'
+        mode === 'lab' ? 'جستجو بیمار یا لابراتوار...' : 'جستجو بیمار یا برند ایمپلنت...'
       }
       onBack={onBack}
       headerAction={
         canManageCurrent ? (
           <button
             type="button"
-            onClick={() => setActiveChip(mode === 'lab' ? 'new_order' : 'new_implant')}
-            className="px-3 py-2 rounded-2xl text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+            onClick={() => {
+              triggerHaptic('selection');
+              if (mode === 'lab') setLabSheetOpen(true);
+              else setImplantSheetOpen(true);
+            }}
+            className="w-10 h-10 rounded-full text-white flex items-center justify-center shadow-sm active:scale-95 transition"
             style={{ backgroundColor: theme.primaryHex }}
+            aria-label={mode === 'lab' ? 'کار لابراتوار جدید' : 'ایمپلنت جدید'}
           >
-            <Plus className="w-4 h-4" />
-            ثبت جدید
+            <Plus className="w-5 h-5" />
           </button>
         ) : undefined
       }
     >
       {feedback && (
-        <div className="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between">
+        <div className="mb-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
           <span>{feedback}</span>
           <button type="button" onClick={() => setFeedback('')} className="underline">
             بستن
@@ -262,309 +305,194 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
         </div>
       )}
 
-      {/* LAB ORDERS CARDS WITH UNIFIED FIXED LAYOUT & REACTIVE TIMELINE */}
+      {/* ==================== LAB ORDERS CARDS (MATCHING 024602 + LOCKED PALMER) ==================== */}
       {mode === 'lab' &&
-        (activeChip === 'sent_list' ||
-          activeChip === 'received_list' ||
-          activeChip === 'timeline') && (
+        activeChip !== 'labs_dir' &&
+        activeChip !== 'settings' && (
           <PaginatedCardList
             items={filteredLabs}
             pageSize={30}
             renderItem={(l) => {
-              const stageIdx = LAB_STEPS.findIndex((s) => s.id === l.stage);
+              const stageIdx = Math.max(0, LAB_STEPS.findIndex((s) => s.id === l.stage));
+              const stepMeta = LAB_STEPS[stageIdx] ?? LAB_STEPS[1];
+              const nextStep =
+                stageIdx < LAB_STEPS.length - 1 ? LAB_STEPS[stageIdx + 1] : null;
               const isOpen = expanded[l.id] ?? false;
               const pat = patients.find((p) => p.id === l.patientId);
-              const pBalance = treatments
-                .filter((t) => t.patientId === l.patientId)
-                .reduce((sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount), 0);
 
               return (
-                <UnifiedRecordCard
+                <div
                   key={l.id}
-                  patientId={l.patientId}
-                  patientName={l.patientName}
-                  patientPhone={pat?.phone}
-                  fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
-                  recordTitle={`${l.workType} (رنگ ${l.shade}) · ${l.labName}`}
-                  procedureTag={l.workType}
-                  toothPalmer={l.toothPalmer}
-                  statusLabel={LAB_STEPS[stageIdx]?.label || 'ارسال'}
-                  statusTone={l.stage === 'delivered' ? 'success' : 'warning'}
-                  doctorName={l.doctorName}
-                  dateLabel="موعد تحویل"
-                  dateText={formatJalaliDisplay(l.dueDateKey)}
-                  amountLabel="هزینه لابراتوار"
-                  amountText={formatToman(l.cost)}
-                  balanceLabel="باقیمانده بیمار"
-                  balanceText={pBalance > 0 ? formatToman(pBalance) : 'تسویه شده'}
-                  balanceTone={pBalance > 0 ? 'danger' : 'success'}
-                  accentHex={theme.primaryHex}
-                  smsContextHint="lab"
-                  collapsible
-                  expanded={isOpen}
-                  onToggleExpand={() => setExpanded((p) => ({ ...p, [l.id]: !isOpen }))}
+                  className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
                 >
-                  <div className="space-y-2.5">
-                    <div className="rounded-2xl bg-amber-50/80 border border-amber-200/80 p-3 text-xs flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Lab3DIcon stage={l.stage} size={40} />
-                        <div className="min-w-0">
-                          <span className="block text-[10.5px] font-black text-amber-800">
-                            لابراتوار {l.labName} ({l.labType === 'fixed' ? 'ثابت' : 'متحرک'})
-                          </span>
-                          <p className="font-black text-slate-900 truncate">
-                            {l.workType} · کد رنگ {l.shade}
-                          </p>
-                        </div>
+                  {/* Top Row: Pink Flask Squircle + Patient & Lab Name | Status Pill */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-11 h-11 rounded-[15px] bg-pink-50 text-pink-600 flex items-center justify-center shrink-0">
+                        <FlaskConical className="w-5 h-5" />
                       </div>
-                      <div className="text-left shrink-0 tabular-nums">
-                        <span className="block text-[10px] font-bold text-amber-800">
-                          تاریخ ارسال
-                        </span>
-                        <span className="font-extrabold text-amber-950">
-                          {formatJalaliDisplay(l.sendDateKey)}
-                        </span>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-black text-slate-900 truncate">
+                          {l.patientName}
+                        </h3>
+                        <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5">
+                          {l.labName || 'لابراتوار نامشخص'}
+                        </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {LAB_STEPS.map((step, idx) => {
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${stepMeta.badgeCls}`}
+                      >
+                        {stepMeta.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setExpanded((p) => ({ ...p, [l.id]: !isOpen }))}
+                        className="w-7 h-7 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center"
+                        aria-label="مراحل"
+                      >
+                        {isOpen ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Work Type + L-Shaped Palmer Badge + Shade */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-bold">
+                    <span>{l.workType}</span>
+                    <PalmerBadge code={l.toothPalmer} accentHex="#EC4899" size="xs" />
+                    <span className="text-slate-400">•</span>
+                    <span>رنگ: {l.shade}</span>
+                  </div>
+
+                  {/* Date & Cost Line */}
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs tabular-nums">
+                    <span className="text-slate-400 font-bold flex items-center gap-1">
+                      <Send className="w-3.5 h-3.5" />
+                      {formatJalaliDisplay(l.sendDateKey)}
+                    </span>
+                    <span className="font-black text-pink-600">{shortToman(l.cost)}</span>
+                  </div>
+
+                  {/* Action Row */}
+                  <div className="flex items-center gap-2 pt-0.5">
+                    {nextStep && canManageLab && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('success');
+                          void upsertLabOrder({
+                            ...l,
+                            stage: nextStep.id,
+                            receivedDateKey:
+                              nextStep.id === 'received' || nextStep.id === 'delivered'
+                                ? today
+                                : l.receivedDateKey,
+                          });
+                          setFeedback(`${l.patientName}: ${nextStep.label}`);
+                        }}
+                        className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-pink-50 text-pink-600 text-xs font-black transition"
+                      >
+                        {nextStep.label}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrintSlip({
+                          kind: 'lab_order',
+                          title: 'دستور کار لابراتوار',
+                          slipNumber: `LB-${l.id.slice(-5).toUpperCase()}`,
+                          dateKey: l.sendDateKey,
+                          patientName: l.patientName,
+                          patientPhone: pat?.phone,
+                          fileNumber: pat?.fileNumber,
+                          doctorName: l.doctorName,
+                          rows: [
+                            {
+                              label: 'لابراتوار',
+                              value: `${l.labName} (${l.labType === 'fixed' ? 'ثابت' : 'متحرک'})`,
+                              highlight: 'primary',
+                            },
+                            { label: 'نوع کار', value: l.workType },
+                            { label: 'دندان (پالمر)', value: formatPalmerUnicode(l.toothPalmer) },
+                            { label: 'کد رنگ', value: l.shade },
+                            { label: 'مرحله', value: stepMeta.label },
+                            { label: 'تاریخ ارسال', value: formatJalaliDisplay(l.sendDateKey) },
+                            { label: 'موعد تحویل', value: formatJalaliDisplay(l.dueDateKey) },
+                          ],
+                          totalAmount: l.cost,
+                          notes: l.notes || undefined,
+                        })
+                      }
+                      className="px-3 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold flex items-center gap-1 hover:bg-slate-200"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>چاپ دستور کار</span>
+                    </button>
+
+                    {canEditLockedPrices && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteLabOrder(l.id)}
+                        className="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 text-xs font-bold transition"
+                      >
+                        حذف
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Expanded Full 5-Stage Selector */}
+                  {isOpen && (
+                    <div className="pt-2 border-t border-slate-100 grid grid-cols-5 gap-1">
+                      {LAB_STEPS.map((st, idx) => {
                         const done = idx <= stageIdx;
                         return (
                           <button
-                            key={step.id}
+                            key={st.id}
                             type="button"
                             disabled={!canManageLab}
                             onClick={() => {
                               void upsertLabOrder({
                                 ...l,
-                                stage: step.id,
+                                stage: st.id,
                                 receivedDateKey:
-                                  step.id === 'received' || step.id === 'delivered'
+                                  st.id === 'received' || st.id === 'delivered'
                                     ? today
                                     : l.receivedDateKey,
                               });
-                              setFeedback(
-                                `مرحله لابراتوار ${l.patientName} به «${step.label}» تغییر یافت.`
-                              );
                             }}
-                            className={`p-2 rounded-2xl text-[10.5px] font-extrabold text-center transition active:scale-95 disabled:opacity-75 ${
+                            className={`py-2 px-1 rounded-xl text-[10px] font-black text-center transition ${
                               done
-                                ? 'bg-amber-500 text-white shadow-xs'
-                                : 'bg-slate-100 text-slate-600 hover:bg-amber-50'
+                                ? 'bg-pink-500 text-white'
+                                : 'bg-slate-100 text-slate-500 hover:bg-pink-50'
                             }`}
                           >
-                            {step.label}
+                            {st.label}
                           </button>
                         );
                       })}
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPrintSlip({
-                            kind: 'lab_order',
-                            title: 'دستور کار لابراتوار',
-                            slipNumber: `LB-${l.id.slice(-5).toUpperCase()}`,
-                            dateKey: l.sendDateKey,
-                            patientName: l.patientName,
-                            patientPhone: pat?.phone,
-                            fileNumber: pat?.fileNumber,
-                            doctorName: l.doctorName,
-                            rows: [
-                              {
-                                label: 'لابراتوار',
-                                value: `${l.labName} (${l.labType === 'fixed' ? 'ثابت' : 'متحرک'})`,
-                                highlight: 'primary',
-                              },
-                              { label: 'نوع کار', value: l.workType },
-                              { label: 'شماره دندان (پالمر)', value: formatPalmerUnicode(l.toothPalmer) },
-                              { label: 'کد رنگ (Shade)', value: l.shade },
-                              { label: 'مرحله فعلی', value: LAB_STEPS[stageIdx]?.label || 'ارسال' },
-                              { label: 'تاریخ ارسال', value: formatJalaliDisplay(l.sendDateKey) },
-                              { label: 'موعد تحویل', value: formatJalaliDisplay(l.dueDateKey) },
-                            ],
-                            totalAmount: l.cost,
-                            notes: l.notes || undefined,
-                          })
-                        }
-                        className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-slate-800"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>چاپ دستور کار</span>
-                      </button>
-                      {canEditLockedPrices && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteLabOrder(l.id)}
-                          className="text-xs text-rose-600 font-bold flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          حذف سفارش
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </UnifiedRecordCard>
+                  )}
+                </div>
               );
             }}
           />
         )}
 
-      {/* NEW LAB ORDER */}
-      {mode === 'lab' && activeChip === 'new_order' && (
-        <form
-          onSubmit={handleSaveLabOrder}
-          className="rounded-3xl bg-white p-5 border border-amber-100 shadow-sm space-y-3"
-        >
-          <h3 className="text-base font-black text-slate-900">ثبت سفارش ارسالی به لابراتوار</h3>
-
-          {/* 1-Tap Prosthetic Procedure Presets (روکش Z، روکش P، روکش E، پست و کور، قالب‌گیری) */}
-          <div className="space-y-1.5">
-            <span className="block text-[11px] font-extrabold text-slate-600">
-              انتخاب سریع نوع روکش / کار پروتزی روی دندان انتخاب‌شده:
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { label: 'روکش Z', full: 'روکش تمام سرامیک زیرکونیا (روکش Z)', cost: 1950000 },
-                { label: 'روکش P', full: 'روکش پرسلن باند شده به فلز (روکش P - PFM)', cost: 1400000 },
-                { label: 'روکش E', full: 'روکش زیبایی تمام سرامیک ایمکس (روکش E - E-Max)', cost: 2400000 },
-                { label: 'پست و کور', full: 'پست و کور ریختگی / فایبر پست', cost: 650000 },
-                { label: 'پست + روکش Z', full: 'پست و کور + روکش زیرکونیا (روکش Z)', cost: 2500000 },
-                { label: 'روکش ایمپلنت Z', full: 'روکش زیرکونیا ایمپلنت (روکش Z)', cost: 2600000 },
-              ].map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => {
-                    setWorkType(item.full);
-                    setLabCost(item.cost);
-                  }}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-black transition ${
-                    workType === item.full
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <select
-              value={labPatientId}
-              onChange={(e) => setLabPatientId(e.target.value)}
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
-            >
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} ({p.fileNumber})
-                </option>
-              ))}
-            </select>
-            <PalmerToothPicker
-              value={labTooth}
-              onChange={setLabTooth}
-              label=""
-              accentHex={theme.primaryHex}
-            />
-            <select
-              value={selectedLabName}
-              onChange={(e) => {
-                setSelectedLabName(e.target.value);
-                const found = labs.find((x) => x.name === e.target.value);
-                if (found) setLabType(found.type);
-              }}
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
-            >
-              {labs.map((lb) => (
-                <option key={lb.id} value={lb.name}>
-                  {lb.name} ({lb.type === 'fixed' ? 'ثابت' : 'متحرک'})
-                </option>
-              ))}
-            </select>
-            <select
-              value={labDoctor}
-              onChange={(e) => setLabDoctor(e.target.value)}
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
-            >
-              {doctors.map((d) => (
-                <option key={d.id} value={d.name}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={workType}
-              onChange={(e) => setWorkType(e.target.value)}
-              placeholder="نوع کار پروتزی"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-            />
-            <input
-              type="text"
-              value={shade}
-              onChange={(e) => setShade(e.target.value)}
-              placeholder="رنگ (Shade)"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-            />
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">تاریخ ارسال</label>
-              <input
-                type="text"
-                value={sendDate}
-                onChange={(e) => setSendDate(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">تاریخ دریافت</label>
-              <input
-                type="text"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                هزینه لابراتوار (تومان)
-              </label>
-              <TomanAmountInput
-                value={labCost}
-                onChange={setLabCost}
-                showReadableHint
-                inputClassName="rounded-2xl py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">یادآور چند روز قبل</label>
-              <input
-                type="number"
-                value={labRemDays}
-                onChange={(e) => setLabRemDays(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="w-full py-3 rounded-2xl bg-amber-600 text-white text-sm font-extrabold"
-          >
-            ثبت سفارش
-          </button>
-        </form>
-      )}
-
-      {/* LAB DIRECTORY (FIXED & MOBILE) */}
+      {/* ==================== LAB DIRECTORY ==================== */}
       {mode === 'lab' && activeChip === 'labs_dir' && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {canManageLab && (
             <form
               onSubmit={handleAddLabDirectory}
-              className="rounded-3xl bg-white p-4 border border-amber-100 grid grid-cols-1 sm:grid-cols-4 gap-2.5"
+              className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2"
             >
               <input
                 type="text"
@@ -572,150 +500,261 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 value={newLabName}
                 onChange={(e) => setNewLabName(e.target.value)}
                 placeholder="نام لابراتوار جدید..."
-                className="rounded-2xl border border-slate-200 px-3 py-2 text-sm"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
               />
               <select
                 value={newLabType}
                 onChange={(e) => setNewLabType(e.target.value as 'fixed' | 'mobile')}
-                className="rounded-2xl border border-slate-200 px-3 py-2 text-sm bg-slate-50"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
               >
-                <option value="fixed">لابراتوار ثابت</option>
-                <option value="mobile">لابراتوار متحرک</option>
+                <option value="fixed">ثابت</option>
+                <option value="mobile">متحرک</option>
               </select>
               <input
                 type="tel"
                 value={newLabPhone}
                 onChange={(e) => setNewLabPhone(e.target.value)}
                 placeholder="شماره تماس"
-                className="rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
               />
               <button
                 type="submit"
-                className="rounded-2xl bg-amber-600 text-white text-xs font-extrabold py-2.5"
+                className="rounded-xl bg-pink-500 text-white text-xs font-black py-2"
               >
-                افزودن لابراتوار
+                افزودن
               </button>
             </form>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {labs.map((lb) => (
               <div
                 key={lb.id}
-                className="rounded-3xl bg-white p-4 border border-amber-100 flex items-center justify-between"
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between"
               >
-                <div>
-                  <h4 className="text-sm font-black text-slate-900">{lb.name}</h4>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    نوع: {lb.type === 'fixed' ? 'ثابت' : 'متحرک'} · {toPersianDigits(lb.phone)}
-                  </p>
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-2xl bg-pink-50 text-pink-600 flex items-center justify-center">
+                    <FlaskConical className="w-4.5 h-4.5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">{lb.name}</h4>
+                    <p className="text-[11px] font-bold text-slate-400">
+                      {lb.type === 'fixed' ? 'ثابت' : 'متحرک'}
+                      {lb.phone ? ` · ${toPersianDigits(lb.phone)}` : ''}
+                    </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void updateClinicCatalogs({ labs: labs.filter((x) => x.id !== lb.id) })
-                  }
-                  className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {canManageLab && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updateClinicCatalogs({ labs: labs.filter((x) => x.id !== lb.id) })
+                    }
+                    className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                    aria-label="حذف"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {/* IMPLANT CASES WITH UNIFIED FIXED LAYOUT & STAGE STEPPER */}
+      {/* ==================== IMPLANT CASES (MATCHING 001454 + LOCKED PALMER) ==================== */}
       {mode === 'implant' && (activeChip === 'cases' || activeChip === 'schedule') && (
         <PaginatedCardList
           items={filteredImplants}
           pageSize={30}
           renderItem={(im) => {
-            const idx = IMPLANT_STEPS.findIndex((s) => s.id === im.stage);
+            const idx = Math.max(0, IMPLANT_STEPS.findIndex((s) => s.id === im.stage));
+            const curStep = IMPLANT_STEPS[idx] ?? IMPLANT_STEPS[0];
+            const nextStep =
+              idx < IMPLANT_STEPS.length - 1 ? IMPLANT_STEPS[idx + 1] : null;
             const isOpen = expanded[im.id] ?? false;
             const pat = patients.find((p) => p.id === im.patientId);
             const pBalance = treatments
               .filter((t) => t.patientId === im.patientId)
               .reduce((sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount), 0);
+            const impRemaining =
+              im.totalCost !== undefined
+                ? Math.max(0, im.totalCost - (im.paidAmount ?? 0))
+                : pBalance;
+
+            const scheduleRows = [
+              { id: 'planned' as ImplantStage, label: 'برنامه‌ریزی', dateKey: im.surgeryDateKey },
+              { id: 'surgery' as ImplantStage, label: 'جراحی کاشت', dateKey: im.surgeryDateKey },
+              { id: 'osseointegration' as ImplantStage, label: 'استئواینتگریشن', dateKey: im.healingDateKey },
+              { id: 'healing' as ImplantStage, label: 'بستن هیلینگ', dateKey: im.healingDateKey },
+              { id: 'impression' as ImplantStage, label: 'قالب‌گیری', dateKey: im.impressionDateKey },
+              { id: 'lab' as ImplantStage, label: 'سفارش لب', dateKey: im.labOrderDateKey },
+              { id: 'delivered' as ImplantStage, label: 'تحویل روکش', dateKey: im.deliveryDateKey },
+            ];
 
             return (
-              <UnifiedRecordCard
+              <div
                 key={im.id}
-                patientId={im.patientId}
-                patientName={im.patientName}
-                patientPhone={pat?.phone}
-                fileNumber={pat ? toPersianDigits(pat.fileNumber) : undefined}
-                recordTitle={`ایمپلنت ${im.brand}`}
-                procedureTag={IMPLANT_STEPS[idx]?.label || 'جراحی ایمپلنت'}
-                toothPalmer={im.toothPalmer}
-                statusLabel={IMPLANT_STEPS[idx]?.label || 'جراحی'}
-                statusTone={im.stage === 'delivered' ? 'success' : 'info'}
-                doctorName={im.doctorName}
-                dateLabel="تاریخ جراحی"
-                dateText={formatJalaliDisplay(im.surgeryDateKey)}
-                amountLabel="تحویل نهایی"
-                amountText={formatJalaliDisplay(im.deliveryDateKey)}
-                balanceLabel="باقیمانده بیمار"
-                balanceText={pBalance > 0 ? formatToman(pBalance) : 'تسویه شده'}
-                balanceTone={pBalance > 0 ? 'danger' : 'success'}
-                accentHex={theme.primaryHex}
-                smsContextHint="implant"
-                collapsible
-                expanded={isOpen}
-                onToggleExpand={() => setExpanded((p) => ({ ...p, [im.id]: !isOpen }))}
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-3"
               >
-                <div className="space-y-3">
-                  {/* Interactive 5-Stage 3D Visual Stepper & Dates Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] tabular-nums">
-                    {[
-                      { id: 'surgery' as ImplantStage, label: '۱. جراحی کاشت', dateKey: im.surgeryDateKey },
-                      { id: 'healing' as ImplantStage, label: '۲. بستن هیلینگ', dateKey: im.healingDateKey },
-                      { id: 'impression' as ImplantStage, label: '۳. قالب‌گیری', dateKey: im.impressionDateKey },
-                      { id: 'lab' as ImplantStage, label: '۴. سفارش لابراتوار', dateKey: im.labOrderDateKey },
-                      { id: 'delivered' as ImplantStage, label: '۵. تحویل روکش', dateKey: im.deliveryDateKey },
-                    ].map((st, sIdx) => {
-                      const isActive = sIdx === idx;
-                      const isDone = sIdx <= idx;
+                {/* Top Row: Cyan Anchor Squircle + Patient + Brand + Palmer | Stage Pill */}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-11 h-11 rounded-[15px] bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+                      <Anchor className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-black text-slate-900 truncate">
+                        {im.patientName}
+                      </h3>
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-400 mt-0.5">
+                        <span className="truncate">{im.brand}</span>
+                        <span>•</span>
+                        <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
+                        {pat?.fileNumber && (
+                          <>
+                            <span>•</span>
+                            <span className="tabular-nums">{toPersianDigits(pat.fileNumber)}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${curStep.badgeCls}`}
+                    >
+                      {curStep.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExpanded((p) => ({ ...p, [im.id]: !isOpen }))}
+                      className="w-7 h-7 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center"
+                      aria-label="زمان‌بندی"
+                    >
+                      {isOpen ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 7-Step Horizontal Connected Progress Dots (Matching 001454) */}
+                <div className="flex items-center justify-between gap-1 px-1">
+                  {IMPLANT_STEPS.map((st, sIdx) => {
+                    const isDone = sIdx < idx;
+                    const isCurrent = sIdx === idx;
+                    return (
+                      <React.Fragment key={st.id}>
+                        <button
+                          type="button"
+                          disabled={!canManageImplant}
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            void upsertImplant({ ...im, stage: st.id });
+                            setFeedback(`${im.patientName}: ${st.label}`);
+                          }}
+                          title={st.label}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition ${
+                            isDone
+                              ? 'bg-emerald-500 text-white'
+                              : isCurrent
+                              ? 'bg-violet-600 text-white ring-4 ring-violet-100'
+                              : 'bg-slate-100 text-slate-400 hover:bg-cyan-50'
+                          }`}
+                        >
+                          {isDone ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <CircleDot className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        {sIdx < IMPLANT_STEPS.length - 1 && (
+                          <div
+                            className={`flex-1 h-0.5 rounded-full ${
+                              sIdx < idx ? 'bg-emerald-500' : 'bg-slate-200'
+                            }`}
+                          />
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+
+                {/* Placement Date & Cost Row */}
+                <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 tabular-nums">
+                    <span className="flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5" />
+                      جایگذاری: {formatJalaliDisplay(im.surgeryDateKey)}
+                    </span>
+                    <span>{im.implantSize || im.doctorName}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-black tabular-nums">
+                    <span className="text-cyan-600">
+                      {im.totalCost ? shortToman(im.totalCost) : formatJalaliDisplay(im.deliveryDateKey)}
+                    </span>
+                    <span className={impRemaining > 0 ? 'text-rose-600' : 'text-emerald-600'}>
+                      {impRemaining > 0 ? `باقی: ${shortToman(impRemaining)}` : 'تسویه'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Bottom Action Row */}
+                <div className="flex items-center gap-2">
+                  {canManageImplant && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!nextStep) return;
+                        triggerHaptic('success');
+                        void upsertImplant({ ...im, stage: nextStep.id });
+                        setFeedback(`${im.patientName}: ${nextStep.label}`);
+                      }}
+                      disabled={!nextStep}
+                      className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-cyan-50 text-slate-800 text-xs font-black transition disabled:opacity-60"
+                    >
+                      {nextStep ? nextStep.label : curStep.label}
+                    </button>
+                  )}
+                  {canEditLockedPrices && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteImplant(im.id)}
+                      className="px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 text-xs font-bold transition"
+                    >
+                      حذف
+                    </button>
+                  )}
+                </div>
+
+                {/* Expanded 7-Stage Dates & 3D Stepper */}
+                {(isOpen || activeChip === 'schedule') && (
+                  <div className="pt-2 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] tabular-nums">
+                    {scheduleRows.map((st, sIdx) => {
+                      const active = sIdx === idx;
+                      const done = sIdx < idx;
                       return (
                         <button
                           key={st.id}
                           type="button"
                           disabled={!canManageImplant}
-                          onClick={() => {
-                            void upsertImplant({ ...im, stage: st.id });
-                            setFeedback(
-                              `روند ایمپلنت ${im.patientName} به مرحله «${st.label}» تغییر یافت و یادآور مرحله بعدی به صورت خودکار ثبت شد.`
-                            );
-                          }}
-                          className={`rounded-2xl p-2.5 border text-right transition flex flex-col justify-between gap-1.5 ${
-                            isActive
-                              ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-                              : isDone
-                              ? 'bg-teal-50/90 text-teal-950 border-teal-200'
-                              : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-teal-50/40'
+                          onClick={() => void upsertImplant({ ...im, stage: st.id })}
+                          className={`rounded-xl p-2 border text-right flex items-center gap-2 transition ${
+                            active
+                              ? 'bg-cyan-600 text-white border-cyan-600'
+                              : done
+                              ? 'bg-cyan-50 text-cyan-900 border-cyan-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1.5 w-full">
-                            <ImplantStage3DIcon stage={st.id} size={30} />
-                            <span
-                              className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-black ${
-                                isActive
-                                  ? 'bg-white/20 text-white'
-                                  : isDone
-                                  ? 'bg-teal-100 text-teal-800'
-                                  : 'bg-slate-200/70 text-slate-600'
-                              }`}
-                            >
-                              {isActive ? 'مرحله فعلی' : isDone ? 'انجام شد' : 'در انتظار'}
-                            </span>
-                          </div>
-                          <div>
-                            <p className="font-black text-[11px] truncate">{st.label}</p>
-                            <p
-                              className={`text-[10px] font-bold mt-0.5 ${
-                                isActive ? 'text-teal-100' : 'text-slate-500'
-                              }`}
-                            >
+                          <ImplantStage3DIcon stage={st.id} size={22} />
+                          <div className="min-w-0">
+                            <p className="font-black truncate">{st.label}</p>
+                            <p className={`text-[9.5px] ${active ? 'text-cyan-100' : 'text-slate-400'}`}>
                               {formatJalaliDisplay(st.dateKey)}
                             </p>
                           </div>
@@ -723,142 +762,19 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                       );
                     })}
                   </div>
-
-                  {canEditLockedPrices && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => void deleteImplant(im.id)}
-                        className="text-xs text-rose-600 font-bold flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        حذف پرونده ایمپلنت
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </UnifiedRecordCard>
+                )}
+              </div>
             );
           }}
         />
       )}
 
-      {/* NEW IMPLANT CASE */}
-      {mode === 'implant' && activeChip === 'new_implant' && (
-        <form
-          onSubmit={handleSaveImplant}
-          className="rounded-3xl bg-white p-5 border border-teal-100 shadow-sm space-y-3"
-        >
-          <h3 className="text-base font-black text-slate-900">ثبت پرونده و زمان‌بندی ایمپلنت</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <select
-              value={impPatientId}
-              onChange={(e) => setImpPatientId(e.target.value)}
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
-            >
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} ({p.fileNumber})
-                </option>
-              ))}
-            </select>
-            <PalmerToothPicker
-              value={impTooth}
-              onChange={setImpTooth}
-              label=""
-              accentHex={theme.primaryHex}
-            />
-            <input
-              type="text"
-              value={impBrand}
-              onChange={(e) => setImpBrand(e.target.value)}
-              placeholder="برند و سایز ایمپلنت"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-            />
-            <select
-              value={impDoctor}
-              onChange={(e) => setImpDoctor(e.target.value)}
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
-            >
-              {doctors.map((d) => (
-                <option key={d.id} value={d.name}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">تاریخ جراحی</label>
-              <input
-                type="text"
-                value={surgeryDate}
-                onChange={(e) => setSurgeryDate(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">تاریخ هیلینگ</label>
-              <input
-                type="text"
-                value={healingDate}
-                onChange={(e) => setHealingDate(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">تاریخ قالب‌گیری</label>
-              <input
-                type="text"
-                value={impressionDate}
-                onChange={(e) => setImpressionDate(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">سفارش لابراتوار</label>
-              <input
-                type="text"
-                value={labOrderDate}
-                onChange={(e) => setLabOrderDate(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">تحویل نهایی</label>
-              <input
-                type="text"
-                value={deliveryDate}
-                onChange={(e) => setDeliveryDate(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">یادآور چند روز قبل</label>
-              <input
-                type="number"
-                value={impRemDays}
-                onChange={(e) => setImpRemDays(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="w-full py-3 rounded-2xl bg-teal-600 text-white text-sm font-extrabold"
-          >
-            ثبت پرونده ایمپلنت
-          </button>
-        </form>
-      )}
-
-      {/* REMINDER SETTINGS FOR LAB OR IMPLANT */}
+      {/* ==================== REMINDER SETTINGS ==================== */}
       {activeChip === 'settings' && (
-        <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3">
-          <h3 className="text-base font-black text-slate-900">
-            تنظیم هشدار خودکار {mode === 'lab' ? 'لابراتوار' : 'ایمپلنت'}
+        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3">
+          <h3 className="text-sm font-black text-slate-900">
+            یادآوری {mode === 'lab' ? 'لابراتوار' : 'ایمپلنت'} (روز قبل)
           </h3>
-          <label className="block text-xs font-bold text-slate-600">
-            چند روز قبل از موعد تحویل/مرحله یادآوری شود؟
-          </label>
           <input
             key={`rem-${mode}-${mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore}`}
             type="number"
@@ -877,10 +793,354 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 });
               }
             }}
-            className="w-32 rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+            className="w-32 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold tabular-nums"
           />
         </div>
       )}
+
+      {/* ==================== NEW LAB ORDER SHEET (MATCHING 001448 + LOCKED PALMER) ==================== */}
+      <GlassBottomSheet
+        open={labSheetOpen}
+        onClose={() => setLabSheetOpen(false)}
+        title="کار لابراتوار جدید"
+        accentHex="#EC4899"
+        icon={<FlaskConical className="w-5 h-5" />}
+      >
+        <form onSubmit={handleSaveLabOrder} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
+            <select
+              value={labPatientId}
+              onChange={(e) => setLabPatientId(e.target.value)}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+            >
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} ({p.fileNumber})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: 'روکش Z', full: 'روکش زیرکونیا', mat: 'زیرکونیا', cost: 1950000 },
+              { label: 'روکش P', full: 'روکش PFM', mat: 'PFM', cost: 1400000 },
+              { label: 'روکش E', full: 'روکش ایمکس', mat: 'E-Max', cost: 2400000 },
+              { label: 'پست و کور', full: 'پست و کور', mat: 'فایبر پست', cost: 650000 },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => {
+                  setWorkType(item.full);
+                  setLabMaterial(item.mat);
+                  setLabCost(item.cost);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition ${
+                  workType === item.full
+                    ? 'bg-pink-500 text-white'
+                    : 'bg-white text-pink-700 border border-pink-200'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">نام لابراتوار</label>
+              <select
+                value={selectedLabName}
+                onChange={(e) => {
+                  setSelectedLabName(e.target.value);
+                  const found = labs.find((x) => x.name === e.target.value);
+                  if (found) setLabType(found.type);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              >
+                {labs.map((lb) => (
+                  <option key={lb.id} value={lb.name}>
+                    {lb.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">نوع کار</label>
+              <input
+                type="text"
+                value={workType}
+                onChange={(e) => setWorkType(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">شماره دندان (پالمر)</label>
+            <PalmerToothPicker
+              value={labTooth}
+              onChange={setLabTooth}
+              label=""
+              accentHex="#EC4899"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">جنس / متریال</label>
+              <select
+                value={labMaterial}
+                onChange={(e) => setLabMaterial(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              >
+                <option value="زیرکونیا">زیرکونیا</option>
+                <option value="PFM">PFM</option>
+                <option value="E-Max">E-Max</option>
+                <option value="آکریل">آکریل</option>
+                <option value="کروم کبالت">کروم کبالت</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">رنگ</label>
+              <input
+                type="text"
+                value={shade}
+                onChange={(e) => setShade(e.target.value)}
+                placeholder="مثلاً A2"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ ارسال</label>
+              <JalaliDatePicker value={sendDate} onChange={setSendDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">موعد تحویل</label>
+              <JalaliDatePicker value={dueDate} onChange={setDueDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">هزینه (تومان)</label>
+              <TomanAmountInput
+                value={labCost}
+                onChange={setLabCost}
+                inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت</label>
+              <select
+                value={labInitialStage}
+                onChange={(e) => setLabInitialStage(e.target.value as LabStage)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+              >
+                {LAB_STEPS.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">پزشک</label>
+              <select
+                value={labDoctor}
+                onChange={(e) => setLabDoctor(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              >
+                {doctors.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">یادآور (روز قبل)</label>
+              <input
+                type="number"
+                value={labRemDays}
+                onChange={(e) => setLabRemDays(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت</label>
+            <textarea
+              rows={2}
+              value={labNotes}
+              onChange={(e) => setLabNotes(e.target.value)}
+              placeholder="یادداشت..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white text-sm font-black shadow-md"
+          >
+            ذخیره سفارش لابراتوار
+          </button>
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== NEW IMPLANT SHEET (MATCHING 001500 + LOCKED PALMER) ==================== */}
+      <GlassBottomSheet
+        open={implantSheetOpen}
+        onClose={() => setImplantSheetOpen(false)}
+        title="ایمپلنت جدید"
+        accentHex="#06B6D4"
+        icon={<Anchor className="w-5 h-5" />}
+      >
+        <form onSubmit={handleSaveImplant} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
+            <select
+              value={impPatientId}
+              onChange={(e) => setImpPatientId(e.target.value)}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+            >
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} ({p.fileNumber})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">شماره دندان (پالمر)</label>
+            <PalmerToothPicker
+              value={impTooth}
+              onChange={setImpTooth}
+              label=""
+              accentHex="#06B6D4"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">برند</label>
+              <input
+                type="text"
+                value={impBrand}
+                onChange={(e) => setImpBrand(e.target.value)}
+                placeholder="مثلاً Straumann"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">سایز ایمپلنت</label>
+              <input
+                type="text"
+                value={impSize}
+                onChange={(e) => setImpSize(e.target.value)}
+                placeholder="4.3 × 10 mm"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm dir-ltr text-right"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">مرحله</label>
+              <select
+                value={impStage}
+                onChange={(e) => setImpStage(e.target.value as ImplantStage)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+              >
+                {IMPLANT_STEPS.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">پزشک</label>
+              <select
+                value={impDoctor}
+                onChange={(e) => setImpDoctor(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              >
+                {doctors.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ جایگذاری</label>
+              <JalaliDatePicker value={surgeryDate} onChange={setSurgeryDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ استئواینتگریشن</label>
+              <JalaliDatePicker value={healingDate} onChange={setHealingDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ قالب‌گیری</label>
+              <JalaliDatePicker value={impressionDate} onChange={setImpressionDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ روکش</label>
+              <JalaliDatePicker value={deliveryDate} onChange={setDeliveryDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">سفارش لابراتوار</label>
+              <JalaliDatePicker value={labOrderDate} onChange={setLabOrderDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">یادآور (روز قبل)</label>
+              <input
+                type="number"
+                value={impRemDays}
+                onChange={(e) => setImpRemDays(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">هزینه کل (تومان)</label>
+              <TomanAmountInput
+                value={impTotalCost}
+                onChange={setImpTotalCost}
+                inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">پرداخت‌شده (تومان)</label>
+              <TomanAmountInput
+                value={impPaidAmount}
+                onChange={setImpPaidAmount}
+                inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت</label>
+            <textarea
+              rows={2}
+              value={impNotes}
+              onChange={(e) => setImpNotes(e.target.value)}
+              placeholder="یادداشت..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-600 text-white text-sm font-black shadow-md"
+          >
+            ذخیره ایمپلنت
+          </button>
+        </form>
+      </GlassBottomSheet>
+
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
     </ModulePageShell>
   );

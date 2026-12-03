@@ -92,6 +92,13 @@ export const ImplantStage3DIcon: React.FC<{ stage?: ImplantStage; size?: number 
     ImplantStage,
     { c1: string; c2: string; c3: string; shadow: string; accent: string }
   > = {
+    planned: {
+      c1: '#94A3B8',
+      c2: '#475569',
+      c3: '#1E293B',
+      shadow: 'rgba(71,85,105,0.3)',
+      accent: '#E2E8F0',
+    },
     surgery: {
       c1: '#34D399',
       c2: '#0D9488',
@@ -99,12 +106,19 @@ export const ImplantStage3DIcon: React.FC<{ stage?: ImplantStage; size?: number 
       shadow: 'rgba(13,148,136,0.3)',
       accent: '#A7F3D0',
     },
-    healing: {
-      c1: '#22D3EE',
+    osseointegration: {
+      c1: '#38BDF8',
       c2: '#0284C7',
       c3: '#075985',
       shadow: 'rgba(2,132,199,0.3)',
       accent: '#BAE6FD',
+    },
+    healing: {
+      c1: '#22D3EE',
+      c2: '#0891B2',
+      c3: '#155E75',
+      shadow: 'rgba(8,145,178,0.3)',
+      accent: '#A5F3FC',
     },
     impression: {
       c1: '#818CF8',

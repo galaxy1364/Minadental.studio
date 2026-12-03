@@ -5,25 +5,32 @@ import {
   Cloud,
   Download,
   FolderSync,
+  Percent,
+  Phone,
   Plus,
   RefreshCw,
   RotateCcw,
   Share2,
   ShieldCheck,
   Smartphone,
+  Stethoscope,
   Trash2,
   Upload,
+  UserPlus,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
+import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
-import { shareClinicContent } from '../utils/iosCapabilities';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ClinicSnapshotPayload,
   ShareModel,
+  StaffMember,
   StaffPermission,
   StaffRole,
 } from '../types/clinic';
@@ -34,6 +41,7 @@ import {
   setTapticSoundEnabled,
   triggerHaptic,
 } from '../utils/haptics';
+import { shareClinicContent } from '../utils/iosCapabilities';
 import { formatJalaliDisplay, formatToman, toPersianDigits } from '../utils/jalali';
 import {
   checkAndUpgradeApp,
@@ -45,6 +53,15 @@ import {
 interface SettingsBackupStaffModuleProps {
   onBack: () => void;
 }
+
+const ROLE_LABELS_FA: Record<StaffRole, { label: string; badge: string; avatar: string }> = {
+  admin: { label: 'مدیر کل', badge: 'bg-indigo-100 text-indigo-800', avatar: 'bg-indigo-600 text-white' },
+  doctor: { label: 'پزشک', badge: 'bg-indigo-50 text-indigo-700', avatar: 'bg-sky-500 text-white' },
+  secretary: { label: 'منشی', badge: 'bg-amber-100 text-amber-800', avatar: 'bg-rose-500 text-white' },
+  assistant: { label: 'دستیار', badge: 'bg-violet-100 text-violet-700', avatar: 'bg-amber-500 text-white' },
+};
+
+const AVATAR_PALETTE = ['bg-sky-500', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500', 'bg-indigo-600'];
 
 export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps> = ({
   onBack,
@@ -87,7 +104,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   } | null>(null);
 
   const theme = MODULE_THEMES.settings;
-  const [activeChip, setActiveChip] = useState('services');
+  const [activeChip, setActiveChip] = useState(canManageSettings ? 'staff' : 'services');
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticsEnabled());
@@ -98,13 +115,20 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [ghUser, setGhUser] = useState('mehdi-amiri');
   const [ghRepo, setGhRepo] = useState('minadental');
 
+  // Modals
+  const [serviceModalOpen, setServiceModalOpen] = useState(false);
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [editingStaffId, setEditingStaffId] = useState<string | undefined>(undefined);
+
   // Service Form
   const [srvCat, setSrvCat] = useState('ترمیم و زیبایی');
   const [srvTitle, setSrvTitle] = useState('');
   const [srvPrice, setSrvPrice] = useState(4000000);
   const [srvLab, setSrvLab] = useState(0);
 
-  // Staff Form
+  // Staff Form & Sub-tabs (پرسنل | حقوق | سهم‌بندی)
+  const [staffSubTab, setStaffSubTab] = useState<'list' | 'salary' | 'share'>('list');
+  const [salaryDrafts, setSalaryDrafts] = useState<Record<string, number>>({});
   const [stName, setStName] = useState('');
   const [stEmail, setStEmail] = useState('');
   const [stPhone, setStPhone] = useState('');
@@ -112,6 +136,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [stShare, setStShare] = useState<ShareModel>('net_half');
   const [stPercent, setStPercent] = useState(50);
   const [stFixed, setStFixed] = useState(2000000);
+  const [stMonthlySalary, setStMonthlySalary] = useState(15000000);
   const [stPerms, setStPerms] = useState<StaffPermission[]>([
     'patients_write',
     'appointments_write',
@@ -121,12 +146,40 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
 
   const chips: ModuleChip[] = [
-    { id: 'services', label: 'تعرفه‌ها', count: services.length },
     ...(canManageSettings ? [{ id: 'staff', label: 'پرسنل', count: staff.length }] : []),
+    { id: 'services', label: 'تعرفه‌ها', count: services.length },
     ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان‌گیری', count: backups.length }] : []),
     { id: 'pwa', label: 'نصب اپ' },
     { id: 'clinic', label: 'مطب' },
   ];
+
+  const openNewStaffSheet = () => {
+    setEditingStaffId(undefined);
+    setStName('');
+    setStEmail('');
+    setStPhone('');
+    setStRole('doctor');
+    setStShare('net_half');
+    setStPercent(50);
+    setStFixed(2000000);
+    setStMonthlySalary(15000000);
+    setStPerms(['patients_write', 'appointments_write']);
+    setStaffModalOpen(true);
+  };
+
+  const openEditStaffSheet = (m: StaffMember) => {
+    setEditingStaffId(m.id);
+    setStName(m.name);
+    setStEmail(m.email);
+    setStPhone(m.phone);
+    setStRole(m.role);
+    setStShare(m.shareModel);
+    setStPercent(m.sharePercent);
+    setStFixed(m.fixedSurgeryFee);
+    setStMonthlySalary(m.monthlySalary ?? 15000000);
+    setStPerms(m.permissions);
+    setStaffModalOpen(true);
+  };
 
   const handleAddService = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,13 +197,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     ];
     await updateClinicCatalogs({ services: next });
     setSrvTitle('');
-    setFeedback('خدمت جدید به لیست تعرفه‌ها اضافه شد و در درمان‌ها به صورت خودکار اعمال می‌شود.');
+    setServiceModalOpen(false);
+    setFeedback('تعرفه جدید ذخیره شد و در درمان‌ها اعمال می‌شود.');
   };
 
-  const handleAddStaff = async (e: React.FormEvent) => {
+  const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!stName.trim() || !stEmail.trim()) return;
     await upsertStaff({
+      id: editingStaffId,
       name: stName.trim(),
       email: stEmail.trim().toLowerCase(),
       phone: stPhone.trim(),
@@ -158,13 +213,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       shareModel: stShare,
       sharePercent: stPercent,
       fixedSurgeryFee: stFixed,
+      monthlySalary: stRole === 'secretary' || stRole === 'assistant' ? stMonthlySalary : undefined,
       permissions: stPerms,
       active: true,
     });
-    setStName('');
-    setStEmail('');
-    setStPhone('');
-    setFeedback(`کاربر ${stName} با جیمیل ${stEmail} ثبت و همگام‌سازی شد.`);
+    setStaffModalOpen(false);
+    setFeedback(`اطلاعات ${stName.trim()} ذخیره شد.`);
   };
 
   const togglePerm = (p: StaffPermission) => {
@@ -180,7 +234,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     a.download = `MinaDental-Backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setFeedback('فایل پشتیبان دانلود شد. می‌توانید آن را در گوگل درایو یا حافظه گوشی ذخیره کنید.');
+    setFeedback('فایل پشتیبان دانلود شد.');
   };
 
   const handleUploadRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -191,7 +245,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       try {
         const parsed = JSON.parse(String(reader.result)) as ClinicSnapshotPayload;
         await restoreFromBackupPayload(parsed);
-        setFeedback('اطلاعات مطب با موفقیت از فایل پشتیبان بازیابی شد.');
+        setFeedback('اطلاعات مطب با موفقیت بازیابی شد.');
       } catch {
         setFeedback('فایل انتخاب‌شده معتبر نیست.');
       }
@@ -200,19 +254,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   };
 
   const allPermissions: { id: StaffPermission; label: string }[] = [
-    { id: 'patients_write', label: 'ثبت و ویرایش بیمار' },
-    { id: 'appointments_write', label: 'ثبت نوبت' },
-    { id: 'treatments_write', label: 'ثبت درمان' },
-    { id: 'edit_locked_prices', label: 'ویرایش قیمت و تخفیف قفل‌شده' },
+    { id: 'patients_write', label: 'بیماران' },
+    { id: 'appointments_write', label: 'نوبت‌ها' },
+    { id: 'treatments_write', label: 'درمان‌ها' },
+    { id: 'edit_locked_prices', label: 'ویرایش قیمت قفل‌شده' },
     { id: 'finance_view', label: 'مشاهده مالی' },
     { id: 'finance_manage', label: 'مدیریت چک و اقساط' },
     { id: 'doctor_shares_view', label: 'مشاهده سهم پزشک' },
-    { id: 'lab_manage', label: 'مدیریت لابراتوار' },
-    { id: 'implant_manage', label: 'مدیریت ایمپلنت' },
-    { id: 'inventory_manage', label: 'مدیریت انبار' },
+    { id: 'lab_manage', label: 'لابراتوار' },
+    { id: 'implant_manage', label: 'ایمپلنت' },
+    { id: 'inventory_manage', label: 'انبار' },
     { id: 'settings_manage', label: 'تنظیمات و پرسنل' },
-    { id: 'backup_manage', label: 'پشتیبان‌گیری و بازیابی' },
+    { id: 'backup_manage', label: 'پشتیبان‌گیری' },
   ];
+
+  const filteredStaff = staff.filter(
+    (m) =>
+      !searchQuery.trim() ||
+      m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.phone.includes(searchQuery)
+  );
 
   return (
     <ModulePageShell
@@ -222,11 +284,42 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       onSelectChip={setActiveChip}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
-      searchPlaceholder="جستجو در خدمات، پرسنل یا نسخه‌های پشتیبان..."
+      searchPlaceholder={
+        activeChip === 'staff'
+          ? 'جستجوی پرسنل...'
+          : 'جستجو در تعرفه‌ها یا پشتیبان...'
+      }
       onBack={onBack}
+      headerAction={
+        canManageStaffAndBackup && activeChip === 'staff' ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              openNewStaffSheet();
+            }}
+            className="w-10 h-10 rounded-full bg-indigo-500 hover:bg-indigo-600 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
+            aria-label="افزودن پرسنل"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        ) : canManageStaffAndBackup && activeChip === 'services' ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setServiceModalOpen(true);
+            }}
+            className="w-10 h-10 rounded-full bg-indigo-500 hover:bg-indigo-600 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
+            aria-label="تعرفه جدید"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        ) : undefined
+      }
     >
       {feedback && (
-        <div className="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between">
+        <div className="mb-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
           <span>{feedback}</span>
           <button type="button" onClick={() => setFeedback('')} className="underline">
             بستن
@@ -234,250 +327,329 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         </div>
       )}
 
-      {/* SERVICES CATALOG */}
-      {activeChip === 'services' && (
-        <div className="space-y-4">
-          {canManageStaffAndBackup && (
-            <form
-              onSubmit={handleAddService}
-              className="rounded-3xl bg-white p-4 border border-slate-200 space-y-3"
-            >
-              <h3 className="text-sm font-black text-slate-900">تعریف خدمت و تعرفه دسته‌بندی‌شده</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                <select
-                  value={srvCat}
-                  onChange={(e) => setSrvCat(e.target.value)}
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs bg-slate-50"
-                >
-                  <option>ترمیم و زیبایی</option>
-                  <option>درمان ریشه (اندو)</option>
-                  <option>پروتز و روکش</option>
-                  <option>ایمپلنت و جراحی</option>
-                  <option>جراحی و پیشگیری</option>
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={srvTitle}
-                  onChange={(e) => setSrvTitle(e.target.value)}
-                  placeholder="نام خدمت درمان"
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs"
-                />
-                <TomanAmountInput
-                  value={srvPrice}
-                  onChange={setSrvPrice}
-                  placeholder="تعرفه (تومان)"
-                  showReadableHint
-                  inputClassName="rounded-2xl py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="rounded-2xl bg-slate-900 text-white text-xs font-extrabold py-2.5 flex items-center justify-center gap-1"
-                >
-                  <Plus className="w-4 h-4" />
-                  افزودن تعرفه
-                </button>
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-500">هزینه پیش‌فرض لابراتوار (اختیاری):</span>
-                <TomanAmountInput
-                  value={srvLab}
-                  onChange={setSrvLab}
-                  className="w-48"
-                  inputClassName="rounded-xl py-1.5 text-xs"
-                />
-              </div>
-            </form>
-          )}
+      {/* ==================== STAFF, SALARY & SHARE (MATCHING 001556 & 001603) ==================== */}
+      {activeChip === 'staff' && (
+        <div className="space-y-3">
+          {/* 3-Tab Segmented Switcher */}
+          <div className="rounded-[18px] bg-white/95 border border-slate-200/80 p-1.5 grid grid-cols-3 gap-1.5 shadow-[0_3px_12px_rgba(15,23,42,0.03)]">
+            {(
+              [
+                { id: 'list', label: 'پرسنل', icon: <Users className="w-3.5 h-3.5" /> },
+                { id: 'salary', label: 'حقوق', icon: <Wallet className="w-3.5 h-3.5" /> },
+                { id: 'share', label: 'سهم‌بندی', icon: <Percent className="w-3.5 h-3.5" /> },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStaffSubTab(tab.id)}
+                className={`py-2 rounded-[14px] text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                  staffSubTab === tab.id
+                    ? 'bg-indigo-500 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
 
-          <div className="space-y-2">
-            {services
-              .filter(
-                (s) =>
-                  !searchQuery.trim() ||
-                  s.title.includes(searchQuery) ||
-                  s.category.includes(searchQuery)
-              )
-              .map((s) => (
-                <div
-                  key={s.id}
-                  className="rounded-3xl bg-white p-3.5 border border-slate-200 flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <span className="text-[11px] font-bold text-slate-500">{s.category}</span>
-                    <h4 className="text-sm font-black text-slate-900">{s.title}</h4>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-black text-slate-900 tabular-nums">
-                      {formatToman(s.price)}
-                    </span>
-                    {canManageStaffAndBackup && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void updateClinicCatalogs({
-                            services: services.filter((x) => x.id !== s.id),
-                          })
-                        }
-                        className="p-2 rounded-xl bg-rose-50 text-rose-600"
+          {staffSubTab === 'list' && (
+            <div className="space-y-2.5">
+              {filteredStaff.map((m, idx) => {
+                const roleMeta = ROLE_LABELS_FA[m.role] ?? ROLE_LABELS_FA.assistant;
+                const avatarCls = AVATAR_PALETTE[idx % AVATAR_PALETTE.length];
+                const shareBadge =
+                  m.role === 'admin'
+                    ? 'مدیر کل'
+                    : m.role === 'doctor'
+                    ? m.shareModel === 'fixed'
+                      ? `ثابت ${formatToman(m.fixedSurgeryFee)}`
+                      : `${toPersianDigits(m.shareModel === 'net_half' ? 50 : m.sharePercent)}٪ سهم`
+                    : m.monthlySalary
+                    ? formatToman(m.monthlySalary)
+                    : 'حقوق ثابت';
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-12 h-12 rounded-[16px] ${avatarCls} text-white font-black text-lg flex items-center justify-center shrink-0`}
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                        {m.name.trim().slice(0, 1)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="text-sm font-black text-slate-900 truncate">{m.name}</h4>
+                          {(m.role === 'doctor' || m.role === 'admin') && (
+                            <Stethoscope className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                          )}
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${roleMeta.badge}`}>
+                            {roleMeta.label}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black tabular-nums">
+                            {shareBadge}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-400 mt-1 flex items-center gap-1.5 truncate tabular-nums">
+                          {m.phone && (
+                            <span className="flex items-center gap-0.5 dir-ltr">
+                              <Phone className="w-3 h-3" />
+                              {toPersianDigits(m.phone)}
+                            </span>
+                          )}
+                          {m.phone && <span>·</span>}
+                          <span className="truncate">{m.email}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    {canManageStaffAndBackup && (
+                      <div className="flex flex-col gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditStaffSheet(m)}
+                          className="px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black hover:bg-slate-200"
+                        >
+                          ویرایش
+                        </button>
+                        {m.role !== 'admin' && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteStaff(m.id)}
+                            className="px-3.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-[11px] font-black hover:bg-rose-100"
+                          >
+                            حذف
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
-
-      {/* STAFF & RBAC */}
-      {activeChip === 'staff' && (
-        <div className="space-y-4">
-          {canManageStaffAndBackup ? (
-            <form
-              onSubmit={handleAddStaff}
-              className="rounded-3xl bg-white p-4 border border-slate-200 space-y-3"
-            >
-              <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-violet-600" />
-                تعریف پزشک، منشی یا دستیار با جیمیل مجاز و سطح دسترسی
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input
-                  type="text"
-                  required
-                  value={stName}
-                  onChange={(e) => setStName(e.target.value)}
-                  placeholder="نام و نام خانوادگی"
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs"
-                />
-                <input
-                  type="email"
-                  required
-                  value={stEmail}
-                  onChange={(e) => setStEmail(e.target.value)}
-                  placeholder="Gmail مجاز ورود"
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs dir-ltr text-right"
-                />
-                <input
-                  type="tel"
-                  value={stPhone}
-                  onChange={(e) => setStPhone(e.target.value)}
-                  placeholder="شماره موبایل"
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
-                />
-                <select
-                  value={stRole}
-                  onChange={(e) => setStRole(e.target.value as StaffRole)}
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs bg-slate-50"
-                >
-                  <option value="doctor">پزشک معالج</option>
-                  <option value="secretary">منشی</option>
-                  <option value="assistant">دستیار</option>
-                </select>
-                <select
-                  value={stShare}
-                  onChange={(e) => setStShare(e.target.value as ShareModel)}
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs bg-slate-50"
-                >
-                  <option value="net_half">(کارکرد - لابراتوار) ÷ ۲</option>
-                  <option value="fixed">دستمزد ثابت هر درمان</option>
-                  <option value="percent">درصدی اختصاصی</option>
-                </select>
-                {stShare === 'fixed' ? (
-                  <TomanAmountInput
-                    value={stFixed}
-                    onChange={setStFixed}
-                    placeholder="مبلغ ثابت (تومان)"
-                    showReadableHint
-                    inputClassName="rounded-2xl py-2 text-xs"
-                  />
-                ) : (
-                  <input
-                    type="number"
-                    value={stPercent}
-                    onChange={(e) => setStPercent(Number(e.target.value))}
-                    placeholder="درصد پزشک"
-                    className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
-                  />
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {allPermissions.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => togglePerm(p.id)}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                      stPerms.includes(p.id)
-                        ? 'bg-violet-600 text-white'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold"
-              >
-                ثبت کاربر و اعطای دسترسی آنی
-              </button>
-            </form>
-          ) : (
-            <div className="rounded-2xl bg-amber-50 p-3 text-xs font-bold text-amber-800">
-              فقط مدیر کل (دکتر مهدی امیری) مجاز به افزودن کاربر یا تغییر سطح دسترسی است.
+                );
+              })}
             </div>
           )}
 
-          <div className="space-y-2.5">
-            {staff.map((m) => (
-              <div
-                key={m.id}
-                className="rounded-3xl bg-white p-4 border border-slate-200 flex flex-wrap items-center justify-between gap-2"
-              >
-                <div>
-                  <h4 className="text-sm font-black text-slate-900">{m.name}</h4>
-                  <p className="text-xs text-slate-600">
-                    {m.email} · {toPersianDigits(m.phone)} · نقش: {m.role}
-                  </p>
-                </div>
-                {canManageStaffAndBackup && m.role !== 'admin' && (
+          {staffSubTab === 'salary' && (
+            <div className="space-y-2.5">
+              <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">جمع حقوق ماهانه پرسنل</span>
+                <span className="text-base font-black text-indigo-600 tabular-nums">
+                  {formatToman(staff.reduce((s, m) => s + (m.monthlySalary ?? 0), 0))}
+                </span>
+              </div>
+              {filteredStaff.map((m, idx) => {
+                const roleMeta = ROLE_LABELS_FA[m.role] ?? ROLE_LABELS_FA.assistant;
+                const avatarCls = AVATAR_PALETTE[idx % AVATAR_PALETTE.length];
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex flex-wrap items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-10 h-10 rounded-2xl font-black text-white flex items-center justify-center ${avatarCls}`}
+                      >
+                        {m.name.trim().slice(0, 1)}
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-slate-900">{m.name}</h4>
+                        <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black ${roleMeta.badge}`}>
+                          {roleMeta.label}
+                        </span>
+                      </div>
+                    </div>
+                    {canManageStaffAndBackup ? (
+                      <div className="w-44">
+                        <TomanAmountInput
+                          value={salaryDrafts[m.id] ?? m.monthlySalary ?? 0}
+                          onChange={(val) => setSalaryDrafts((prev) => ({ ...prev, [m.id]: val }))}
+                          onBlur={(val) => {
+                            if (val !== (m.monthlySalary ?? 0)) {
+                              void upsertStaff({ ...m, monthlySalary: val });
+                              setFeedback(`حقوق ماهانه ${m.name} بروزرسانی شد.`);
+                            }
+                          }}
+                          placeholder="حقوق ماهانه"
+                          inputClassName="rounded-xl py-2 text-xs bg-slate-50"
+                        />
+                      </div>
+                    ) : (
+                      <span className="text-sm font-black text-slate-900 tabular-nums">
+                        {formatToman(m.monthlySalary ?? 0)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {staffSubTab === 'share' && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-black text-slate-700">سهم‌بندی درآمد</span>
+                {canManageStaffAndBackup && (
                   <button
                     type="button"
-                    onClick={() => void deleteStaff(m.id)}
-                    className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                    onClick={openNewStaffSheet}
+                    className="w-9 h-9 rounded-full bg-indigo-500 text-white flex items-center justify-center shadow-xs"
+                    aria-label="افزودن سهم"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Plus className="w-4.5 h-4.5" />
                   </button>
                 )}
               </div>
-            ))}
-          </div>
+
+              {filteredStaff
+                .filter((m) => m.role === 'admin' || m.role === 'doctor')
+                .map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-black text-slate-900">{m.name}</h4>
+                        <p className="text-xs font-bold text-indigo-600 mt-0.5">
+                          {m.shareModel === 'owner_full'
+                            ? 'مدیر کل مطب'
+                            : m.shareModel === 'net_half'
+                            ? '۵۰٪ سهم پس از لابراتوار'
+                            : m.shareModel === 'fixed'
+                            ? `دستمزد ثابت ${formatToman(m.fixedSurgeryFee)}`
+                            : `${toPersianDigits(m.sharePercent)}٪ سهم از درمان‌ها`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10.5px] font-black">
+                          فعال
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[10.5px] font-black tabular-nums">
+                          {m.shareModel === 'owner_full'
+                            ? '۱۰۰٪'
+                            : m.shareModel === 'net_half'
+                            ? '۵۰٪ سهم'
+                            : m.shareModel === 'percent'
+                            ? `${toPersianDigits(m.sharePercent)}٪ سهم`
+                            : 'ثابت'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {canManageStaffAndBackup && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+                        <select
+                          value={m.shareModel}
+                          onChange={(e) =>
+                            void upsertStaff({ ...m, shareModel: e.target.value as ShareModel })
+                          }
+                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-slate-50"
+                        >
+                          <option value="net_half">(کارکرد − لب) ÷ ۲</option>
+                          <option value="percent">درصدی اختصاصی</option>
+                          <option value="fixed">دستمزد ثابت</option>
+                          <option value="owner_full">مدیر کل مطب</option>
+                        </select>
+                        {m.shareModel === 'percent' && (
+                          <input
+                            key={`st-pct-${m.id}-${m.sharePercent}`}
+                            type="number"
+                            min={0}
+                            max={100}
+                            defaultValue={m.sharePercent}
+                            onBlur={(e) => {
+                              const v = Number(e.target.value);
+                              if (!Number.isNaN(v) && v !== m.sharePercent) {
+                                void upsertStaff({ ...m, sharePercent: v });
+                              }
+                            }}
+                            placeholder="درصد سهم"
+                            className="rounded-xl border border-slate-200 px-3 py-2 text-xs tabular-nums bg-slate-50"
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* CLOUD, LOCAL & GOOGLE DRIVE BACKUP + RESTORE */}
+      {/* ==================== SERVICES CATALOG ==================== */}
+      {activeChip === 'services' && (
+        <div className="space-y-2.5">
+          {services
+            .filter(
+              (s) =>
+                !searchQuery.trim() ||
+                s.title.includes(searchQuery) ||
+                s.category.includes(searchQuery)
+            )
+            .map((s) => (
+              <div
+                key={s.id}
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 flex items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <span className="inline-block px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-black">
+                    {s.category}
+                  </span>
+                  <h4 className="text-sm font-black text-slate-900 mt-1 truncate">{s.title}</h4>
+                  {s.defaultLabCost > 0 && (
+                    <p className="text-[11px] font-bold text-slate-400 tabular-nums mt-0.5">
+                      لابراتوار: {formatToman(s.defaultLabCost)}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-sm font-black text-indigo-700 tabular-nums">
+                    {formatToman(s.price)}
+                  </span>
+                  {canManageStaffAndBackup && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateClinicCatalogs({
+                          services: services.filter((x) => x.id !== s.id),
+                        })
+                      }
+                      className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                      aria-label="حذف تعرفه"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+        </div>
+      )}
+
+      {/* ==================== CLOUD, LOCAL & GOOGLE DRIVE BACKUP ==================== */}
       {activeChip === 'backup' && canManageBackups && (
-        <div className="space-y-4">
-          <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3">
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Cloud className="w-5 h-5 text-violet-600" />
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <Cloud className="w-5 h-5" />
+                </div>
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">
-                    پشتیبان‌گیری ابری، لوکال و پوشه اختصاصی گوگل درایو
-                  </h3>
-                  <p className="text-xs text-slate-500">
+                  <h3 className="text-sm font-black text-slate-900">پشتیبان‌گیری ابری و گوگل درایو</h3>
+                  <p className="text-[11px] font-bold text-slate-400">
                     {firebaseUser && driveConnected
-                      ? 'متصل به پوشه MinaDental_Backups در گوگل درایو و Cloud SQL'
+                      ? 'متصل به MinaDental_Backups و Cloud SQL'
                       : firebaseUser && cloudSynced
-                      ? 'همگام‌سازی ابری لحظه‌ای فعال است (برای اتصال درایو روی دکمه گوگل بزنید)'
-                      : 'برای ذخیره در فضای ابری و گوگل درایو وارد شوید'}
+                      ? 'همگام‌سازی ابری فعال'
+                      : 'آماده اتصال گوگل درایو'}
                   </p>
                 </div>
               </div>
@@ -496,7 +668,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
                     <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
                   </svg>
-                  <span>{firebaseUser ? 'اتصال مجدد به گوگل درایو' : 'ورود و اتصال گوگل درایو'}</span>
+                  <span>{firebaseUser ? 'اتصال به گوگل درایو' : 'ورود گوگل'}</span>
                 </button>
               )}
             </div>
@@ -507,18 +679,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 value={backupLabel}
                 onChange={(e) => setBackupLabel(e.target.value)}
                 placeholder="عنوان نقطه بازیابی..."
-                className="flex-1 rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
+                className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm"
               />
               <button
                 type="button"
                 onClick={async () => {
                   triggerHaptic('success');
                   await createBackup(backupLabel);
-                  setFeedback('نسخه پشتیبان در حافظه دستگاه و Cloud SQL ثبت شد.');
+                  setFeedback('بکاپ در حافظه دستگاه و Cloud SQL ثبت شد.');
                 }}
-                className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold"
+                className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black"
               >
-                ثبت بکاپ آنی (SQL و لوکال)
+                بکاپ آنی (SQL و لوکال)
               </button>
               {driveConnected && (
                 <button
@@ -529,27 +701,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       triggerHaptic('medium');
                       await backupToGoogleDrive(backupLabel);
                       triggerHaptic('success');
-                      setFeedback('فایل پشتیبان در پوشه MinaDental_Backups گوگل درایو آپلود شد.');
+                      setFeedback('در پوشه MinaDental_Backups گوگل درایو ذخیره شد.');
                     } catch {
-                      setFeedback('دسترسی گوگل درایو منقضی شده؛ لطفاً مجدد متصل شوید.');
+                      setFeedback('دسترسی گوگل درایو منقضی شده است.');
                     }
                   }}
-                  className="px-4 py-2.5 rounded-2xl bg-sky-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="px-4 py-2.5 rounded-2xl bg-sky-600 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
                   <FolderSync className="w-4 h-4" />
-                  {driveBusy ? 'در حال آپلود...' : 'پشتیبان آنی در گوگل درایو'}
+                  {driveBusy ? 'در حال آپلود...' : 'گوگل درایو'}
                 </button>
               )}
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={handleDownloadBackupJson}
-                className="px-4 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5"
               >
                 <Download className="w-4 h-4" />
-                دانلود فایل JSON
+                دانلود JSON
               </button>
               <button
                 type="button"
@@ -557,32 +729,32 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   const json = exportClinicJson();
                   const blob = new Blob([json], { type: 'application/json' });
                   const res = await shareClinicContent({
-                    title: 'پشتیبان کامل کلینیک مینادنتال',
-                    text: 'نسخه پشتیبان کامل اطلاعات بیماران، درمان‌ها و مالی مطب مینادنتال',
+                    title: 'پشتیبان کامل مینادنتال',
+                    text: 'نسخه پشتیبان کلینیک مینادنتال',
                     fileName: `MinaDental-Backup-${new Date().toISOString().slice(0, 10)}.json`,
                     fileBlob: blob,
                   });
                   if (res === 'copied') setFeedback('فایل پشتیبان کپی شد.');
                 }}
-                className="px-4 py-2.5 rounded-2xl bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-2xl bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold flex items-center gap-1.5"
               >
                 <Share2 className="w-4 h-4" />
-                ارسال فایل بکاپ با آیفون / AirDrop
+                اشتراک آیفون
               </button>
-              <label className="cursor-pointer px-4 py-2.5 rounded-2xl bg-indigo-50 text-indigo-800 text-xs font-bold flex items-center gap-1.5 border border-indigo-200">
+              <label className="cursor-pointer px-3.5 py-2 rounded-2xl bg-indigo-50 text-indigo-800 text-xs font-bold flex items-center gap-1.5 border border-indigo-200">
                 <Upload className="w-4 h-4" />
-                بازیابی از فایل بکاپ
+                بازیابی فایل
                 <input type="file" accept=".json" onChange={handleUploadRestore} className="hidden" />
               </label>
             </div>
           </div>
 
           {driveConnected && (
-            <div className="rounded-3xl bg-white p-4 border border-sky-200/80 space-y-2.5">
+            <div className="rounded-[22px] bg-white/95 border border-sky-200/80 p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black text-sky-950 flex items-center gap-1.5">
                   <FolderSync className="w-4 h-4 text-sky-600" />
-                  فایل‌های پوشه MinaDental_Backups در گوگل درایو
+                  گوگل درایو (MinaDental_Backups)
                 </h4>
                 <button
                   type="button"
@@ -591,87 +763,75 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   className="text-xs font-bold text-sky-700 flex items-center gap-1"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${driveBusy ? 'animate-spin' : ''}`} />
-                  بروزرسانی لیست
+                  بروزرسانی
                 </button>
               </div>
-              {driveFiles.length === 0 ? (
-                <p className="text-xs text-slate-500 py-2">
-                  هنوز فایلی در پوشه پشتیبان گوگل درایو شما نیست؛ روی «پشتیبان آنی در گوگل درایو» کلیک کنید.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {driveFiles.map((df) => (
-                    <div
-                      key={df.id}
-                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"
+              {driveFiles.map((df) => (
+                <div
+                  key={df.id}
+                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-900 truncate dir-ltr text-right">
+                      {df.name}
+                    </p>
+                    <p className="text-[11px] text-slate-500 tabular-nums">
+                      {df.modifiedTime ? new Date(df.modifiedTime).toLocaleString('fa-IR') : '—'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingConfirm({
+                          title: 'تایید بازیابی از گوگل درایو',
+                          message: `داده‌های مطب با فایل «${df.name}» جایگزین شود؟`,
+                          confirmLabel: 'بازیابی',
+                          onConfirm: async () => {
+                            await restoreFromGoogleDriveFile(df.id, df.name);
+                            setFeedback(`اطلاعات از «${df.name}» بازیابی شد.`);
+                          },
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 text-xs font-bold flex items-center gap-1"
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-black text-slate-900 truncate dir-ltr text-right">
-                          {df.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 tabular-nums">
-                          {df.modifiedTime ? new Date(df.modifiedTime).toLocaleString('fa-IR') : '—'}
-                          {df.size ? ` · ${toPersianDigits(Math.max(1, Math.round(Number(df.size) / 1024)))} KB` : ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPendingConfirm({
-                              title: 'تایید بازیابی از گوگل درایو',
-                              message: `آیا مطمئن هستید که داده‌های فعلی مطب با فایل «${df.name}» جایگزین شود؟ پیش از بازیابی، یک بکاپ حفاظتی خودکار گرفته می‌شود.`,
-                              confirmLabel: 'بله، بازیابی شود',
-                              onConfirm: async () => {
-                                await restoreFromGoogleDriveFile(df.id, df.name);
-                                setFeedback(`اطلاعات از فایل گوگل درایو «${df.name}» بازیابی شد.`);
-                              },
-                            })
-                          }
-                          className="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 text-xs font-bold flex items-center gap-1"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          بازیابی
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPendingConfirm({
-                              title: 'حذف فایل از گوگل درایو',
-                              message: `آیا فایل «${df.name}» برای همیشه از پوشه گوگل درایو حذف شود؟`,
-                              confirmLabel: 'حذف فایل',
-                              danger: true,
-                              onConfirm: async () => {
-                                await deleteFromGoogleDriveFile(df.id);
-                                setFeedback(`فایل «${df.name}» از گوگل درایو حذف شد.`);
-                              },
-                            })
-                          }
-                          className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                          aria-label="حذف از درایو"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      بازیابی
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingConfirm({
+                          title: 'حذف فایل درایو',
+                          message: `فایل «${df.name}» حذف شود؟`,
+                          confirmLabel: 'حذف',
+                          danger: true,
+                          onConfirm: async () => {
+                            await deleteFromGoogleDriveFile(df.id);
+                            setFeedback(`فایل «${df.name}» حذف شد.`);
+                          },
+                        })
+                      }
+                      className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
           )}
 
-          <div className="space-y-2.5">
-            <h4 className="text-xs font-extrabold text-slate-600">نقاط بازیابی ذخیره‌شده</h4>
+          <div className="space-y-2">
             {backups.map((b) => (
               <div
                 key={b.id}
-                className="rounded-3xl bg-white p-4 border border-slate-200 flex flex-wrap items-center justify-between gap-2"
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex flex-wrap items-center justify-between gap-2"
               >
                 <div>
                   <h5 className="text-sm font-black text-slate-900">{b.label}</h5>
-                  <p className="text-xs text-slate-500 tabular-nums">
-                    {formatJalaliDisplay(b.jalaliDateKey)} · ساعت {toPersianDigits(b.jalaliTime)} ·{' '}
-                    {b.summary}
+                  <p className="text-[11px] font-bold text-slate-400 tabular-nums">
+                    {formatJalaliDisplay(b.jalaliDateKey)} · {toPersianDigits(b.jalaliTime)} · {b.summary}
                   </p>
                 </div>
                 <button
@@ -680,28 +840,26 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     try {
                       const parsed = JSON.parse(b.payloadJson) as ClinicSnapshotPayload & { mode?: string };
                       if (parsed?.mode === 'indexeddb_and_file_offload') {
-                        setFeedback(
-                          'این نقطه بازیابی به دلیل حجم بالا در فایل JSON و حافظه IndexedDB ذخیره شده است؛ لطفاً از دکمه «بازیابی از فایل بکاپ» استفاده کنید.'
-                        );
+                        setFeedback('لطفاً از دکمه «بازیابی فایل» استفاده کنید.');
                         return;
                       }
                       setPendingConfirm({
-                        title: 'تایید بازیابی تاریخ مشخص',
-                        message: `آیا داده‌های فعلی مطب به نقطه بازیابی «${b.label}» برگردانده شود؟`,
-                        confirmLabel: 'بازیابی و همگام‌سازی',
+                        title: 'تایید بازیابی',
+                        message: `اطلاعات به نسخه «${b.label}» برگردانده شود؟`,
+                        confirmLabel: 'بازیابی',
                         onConfirm: async () => {
                           await restoreFromBackupPayload(parsed);
-                          setFeedback(`اطلاعات به نسخه «${b.label}» بازیابی شد.`);
+                          setFeedback(`نسخه «${b.label}» بازیابی شد.`);
                         },
                       });
                     } catch {
                       setFeedback('خطا در خواندن بکاپ.');
                     }
                   }}
-                  className="px-3 py-2 rounded-2xl bg-amber-50 text-amber-800 text-xs font-extrabold flex items-center gap-1"
+                  className="px-3 py-2 rounded-xl bg-amber-50 text-amber-800 text-xs font-black flex items-center gap-1"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  بازیابی این تاریخ
+                  بازیابی
                 </button>
               </div>
             ))}
@@ -709,27 +867,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         </div>
       )}
 
-      {/* PWA, APK & IPA INSTALL + SYNCED UPGRADE + REAL TESTS */}
+      {/* ==================== PWA, APK & IPA INSTALL ==================== */}
       {activeChip === 'pwa' && (
-        <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-4">
+        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <img
                 src={`${import.meta.env.BASE_URL}src/assets/images/minadental_logo_1796206019340.jpg`}
                 alt="مینادنتال"
                 referrerPolicy="no-referrer"
-                className="w-14 h-14 rounded-2xl object-cover border border-violet-200"
+                className="w-12 h-12 rounded-2xl object-cover border border-indigo-200"
                 onError={(e) => {
                   (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg`;
                 }}
               />
               <div>
-                <h3 className="text-base font-black text-slate-900">
-                  نصب و ارتقای همزمان PWA، APK اندروید و IPA آیفون
+                <h3 className="text-sm font-black text-slate-900">
+                  نسخه همزمان PWA، APK و IPA
                 </h3>
-                <p className="text-xs text-slate-500 tabular-nums">
-                  نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)} · کد APK:{' '}
-                  {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} · بیلد IPA:{' '}
+                <p className="text-[11px] font-bold text-slate-400 tabular-nums">
+                  v{toPersianDigits(CURRENT_BUILD_INFO.version)} · APK:{' '}
+                  {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} · IPA:{' '}
                   {toPersianDigits(CURRENT_BUILD_INFO.ipaBuildNumber)}
                 </p>
               </div>
@@ -745,19 +903,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   const res = await checkAndUpgradeApp();
                   setCheckingUpdate(false);
                   if (res.status === 'updated') {
-                    setFeedback('نسخه جدید PWA، APK و IPA همگام‌سازی و اعمال شد.');
+                    setFeedback('نسخه جدید همگام‌سازی و اعمال شد.');
                   } else if (res.status === 'offline') {
-                    setFeedback('در حال حاضر آفلاین هستید؛ به محض اتصال بررسی انجام می‌شود.');
+                    setFeedback('در حال حاضر آفلاین هستید.');
                   } else {
-                    setFeedback(
-                      `برنامه روی آخرین نسخه هماهنگ (${toPersianDigits(res.remoteVersion || CURRENT_BUILD_INFO.version)}) قرار دارد.`
-                    );
+                    setFeedback(`آخرین نسخه (${toPersianDigits(res.remoteVersion || CURRENT_BUILD_INFO.version)}) فعال است.`);
                   }
                 }}
-                className="px-3.5 py-2.5 rounded-2xl bg-violet-50 text-violet-800 border border-violet-200 text-xs font-extrabold flex items-center gap-1.5 hover:bg-violet-100 transition disabled:opacity-60"
+                className="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-black flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                {checkingUpdate ? 'در حال بررسی...' : 'ارتقای آنی ۳ پلتفرم'}
+                ارتقای ۳ پلتفرم
               </button>
 
               <button
@@ -770,14 +926,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   setDiagnostics(results);
                   setRunningDiagnostics(false);
                   const passedCount = results.filter((r) => r.passed).length;
-                  setFeedback(
-                    `تست واقعی PWA / APK / IPA انجام شد: ${toPersianDigits(passedCount)} از ${toPersianDigits(results.length)} مورد موفق.`
-                  );
+                  setFeedback(`تست پلتفرم‌ها: ${toPersianDigits(passedCount)} از ${toPersianDigits(results.length)} موفق`);
                 }}
-                className="px-3.5 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-emerald-700 transition disabled:opacity-60"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5"
               >
                 <ShieldCheck className="w-4 h-4" />
-                {runningDiagnostics ? 'در حال تست واقعی...' : 'تست واقعی APK / IPA / PWA'}
+                تست APK / IPA / PWA
               </button>
             </div>
           </div>
@@ -787,28 +941,28 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <a
               href="/api/ios/webclip.mobileconfig"
               download="MinaDental-iOS.mobileconfig"
-              className="px-3.5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-slate-800 transition"
+              className="px-3.5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
             >
               <Download className="w-4 h-4" />
-              نصب مستقیم پروفایل آیفون (iOS)
+              پروفایل آیفون (iOS)
             </a>
             <a
               href="/api/platform/manifests"
               target="_blank"
               rel="noreferrer"
-              className="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 hover:bg-slate-200 transition"
+              className="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5"
             >
-              <Download className="w-4 h-4" />
-              خروجی مانیفست APK و IPA
+              <Smartphone className="w-4 h-4" />
+              مانیفست APK و IPA
             </a>
           </div>
 
           {diagnostics && (
-            <div className="space-y-2 pt-1">
+            <div className="space-y-1.5">
               {diagnostics.map((item) => (
                 <div
                   key={item.id}
-                  className={`rounded-2xl p-3 border flex items-center justify-between gap-2 text-xs ${
+                  className={`rounded-2xl p-2.5 border flex items-center justify-between gap-2 text-xs ${
                     item.passed
                       ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
                       : 'bg-rose-50/70 border-rose-200 text-rose-900'
@@ -820,10 +974,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     ) : (
                       <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                     )}
-                    <div className="min-w-0">
-                      <p className="font-extrabold truncate">{item.title}</p>
-                      <p className="text-[11px] opacity-80 truncate">{item.detail}</p>
-                    </div>
+                    <span className="font-bold truncate">{item.title}</span>
                   </div>
                   <span className="font-mono font-bold text-[11px] shrink-0">{item.platform}</span>
                 </div>
@@ -831,101 +982,52 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             </div>
           )}
 
-          <div className="rounded-2xl bg-slate-900 text-white p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs sm:text-sm font-black text-white">
-                  لینک‌های باز کردن و نصب مستقیم برنامه (سرور ابری + GitHub Pages)
-                </h4>
-                <p className="text-[11px] font-bold text-slate-300 mt-0.5">
-                  با قرار دادن پروژه در گیت‌هاب، گردش‌کار <span className="font-mono">.github/workflows/release-platforms.yml</span> به صورت خودکار برنامه زنده را روی GitHub Pages منتشر می‌کند.
-                </p>
-              </div>
+          <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black">لینک نصب مستقیم GitHub Pages</span>
               <button
                 type="button"
                 onClick={async () => {
                   const liveUrl = `${window.location.origin}/?install=1`;
                   await shareClinicContent({
-                    title: 'نصب مستقیم مینادنتال',
-                    text: `لینک باز کردن و نصب فوری مینادنتال:\n${liveUrl}`,
+                    title: 'نصب مینادنتال',
+                    text: liveUrl,
                   });
-                  setFeedback('لینک نصب مستقیم کپی / آماده اشتراک‌گذاری شد.');
+                  setFeedback('لینک نصب کپی شد.');
                 }}
-                className="px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-violet-500"
+                className="px-3 py-1.5 rounded-xl bg-indigo-500 text-white text-xs font-black flex items-center gap-1"
               >
                 <Share2 className="w-3.5 h-3.5" />
-                کپی و اشتراک لینک نصب فعلی
+                اشتراک لینک
               </button>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-400 mb-1">
-                  نام کاربری گیت‌هاب شما (GitHub Username)
-                </label>
-                <input
-                  type="text"
-                  value={ghUser}
-                  onChange={(e) => setGhUser(e.target.value.trim())}
-                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
-                />
-              </div>
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-400 mb-1">
-                  نام مخزن گیت‌هاب (Repository Name)
-                </label>
-                <input
-                  type="text"
-                  value={ghRepo}
-                  onChange={(e) => setGhRepo(e.target.value.trim())}
-                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <input
+                type="text"
+                value={ghUser}
+                onChange={(e) => setGhUser(e.target.value.trim())}
+                placeholder="GitHub User"
+                className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
+              />
+              <input
+                type="text"
+                value={ghRepo}
+                onChange={(e) => setGhRepo(e.target.value.trim())}
+                placeholder="Repo"
+                className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
+              />
             </div>
-
-            <div className="space-y-1.5 text-xs font-mono dir-ltr text-left">
-              <div className="rounded-xl bg-slate-800/90 border border-slate-700 px-3 py-2 flex items-center justify-between gap-2">
-                <span className="truncate text-emerald-300">
-                  https://{ghUser || 'username'}.github.io/{ghRepo || 'minadental'}/?install=1
-                </span>
-                <span className="text-[10px] font-sans font-bold text-slate-300 shrink-0">
-                  لینک اجرای مستقیم GitHub Pages
-                </span>
-              </div>
-              <div className="rounded-xl bg-slate-800/90 border border-slate-700 px-3 py-2 flex items-center justify-between gap-2">
-                <span className="truncate text-violet-300">
-                  https://github.com/{ghUser || 'username'}/{ghRepo || 'minadental'}
-                </span>
-                <span className="text-[10px] font-sans font-bold text-slate-300 shrink-0">
-                  لینک مخزن و Releases گیت‌هاب
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700 leading-relaxed">
-            <div className="rounded-2xl bg-violet-50 p-3.5 border border-violet-100">
-              <p className="font-extrabold text-violet-900 mb-1 flex items-center gap-1">
-                <Smartphone className="w-4 h-4" />
-                آیفون (IPA و iOS Safari):
-              </p>
-              مانیفست IPA آیفون (<span className="font-mono">ir.minadental.ios</span>) و Universal Links با هر بیلد همزمان ارتقا می‌یابند؛ همچنین از طریق Safari (Add to Home Screen) یا دانلود پروفایل iOS نصب می‌شود.
-            </div>
-            <div className="rounded-2xl bg-sky-50 p-3.5 border border-sky-100">
-              <p className="font-extrabold text-sky-900 mb-1 flex items-center gap-1">
-                <Smartphone className="w-4 h-4" />
-                اندروید (WebAPK و بسته APK):
-              </p>
-              با هر بار ساخت PWA، مانیفست APK اندروید (<span className="font-mono">ir.minadental.app</span>)، AssetLinks و کد نسخه به صورت خودکار ارتقا یافته و بلافاصله روی گوشی به‌روزرسانی می‌شود.
-            </div>
+            <p className="text-[11px] font-mono text-emerald-300 truncate dir-ltr text-left">
+              https://{ghUser || 'username'}.github.io/{ghRepo || 'minadental'}/?install=1
+            </p>
           </div>
         </div>
       )}
 
-      {/* CLINIC INFO */}
+      {/* ==================== CLINIC INFO ==================== */}
       {activeChip === 'clinic' && (
-        <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-4">
-          <h3 className="text-base font-black text-slate-900">مشخصات کلینیک و بازخورد لمسی</h3>
+        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3.5">
+          <h3 className="text-sm font-black text-slate-900">مشخصات کلینیک</h3>
           <input
             key={clinicName}
             type="text"
@@ -936,14 +1038,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 void updateClinicCatalogs({ clinicName: nextVal });
               }
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                (e.currentTarget as HTMLInputElement).blur();
-              }
-            }}
-            className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
           />
-          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1">
+
+          <label className="flex items-center justify-between text-xs font-bold text-slate-700 pt-1">
+            <span>پشتیبان‌گیری خودکار روزانه</span>
             <input
               type="checkbox"
               checked={reminderPrefs.autoBackupDaily}
@@ -955,68 +1054,250 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   },
                 })
               }
-              className="rounded"
+              className="w-4 h-4 rounded"
             />
-            پشتیبان‌گیری خودکار روزانه فعال باشد
           </label>
 
-          <div className="pt-2 border-t border-slate-100 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-extrabold text-slate-800">بازخورد لمسی و لرزش (Haptics)</p>
-                <p className="text-[11px] text-slate-500">لرزش ملایم هنگام فشردن کاشی‌ها و ثبت عملیات</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={hapticsOn}
-                onClick={() => {
-                  const next = !hapticsOn;
-                  setHapticsOn(next);
-                  setHapticsEnabled(next);
-                  if (next) triggerHaptic('selection');
-                }}
-                className={`relative w-11 h-6 rounded-full transition-colors ${
-                  hapticsOn ? 'bg-violet-600' : 'bg-slate-300'
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <span className="text-xs font-bold text-slate-700">لرزش لمسی (Haptics)</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hapticsOn}
+              onClick={() => {
+                const next = !hapticsOn;
+                setHapticsOn(next);
+                setHapticsEnabled(next);
+                if (next) triggerHaptic('selection');
+              }}
+              className={`relative w-11 h-6 rounded-full transition-colors ${
+                hapticsOn ? 'bg-indigo-500' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  hapticsOn ? 'left-0.5' : 'left-[22px]'
                 }`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    hapticsOn ? 'left-0.5' : 'left-[22px]'
-                  }`}
-                />
-              </button>
-            </div>
+              />
+            </button>
+          </div>
 
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-extrabold text-slate-800">صدای کلیک ظریف تپتیک</p>
-                <p className="text-[11px] text-slate-500">پاسخ صوتی کوتاه در تعامل با دکمه‌ها</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={tapticSoundOn}
-                onClick={() => {
-                  const next = !tapticSoundOn;
-                  setTapticSoundOn(next);
-                  setTapticSoundEnabled(next);
-                  if (next) triggerHaptic('selection');
-                }}
-                className={`relative w-11 h-6 rounded-full transition-colors ${
-                  tapticSoundOn ? 'bg-violet-600' : 'bg-slate-300'
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-bold text-slate-700">صدای کلیک تپتیک</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={tapticSoundOn}
+              onClick={() => {
+                const next = !tapticSoundOn;
+                setTapticSoundOn(next);
+                setTapticSoundEnabled(next);
+                if (next) triggerHaptic('selection');
+              }}
+              className={`relative w-11 h-6 rounded-full transition-colors ${
+                tapticSoundOn ? 'bg-indigo-500' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  tapticSoundOn ? 'left-0.5' : 'left-[22px]'
                 }`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    tapticSoundOn ? 'left-0.5' : 'left-[22px]'
-                  }`}
-                />
-              </button>
-            </div>
+              />
+            </button>
           </div>
         </div>
       )}
+
+      {/* ==================== ADD SERVICE SHEET ==================== */}
+      <GlassBottomSheet
+        open={serviceModalOpen}
+        onClose={() => setServiceModalOpen(false)}
+        title="تعرفه جدید"
+        accentHex="#6366F1"
+        icon={<Plus className="w-5 h-5" />}
+      >
+        <form onSubmit={handleAddService} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
+            <select
+              value={srvCat}
+              onChange={(e) => setSrvCat(e.target.value)}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+            >
+              <option>ترمیم و زیبایی</option>
+              <option>درمان ریشه (اندو)</option>
+              <option>پروتز و روکش</option>
+              <option>ایمپلنت و جراحی</option>
+              <option>جراحی و پیشگیری</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">نام خدمت</label>
+            <input
+              type="text"
+              required
+              value={srvTitle}
+              onChange={(e) => setSrvTitle(e.target.value)}
+              placeholder="نام خدمت درمان..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تعرفه (تومان)</label>
+              <TomanAmountInput
+                value={srvPrice}
+                onChange={setSrvPrice}
+                inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">هزینه لابراتوار</label>
+              <TomanAmountInput
+                value={srvLab}
+                onChange={setSrvLab}
+                inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-black shadow-md"
+          >
+            ذخیره تعرفه
+          </button>
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== ADD / EDIT STAFF SHEET ==================== */}
+      <GlassBottomSheet
+        open={staffModalOpen}
+        onClose={() => setStaffModalOpen(false)}
+        title={editingStaffId ? 'ویرایش پرسنل' : 'پرسنل جدید'}
+        accentHex="#6366F1"
+        icon={<UserPlus className="w-5 h-5" />}
+      >
+        <form onSubmit={handleSaveStaff} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">نام و نام خانوادگی</label>
+              <input
+                type="text"
+                required
+                value={stName}
+                onChange={(e) => setStName(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">ایمیل گوگل (Gmail)</label>
+              <input
+                type="email"
+                required
+                value={stEmail}
+                onChange={(e) => setStEmail(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm dir-ltr text-right"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">موبایل</label>
+              <input
+                type="tel"
+                value={stPhone}
+                onChange={(e) => setStPhone(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">نقش</label>
+              <select
+                value={stRole}
+                onChange={(e) => setStRole(e.target.value as StaffRole)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+              >
+                <option value="doctor">پزشک</option>
+                <option value="secretary">منشی</option>
+                <option value="assistant">دستیار</option>
+                {editingStaffId && stRole === 'admin' && <option value="admin">مدیر کل</option>}
+              </select>
+            </div>
+          </div>
+
+          {stRole === 'doctor' ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">مدل سهم</label>
+                <select
+                  value={stShare}
+                  onChange={(e) => setStShare(e.target.value as ShareModel)}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                >
+                  <option value="net_half">(کارکرد − لب) ÷ ۲</option>
+                  <option value="fixed">دستمزد ثابت</option>
+                  <option value="percent">درصدی اختصاصی</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {stShare === 'fixed' ? 'مبلغ ثابت (تومان)' : 'درصد سهم'}
+                </label>
+                {stShare === 'fixed' ? (
+                  <TomanAmountInput
+                    value={stFixed}
+                    onChange={setStFixed}
+                    inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={stPercent}
+                    onChange={(e) => setStPercent(Number(e.target.value))}
+                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                  />
+                )}
+              </div>
+            </div>
+          ) : stRole !== 'admin' ? (
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">حقوق ماهانه (تومان)</label>
+              <TomanAmountInput
+                value={stMonthlySalary}
+                onChange={setStMonthlySalary}
+                inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              />
+            </div>
+          ) : null}
+
+          <div>
+            <span className="block text-xs font-bold text-slate-600 mb-1.5">سطح دسترسی</span>
+            <div className="flex flex-wrap gap-1.5">
+              {allPermissions.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => togglePerm(p.id)}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                    stPerms.includes(p.id)
+                      ? 'bg-indigo-500 text-white'
+                      : 'bg-white text-slate-600 border border-slate-200'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-black shadow-md"
+          >
+            ذخیره کاربر
+          </button>
+        </form>
+      </GlassBottomSheet>
 
       {/* Custom RTL Confirmation Modal (Zero window.confirm) */}
       {pendingConfirm && (
@@ -1043,7 +1324,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   await fn();
                 }}
                 className={`flex-1 py-2.5 rounded-2xl text-white text-xs font-extrabold ${
-                  pendingConfirm.danger ? 'bg-red-600 hover:bg-red-700' : 'bg-violet-600 hover:bg-violet-700'
+                  pendingConfirm.danger ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'
                 }`}
               >
                 {pendingConfirm.confirmLabel}

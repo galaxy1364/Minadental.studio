@@ -1,34 +1,42 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
-  CheckCircle2,
-  FileText,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  CreditCard,
+  Edit3,
+  FlaskConical,
   Lock,
   MessageSquareText,
+  Package,
   Phone,
   Plus,
   Printer,
-  Share2,
+  ScrollText,
+  Stethoscope,
   Trash2,
   UserPlus,
+  Users,
 } from 'lucide-react';
-import { ImplantStage3DIcon, Lab3DIcon } from '../components/Clinical3DIcons';
+import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
 import { PalmerChart } from '../components/PalmerChart';
+import { PatientDetailSheet } from '../components/PatientDetailSheet';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
-import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
-import { ModuleId, Patient } from '../types/clinic';
+import { ModuleId, Patient, Treatment } from '../types/clinic';
 import {
   CLINICAL_PROCEDURE_PRESETS,
   inferClinicalProcedureTag,
 } from '../utils/clinicalProcedures';
-import { shareClinicContent } from '../utils/iosCapabilities';
+import { triggerHaptic } from '../utils/haptics';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 
 interface PatientsAndTreatmentsModuleProps {
@@ -37,21 +45,44 @@ interface PatientsAndTreatmentsModuleProps {
   onNavigate: (mod: ModuleId) => void;
 }
 
+const AVATAR_COLORS = [
+  'bg-emerald-500',
+  'bg-pink-500',
+  'bg-sky-500',
+  'bg-violet-500',
+  'bg-amber-500',
+  'bg-teal-500',
+  'bg-indigo-500',
+  'bg-rose-500',
+];
+
 const LAB_STAGES_FA: Record<string, string> = {
   impression: 'قالب‌گیری',
-  sent: 'ارسال به لابراتوار',
-  try_in: 'امتحان فریم/روکش',
-  received: 'دریافت از لابراتوار',
-  delivered: 'تحویل به بیمار',
+  sent: 'ارسال‌شده',
+  try_in: 'پرو',
+  received: 'دریافت‌شده',
+  delivered: 'تحویل‌شده',
 };
 
 const IMPLANT_STAGES_FA: Record<string, string> = {
-  surgery: 'جراحی کاشت',
-  healing: 'بستن هیلینگ',
+  planned: 'برنامه‌ریزی',
+  surgery: 'جراحی',
+  osseointegration: 'ادغام استخوان',
+  healing: 'هیلینگ',
   impression: 'قالب‌گیری',
-  lab: 'سفارش لابراتوار',
-  delivered: 'تحویل روکش نهایی',
+  lab: 'لابراتوار',
+  delivered: 'تحویل روکش',
 };
+
+const TRT_STATUS_META: Record<Treatment['status'], { label: string; cls: string }> = {
+  planned: { label: 'برنامه‌ریزی', cls: 'bg-sky-100 text-sky-700' },
+  in_progress: { label: 'در حال انجام', cls: 'bg-amber-100 text-amber-800' },
+  completed: { label: 'تکمیل‌شده', cls: 'bg-emerald-100 text-emerald-700' },
+};
+
+function shortToman(val: number): string {
+  return `${toPersianDigits(Math.round(val).toLocaleString('en-US'))} ت`;
+}
 
 export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModuleProps> = ({
   mode,
@@ -75,7 +106,6 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     hasPermission,
     canEditLockedPrices,
     upsertPatient,
-    deletePatient,
     upsertAppointment,
     upsertTreatment,
     deleteTreatment,
@@ -86,41 +116,55 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
   const theme = MODULE_THEMES[mode];
   const [activeChip, setActiveChip] = useState<string>(
-    mode === 'patients' ? 'list' : 'new_treatment'
+    mode === 'patients' ? 'list' : 'records'
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedPatients, setExpandedPatients] = useState<Record<string, boolean>>({});
+  const [trtStatusFilter, setTrtStatusFilter] = useState<'all' | Treatment['status']>('all');
+  const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [selectedPatientId, setSelectedPatientId] = useState<string>(patients[0]?.id ?? '');
   const [selectedTooth, setSelectedTooth] = useState<string>('UR 1');
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
+  const [activeDetailPatientId, setActiveDetailPatientId] = useState<string | null>(null);
+  const [activeDetailTab, setActiveDetailTab] = useState<'info' | 'chart'>('info');
+  const [patientSheetOpen, setPatientSheetOpen] = useState(false);
+  const [treatmentSheetOpen, setTreatmentSheetOpen] = useState(false);
+  const [editingTreatmentId, setEditingTreatmentId] = useState<string | undefined>(undefined);
 
-  // Quick In-File Tooth Procedure Registration State
-  const [quickFileTooth, setQuickFileTooth] = useState<string>('UL 6');
-  const [quickFilePresetId, setQuickFilePresetId] = useState<string>('proc-endo');
-  const [quickFileNotes, setQuickFileNotes] = useState<string>('');
+  const activeDetailPatient = useMemo(
+    () => (activeDetailPatientId ? patients.find((p) => p.id === activeDetailPatientId) ?? null : null),
+    [patients, activeDetailPatientId]
+  );
 
-  // New/Edit Patient Form
+  // Patient Form State (Frosted Sheet)
   const [editingPatientId, setEditingPatientId] = useState<string | undefined>(undefined);
   const [fileNumber, setFileNumber] = useState(`MN-${1044 + patients.length}`);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [birthYear, setBirthYear] = useState('');
+  const [bloodGroup, setBloodGroup] = useState('');
+  const [insurance, setInsurance] = useState('');
+  const [medications, setMedications] = useState('');
+  const [address, setAddress] = useState('');
   const [medicalAlerts, setMedicalAlerts] = useState('');
   const [patientNotes, setPatientNotes] = useState('');
 
-  // New Treatment Form
+  // Treatment Form State (Frosted Sheet)
   const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
   const [trtPatientId, setTrtPatientId] = useState(patients[0]?.id ?? '');
   const [trtDoctorId, setTrtDoctorId] = useState(doctors[0]?.id ?? '');
   const [trtServiceId, setTrtServiceId] = useState(services[0]?.id ?? '');
   const [trtTitle, setTrtTitle] = useState(services[0]?.title ?? 'عصب‌کشی و ترمیم');
   const [trtProcedureShort, setTrtProcedureShort] = useState('عصب‌کشی');
+  const [trtDiagnosis, setTrtDiagnosis] = useState('');
+  const [trtPlan, setTrtPlan] = useState('');
   const [trtBasePrice, setTrtBasePrice] = useState<number>(services[0]?.price ?? 4800000);
   const [trtDiscount, setTrtDiscount] = useState<number>(0);
   const [trtPaidAmount, setTrtPaidAmount] = useState<number>(0);
   const [trtLabCost, setTrtLabCost] = useState<number>(services[0]?.defaultLabCost ?? 0);
+  const [trtMaterialCost, setTrtMaterialCost] = useState<number>(0);
+  const [trtOtherCost, setTrtOtherCost] = useState<number>(0);
   const [trtStatus, setTrtStatus] = useState<'planned' | 'in_progress' | 'completed'>('completed');
   const [trtNotes, setTrtNotes] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState('');
@@ -149,36 +193,29 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           (payload.patientId && p.id === payload.patientId) ||
           (payload.patientName && p.fullName.trim() === payload.patientName.trim())
       );
-      setActiveChip('list');
-      if (payload.patientName) {
-        setSearchQuery(payload.patientName);
-      }
       if (matchedPat) {
-        setExpandedPatients((prev) => ({ ...prev, [matchedPat.id]: true }));
         setSelectedPatientId(matchedPat.id);
         setTrtPatientId(matchedPat.id);
+        if (mode === 'patients') {
+          setActiveDetailTab('info');
+          setActiveDetailPatientId(matchedPat.id);
+        }
       }
       if (payload.toothPalmer) {
-        setQuickFileTooth(payload.toothPalmer);
         setSelectedTooth(payload.toothPalmer);
       }
       if (payload.reason) {
         const tag = inferClinicalProcedureTag(payload.reason, undefined, payload.toothPalmer);
-        const preset = CLINICAL_PROCEDURE_PRESETS.find((pr) => pr.shortLabel === tag?.shortLabel);
-        if (preset) {
-          setQuickFilePresetId(preset.id);
-        }
+        if (tag) setTrtProcedureShort(tag.shortLabel);
+        setTrtTitle(payload.reason);
       }
-      setQuickFileNotes(
-        [payload.sessionStep, payload.unitName].filter(Boolean).join(' · ')
-      );
-      setFeedbackMsg(
-        `ورود مستقیم به پرونده درمان «${payload.patientName || matchedPat?.fullName || ''}» — دندان ${formatPalmerUnicode(payload.toothPalmer || 'LR 6')} (${payload.reason || 'ادامه درمان'}) آماده ثبت کار جلسه است.`
-      );
+      if (mode === 'treatments') {
+        setTreatmentSheetOpen(true);
+      }
     } catch {
       // ignore invalid payload
     }
-  }, [patients]);
+  }, [patients, mode]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -193,16 +230,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     mode === 'patients'
       ? [
           { id: 'list', label: 'بیماران', count: totalCloudPatients ?? patients.length },
-          ...(canWritePatients ? [{ id: 'add', label: 'بیمار جدید' }] : []),
-          { id: 'palmer', label: 'چارت دندان' },
-          { id: 'timeline', label: 'روند درمان' },
-          { id: 'settings', label: 'تنظیمات' },
+          { id: 'palmer', label: 'چارت پالمر' },
+          { id: 'timeline', label: 'روندها' },
         ]
       : [
-          ...(canWriteTreatments ? [{ id: 'new_treatment', label: 'ثبت درمان' }] : []),
-          { id: 'records', label: 'سوابق', count: treatments.length },
+          { id: 'records', label: 'درمان‌ها', count: treatments.length },
           { id: 'catalog', label: 'تعرفه‌ها', count: services.length },
-          { id: 'settings', label: 'تنظیمات' },
         ];
 
   const filteredPatients = useMemo(() => {
@@ -212,24 +245,36 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       (p) =>
         p.fullName.toLowerCase().includes(q) ||
         p.fileNumber.toLowerCase().includes(q) ||
-        p.phone.includes(q)
+        p.phone.includes(q) ||
+        p.nationalId.includes(q)
     );
   }, [patients, searchQuery]);
 
   const filteredTreatments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return treatments;
-    return treatments.filter(
-      (t) =>
+    return treatments.filter((t) => {
+      if (trtStatusFilter !== 'all' && t.status !== trtStatusFilter) return false;
+      if (!q) return true;
+      return (
         t.patientName.toLowerCase().includes(q) ||
         t.title.toLowerCase().includes(q) ||
+        (t.diagnosis && t.diagnosis.toLowerCase().includes(q)) ||
         t.doctorName.toLowerCase().includes(q) ||
-        t.toothPalmer.toLowerCase().includes(q) ||
-        t.notes.toLowerCase().includes(q)
-    );
-  }, [treatments, searchQuery]);
+        t.toothPalmer.toLowerCase().includes(q)
+      );
+    });
+  }, [treatments, trtStatusFilter, searchQuery]);
 
-  // Debtor patients matched during patient or treatment search
+  const treatmentStats = useMemo(() => {
+    const doctorFee = treatments.reduce((s, t) => s + t.basePrice, 0);
+    const labTotal = treatments.reduce((s, t) => s + t.labCost, 0);
+    const materialTotal = treatments.reduce((s, t) => s + (t.materialCost ?? 0), 0);
+    const total = treatments.reduce((s, t) => s + t.finalPrice, 0);
+    const paid = treatments.reduce((s, t) => s + t.paidAmount, 0);
+    const remaining = Math.max(0, total - paid);
+    return { doctorFee, labTotal, materialTotal, total, paid, remaining };
+  }, [treatments]);
+
   const matchedSearchDebtors = useMemo(() => {
     if (!searchQuery.trim()) return [];
     return filteredPatients
@@ -254,6 +299,38 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     return map;
   }, [treatments, selectedPatientId, trtPatientId]);
 
+  const openNewPatientSheet = () => {
+    setEditingPatientId(undefined);
+    setFileNumber(`MN-${1044 + patients.length}`);
+    setFullName('');
+    setPhone('');
+    setNationalId('');
+    setBirthYear('');
+    setBloodGroup('');
+    setInsurance('');
+    setMedications('');
+    setAddress('');
+    setMedicalAlerts('');
+    setPatientNotes('');
+    setPatientSheetOpen(true);
+  };
+
+  const handleEditPatient = (p: Patient) => {
+    setEditingPatientId(p.id);
+    setFileNumber(p.fileNumber);
+    setFullName(p.fullName);
+    setPhone(p.phone);
+    setNationalId(p.nationalId);
+    setBirthYear(p.birthYear);
+    setBloodGroup(p.bloodGroup ?? '');
+    setInsurance(p.insurance ?? '');
+    setMedications(p.medications ?? '');
+    setAddress(p.address ?? '');
+    setMedicalAlerts(p.medicalAlerts === 'ندارد' ? '' : p.medicalAlerts);
+    setPatientNotes(p.notes);
+    setPatientSheetOpen(true);
+  };
+
   const handleSavePatient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !phone.trim()) return;
@@ -264,32 +341,56 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       phone: phone.trim(),
       nationalId: nationalId.trim(),
       birthYear: birthYear.trim(),
+      bloodGroup: bloodGroup.trim() || undefined,
+      insurance: insurance.trim() || undefined,
+      medications: medications.trim() || undefined,
+      address: address.trim() || undefined,
       medicalAlerts: medicalAlerts.trim() || 'ندارد',
       notes: patientNotes.trim(),
     });
-    setEditingPatientId(undefined);
-    setFullName('');
-    setPhone('');
-    setNationalId('');
-    setBirthYear('');
-    setMedicalAlerts('');
-    setPatientNotes('');
-    setFileNumber(`MN-${1045 + patients.length}`);
+    setPatientSheetOpen(false);
     setSelectedPatientId(saved.id);
-    setFeedbackMsg(`پرونده ${saved.fullName} (شماره ${saved.fileNumber}) ذخیره و همگام‌سازی شد.`);
-    setActiveChip('list');
+    setFeedbackMsg(`پرونده ${saved.fullName} ذخیره شد.`);
   };
 
-  const handleEditPatient = (p: Patient) => {
-    setEditingPatientId(p.id);
-    setFileNumber(p.fileNumber);
-    setFullName(p.fullName);
-    setPhone(p.phone);
-    setNationalId(p.nationalId);
-    setBirthYear(p.birthYear);
-    setMedicalAlerts(p.medicalAlerts);
-    setPatientNotes(p.notes);
-    setActiveChip('add');
+  const openNewTreatmentSheet = (prefillPatientId?: string) => {
+    setEditingTreatmentId(undefined);
+    setTrtPatientId(prefillPatientId || patients[0]?.id || '');
+    setTrtDoctorId(doctors[0]?.id ?? '');
+    setTrtServiceId(services[0]?.id ?? '');
+    setTrtTitle(services[0]?.title ?? 'عصب‌کشی و ترمیم');
+    setTrtProcedureShort('عصب‌کشی');
+    setTrtDiagnosis('');
+    setTrtPlan('');
+    setTrtBasePrice(services[0]?.price ?? 0);
+    setTrtLabCost(services[0]?.defaultLabCost ?? 0);
+    setTrtMaterialCost(0);
+    setTrtOtherCost(0);
+    setTrtDiscount(0);
+    setTrtPaidAmount(0);
+    setTrtStatus('planned');
+    setTrtNotes('');
+    setTreatmentSheetOpen(true);
+  };
+
+  const openEditTreatmentSheet = (t: Treatment) => {
+    setEditingTreatmentId(t.id);
+    setTrtPatientId(t.patientId);
+    setTrtDoctorId(t.doctorId);
+    setTrtServiceId(t.serviceId);
+    setSelectedTooth(t.toothPalmer || 'UR 1');
+    setTrtTitle(t.title);
+    setTrtDiagnosis(t.diagnosis ?? '');
+    setTrtPlan(t.treatmentPlan ?? '');
+    setTrtBasePrice(t.basePrice);
+    setTrtLabCost(t.labCost);
+    setTrtMaterialCost(t.materialCost ?? 0);
+    setTrtOtherCost(t.otherCost ?? 0);
+    setTrtDiscount(t.discount);
+    setTrtPaidAmount(t.paidAmount);
+    setTrtStatus(t.status);
+    setTrtNotes(t.notes);
+    setTreatmentSheetOpen(true);
   };
 
   const handleServiceSelect = (serviceId: string) => {
@@ -310,32 +411,33 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     const doctor = doctors.find((d) => d.id === trtDoctorId) ?? doctors[0];
     if (!patient || !doctor || !trtTitle.trim()) return;
 
-    const finalPrice = Math.max(0, trtBasePrice - trtDiscount);
-    const fullRecordTitle =
-      trtProcedureShort && !trtTitle.includes(trtProcedureShort)
-        ? `${trtProcedureShort} — ${trtTitle.trim()}`
-        : trtTitle.trim();
+    const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
+    const finalPrice = Math.max(0, grossTotal - trtDiscount);
 
     await upsertTreatment({
+      id: editingTreatmentId,
       patientId: patient.id,
       patientName: patient.fullName,
       doctorId: doctor.id,
       doctorName: doctor.name,
       toothPalmer: selectedTooth,
       serviceId: trtServiceId,
-      title: fullRecordTitle,
+      title: trtTitle.trim(),
+      diagnosis: trtDiagnosis.trim() || undefined,
+      treatmentPlan: trtPlan.trim() || undefined,
       basePrice: trtBasePrice,
       discount: trtDiscount,
       finalPrice,
       paidAmount: trtPaidAmount,
       labCost: trtLabCost,
+      materialCost: trtMaterialCost || undefined,
+      otherCost: trtOtherCost || undefined,
       dateKey: getTodayJalaliKey(),
       status: trtStatus,
       priceLocked: true,
-      notes:
-        trtNotes.trim() ||
-        `کار انجام شده: ${trtProcedureShort} روی دندان ${formatPalmerUnicode(selectedTooth)} توسط ${doctor.name}`,
+      notes: trtNotes.trim(),
     });
+
     const linkedApt = linkedAppointmentId
       ? appointments.find(
           (a) =>
@@ -350,63 +452,35 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setLinkedAppointmentId(null);
     }
 
-    setTrtNotes('');
-    setTrtDiscount(0);
-    setTrtPaidAmount(0);
-    setFeedbackMsg(
-      `کار درمانی «${trtProcedureShort}» روی دندان ${formatPalmerUnicode(selectedTooth)} بیمار ${
-        patient.fullName
-      } ثبت شد${linkedApt ? ' و نوبت مرتبط به‌صورت خودکار «تکمیل شد» گردید' : ''}.`
-    );
-    if (mode === 'treatments') setActiveChip('records');
+    setTreatmentSheetOpen(false);
+    setFeedbackMsg(`درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)}) ذخیره شد.`);
   };
 
-  const handleQuickAddToothWorkInFile = async (patient: Patient) => {
-    const preset =
-      CLINICAL_PROCEDURE_PRESETS.find((p) => p.id === quickFilePresetId) ??
-      CLINICAL_PROCEDURE_PRESETS[0];
-    const doc = doctors[0] ?? staff[0];
-    await upsertTreatment({
-      patientId: patient.id,
-      patientName: patient.fullName,
-      doctorId: doc?.id || 'st-admin',
-      doctorName: doc?.name || 'دکتر مهدی امیری',
-      toothPalmer: quickFileTooth,
-      serviceId: preset.id,
-      title: `${preset.shortLabel} — ${preset.fullTitle}`,
-      basePrice: preset.defaultPrice,
-      discount: 0,
-      finalPrice: preset.defaultPrice,
-      paidAmount: 0,
-      labCost: preset.defaultLabCost,
-      dateKey: getTodayJalaliKey(),
-      status: 'completed',
-      priceLocked: true,
-      notes:
-        quickFileNotes.trim() ||
-        `ثبت کامل در پرونده: ${preset.fullTitle} روی دندان ${formatPalmerUnicode(quickFileTooth)}`,
+  const openPatientStatement = (p: Patient) => {
+    const pTreatments = treatments.filter((t) => t.patientId === p.id);
+    const totalFee = pTreatments.reduce((s, t) => s + t.finalPrice, 0);
+    const totalPaid = pTreatments.reduce((s, t) => s + t.paidAmount, 0);
+    const debt = getPatientDebtInfo(p.id, p.fullName, p.phone);
+    setPrintSlip({
+      kind: 'receipt',
+      title: 'صورت‌حساب بیمار',
+      slipNumber: p.fileNumber,
+      patientName: p.fullName,
+      patientPhone: p.phone,
+      fileNumber: p.fileNumber,
+      doctorName: pTreatments[0]?.doctorName || 'دکتر مهدی امیری',
+      rows:
+        pTreatments.length > 0
+          ? pTreatments.slice(0, 8).map((t) => ({
+              label: `${t.title} (${formatPalmerUnicode(t.toothPalmer)})`,
+              value: formatToman(t.finalPrice),
+            }))
+          : [{ label: 'شرح', value: 'بدون درمان ثبت‌شده' }],
+      totalAmount: totalFee,
+      paidAmount: totalPaid,
+      balanceAmount: debt.totalDebt,
+      notes: p.medicalAlerts !== 'ندارد' ? p.medicalAlerts : undefined,
     });
-
-    const linkedApt = linkedAppointmentId
-      ? appointments.find(
-          (a) =>
-            a.id === linkedAppointmentId &&
-            a.patientId === patient.id &&
-            a.status !== 'completed' &&
-            a.status !== 'cancelled'
-        )
-      : undefined;
-    if (linkedApt) {
-      await upsertAppointment({ ...linkedApt, status: 'completed' });
-      setLinkedAppointmentId(null);
-    }
-
-    setQuickFileNotes('');
-    setFeedbackMsg(
-      `کار «${preset.shortLabel}» روی دندان ${formatPalmerUnicode(quickFileTooth)} در پرونده ${
-        patient.fullName
-      } ثبت شد${linkedApt ? ' و وضعیت نوبت مرتبط به‌صورت خودکار به «تکمیل شد» تغییر یافت' : ''}.`
-    );
   };
 
   return (
@@ -419,8 +493,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       onSearchChange={setSearchQuery}
       searchPlaceholder={
         mode === 'patients'
-          ? 'جستجو با نام بیمار، شماره پرونده یا موبایل...'
-          : 'جستجو در درمان‌ها، دندان پالمر یا پزشک...'
+          ? 'جستجو با نام، تلفن یا کد ملی...'
+          : 'جستجو بیمار، درمان یا دندان...'
       }
       onBack={onBack}
       headerAction={
@@ -429,29 +503,32 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             <button
               type="button"
               onClick={() => {
-                setEditingPatientId(undefined);
-                setActiveChip('add');
+                triggerHaptic('selection');
+                openNewPatientSheet();
               }}
-              className="px-3 py-2 rounded-2xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+              className="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
+              aria-label="بیمار جدید"
             >
-              <UserPlus className="w-4 h-4" />
-              بیمار جدید
+              <Plus className="w-5 h-5" />
             </button>
           ) : undefined
         ) : canWriteTreatments ? (
           <button
             type="button"
-            onClick={() => setActiveChip('new_treatment')}
-            className="px-3 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+            onClick={() => {
+              triggerHaptic('selection');
+              openNewTreatmentSheet();
+            }}
+            className="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-700 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
+            aria-label="درمان جدید"
           >
-            <Plus className="w-4 h-4" />
-            درمان جدید
+            <Plus className="w-5 h-5" />
           </button>
         ) : undefined
       }
     >
       {feedbackMsg && (
-        <div className="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-bold text-emerald-800 flex items-center justify-between">
+        <div className="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
           <span>{feedbackMsg}</span>
           <button type="button" onClick={() => setFeedbackMsg('')} className="underline">
             بستن
@@ -459,65 +536,54 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         </div>
       )}
 
-      {/* VIVID RED DEBTOR WARNING ALERT IN PATIENT SEARCH */}
+      {/* DEBTOR ALERT ON SEARCH */}
       {searchQuery.trim() && matchedSearchDebtors.length > 0 && (
-        <div className="mb-3.5 rounded-3xl bg-red-50 border-2 border-red-200 p-4 space-y-2.5">
-          <div className="flex items-center gap-2 text-red-700 font-black text-xs sm:text-sm">
-            <AlertTriangle className="w-5 h-5 shrink-0 text-red-600" />
-            <span>
-              هشدار بدهکاری در جستجوی بیماران ({toPersianDigits(matchedSearchDebtors.length)} پرونده بدهکار):
-            </span>
+        <div className="mb-3 rounded-2xl bg-rose-50 border border-rose-200 p-3 space-y-2">
+          <div className="flex items-center gap-1.5 text-rose-700 font-black text-xs">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>بدهکار در نتایج ({toPersianDigits(matchedSearchDebtors.length)})</span>
           </div>
-          <div className="space-y-2">
-            {matchedSearchDebtors.map(({ patient: dp, debt }) => (
-              <div
-                key={dp.id}
-                className="rounded-2xl bg-white p-3 border border-red-200 flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs sm:text-sm font-black text-slate-900">{dp.fullName}</span>
-                    <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[10.5px] font-bold text-slate-600">
-                      {toPersianDigits(dp.fileNumber)}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-bold text-red-600 tabular-nums">
-                    مجموع بدهی: {formatToman(debt.totalDebt)} (مانده درمان:{' '}
-                    {formatToman(debt.treatmentDebt)} · چک/قسط باز: {formatToman(debt.financialDebt)})
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <a
-                    href={`tel:${dp.phone}`}
-                    className="p-2 rounded-xl bg-emerald-50 text-emerald-700"
-                    title="تماس"
-                  >
-                    <Phone className="w-4 h-4" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSmsTarget({
-                        patientId: dp.id,
-                        patientName: dp.fullName,
-                        patientPhone: dp.phone,
-                        fileNumber: dp.fileNumber,
-                        preferredContext: 'debt',
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-extrabold flex items-center gap-1"
-                  >
-                    <MessageSquareText className="w-3.5 h-3.5" />
-                    پیامک بدهی
-                  </button>
-                </div>
+          {matchedSearchDebtors.map(({ patient: dp, debt }) => (
+            <div
+              key={dp.id}
+              className="rounded-xl bg-white px-3 py-2 border border-rose-100 flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-black text-slate-900 truncate">{dp.fullName}</p>
+                <p className="text-[11px] font-extrabold text-rose-600 tabular-nums">
+                  {formatToman(debt.totalDebt)}
+                </p>
               </div>
-            ))}
-          </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={`tel:${dp.phone}`}
+                  className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSmsTarget({
+                      patientId: dp.id,
+                      patientName: dp.fullName,
+                      patientPhone: dp.phone,
+                      fileNumber: dp.fileNumber,
+                      preferredContext: 'debt',
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1"
+                >
+                  <MessageSquareText className="w-3.5 h-3.5" />
+                  پیامک
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* PATIENTS LIST WITH CLEAN COMPACT CARDS & COMPREHENSIVE DETAILED PATIENT FILE DRAWER */}
+      {/* ==================== PATIENTS LIST (MATCHING 023604) ==================== */}
       {mode === 'patients' && activeChip === 'list' && (
         <PaginatedCardList
           items={filteredPatients}
@@ -525,645 +591,736 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           totalCloudCount={searchQuery.trim() ? undefined : totalCloudPatients ?? undefined}
           onLoadMoreCloud={loadMorePatientsCloud}
           loadingMoreCloud={loadingMorePatients}
-          renderItem={(p) => {
+          renderItem={(p, idx) => {
             const pTreatments = treatments.filter((t) => t.patientId === p.id);
             const pAppointments = appointments.filter((a) => a.patientId === p.id && a.status !== 'cancelled');
             const pLabs = labOrders.filter((l) => l.patientId === p.id);
             const pImplants = implants.filter((i) => i.patientId === p.id);
             const pFinancials = financials.filter((f) => f.patientId === p.id);
-            const pInstallments = pFinancials.filter((f) => f.kind === 'installment');
-            const pChecks = pFinancials.filter((f) => f.kind === 'check' || f.kind === 'guarantee_check');
-            const nextPendingInstallment = pInstallments
-              .filter((f) => f.status === 'pending')
-              .sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey))[0];
+            const pInstallments = pFinancials.filter((f) => f.kind === 'installment' && f.status !== 'paid');
+            const pChecks = pFinancials.filter(
+              (f) => (f.kind === 'check' || f.kind === 'guarantee_check') && f.status !== 'paid'
+            );
             const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
-            const totalFee = pTreatments.reduce((s, t) => s + t.finalPrice, 0);
-            const totalPaid = pTreatments.reduce((s, t) => s + t.paidAmount, 0);
             const balance = debtInfo.totalDebt;
-            const isExpanded = expandedPatients[p.id] ?? false;
-
-            const latestTooth =
-              pTreatments[0]?.toothPalmer ||
-              pLabs[0]?.toothPalmer ||
-              pImplants[0]?.toothPalmer ||
-              'UR 1';
-            const latestProcedureWork =
-              pTreatments[0]?.title ||
-              (pLabs[0] ? `${pLabs[0].workType} (${LAB_STAGES_FA[pLabs[0].stage]})` : '') ||
-              (pImplants[0]
-                ? `ایمپلنت ${pImplants[0].brand} (${IMPLANT_STAGES_FA[pImplants[0].stage]})`
-                : 'معاینه و تشکیل پرونده');
-
-            const primaryDoctor =
-              pTreatments[0]?.doctorName ||
-              pLabs[0]?.doctorName ||
-              pImplants[0]?.doctorName ||
-              'دکتر مهدی امیری';
-            const lastDate = pTreatments[0]?.dateKey
-              ? formatJalaliDisplay(pTreatments[0].dateKey)
-              : pLabs[0]?.sendDateKey
-              ? formatJalaliDisplay(pLabs[0].sendDateKey)
-              : pImplants[0]?.surgeryDateKey
-              ? formatJalaliDisplay(pImplants[0].surgeryDateKey)
-              : 'تشکیل پرونده';
+            const totalFee = pTreatments.reduce((s, t) => s + t.finalPrice, 0);
+            const hasAlert = Boolean(p.medicalAlerts && p.medicalAlerts.trim() && p.medicalAlerts !== 'ندارد');
+            const avatarColor = AVATAR_COLORS[idx % AVATAR_COLORS.length];
+            const isExpanded = expandedCards[p.id] ?? false;
 
             return (
-              <UnifiedRecordCard
+              <div
                 key={p.id}
-                patientId={p.id}
-                patientName={p.fullName}
-                patientPhone={p.phone}
-                fileNumber={toPersianDigits(p.fileNumber)}
-                recordTitle={latestProcedureWork}
-                procedureTag={latestProcedureWork}
-                toothPalmer={latestTooth}
-                statusLabel={`${toPersianDigits(pTreatments.length)} درمان`}
-                statusTone={balance > 0 ? 'danger' : 'success'}
-                doctorName={primaryDoctor}
-                dateLabel="آخرین درمان"
-                dateText={lastDate}
-                amountLabel="جمع درمان‌ها"
-                amountText={formatToman(totalFee)}
-                balanceLabel="باقیمانده کل"
-                balanceText={balance > 0 ? formatToman(balance) : 'تسویه شده'}
-                balanceTone={balance > 0 ? 'danger' : 'success'}
-                accentHex={theme.primaryHex}
-                smsContextHint={balance > 0 ? 'debt' : undefined}
-                collapsible
-                expanded={isExpanded}
-                onToggleExpand={() =>
-                  setExpandedPatients((prev) => ({ ...prev, [p.id]: !isExpanded }))
-                }
-                footerActions={
-                  pLabs.length > 0 || pImplants.length > 0 ? (
-                    <div className="flex flex-wrap gap-2 w-full">
-                      {pLabs.map((l) => (
-                        <button
-                          key={l.id}
-                          type="button"
-                          onClick={() => onNavigate('lab')}
-                          className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1"
-                        >
-                          <span>لابراتوار ({l.workType})</span>
-                          <PalmerBadge code={l.toothPalmer} accentHex="#D97706" size="xs" />
-                          <span>: {LAB_STAGES_FA[l.stage]}</span>
-                        </button>
-                      ))}
-                      {pImplants.map((im) => (
-                        <button
-                          key={im.id}
-                          type="button"
-                          onClick={() => onNavigate('implant')}
-                          className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1"
-                        >
-                          <span>ایمپلنت ({im.brand})</span>
-                          <PalmerBadge code={im.toothPalmer} accentHex="#0D9488" size="xs" />
-                          <span>: {IMPLANT_STAGES_FA[im.stage]}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : undefined
-                }
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden transition"
               >
-                {/* COMPREHENSIVE DETAILED PATIENT FILE (پرونده کامل با جزئیات دقیق هر دندان) */}
-                <div className="space-y-4">
-                  {/* 1. Patient Identity, Contact & Medical Alerts inside Expanded File */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                    <div className="rounded-2xl bg-slate-50 p-2.5">
-                      <span className="text-slate-400">شماره تماس:</span>
-                      <p className="font-black text-slate-800 tabular-nums mt-0.5 dir-ltr text-right">
-                        {toPersianDigits(p.phone)}
-                      </p>
+                <div className="p-3.5 flex items-center justify-between gap-2.5">
+                  {/* Right: Initial Avatar + Name + Phone + Micro Tags */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setActiveDetailTab('info');
+                      setActiveDetailPatientId(p.id);
+                    }}
+                    className="flex items-center gap-3 min-w-0 flex-1 text-right"
+                  >
+                    <div
+                      className={`w-12 h-12 rounded-[16px] ${avatarColor} text-white font-black text-lg flex items-center justify-center shrink-0 shadow-xs`}
+                    >
+                      {p.fullName.trim().slice(0, 1)}
                     </div>
-                    <div className="rounded-2xl bg-slate-50 p-2.5">
-                      <span className="text-slate-400">کد ملی / تولد:</span>
-                      <p className="font-bold text-slate-800 tabular-nums mt-0.5">
-                        {p.nationalId ? toPersianDigits(p.nationalId) : '—'} ·{' '}
-                        {p.birthYear ? toPersianDigits(p.birthYear) : '—'}
-                      </p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-sm font-black text-slate-900 truncate">{p.fullName}</h3>
+                        <span className="text-[10px] font-bold text-slate-400 tabular-nums shrink-0">
+                          {toPersianDigits(p.fileNumber)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[11px] font-bold">
+                        <span className="text-slate-500 flex items-center gap-1 tabular-nums dir-ltr">
+                          <Phone className="w-3 h-3 text-slate-400" />
+                          {toPersianDigits(p.phone)}
+                        </span>
+                        {hasAlert && (
+                          <span className="text-rose-600 flex items-center gap-0.5">
+                            <AlertCircle className="w-3 h-3" />
+                            حساسیت
+                          </span>
+                        )}
+                        {pInstallments.length > 0 && (
+                          <span className="text-sky-600 flex items-center gap-0.5">
+                            <CreditCard className="w-3 h-3" />
+                            اقساط
+                          </span>
+                        )}
+                        {pChecks.length > 0 && (
+                          <span className="text-amber-600 flex items-center gap-0.5">
+                            <ScrollText className="w-3 h-3" />
+                            چک
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="rounded-2xl bg-rose-50/70 p-2.5 col-span-2">
-                      <span className="text-rose-600 font-extrabold">هشدار و سابقه پزشکی:</span>
-                      <p className="font-black text-slate-900 mt-0.5">
-                        {p.medicalAlerts || 'ندارد'}
-                        {p.notes ? ` — ${p.notes}` : ''}
-                      </p>
-                    </div>
-                  </div>
+                  </button>
 
-                  {/* 1B. Quick Access 6-Cell Grid + Financial & Installment Summary */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-slate-900">دسترسی سریع</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPrintSlip({
-                            kind: 'receipt',
-                            title: 'صورت‌حساب بیمار',
-                            slipNumber: p.fileNumber,
-                            patientName: p.fullName,
-                            patientPhone: p.phone,
-                            fileNumber: p.fileNumber,
-                            doctorName: primaryDoctor,
-                            rows:
-                              pTreatments.length > 0
-                                ? pTreatments.slice(0, 8).map((t) => ({
-                                    label: `${t.title} (${formatPalmerUnicode(t.toothPalmer)})`,
-                                    value: formatToman(t.finalPrice),
-                                  }))
-                                : [{ label: 'شرح', value: 'پرونده بدون درمان ثبت‌شده' }],
-                            totalAmount: totalFee,
-                            paidAmount: totalPaid,
-                            balanceAmount: balance,
-                            notes: p.medicalAlerts || undefined,
-                          })
-                        }
-                        className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold flex items-center gap-1"
+                  {/* Left: Balance + Treatment Count + Quick Expand */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setActiveDetailTab('info');
+                        setActiveDetailPatientId(p.id);
+                      }}
+                      className="text-left"
+                    >
+                      <span
+                        className={`block text-xs sm:text-sm font-black tabular-nums whitespace-nowrap ${
+                          balance > 0 ? 'text-rose-600' : 'text-emerald-600'
+                        }`}
                       >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>چاپ صورت‌حساب</span>
-                      </button>
-                    </div>
+                        {balance > 0 ? shortToman(balance) : 'تسویه'}
+                      </span>
+                      <span className="block text-[10.5px] font-bold text-slate-400 mt-0.5 tabular-nums">
+                        {toPersianDigits(pTreatments.length)} درمان
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedCards((prev) => ({ ...prev, [p.id]: !isExpanded }))
+                      }
+                      className="w-7 h-7 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200"
+                      aria-label="جزئیات سریع"
+                    >
+                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
 
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {/* Optional Compact Quick-Access Drawer */}
+                {isExpanded && (
+                  <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-100 space-y-2.5 bg-slate-50/60">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-black text-slate-700">دسترسی سریع</span>
+                      <span className="font-bold text-slate-500">
+                        وضعیت مالی و اقساط · کل: {formatToman(totalFee)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1.5 text-center">
                       {[
-                        { label: 'نوبت', count: pAppointments.length, target: 'appointments' as ModuleId, cls: 'bg-sky-50 text-sky-800 border-sky-200/80' },
-                        { label: 'ایمپلنت', count: pImplants.length, target: 'implant' as ModuleId, cls: 'bg-teal-50 text-teal-800 border-teal-200/80' },
-                        { label: 'لابراتوار', count: pLabs.length, target: 'lab' as ModuleId, cls: 'bg-amber-50 text-amber-800 border-amber-200/80' },
-                        { label: 'درمان', count: pTreatments.length, target: 'treatments' as ModuleId, cls: 'bg-emerald-50 text-emerald-800 border-emerald-200/80' },
-                        { label: 'قسط', count: pInstallments.length, target: 'finance' as ModuleId, cls: 'bg-indigo-50 text-indigo-800 border-indigo-200/80' },
-                        { label: 'چک', count: pChecks.length, target: 'finance' as ModuleId, cls: 'bg-rose-50 text-rose-800 border-rose-200/80' },
+                        { label: 'نوبت', count: pAppointments.length, target: 'appointments' as ModuleId, cls: 'bg-sky-50 text-sky-700' },
+                        { label: 'درمان', count: pTreatments.length, target: 'treatments' as ModuleId, cls: 'bg-violet-50 text-violet-700' },
+                        { label: 'ایمپلنت', count: pImplants.length, target: 'implant' as ModuleId, cls: 'bg-cyan-50 text-cyan-700' },
+                        { label: 'لب', count: pLabs.length, target: 'lab' as ModuleId, cls: 'bg-pink-50 text-pink-700' },
+                        { label: 'قسط', count: pInstallments.length, target: 'finance' as ModuleId, cls: 'bg-emerald-50 text-emerald-700' },
+                        { label: 'چک', count: pChecks.length, target: 'finance' as ModuleId, cls: 'bg-amber-50 text-amber-700' },
                       ].map((cell) => (
                         <button
                           key={cell.label}
                           type="button"
                           onClick={() => onNavigate(cell.target)}
-                          className={`rounded-2xl border p-2 text-center transition active:scale-95 ${cell.cls}`}
+                          className={`rounded-xl py-1.5 px-1 ${cell.cls}`}
                         >
-                          <span className="block text-sm font-black tabular-nums">
+                          <span className="block text-xs font-black tabular-nums">
                             {toPersianDigits(cell.count)}
                           </span>
-                          <span className="block text-[10.5px] font-extrabold mt-0.5">{cell.label}</span>
+                          <span className="block text-[9.5px] font-bold">{cell.label}</span>
                         </button>
                       ))}
                     </div>
-
-                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3">
-                      <span className="text-[11px] font-black text-slate-700 block mb-2">
-                        وضعیت مالی و اقساط
-                      </span>
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div className="rounded-xl bg-white border border-slate-200/80 p-2.5">
-                          <span className="text-[10.5px] text-slate-500 font-bold block">کل</span>
-                          <span className="font-black text-slate-900 tabular-nums mt-0.5 block">
-                            {formatToman(totalFee)}
-                          </span>
-                        </div>
-                        <div className="rounded-xl bg-white border border-slate-200/80 p-2.5">
-                          <span className="text-[10.5px] text-slate-500 font-bold block">قسط بعدی</span>
-                          <span className="font-black text-indigo-700 tabular-nums mt-0.5 block">
-                            {nextPendingInstallment
-                              ? `${formatToman(nextPendingInstallment.amount)} · ${formatJalaliDisplay(nextPendingInstallment.dueDateKey)}`
-                              : balance > 0
-                              ? formatToman(balance)
-                              : 'تسویه'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 2. Quick In-File Tooth Procedure Creator (ثبت سریع کار انجام شده روی دندان در پرونده) */}
-                  {canWriteTreatments && (
-                    <div className="rounded-2xl bg-rose-50/55 border border-rose-200/80 p-3.5 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-black text-rose-950 flex items-center gap-1.5">
-                          <FileText className="w-4 h-4 text-rose-600" />
-                          ثبت سریع کار انجام شده روی دندان در پرونده {p.fullName}
-                        </span>
-                        <PalmerToothPicker
-                          value={quickFileTooth}
-                          onChange={setQuickFileTooth}
-                          label=""
-                          accentHex="#E11D48"
-                        />
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {CLINICAL_PROCEDURE_PRESETS.map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => setQuickFilePresetId(preset.id)}
-                            className={`px-2.5 py-1 rounded-xl border text-[11px] font-black transition ${
-                              quickFilePresetId === preset.id
-                                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                                : preset.badgeClass
-                            }`}
-                          >
-                            {preset.shortLabel}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={quickFileNotes}
-                          onChange={(e) => setQuickFileNotes(e.target.value)}
-                          placeholder="جزئیات کامل بالینی (تعداد کانال، نوع پست، رنگ روکش Z/P/E، برند هیلینگ...)"
-                          className="flex-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleQuickAddToothWorkInFile(p)}
-                          className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold hover:bg-rose-700 shrink-0"
-                        >
-                          + ثبت در پرونده دندان {formatPalmerUnicode(quickFileTooth)}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 3. Detailed Tooth-by-Tooth Clinical History (شرح کامل کارهای انجام شده با جزئیات دقیق در پرونده بیمار) */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-black text-slate-900">
-                        شرح کامل درمان‌ها و کارهای انجام‌شده در پرونده ({toPersianDigits(pTreatments.length)}{' '}
-                        مورد)
-                      </h4>
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
-                          setTrtPatientId(p.id);
-                          setSelectedPatientId(p.id);
-                          setActiveChip('palmer');
+                          setActiveDetailTab('info');
+                          setActiveDetailPatientId(p.id);
                         }}
-                        className="text-xs font-extrabold text-rose-700 hover:underline"
+                        className="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black"
                       >
-                        + باز کردن چارت کامل پالمر بیمار
+                        پرونده کامل
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => openPatientStatement(p)}
+                        className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        چاپ صورت‌حساب
+                      </button>
+                      <a
+                        href={`tel:${p.phone}`}
+                        className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-emerald-700 flex items-center justify-center"
+                      >
+                        <Phone className="w-4 h-4" />
+                      </a>
                     </div>
-
-                    {pTreatments.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        هنوز درمانی در پرونده این بیمار ثبت نشده است.
-                      </p>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {pTreatments.map((t) => {
-                          const tRem = Math.max(0, t.finalPrice - t.paidAmount);
-                          const procTag = inferClinicalProcedureTag(t.title, undefined, t.toothPalmer);
-                          return (
-                            <div
-                              key={t.id}
-                              className="rounded-2xl bg-slate-50/90 p-3.5 ring-1 ring-slate-200/80 space-y-2"
-                            >
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <PalmerBadge code={t.toothPalmer} accentHex="#E11D48" size="sm" />
-                                  {procTag && (
-                                    <span
-                                      className={`px-2.5 py-0.5 rounded-lg border text-xs font-black ${procTag.badgeClass}`}
-                                    >
-                                      کار انجام شده: {procTag.shortLabel}
-                                    </span>
-                                  )}
-                                  <span className="text-xs sm:text-sm font-black text-slate-900">
-                                    {t.title}
-                                  </span>
-                                </div>
-                                <span
-                                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold ${
-                                    t.status === 'completed'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-sky-100 text-sky-800'
-                                  }`}
-                                >
-                                  {t.status === 'completed'
-                                    ? 'تکمیل شده'
-                                    : t.status === 'in_progress'
-                                    ? 'در حال انجام'
-                                    : 'طرح درمان'}
-                                </span>
-                              </div>
-
-                              {/* Detailed Clinical Notes & Parameters inside Patient File */}
-                              <div className="rounded-xl bg-white p-2.5 text-xs text-slate-700 space-y-1">
-                                <p className="font-bold text-slate-900">
-                                  شرح بالینی پرونده:{' '}
-                                  <span className="font-semibold text-slate-700">
-                                    {t.notes ||
-                                      `انجام ${t.title} روی دندان ${formatPalmerUnicode(
-                                        t.toothPalmer
-                                      )} توسط ${t.doctorName}`}
-                                  </span>
-                                </p>
-                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 text-[11px] tabular-nums">
-                                  <div>
-                                    <span className="text-slate-400">پزشک معالج: </span>
-                                    <strong className="text-slate-800">{t.doctorName}</strong>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-400">تاریخ انجام: </span>
-                                    <strong className="text-slate-800">
-                                      {formatJalaliDisplay(t.dateKey)}
-                                    </strong>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-400">تعرفه / تخفیف: </span>
-                                    <strong className="text-slate-800">
-                                      {formatToman(t.basePrice)}
-                                      {t.discount > 0 ? ` (−${formatToman(t.discount)})` : ''}
-                                    </strong>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-400">پرداختی بیمار: </span>
-                                    <strong className="text-emerald-700">
-                                      {formatToman(t.paidAmount)}
-                                    </strong>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-400">مانده این دندان: </span>
-                                    <strong
-                                      className={
-                                        tRem > 0 ? 'text-red-600 font-black' : 'text-emerald-700'
-                                      }
-                                    >
-                                      {tRem > 0 ? formatToman(tRem) : 'تسویه'}
-                                    </strong>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
                   </div>
-
-                  {/* 4. Detailed Lab & Implant Cases in Patient File */}
-                  {(pLabs.length > 0 || pImplants.length > 0) && (
-                    <div className="space-y-2">
-                      <h4 className="text-xs font-black text-slate-900">
-                        جزئیات پروتز لابراتوار و جراحی ایمپلنت در پرونده
-                      </h4>
-                      {pLabs.map((l) => (
-                        <div
-                          key={l.id}
-                          className="rounded-2xl bg-gradient-to-l from-amber-50/90 via-yellow-50/75 to-white p-3 ring-1 ring-amber-200/80 text-xs space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Lab3DIcon stage={l.stage} size={36} />
-                              <PalmerBadge code={l.toothPalmer} accentHex="#D97706" size="xs" />
-                              <span className="font-black text-amber-950 truncate">
-                                {l.workType} (رنگ {l.shade}) — {l.labName}
-                              </span>
-                            </div>
-                            <span className="px-2 py-0.5 rounded-lg bg-amber-200/70 text-amber-900 font-extrabold text-[10.5px] shrink-0">
-                              {LAB_STAGES_FA[l.stage]}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-amber-900 tabular-nums">
-                            پزشک: {l.doctorName} · تاریخ ارسال: {formatJalaliDisplay(l.sendDateKey)} · موعد تحویل:{' '}
-                            {formatJalaliDisplay(l.dueDateKey)} · هزینه لابراتوار: {formatToman(l.cost)}
-                          </p>
-                        </div>
-                      ))}
-                      {pImplants.map((im) => (
-                        <div
-                          key={im.id}
-                          className="rounded-2xl bg-gradient-to-l from-teal-50/90 via-cyan-50/75 to-white p-3 ring-1 ring-teal-200/80 text-xs space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <ImplantStage3DIcon stage={im.stage} size={36} />
-                              <PalmerBadge code={im.toothPalmer} accentHex="#0D9488" size="xs" />
-                              <span className="font-black text-teal-950 truncate">
-                                ایمپلنت {im.brand} — مرحله فعلی: {IMPLANT_STAGES_FA[im.stage]}
-                              </span>
-                            </div>
-                            <span className="px-2 py-0.5 rounded-lg bg-teal-200/70 text-teal-900 font-extrabold text-[10.5px] shrink-0">
-                              {IMPLANT_STAGES_FA[im.stage]}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-teal-900 tabular-nums">
-                            پزشک: {im.doctorName} · جراحی: {formatJalaliDisplay(im.surgeryDateKey)} · هیلینگ:{' '}
-                            {formatJalaliDisplay(im.healingDateKey)} · قالب‌گیری:{' '}
-                            {formatJalaliDisplay(im.impressionDateKey)} · تحویل:{' '}
-                            {formatJalaliDisplay(im.deliveryDateKey)}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* 5. Linked Checks / Installments Summary */}
-                  {pFinancials.length > 0 && (
-                    <div className="space-y-2">
-                      <h4 className="text-xs font-extrabold text-slate-800">چک‌ها و اقساط بیمار</h4>
-                      {pFinancials.map((f) => (
-                        <UnifiedRecordCard
-                          key={f.id}
-                          patientId={p.id}
-                          patientName={f.patientName}
-                          patientPhone={p.phone}
-                          fileNumber={toPersianDigits(p.fileNumber)}
-                          recordTitle={f.title}
-                          procedureTag={f.title}
-                          toothPalmer={f.toothPalmer}
-                          statusLabel={f.status === 'paid' ? 'وصول شده' : 'در جریان'}
-                          statusTone={f.status === 'paid' ? 'success' : 'warning'}
-                          doctorName={f.doctorName}
-                          dateLabel="سررسید"
-                          dateText={formatJalaliDisplay(f.dueDateKey)}
-                          amountLabel="مبلغ سند"
-                          amountText={formatToman(f.amount)}
-                          balanceLabel="باقیمانده"
-                          balanceText={f.status === 'paid' ? 'تسویه شده' : formatToman(f.amount)}
-                          balanceTone={f.status === 'paid' ? 'success' : 'danger'}
-                          accentHex="#4F46E5"
-                          smsContextHint="debt"
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canWritePatients && (
-                        <button
-                          type="button"
-                          onClick={() => handleEditPatient(p)}
-                          className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
-                        >
-                          ویرایش پرونده و شماره
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('finance')}
-                        className="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold"
-                      >
-                        اقساط و چک
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const res = await shareClinicContent({
-                            title: `پرونده ${p.fullName} — مینادنتال`,
-                            text: `نام بیمار: ${p.fullName}\nشماره پرونده: ${p.fileNumber}\nموبایل: ${p.phone}\nجمع درمان: ${formatToman(totalFee)}\nمانده کل: ${balance > 0 ? formatToman(balance) : 'تسویه شده'}`,
-                          });
-                          if (res === 'copied') setFeedbackMsg('خلاصه پرونده در کلیپ‌بورد کپی شد.');
-                        }}
-                        className="px-3 py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-bold flex items-center gap-1"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        اشتراک‌گذاری آیفون
-                      </button>
-                    </div>
-                    {canEditLockedPrices && (
-                      <button
-                        type="button"
-                        onClick={() => void deletePatient(p.id)}
-                        className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        حذف
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </UnifiedRecordCard>
+                )}
+              </div>
             );
           }}
         />
       )}
 
-      {/* ADD / EDIT PATIENT WITH MANUAL EDITABLE FILE NUMBER */}
-      {mode === 'patients' && activeChip === 'add' && (
-        <form
-          onSubmit={handleSavePatient}
-          className="rounded-3xl bg-white p-4 sm:p-6 border border-rose-100 shadow-sm space-y-4"
-        >
-          <h3 className="text-base font-black text-slate-900">
-            {editingPatientId ? 'ویرایش پرونده بیمار' : 'تشکیل پرونده بیمار جدید'}
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                شماره پرونده (قابل ویرایش دستی)
-              </label>
-              <input
-                type="text"
-                required
-                value={fileNumber}
-                onChange={(e) => setFileNumber(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-rose-300"
-              />
+      {/* ==================== PALMER CHART TAB (L-SHAPED LOCKED) ==================== */}
+      {mode === 'patients' && activeChip === 'palmer' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white border border-slate-200/80 p-3 flex items-center justify-between gap-2">
+            <select
+              value={selectedPatientId}
+              onChange={(e) => {
+                setSelectedPatientId(e.target.value);
+                setTrtPatientId(e.target.value);
+              }}
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black text-slate-800"
+            >
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} ({p.fileNumber})
+                </option>
+              ))}
+            </select>
+            {canWriteTreatments && (
+              <button
+                type="button"
+                onClick={() => openNewTreatmentSheet(selectedPatientId)}
+                className="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-black shrink-0"
+              >
+                + درمان دندان
+              </button>
+            )}
+          </div>
+          <PalmerChart
+            selectedTooth={selectedTooth}
+            onSelectTooth={setSelectedTooth}
+            treatedTeeth={selectedPatientTeeth}
+          />
+        </div>
+      )}
+
+      {/* ==================== PATIENT TIMELINE TAB ==================== */}
+      {mode === 'patients' && activeChip === 'timeline' && (
+        <div className="space-y-2.5">
+          {patients.map((p) => {
+            const pLabs = labOrders.filter((l) => l.patientId === p.id);
+            const pImplants = implants.filter((i) => i.patientId === p.id);
+            if (pLabs.length === 0 && pImplants.length === 0) return null;
+            return (
+              <div
+                key={p.id}
+                className="rounded-[22px] bg-white border border-slate-200/80 p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-black text-slate-900">{p.fullName}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDetailPatientId(p.id)}
+                    className="text-xs font-bold text-emerald-600"
+                  >
+                    پرونده
+                  </button>
+                </div>
+                {pLabs.map((l) => {
+                  const steps = ['impression', 'sent', 'try_in', 'received', 'delivered'];
+                  const idx = steps.indexOf(l.stage);
+                  return (
+                    <div key={l.id} className="rounded-xl bg-pink-50/70 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-pink-900 flex items-center gap-1.5">
+                          <PalmerBadge code={l.toothPalmer} accentHex="#DB2777" size="xs" />
+                          {l.workType}
+                        </span>
+                        <span className="text-[11px] font-black text-pink-700">
+                          {LAB_STAGES_FA[l.stage]}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1">
+                        {steps.map((st, sIdx) => (
+                          <div
+                            key={st}
+                            className={`h-1.5 rounded-full ${sIdx <= idx ? 'bg-pink-500' : 'bg-pink-200/60'}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                {pImplants.map((im) => {
+                  const steps = ['planned', 'surgery', 'osseointegration', 'healing', 'impression', 'lab', 'delivered'];
+                  const idx = Math.max(0, steps.indexOf(im.stage));
+                  return (
+                    <div key={im.id} className="rounded-xl bg-cyan-50/70 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-cyan-900 flex items-center gap-1.5">
+                          <PalmerBadge code={im.toothPalmer} accentHex="#0891B2" size="xs" />
+                          ایمپلنت {im.brand}
+                        </span>
+                        <span className="text-[11px] font-black text-cyan-700">
+                          {IMPLANT_STAGES_FA[im.stage]}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-7 gap-1">
+                        {steps.map((st, sIdx) => (
+                          <div
+                            key={st}
+                            className={`h-1.5 rounded-full ${sIdx <= idx ? 'bg-cyan-500' : 'bg-cyan-200/60'}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ==================== TREATMENTS LIST (MATCHING 023700 & 023742) ==================== */}
+      {mode === 'treatments' && activeChip === 'records' && (
+        <div className="space-y-3">
+          {/* 3-Box Clinical Cost Summary Card */}
+          <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-3.5 space-y-3 shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-2xl bg-violet-50/80 p-2.5 text-center">
+                <div className="w-7 h-7 mx-auto rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center mb-1">
+                  <Users className="w-3.5 h-3.5" />
+                </div>
+                <p className="text-xs sm:text-sm font-black text-violet-700 tabular-nums truncate">
+                  {toPersianDigits(treatmentStats.doctorFee.toLocaleString('en-US'))}
+                </p>
+                <span className="text-[10px] font-bold text-slate-500">دستمزد پزشک</span>
+              </div>
+              <div className="rounded-2xl bg-pink-50/80 p-2.5 text-center">
+                <div className="w-7 h-7 mx-auto rounded-xl bg-pink-100 text-pink-600 flex items-center justify-center mb-1">
+                  <FlaskConical className="w-3.5 h-3.5" />
+                </div>
+                <p className="text-xs sm:text-sm font-black text-pink-600 tabular-nums truncate">
+                  {toPersianDigits(treatmentStats.labTotal.toLocaleString('en-US'))}
+                </p>
+                <span className="text-[10px] font-bold text-slate-500">لابراتوار</span>
+              </div>
+              <div className="rounded-2xl bg-orange-50/80 p-2.5 text-center">
+                <div className="w-7 h-7 mx-auto rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center mb-1">
+                  <Package className="w-3.5 h-3.5" />
+                </div>
+                <p className="text-xs sm:text-sm font-black text-orange-600 tabular-nums truncate">
+                  {toPersianDigits(treatmentStats.materialTotal.toLocaleString('en-US'))}
+                </p>
+                <span className="text-[10px] font-bold text-slate-500">مواد مصرفی</span>
+              </div>
             </div>
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-black tabular-nums">
+              <span className="text-slate-700">کل: {shortToman(treatmentStats.total)}</span>
+              <span className="text-emerald-600">پرداخت‌شده: {shortToman(treatmentStats.paid)}</span>
+              <span className="text-rose-600">باقی: {shortToman(treatmentStats.remaining)}</span>
+            </div>
+          </div>
+
+          {/* Status Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                { id: 'all', label: 'همه' },
+                { id: 'planned', label: 'برنامه‌ریزی' },
+                { id: 'in_progress', label: 'در حال انجام' },
+                { id: 'completed', label: 'تکمیل‌شده' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setTrtStatusFilter(f.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-black whitespace-nowrap transition ${
+                  trtStatusFilter === f.id
+                    ? 'bg-violet-600 text-white shadow-xs'
+                    : 'bg-white text-slate-600 border border-slate-200/80'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Expandable Treatment Cards (Matching 023742) */}
+          <PaginatedCardList
+            items={filteredTreatments}
+            pageSize={30}
+            renderItem={(t) => {
+              const remaining = Math.max(0, t.finalPrice - t.paidAmount);
+              const pct = t.finalPrice > 0 ? Math.min(100, Math.round((t.paidAmount / t.finalPrice) * 100)) : 100;
+              const isOpen = expandedCards[t.id] ?? false;
+              const stMeta = TRT_STATUS_META[t.status] ?? TRT_STATUS_META.planned;
+
+              return (
+                <div
+                  key={t.id}
+                  className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedCards((prev) => ({ ...prev, [t.id]: !isOpen }))
+                    }
+                    className="w-full p-3.5 text-right space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center shrink-0">
+                          <Stethoscope className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-black text-slate-900 truncate">{t.patientName}</h3>
+                          <p className="text-[11px] font-bold text-slate-400 tabular-nums mt-0.5">
+                            {formatJalaliDisplay(t.dateKey)} · {t.doctorName}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${stMeta.cls}`}>
+                          {stMeta.label}
+                        </span>
+                        {isOpen ? (
+                          <ChevronUp className="w-4 h-4 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <PalmerBadge code={t.toothPalmer} accentHex="#7C3AED" size="xs" />
+                        <span className="font-bold text-slate-700 truncate">
+                          {t.diagnosis ? `${t.diagnosis} — ` : ''}
+                          {t.title}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-black tabular-nums">
+                      <span className="text-violet-700">{shortToman(t.finalPrice)}</span>
+                      <span className={remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}>
+                        {remaining > 0 ? `باقی: ${shortToman(remaining)}` : 'تسویه'}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="px-3.5 pb-3.5 space-y-3 border-t border-slate-100 pt-3 bg-slate-50/50">
+                      {/* Cost Breakdown Box */}
+                      <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
+                        <span className="block font-black text-slate-800 mb-1">تفکیک هزینه‌ها</span>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>دستمزد پزشک</span>
+                          <span className="font-black text-violet-700 tabular-nums">
+                            {shortToman(t.basePrice)}
+                          </span>
+                        </div>
+                        {t.labCost > 0 && (
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span>لابراتوار</span>
+                            <span className="font-black text-pink-600 tabular-nums">
+                              {shortToman(t.labCost)}
+                            </span>
+                          </div>
+                        )}
+                        {(t.materialCost ?? 0) > 0 && (
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span>مواد مصرفی</span>
+                            <span className="font-black text-orange-600 tabular-nums">
+                              {shortToman(t.materialCost ?? 0)}
+                            </span>
+                          </div>
+                        )}
+                        {t.discount > 0 && (
+                          <div className="flex items-center justify-between text-emerald-700">
+                            <span>تخفیف</span>
+                            <span className="font-black tabular-nums">−{shortToman(t.discount)}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 font-black">
+                          <span className="text-slate-900">مجموع</span>
+                          <span className="text-violet-700 tabular-nums">{shortToman(t.finalPrice)}</span>
+                        </div>
+                      </div>
+
+                      {/* Payment Progress */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
+                          <span className="text-slate-500">
+                            پرداخت: {shortToman(t.paidAmount)} / {shortToman(t.finalPrice)}
+                          </span>
+                          <span className="text-violet-700 font-black">{toPersianDigits(pct)}٪</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-violet-600"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Quick Status Switch */}
+                      {canWriteTreatments && (
+                        <select
+                          value={t.status}
+                          onChange={(e) =>
+                            void upsertTreatment({
+                              ...t,
+                              status: e.target.value as Treatment['status'],
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+                        >
+                          <option value="planned">برنامه‌ریزی</option>
+                          <option value="in_progress">در حال انجام</option>
+                          <option value="completed">تکمیل‌شده</option>
+                        </select>
+                      )}
+
+                      {/* Action Row */}
+                      <div className="flex items-center gap-2">
+                        {canWriteTreatments && (
+                          <button
+                            type="button"
+                            onClick={() => openEditTreatmentSheet(t)}
+                            className="flex-1 py-2 rounded-xl bg-violet-50 text-violet-700 text-xs font-black flex items-center justify-center gap-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            ویرایش
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveDetailTab('chart');
+                            setActiveDetailPatientId(t.patientId);
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-cyan-50 text-cyan-800 text-xs font-black"
+                        >
+                          چارت پالمر
+                        </button>
+                        {canEditLockedPrices && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteTreatment(t.id)}
+                            className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            حذف
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }}
+          />
+        </div>
+      )}
+
+      {/* ==================== SERVICE CATALOG TAB ==================== */}
+      {mode === 'treatments' && activeChip === 'catalog' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {services.map((s) => (
+            <div
+              key={s.id}
+              className="rounded-[20px] bg-white border border-slate-200/80 p-3.5 flex items-center justify-between gap-2"
+            >
+              <div>
+                <span className="text-[10.5px] font-bold text-violet-600">{s.category}</span>
+                <h4 className="text-sm font-black text-slate-900">{s.title}</h4>
+              </div>
+              <span className="text-xs sm:text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">
+                {shortToman(s.price)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ==================== NEW / EDIT PATIENT FROSTED SHEET (023620 & 023625) ==================== */}
+      <GlassBottomSheet
+        open={patientSheetOpen}
+        onClose={() => setPatientSheetOpen(false)}
+        title={editingPatientId ? 'ویرایش بیمار' : 'بیمار جدید'}
+        accentHex="#10B981"
+        icon={<UserPlus className="w-5 h-5" />}
+      >
+        <form onSubmit={handleSavePatient} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">نام و نام خانوادگی</label>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">نام و نام خانوادگی *</label>
               <input
                 type="text"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="مثال: سارا محمدی"
-                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-rose-300"
+                placeholder="نام کامل"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">شماره موبایل</label>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">تلفن *</label>
               <input
                 type="tel"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="0912..."
-                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-rose-300"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums dir-ltr text-right"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">کد ملی / سال تولد</label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={nationalId}
-                  onChange={(e) => setNationalId(e.target.value)}
-                  placeholder="کد ملی"
-                  className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
-                />
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">کد ملی</label>
+              <input
+                type="text"
+                value={nationalId}
+                onChange={(e) => setNationalId(e.target.value)}
+                placeholder="کد ملی"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">شماره پرونده</label>
+              <input
+                type="text"
+                value={fileNumber}
+                onChange={(e) => setFileNumber(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums dir-ltr text-right"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">سال تولد</label>
+              <div className="relative">
                 <input
                   type="text"
                   value={birthYear}
                   onChange={(e) => setBirthYear(e.target.value)}
-                  placeholder="سال تولد"
-                  className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
+                  placeholder="مثلاً ۱۳۷۰"
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
                 />
+                <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
               </div>
             </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">گروه خونی</label>
+              <select
+                value={bloodGroup}
+                onChange={(e) => setBloodGroup(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+              >
+                <option value="">نامشخص</option>
+                <option value="A+">A+</option>
+                <option value="A-">A-</option>
+                <option value="B+">B+</option>
+                <option value="B-">B-</option>
+                <option value="AB+">AB+</option>
+                <option value="AB-">AB-</option>
+                <option value="O+">O+</option>
+                <option value="O-">O-</option>
+              </select>
+            </div>
           </div>
+
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">سوابق و هشدارهای پزشکی</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">آدرس</label>
+            <input
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="آدرس..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">حساسیت‌ها و سابقه پزشکی</label>
             <input
               type="text"
               value={medicalAlerts}
               onChange={(e) => setMedicalAlerts(e.target.value)}
-              placeholder="حساسیت دارویی، فشار خون، دیابت..."
-              className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm"
+              placeholder="حساسیت دارویی، بیماری زمینه‌ای..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
             />
           </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">داروهای مصرفی</label>
+              <input
+                type="text"
+                value={medications}
+                onChange={(e) => setMedications(e.target.value)}
+                placeholder="داروهای فعلی..."
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">بیمه</label>
+              <input
+                type="text"
+                value={insurance}
+                onChange={(e) => setInsurance(e.target.value)}
+                placeholder="نام بیمه"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+          </div>
+
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">توضیحات پرونده</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">یادداشت</label>
             <textarea
               rows={2}
               value={patientNotes}
               onChange={(e) => setPatientNotes(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm"
+              placeholder="یادداشت..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm"
             />
           </div>
+
           <button
             type="submit"
-            className="w-full py-3 rounded-2xl bg-rose-600 text-white font-extrabold text-sm hover:bg-rose-700 transition"
+            className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-sm shadow-sm"
           >
-            ذخیره پرونده بیمار و همگام‌سازی لحظه‌ای
+            ذخیره
           </button>
         </form>
-      )}
+      </GlassBottomSheet>
 
-      {/* PALMER CHARTING & LIVE TREATMENT ASSIGNMENT */}
-      {((mode === 'patients' && activeChip === 'palmer') ||
-        (mode === 'treatments' && activeChip === 'new_treatment')) && (
-        <div className="space-y-4">
-          <div className="rounded-3xl bg-white p-4 border border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* ==================== NEW / EDIT TREATMENT FROSTED SHEET (023710 - 023731, L-SHAPED PALMER) ==================== */}
+      <GlassBottomSheet
+        open={treatmentSheetOpen}
+        onClose={() => setTreatmentSheetOpen(false)}
+        title={editingTreatmentId ? 'ویرایش درمان' : 'درمان جدید'}
+        accentHex="#7C3AED"
+        icon={<Stethoscope className="w-5 h-5" />}
+      >
+        <form onSubmit={handleSaveTreatment} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">انتخاب بیمار</label>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">بیمار</label>
               <select
                 value={trtPatientId}
-                onChange={(e) => {
-                  setTrtPatientId(e.target.value);
-                  setSelectedPatientId(e.target.value);
-                }}
-                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold bg-slate-50"
+                onChange={(e) => setTrtPatientId(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
               >
-                {patients.map((p) => {
-                  const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName} ({p.fileNumber})
-                      {dInfo.totalDebt > 0 ? ` — ⚠️ بدهکار: ${formatToman(dInfo.totalDebt)}` : ''}
-                    </option>
-                  );
-                })}
+                {patients.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.fullName}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">پزشک معالج</label>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">پزشک</label>
               <select
                 value={trtDoctorId}
                 onChange={(e) => setTrtDoctorId(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold bg-slate-50"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
               >
                 {doctors.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -1174,408 +1331,192 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
           </div>
 
-          <PalmerChart
-            selectedTooth={selectedTooth}
-            onSelectTooth={setSelectedTooth}
-            treatedTeeth={selectedPatientTeeth}
-          />
-
-          <form
-            onSubmit={handleSaveTreatment}
-            className="rounded-3xl bg-white p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-3.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                <span>ثبت کار انجام‌شده روی دندان</span>
-                <PalmerBadge code={selectedTooth} accentHex="#E11D48" size="sm" />
-              </h4>
-              <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-black">
-                کار انتخاب‌شده: {trtProcedureShort}
-              </span>
-            </div>
-
-            {/* 1-TAP CLINICAL PROCEDURE PRESETS (عصب‌کشی، ترمیم، پست، روکش Z، روکش P، روکش E، جراحی، هیلینگ، قالب‌گیری) */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-extrabold text-slate-600">
-                انتخاب سریع کار انجام شده روی دندان (نمایش در نگاه اول روی کارت + ثبت کامل در پرونده):
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {CLINICAL_PROCEDURE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setTrtProcedureShort(preset.shortLabel);
-                      setTrtTitle(preset.fullTitle);
-                      setTrtBasePrice(preset.defaultPrice);
-                      setTrtLabCost(preset.defaultLabCost);
-                    }}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-black transition ${
-                      trtProcedureShort === preset.shortLabel
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                        : preset.badgeClass
-                    }`}
-                  >
-                    {preset.shortLabel}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  یا انتخاب از لیست تعرفه خدمات مطب
-                </label>
-                <select
-                  value={trtServiceId}
-                  onChange={(e) => handleServiceSelect(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm bg-slate-50"
-                >
-                  {services.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.category} — {s.title} ({s.price.toLocaleString('en-US')} ت)
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  عنوان کار انجام شده و وضعیت
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={trtTitle}
-                    onChange={(e) => setTrtTitle(e.target.value)}
-                    placeholder="عنوان دقیق درمان..."
-                    className="col-span-2 rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
-                  />
-                  <select
-                    value={trtStatus}
-                    onChange={(e) =>
-                      setTrtStatus(e.target.value as 'planned' | 'in_progress' | 'completed')
-                    }
-                    className="rounded-2xl border border-slate-200 px-2 py-2 text-xs bg-slate-50 font-bold"
-                  >
-                    <option value="planned">طرح درمان</option>
-                    <option value="in_progress">در حال انجام</option>
-                    <option value="completed">تکمیل شده</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                شرح کامل بالینی در پرونده بیمار (جزئیات کانال، پست، رنگ روکش Z/P/E، برند هیلینگ و توضیحات پزشک)
-              </label>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">تشخیص</label>
               <input
                 type="text"
-                value={trtNotes}
-                onChange={(e) => setTrtNotes(e.target.value)}
-                placeholder="مثال: عصب‌کشی ۳ کانال با اپکس فایندر + پست فایبر و آماده‌سازی روکش Z رنگ A2..."
-                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-xs"
+                value={trtDiagnosis}
+                onChange={(e) => setTrtDiagnosis(e.target.value)}
+                placeholder="تشخیص..."
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
               />
             </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">وضعیت</label>
+              <select
+                value={trtStatus}
+                onChange={(e) =>
+                  setTrtStatus(e.target.value as 'planned' | 'in_progress' | 'completed')
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+              >
+                <option value="planned">برنامه‌ریزی</option>
+                <option value="in_progress">در حال انجام</option>
+                <option value="completed">تکمیل‌شده</option>
+              </select>
+            </div>
+          </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {/* Locked L-Shaped Palmer Tooth Picker */}
+          <PalmerToothPicker
+            value={selectedTooth}
+            onChange={setSelectedTooth}
+            label="دندان (سیستم پالمر)"
+            accentHex="#7C3AED"
+          />
+
+          {/* Quick Service Presets & Catalog */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <span className="block text-xs font-black text-violet-700">خدمت درمانی</span>
+            <div className="flex flex-wrap gap-1.5">
+              {CLINICAL_PROCEDURE_PRESETS.slice(0, 10).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setTrtProcedureShort(preset.shortLabel);
+                    setTrtTitle(preset.fullTitle);
+                    setTrtBasePrice(preset.defaultPrice);
+                    setTrtLabCost(preset.defaultLabCost);
+                  }}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-black border transition ${
+                    trtProcedureShort === preset.shortLabel
+                      ? 'bg-violet-600 text-white border-violet-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {preset.shortLabel}
+                </button>
+              ))}
+            </div>
+            <select
+              value={trtServiceId}
+              onChange={(e) => handleServiceSelect(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+            >
+              {services.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title} ({shortToman(s.price)})
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              required
+              value={trtTitle}
+              onChange={(e) => setTrtTitle(e.target.value)}
+              placeholder="نام خدمت..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+            />
+          </div>
+
+          {/* Costs Breakdown Card (Matching 023715) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <span className="block text-xs font-black text-violet-700">هزینه‌های درمان</span>
+            <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  تعرفه پایه (تومان)
-                </label>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">دستمزد پزشک</label>
                 <TomanAmountInput
                   disabled={!canEditLockedPrices}
                   value={trtBasePrice}
                   onChange={setTrtBasePrice}
-                  showReadableHint
-                  inputClassName="rounded-2xl py-2 text-xs"
+                  inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  تخفیف دستی (تومان)
-                </label>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">هزینه لابراتوار</label>
+                <TomanAmountInput
+                  value={trtLabCost}
+                  onChange={setTrtLabCost}
+                  inputClassName="rounded-xl py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">مواد مصرفی</label>
+                <TomanAmountInput
+                  value={trtMaterialCost}
+                  onChange={setTrtMaterialCost}
+                  inputClassName="rounded-xl py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">سایر هزینه‌ها</label>
+                <TomanAmountInput
+                  value={trtOtherCost}
+                  onChange={setTrtOtherCost}
+                  inputClassName="rounded-xl py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">تخفیف (تومان)</label>
                 <TomanAmountInput
                   disabled={!canEditLockedPrices}
                   value={trtDiscount}
                   onChange={setTrtDiscount}
-                  showReadableHint
-                  inputClassName="rounded-2xl py-2 text-xs"
+                  inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  هزینه لابراتوار (تومان)
-                </label>
-                <TomanAmountInput
-                  value={trtLabCost}
-                  onChange={setTrtLabCost}
-                  showReadableHint
-                  inputClassName="rounded-2xl py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  مبلغ پرداختی فعلی (تومان)
-                </label>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">پرداختی</label>
                 <TomanAmountInput
                   value={trtPaidAmount}
                   onChange={setTrtPaidAmount}
-                  showReadableHint
-                  inputClassName="rounded-2xl py-2 text-xs"
+                  inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
             </div>
 
             {!canEditLockedPrices && (
-              <p className="text-[11px] text-amber-700 flex items-center gap-1">
+              <p className="text-[10.5px] text-amber-700 font-bold flex items-center gap-1">
                 <Lock className="w-3.5 h-3.5" />
-                تغییر تعرفه و تخفیف فقط توسط پزشک یا مدیر مجاز است.
+                تغییر قیمت فقط توسط پزشک یا مدیر مجاز است.
               </p>
             )}
 
-            <div className="flex items-center justify-between pt-2">
-              <div className="text-xs font-extrabold text-slate-900 tabular-nums">
-                مبلغ نهایی: {formatToman(Math.max(0, trtBasePrice - trtDiscount))}
-              </div>
-              <button
-                type="submit"
-                className="px-5 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700"
-              >
-                ثبت درمان
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* LIVE PATIENT WORKFLOW TIMELINE (UNIFIED FIXED CARD) */}
-      {mode === 'patients' && activeChip === 'timeline' && (
-        <PaginatedCardList
-          items={patients}
-          pageSize={30}
-          totalCloudCount={totalCloudPatients ?? undefined}
-          onLoadMoreCloud={loadMorePatientsCloud}
-          loadingMoreCloud={loadingMorePatients}
-          renderItem={(p) => {
-            const pLabs = labOrders.filter((l) => l.patientId === p.id);
-            const pImplants = implants.filter((i) => i.patientId === p.id);
-            const pTrts = treatments.filter((t) => t.patientId === p.id);
-            const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
-            const totalFee = pTrts.reduce((s, t) => s + t.finalPrice, 0);
-            const balance = debtInfo.totalDebt;
-            const latestTooth =
-              pLabs[0]?.toothPalmer || pImplants[0]?.toothPalmer || pTrts[0]?.toothPalmer || 'UR 1';
-            const latestWork =
-              pLabs[0]?.workType ||
-              (pImplants[0] ? `ایمپلنت ${pImplants[0].brand}` : '') ||
-              pTrts[0]?.title ||
-              'معاینه';
-            const primaryDoctor =
-              pLabs[0]?.doctorName ||
-              pImplants[0]?.doctorName ||
-              pTrts[0]?.doctorName ||
-              'دکتر مهدی امیری';
-            const latestDate =
-              pLabs[0]?.dueDateKey || pImplants[0]?.deliveryDateKey || pTrts[0]?.dateKey;
-
-            return (
-              <UnifiedRecordCard
-                key={p.id}
-                patientId={p.id}
-                patientName={p.fullName}
-                patientPhone={p.phone}
-                fileNumber={toPersianDigits(p.fileNumber)}
-                recordTitle={`روند زنده درمانی · ${toPersianDigits(pLabs.length)} لابراتوار · ${toPersianDigits(
-                  pImplants.length
-                )} ایمپلنت`}
-                procedureTag={latestWork}
-                toothPalmer={latestTooth}
-                statusLabel={`${toPersianDigits(pTrts.length)} درمان`}
-                statusTone={balance > 0 ? 'warning' : 'success'}
-                doctorName={primaryDoctor}
-                dateLabel="آخرین موعد"
-                dateText={latestDate ? formatJalaliDisplay(latestDate) : '—'}
-                amountLabel="جمع درمان"
-                amountText={formatToman(totalFee)}
-                balanceLabel="باقیمانده"
-                balanceText={balance > 0 ? formatToman(balance) : 'تسویه شده'}
-                balanceTone={balance > 0 ? 'danger' : 'success'}
-                accentHex={theme.primaryHex}
-              >
-                <div className="space-y-2">
-                  {pLabs.map((l) => {
-                    const steps = ['impression', 'sent', 'try_in', 'received', 'delivered'];
-                    const idx = steps.indexOf(l.stage);
-                    return (
-                      <div key={l.id} className="rounded-2xl bg-amber-50/70 p-3 border border-amber-100">
-                        <p className="text-xs font-bold text-amber-900">
-                          لابراتوار {l.workType} ({formatPalmerUnicode(l.toothPalmer)}) — {LAB_STAGES_FA[l.stage]}
-                        </p>
-                        <div className="mt-2 grid grid-cols-5 gap-1">
-                          {steps.map((st, sIdx) => (
-                            <div
-                              key={st}
-                              className={`h-2 rounded-full ${
-                                sIdx <= idx ? 'bg-amber-500' : 'bg-amber-200/60'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {pImplants.map((im) => {
-                    const steps = ['surgery', 'healing', 'impression', 'lab', 'delivered'];
-                    const idx = steps.indexOf(im.stage);
-                    return (
-                      <div key={im.id} className="rounded-2xl bg-teal-50/70 p-3 border border-teal-100">
-                        <p className="text-xs font-bold text-teal-900">
-                          ایمپلنت {im.brand} ({formatPalmerUnicode(im.toothPalmer)}) — {IMPLANT_STAGES_FA[im.stage]}
-                        </p>
-                        <div className="mt-2 grid grid-cols-5 gap-1">
-                          {steps.map((st, sIdx) => (
-                            <div
-                              key={st}
-                              className={`h-2 rounded-full ${
-                                sIdx <= idx ? 'bg-teal-500' : 'bg-teal-200/60'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {pLabs.length === 0 && pImplants.length === 0 && (
-                    <p className="text-xs text-slate-500">
-                      مورد لابراتوار یا ایمپلنت فعالی برای این بیمار ثبت نشده است.
-                    </p>
-                  )}
-                </div>
-              </UnifiedRecordCard>
-            );
-          }}
-        />
-      )}
-
-      {/* TREATMENTS RECORDS LIST (CLEAN COMPACT VIEW + EXPANDED CLINICAL DETAILS) */}
-      {mode === 'treatments' && activeChip === 'records' && (
-        <PaginatedCardList
-          items={filteredTreatments}
-          pageSize={30}
-          renderItem={(t) => {
-            const linkedPatient = patients.find((p) => p.id === t.patientId);
-            const remaining = Math.max(0, t.finalPrice - t.paidAmount);
-            return (
-              <UnifiedRecordCard
-                key={t.id}
-                patientId={t.patientId}
-                patientName={t.patientName}
-                patientPhone={linkedPatient?.phone}
-                fileNumber={linkedPatient ? toPersianDigits(linkedPatient.fileNumber) : undefined}
-                recordTitle={t.title}
-                procedureTag={t.title}
-                toothPalmer={t.toothPalmer}
-                statusLabel={
-                  t.status === 'completed'
-                    ? 'تکمیل شده'
-                    : t.status === 'in_progress'
-                    ? 'در حال انجام'
-                    : 'طرح درمان'
-                }
-                statusTone={t.status === 'completed' ? 'success' : 'info'}
-                doctorName={t.doctorName}
-                dateLabel="تاریخ درمان"
-                dateText={formatJalaliDisplay(t.dateKey)}
-                amountLabel="مبلغ نهایی"
-                amountText={formatToman(t.finalPrice)}
-                balanceLabel="باقیمانده"
-                balanceText={remaining > 0 ? formatToman(remaining) : 'تسویه شده'}
-                balanceTone={remaining > 0 ? 'danger' : 'success'}
-                accentHex={theme.primaryHex}
-                smsContextHint={remaining > 0 ? 'debt' : undefined}
-                footerActions={
-                  <div className="flex items-center justify-between w-full text-xs">
-                    <span className="text-emerald-700 font-bold tabular-nums flex items-center gap-1.5">
-                      {t.priceLocked && <Lock className="w-3.5 h-3.5 text-slate-400" />}
-                      پرداختی تاکنون: {formatToman(t.paidAmount)} · هزینه لب: {formatToman(t.labCost)}
-                    </span>
-                    {canEditLockedPrices && (
-                      <button
-                        type="button"
-                        onClick={() => void deleteTreatment(t.id)}
-                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 font-bold flex items-center gap-1"
-                        aria-label="حذف درمان"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        حذف
-                      </button>
-                    )}
-                  </div>
-                }
-              >
-                <div className="rounded-2xl bg-slate-50 p-3 text-xs space-y-1">
-                  <p className="font-extrabold text-slate-900">
-                    جزئیات کامل درمان در پرونده:{' '}
-                    <span className="font-semibold text-slate-700">
-                      {t.notes ||
-                        `انجام ${t.title} روی دندان ${formatPalmerUnicode(
-                          t.toothPalmer
-                        )} توسط ${t.doctorName}`}
-                    </span>
-                  </p>
-                  <p className="text-[11px] text-slate-500 tabular-nums">
-                    تعرفه پایه: {formatToman(t.basePrice)} · تخفیف: {formatToman(t.discount)} · مبلغ نهایی:{' '}
-                    {formatToman(t.finalPrice)}
-                  </p>
-                </div>
-              </UnifiedRecordCard>
-            );
-          }}
-        />
-      )}
-
-      {/* SERVICE CATALOG QUICK VIEW */}
-      {mode === 'treatments' && activeChip === 'catalog' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {services.map((s) => (
-            <div
-              key={s.id}
-              className="rounded-3xl bg-white p-4 border border-emerald-100 flex items-center justify-between"
-            >
-              <div>
-                <p className="text-[11px] font-bold text-emerald-700">{s.category}</p>
-                <h4 className="text-sm font-black text-slate-900">{s.title}</h4>
-              </div>
-              <span className="text-sm font-black text-slate-900 tabular-nums">
-                {formatToman(s.price)}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-black">
+              <span className="text-slate-700">هزینه کل</span>
+              <span className="text-violet-700 tabular-nums">
+                {shortToman(Math.max(0, trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost - trtDiscount))}
               </span>
             </div>
-          ))}
-        </div>
-      )}
+          </div>
 
-      {/* SETTINGS CHIP INSIDE PATIENTS OR TREATMENTS */}
-      {activeChip === 'settings' && (
-        <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3">
-          <h3 className="text-base font-black text-slate-900">تنظیمات و دسترسی‌های بخش</h3>
-          <p className="text-xs text-slate-600 leading-relaxed flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            شماره پرونده بیماران به صورت دستی قابل ویرایش است. قیمت درمان‌ها پس از ثبت به صورت خودکار قفل می‌شود و تنها پزشک معالج یا مدیر کل (دکتر مهدی امیری) مجاز به تغییر تعرفه یا اعمال تخفیف هستند.
-          </p>
+          <input
+            type="text"
+            value={trtPlan}
+            onChange={(e) => setTrtPlan(e.target.value)}
+            placeholder="طرح درمان..."
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs"
+          />
+          <textarea
+            rows={2}
+            value={trtNotes}
+            onChange={(e) => setTrtNotes(e.target.value)}
+            placeholder="یادداشت..."
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs"
+          />
+
           <button
-            type="button"
-            onClick={() => onNavigate('settings')}
-            className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold"
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-black text-sm shadow-sm"
           >
-            مدیریت تعرفه خدمات و سطح دسترسی پرسنل
+            ذخیره درمان
           </button>
-        </div>
-      )}
+        </form>
+      </GlassBottomSheet>
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
+      <PatientDetailSheet
+        patient={activeDetailPatient}
+        initialTab={activeDetailTab}
+        onClose={() => setActiveDetailPatientId(null)}
+        onEditPatient={(pat) => {
+          setActiveDetailPatientId(null);
+          handleEditPatient(pat);
+        }}
+      />
     </ModulePageShell>
   );
 };

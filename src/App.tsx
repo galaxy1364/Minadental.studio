@@ -54,7 +54,7 @@ const MinaDentalShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#F6F5FB] text-slate-900">
+    <div className="min-h-screen overflow-x-clip minadental-canvas text-slate-900">
       <TopAndBottomDock
         activeModule={activeModule}
         onNavigate={navigate}

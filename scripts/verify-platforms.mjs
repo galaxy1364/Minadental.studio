@@ -310,6 +310,48 @@ function runRealUserDataClinicalE2ETests() {
   );
   assert.ok(labSource.includes('چاپ دستور کار'), 'Lab module must include Print Lab Work Order action');
 
+  // Test 1J: Deep Audit (فوق ممیزی) — Frosted Glass Sheets, 10-Tab Patient Hub, Promissory Notes, Custom Reminders, 7-Stage Implant, 3-Tab Staff & Zero Typos
+  const glassSheetPath = path.resolve(root, 'src/components/GlassBottomSheet.tsx');
+  const patientSheetPath = path.resolve(root, 'src/components/PatientDetailSheet.tsx');
+  const staffModSource = fs.readFileSync(path.resolve(root, 'src/modules/SettingsBackupStaffModule.tsx'), 'utf-8');
+  const msgModSource = fs.readFileSync(path.resolve(root, 'src/modules/InventoryMessagesMarketingAI.tsx'), 'utf-8');
+  assert.ok(fs.existsSync(glassSheetPath), 'GlassBottomSheet component must exist');
+  assert.ok(fs.existsSync(patientSheetPath), 'PatientDetailSheet 10-tab hub must exist');
+  const patientSheetSource = fs.readFileSync(patientSheetPath, 'utf-8');
+  for (const tabLabel of ['اطلاعات', 'چارت', 'درمان', 'پرداخت', 'اقساط', 'چک‌ها', 'سفته', 'لابراتوار', 'ایمپلنت', 'یادآوری']) {
+    assert.ok(patientSheetSource.includes(tabLabel), `PatientDetailSheet must include tab "${tabLabel}"`);
+  }
+  assert.ok(
+    finRemSource.includes('promissory_note') &&
+      finRemSource.includes('سفته') &&
+      finRemSource.includes('یادآوری جدید') &&
+      finRemSource.includes('ثبت پرداخت قسط'),
+    'Finance & Reminders must include promissory notes (سفته), installment 1-tap payment, and custom reminders sheet'
+  );
+  assert.ok(
+    labSource.includes('osseointegration') && labSource.includes('استئواینتگریشن'),
+    'Implant module must support full 7-stage workflow including osseointegration'
+  );
+  assert.ok(
+    staffModSource.includes('حقوق') &&
+      staffModSource.includes('سهم‌بندی') &&
+      staffModSource.includes('٪ سهم') &&
+      !staffModSource.includes('سفع'),
+    'Staff module must include 3-tab switcher (پرسنل/حقوق/سهم‌بندی) and zero typo (سفع)'
+  );
+  assert.ok(
+    msgModSource.includes('خوانده‌نشده') && msgModSource.includes('پیام جدید'),
+    'Messages module must include unread filter and GlassBottomSheet compose modal'
+  );
+  for (const phrase of bannedHype) {
+    assert.ok(
+      !patientSheetSource.includes(phrase) &&
+        !staffModSource.includes(phrase) &&
+        !msgModSource.includes(phrase),
+      `UI copy lock violated in upgraded modules: "${phrase}"`
+    );
+  }
+
   // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)
   const faFmt = new Intl.NumberFormat('fa-IR');
   const formattedSample = `${faFmt.format(2400000)} تومان`;
