@@ -708,12 +708,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <img
-                src="/src/assets/images/minadental_logo_1796206019340.jpg"
+                src={`${import.meta.env.BASE_URL}src/assets/images/minadental_logo_1796206019340.jpg`}
                 alt="مینادنتال"
                 referrerPolicy="no-referrer"
                 className="w-14 h-14 rounded-2xl object-cover border border-violet-200"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = '/icon.svg';
+                  (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg`;
                 }}
               />
               <div>

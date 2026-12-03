@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -17,6 +17,7 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
@@ -24,7 +25,7 @@ import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
-import { Appointment, ModuleId } from '../types/clinic';
+import { Appointment, DoctorShiftSchedule, ModuleId } from '../types/clinic';
 import {
   CLINICAL_PROCEDURE_PRESETS,
   inferClinicalProcedureTag,
@@ -38,9 +39,11 @@ import {
   getPersianWeekdayIndex,
   getTodayJalali,
   getTodayJalaliKey,
+  isValidJalaliKey,
   jalaliToKey,
   parseJalaliKey,
   PERSIAN_MONTHS,
+  PERSIAN_WEEKDAYS,
   PERSIAN_WEEKDAYS_SHORT,
   toPersianDigits,
 } from '../utils/jalali';
@@ -90,19 +93,53 @@ export function getJalaliCalendarDayStatus(dateKey: string): {
   isFriday: boolean;
   holidayTitle: string | null;
   weekdayName: string;
+  weekdayIndex: number;
 } {
   const { jy, jm, jd } = parseJalaliKey(dateKey);
   const wIdx = getPersianWeekdayIndex(jy, jm, jd);
-  const weekdayNames = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'];
-  const holidayTitleStr = getIranHoliday(jm, jd);
+  const holidayTitleStr = getIranHoliday(jm, jd, jy);
   const isFriday = wIdx === 6;
   const isOfficialHoliday = Boolean(holidayTitleStr);
   return {
     isClosed: isFriday || isOfficialHoliday,
     isFriday,
     holidayTitle: holidayTitleStr || (isFriday ? 'جمعه (تعطیل رسمی هفتگی)' : null),
-    weekdayName: weekdayNames[wIdx] || 'شنبه',
+    weekdayName: PERSIAN_WEEKDAYS[wIdx] || 'شنبه',
+    weekdayIndex: wIdx,
   };
+}
+
+export function checkDoctorShiftStatus(
+  doctorName: string,
+  dateKey: string,
+  time: string,
+  durationMin: number,
+  shifts?: DoctorShiftSchedule[]
+): { inShift: boolean; message: string | null; shift?: DoctorShiftSchedule } {
+  if (!shifts || shifts.length === 0) return { inShift: true, message: null };
+  const shift = shifts.find((s) => s.doctorName === doctorName);
+  if (!shift) return { inShift: true, message: null };
+  const dayStatus = getJalaliCalendarDayStatus(dateKey);
+  if (!shift.weekdays.includes(dayStatus.weekdayIndex)) {
+    const allowedNames = shift.weekdays.map((w) => PERSIAN_WEEKDAYS[w]).join('، ');
+    return {
+      inShift: false,
+      shift,
+      message: `${doctorName} در روز ${dayStatus.weekdayName} شیفت حضور ندارد (روزهای حضور: ${allowedNames || 'تعریف نشده'}).`,
+    };
+  }
+  const start = timeToMinutes(time);
+  const end = start + (durationMin || 45);
+  const shiftStart = timeToMinutes(shift.startTime);
+  const shiftEnd = timeToMinutes(shift.endTime);
+  if (start < shiftStart || end > shiftEnd) {
+    return {
+      inShift: false,
+      shift,
+      message: `ساعت انتخابی خارج از شیفت کاری ${doctorName} (${toPersianDigits(shift.startTime)} تا ${toPersianDigits(shift.endTime)}) است.`,
+    };
+  }
+  return { inShift: true, message: null, shift };
 }
 
 export function getNextWorkingJalaliDateKey(startDateKey: string): string {
@@ -168,6 +205,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     reminderPrefs,
     getPatientDebtInfo,
     updateClinicCatalogs,
+    upsertPatient,
     upsertAppointment,
     deleteAppointment,
     upsertFinancial,
@@ -258,7 +296,24 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [aptNotes, setAptNotes] = useState('');
   const [aptStatus, setAptStatus] = useState<Appointment['status']>('scheduled');
   const [aptReminderDays, setAptReminderDays] = useState(reminderPrefs.appointmentDaysBefore);
+  const [allowHolidayOverride, setAllowHolidayOverride] = useState(false);
   const [feedback, setFeedback] = useState('');
+
+  // Sync IncomingCallModal prefill even if AppointmentsAndCalendarModule is already mounted
+  useEffect(() => {
+    if (!prefillAppointment) return;
+    if (prefillAppointment.patientId !== undefined) setAptPatientId(prefillAppointment.patientId);
+    if (prefillAppointment.patientName !== undefined) setAptPatientName(prefillAppointment.patientName);
+    if (prefillAppointment.patientPhone !== undefined) setAptPhone(prefillAppointment.patientPhone);
+    if (mode === 'appointments') {
+      setActiveChip('book');
+    }
+  }, [prefillAppointment, mode]);
+
+  // Reset holiday override whenever user picks another date
+  useEffect(() => {
+    setAllowHolidayOverride(false);
+  }, [aptDateKey]);
 
   // Quick financial/check creation directly from Calendar
   const [quickKind, setQuickKind] = useState<'appointment' | 'installment' | 'check'>('appointment');
@@ -467,10 +522,23 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     [dayActiveAppointments, aptUnit]
   );
 
-  // Layer 1: Iranian Jalali Calendar Official Holiday / Friday Conflict
+  // Layer 1: Iranian Jalali Calendar Official Holiday (Solar + Lunar) / Friday Conflict
   const activeHolidayConflict = useMemo(
     () => getJalaliCalendarDayStatus(aptDateKey),
     [aptDateKey]
+  );
+
+  // Layer 1B: Doctor Personal Shift Schedule Guard
+  const activeShiftStatus = useMemo(
+    () =>
+      checkDoctorShiftStatus(
+        aptDoctor,
+        aptDateKey,
+        aptTime,
+        aptDurationMin,
+        reminderPrefs.doctorShifts
+      ),
+    [aptDoctor, aptDateKey, aptTime, aptDurationMin, reminderPrefs.doctorShifts]
   );
 
   // Layer 2: Doctor Overlap Conflict
@@ -697,17 +765,57 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aptPatientName.trim()) return;
-    if (aptStatus !== 'waitlist' && (activeTimeConflict || activeUnitConflict)) {
-      setFeedback(
-        activeTimeConflict
-          ? `تداخل زمانی پزشک: ${aptDoctor} در ساعت ${toPersianDigits(aptTime)} نوبت دارد. لطفاً ساعت خالی (${toPersianDigits(firstFreeSlot)}) یا پزشک آزاد را انتخاب کنید.`
-          : `تداخل یونیت: ${aptUnit} در ساعت ${toPersianDigits(aptTime)} اشغال است. لطفاً یونیت آزاد هم‌زمان یا ساعت خالی را انتخاب کنید.`
-      );
+    if (!isValidJalaliKey(aptDateKey)) {
+      setFeedback('تاریخ شمسی واردشده نامعتبر است. لطفاً تاریخ معتبر را از تقویم انتخاب کنید.');
       return;
     }
+    if (aptStatus !== 'waitlist') {
+      if (activeHolidayConflict.isClosed && !allowHolidayOverride) {
+        setFeedback(
+          `تاریخ ${formatJalaliDisplay(aptDateKey)} تعطیل رسمی («${activeHolidayConflict.holidayTitle}») است. اولین روز کاری را انتخاب کنید یا تیک ثبت اضطراری در روز تعطیل را بزنید.`
+        );
+        return;
+      }
+      if (activeTimeConflict || activeUnitConflict || activePatientConflict) {
+        setFeedback(
+          activeTimeConflict
+            ? `تداخل زمانی پزشک: ${aptDoctor} در ساعت ${toPersianDigits(aptTime)} نوبت دارد. لطفاً ساعت خالی (${toPersianDigits(firstFreeSlot)}) یا پزشک آزاد را انتخاب کنید.`
+            : activeUnitConflict
+            ? `تداخل یونیت: ${aptUnit} در ساعت ${toPersianDigits(aptTime)} اشغال است. لطفاً یونیت آزاد هم‌زمان یا ساعت خالی را انتخاب کنید.`
+            : `تداخل بیمار: «${activePatientConflict!.patientName}» در همین روز ساعت ${toPersianDigits(activePatientConflict!.time)} نوبت فعال دارد.`
+        );
+        return;
+      }
+    }
+
+    // Auto-create a real patient file when booking for a new patient (never leave patientId="quick")
+    let resolvedPatientId = aptPatientId;
+    if (!resolvedPatientId) {
+      const existingByPhoneOrName = patients.find(
+        (p) =>
+          (aptPhone.trim() && p.phone.replace(/\D/g, '') === aptPhone.replace(/\D/g, '')) ||
+          p.fullName.trim() === aptPatientName.trim()
+      );
+      if (existingByPhoneOrName) {
+        resolvedPatientId = existingByPhoneOrName.id;
+      } else {
+        const createdPatient = await upsertPatient({
+          fileNumber: `MN-${1044 + patients.length}`,
+          fullName: aptPatientName.trim(),
+          phone: aptPhone.trim() || '09120000000',
+          nationalId: '',
+          birthYear: '',
+          medicalAlerts: 'ندارد',
+          notes: 'پرونده ایجادشده خودکار هنگام ثبت نوبت',
+        });
+        resolvedPatientId = createdPatient.id;
+        setAptPatientId(createdPatient.id);
+      }
+    }
+
     const reminderDateKey = addJalaliDays(aptDateKey, -Math.max(0, aptReminderDays));
     await upsertAppointment({
-      patientId: aptPatientId || 'quick',
+      patientId: resolvedPatientId,
       patientName: aptPatientName.trim(),
       patientPhone: aptPhone.trim() || '09120000000',
       doctorName: aptDoctor,
@@ -753,7 +861,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     onNavigate('patients');
   };
 
-  // 1-Tap Assign Freed Cancelled Slot to a Waitlist Patient
+  // 1-Tap Assign Freed Cancelled Slot (preserving doctor AND freed dental unit!) to a Waitlist Patient
   const handleReplaceWithWaitlistPatient = async (waitApt: Appointment) => {
     if (!cancelledSlotForWaitlist) return;
     await upsertAppointment({
@@ -761,6 +869,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       dateKey: cancelledSlotForWaitlist.dateKey,
       time: cancelledSlotForWaitlist.time,
       doctorName: cancelledSlotForWaitlist.doctorName,
+      unitName: cancelledSlotForWaitlist.unitName,
       status: 'scheduled',
     });
     setSmsTarget({
@@ -776,20 +885,50 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       },
     });
     setFeedback(
-      `نوبت آزادشده ساعت ${toPersianDigits(cancelledSlotForWaitlist.time)} به «${waitApt.patientName}» از لیست انتظار اختصاص یافت و پیامک نوبت آماده ارسال است.`
+      `نوبت آزادشده ساعت ${toPersianDigits(cancelledSlotForWaitlist.time)} (${cancelledSlotForWaitlist.unitName}) به «${waitApt.patientName}» از لیست انتظار اختصاص یافت و پیامک نوبت آماده ارسال است.`
     );
     setCancelledSlotForWaitlist(null);
   };
 
   const handleQuickCalendarCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isValidJalaliKey(selectedDayKey)) {
+      setFeedback('تاریخ انتخابی تقویم نامعتبر است.');
+      return;
+    }
     const pat = patients.find((p) => p.id === aptPatientId) ?? patients[0];
     if (quickKind === 'appointment') {
+      const quickDayApts = appointments.filter(
+        (a) => a.dateKey === selectedDayKey && a.status !== 'cancelled' && a.status !== 'waitlist'
+      );
+      const qStart = timeToMinutes(aptTime);
+      const qEnd = qStart + aptDurationMin;
+      const docOverlap = quickDayApts.find((a) => {
+        if (a.doctorName !== aptDoctor) return false;
+        const s = timeToMinutes(a.time);
+        const en = s + (a.durationMin || 45);
+        return qStart < en && qEnd > s;
+      });
+      const unitOverlap = quickDayApts.find((a) => {
+        if (resolveAppointmentUnit(a) !== aptUnit) return false;
+        const s = timeToMinutes(a.time);
+        const en = s + (a.durationMin || 45);
+        return qStart < en && qEnd > s;
+      });
+      if (docOverlap || unitOverlap) {
+        setFeedback(
+          docOverlap
+            ? `تداخل پزشک در تقویم: ${aptDoctor} ساعت ${toPersianDigits(docOverlap.time)} برای «${docOverlap.patientName}» نوبت دارد.`
+            : `تداخل یونیت در تقویم: ${aptUnit} ساعت ${toPersianDigits(unitOverlap!.time)} اشغال است.`
+        );
+        return;
+      }
       await upsertAppointment({
-        patientId: pat?.id || 'quick',
+        patientId: pat?.id || 'pat-1',
         patientName: pat?.fullName || aptPatientName || 'بیمار جدید',
         patientPhone: pat?.phone || aptPhone || '09120000000',
         doctorName: aptDoctor,
+        unitName: aptUnit,
         dateKey: selectedDayKey,
         time: aptTime,
         durationMin: aptDurationMin,
@@ -802,11 +941,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         notes: '',
       });
       setFeedback(
-        `نوبت در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت و یادآور هوشمند آن فعال شد.`
+        `نوبت در ${aptUnit} با ${aptDoctor} در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت و یادآور هوشمند آن فعال شد.`
       );
     } else {
       await upsertFinancial({
-        patientId: pat?.id || 'quick',
+        patientId: pat?.id || 'pat-1',
         patientName: pat?.fullName || aptPatientName || 'بیمار',
         doctorName: aptDoctor,
         toothPalmer: quickTooth,
@@ -843,11 +982,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       map[k][field] += 1;
     };
     appointments.forEach((a) => a.status !== 'cancelled' && bump(a.dateKey, 'apts'));
-    financials.forEach((f) => f.status === 'pending' && bump(f.dueDateKey, 'fins'));
+    financials.forEach((f) => (f.status === 'pending' || f.status === 'bounced') && bump(f.dueDateKey, 'fins'));
     labOrders.forEach((l) => l.stage !== 'delivered' && bump(l.dueDateKey, 'labs'));
     implants.forEach((im) => {
+      if (im.stage === 'delivered') return;
+      bump(im.surgeryDateKey, 'imps');
       bump(im.healingDateKey, 'imps');
       bump(im.impressionDateKey, 'imps');
+      bump(im.labOrderDateKey, 'imps');
+      bump(im.deliveryDateKey, 'imps');
     });
     return map;
   }, [appointments, financials, labOrders, implants]);
@@ -1064,6 +1207,41 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               const unitLabel = resolveAppointmentUnit(a);
               const isEditingThis = editingAptId === a.id;
               const isReschedulingThis = reschedulingAptId === a.id;
+
+              // Real-time conflict check for Inline Edit (doctor, unit, or duration change)
+              const editDayAllApts = isEditingThis
+                ? appointments.filter(
+                    (other) =>
+                      other.id !== a.id &&
+                      other.dateKey === a.dateKey &&
+                      other.status !== 'cancelled' &&
+                      other.status !== 'waitlist'
+                  )
+                : [];
+
+              const editDocConflict =
+                isEditingThis && editDraft.status !== 'cancelled' && editDraft.status !== 'waitlist'
+                  ? editDayAllApts.find((other) => {
+                      if (other.doctorName !== editDraft.doctorName) return false;
+                      const s1 = timeToMinutes(a.time);
+                      const e1 = s1 + (editDraft.durationMin || 45);
+                      const s2 = timeToMinutes(other.time);
+                      const e2 = s2 + (other.durationMin || 45);
+                      return s1 < e2 && e1 > s2;
+                    }) || null
+                  : null;
+
+              const editUnitConflict =
+                isEditingThis && editDraft.status !== 'cancelled' && editDraft.status !== 'waitlist'
+                  ? editDayAllApts.find((other) => {
+                      if (resolveAppointmentUnit(other) !== editDraft.unitName) return false;
+                      const s1 = timeToMinutes(a.time);
+                      const e1 = s1 + (editDraft.durationMin || 45);
+                      const s2 = timeToMinutes(other.time);
+                      const e2 = s2 + (other.durationMin || 45);
+                      return s1 < e2 && e1 > s2;
+                    }) || null
+                  : null;
 
               // Real-time conflict & Jalali holiday computation for Inline Reschedule
               const rescheduleDayAllApts = isReschedulingThis
@@ -1374,6 +1552,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             </div>
                           </div>
 
+                          {(editDocConflict || editUnitConflict) && (
+                            <div className="rounded-xl bg-rose-50 border border-rose-300 px-2.5 py-2 text-[11px] font-extrabold text-rose-800">
+                              {editDocConflict
+                                ? `تداخل پزشک در ویرایش: ${editDraft.doctorName} ساعت ${toPersianDigits(editDocConflict.time)} برای «${editDocConflict.patientName}» نوبت دارد.`
+                                : `تداخل یونیت در ویرایش: ${editDraft.unitName} ساعت ${toPersianDigits(editUnitConflict!.time)} در اختیار «${editUnitConflict!.doctorName}» است.`}
+                            </div>
+                          )}
+
                           <div className="grid grid-cols-12 gap-2">
                             <input
                               type="text"
@@ -1382,8 +1568,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 setEditDraft((prev) => ({ ...prev, sessionStep: e.target.value }))
                               }
                               placeholder="مرحله جلسه..."
-                              className="col-span-5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                              className="col-span-4 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
                             />
+                            <select
+                              value={editDraft.durationMin}
+                              onChange={(e) =>
+                                setEditDraft((prev) => ({
+                                  ...prev,
+                                  durationMin: Number(e.target.value),
+                                }))
+                              }
+                              className="col-span-2 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-xs font-extrabold tabular-nums"
+                              title="مدت جلسه"
+                            >
+                              {[30, 45, 60, 90].map((m) => (
+                                <option key={m} value={m}>
+                                  {toPersianDigits(m)}د
+                                </option>
+                              ))}
+                            </select>
                             <input
                               type="number"
                               value={editDraft.estimatedCost}
@@ -1398,7 +1601,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             />
                             <button
                               type="button"
+                              disabled={Boolean(editDocConflict || editUnitConflict)}
                               onClick={async () => {
+                                if (editDocConflict || editUnitConflict) return;
                                 await upsertAppointment({
                                   ...a,
                                   toothPalmer: editDraft.toothPalmer,
@@ -1425,7 +1630,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                   `نوبت ${a.patientName} (${editDraft.unitName}) ویرایش و با تقویم شمسی و یادآوری سینک شد.`
                                 );
                               }}
-                              className="col-span-4 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-extrabold hover:bg-sky-700"
+                              className="col-span-3 py-1.5 rounded-xl bg-sky-600 disabled:bg-slate-300 text-white text-xs font-extrabold hover:bg-sky-700"
                             >
                               ذخیره ویرایش
                             </button>
@@ -1462,19 +1667,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                تاریخ شمسی
-                              </label>
-                              <input
-                                type="text"
+                              <JalaliDatePicker
+                                label="تاریخ شمسی"
+                                compact
                                 value={rescheduleDraft.dateKey}
-                                onChange={(e) =>
-                                  setRescheduleDraft((prev) => ({
-                                    ...prev,
-                                    dateKey: e.target.value,
-                                  }))
+                                onChange={(val) =>
+                                  setRescheduleDraft((prev) => ({ ...prev, dateKey: val }))
                                 }
-                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-extrabold tabular-nums dir-ltr text-right"
                               />
                             </div>
                             <div>
@@ -1625,9 +1824,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             type="button"
                             disabled={Boolean(rescheduleDocConflict || rescheduleUnitConflict)}
                             onClick={async () => {
+                              if (!isValidJalaliKey(rescheduleDraft.dateKey)) {
+                                setFeedback('تاریخ جابجایی نامعتبر است.');
+                                return;
+                              }
+                              const leadDays = a.reminderDaysBefore ?? reminderPrefs.appointmentDaysBefore;
                               const remDate = addJalaliDays(
                                 rescheduleDraft.dateKey,
-                                -Math.max(0, a.reminderDaysBefore || reminderPrefs.appointmentDaysBefore)
+                                -Math.max(0, leadDays)
                               );
                               await upsertAppointment({
                                 ...a,
@@ -1948,15 +2152,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/80 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  تاریخ شمسی ({activeHolidayConflict.weekdayName})
-                </label>
-                <input
-                  type="text"
-                  required
+                <JalaliDatePicker
+                  label={`تاریخ شمسی (${activeHolidayConflict.weekdayName})`}
                   value={aptDateKey}
-                  onChange={(e) => setAptDateKey(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold tabular-nums dir-ltr text-right"
+                  onChange={setAptDateKey}
                 />
               </div>
               <div>
@@ -2017,24 +2216,59 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
             </div>
 
-            {/* LIVE IRANIAN JALALI CALENDAR OFFICIAL HOLIDAY / FRIDAY CONFLICT */}
+            {/* LIVE IRANIAN JALALI CALENDAR OFFICIAL HOLIDAY (SOLAR & LUNAR) / FRIDAY CONFLICT */}
             {activeHolidayConflict.isClosed && (
-              <div className="rounded-xl bg-amber-50 border-2 border-amber-300 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-amber-950 font-extrabold">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    تداخل با تقویم رسمی شمسی ایران: تاریخ {formatJalaliDisplay(aptDateKey)} (
-                    {activeHolidayConflict.weekdayName}) «{activeHolidayConflict.holidayTitle}» و
-                    تعطیل است!
-                  </span>
+              <div className="rounded-xl bg-amber-50 border-2 border-amber-300 p-3 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-amber-950 font-extrabold">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      تداخل با تقویم رسمی شمسی/قمری ایران: تاریخ {formatJalaliDisplay(aptDateKey)} (
+                      {activeHolidayConflict.weekdayName}) «{activeHolidayConflict.holidayTitle}» و
+                      تعطیل است!
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAptDateKey(getNextWorkingJalaliDateKey(aptDateKey))}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[11px] font-extrabold hover:bg-amber-700"
+                  >
+                    انتقال خودکار به اولین روز کاری ({formatJalaliDisplay(getNextWorkingJalaliDateKey(aptDateKey))})
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setAptDateKey(getNextWorkingJalaliDateKey(aptDateKey))}
-                  className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[11px] font-extrabold hover:bg-amber-700"
-                >
-                  انتقال خودکار به اولین روز کاری ({formatJalaliDisplay(getNextWorkingJalaliDateKey(aptDateKey))})
-                </button>
+                <label className="flex items-center gap-2 text-[11px] font-bold text-amber-900 cursor-pointer pt-1 border-t border-amber-200/70">
+                  <input
+                    type="checkbox"
+                    checked={allowHolidayOverride}
+                    onChange={(e) => setAllowHolidayOverride(e.target.checked)}
+                    className="rounded accent-amber-600"
+                  />
+                  <span>مطب در این روز تعطیل باز است (اجازه ثبت نوبت اضطراری در روز تعطیل)</span>
+                </label>
+              </div>
+            )}
+
+            {/* DOCTOR SHIFT SCHEDULE GUARD */}
+            {!activeShiftStatus.inShift && activeShiftStatus.message && (
+              <div className="rounded-xl bg-violet-50 border border-violet-300 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-violet-950 font-extrabold">
+                  <Clock className="w-4 h-4 text-violet-600 shrink-0" />
+                  <span>{activeShiftStatus.message}</span>
+                </div>
+                {activeShiftStatus.shift && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAptTime(activeShiftStatus.shift!.startTime);
+                      if (activeShiftStatus.shift!.preferredUnit) {
+                        setAptUnit(activeShiftStatus.shift!.preferredUnit);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-violet-600 text-white text-[11px] font-extrabold hover:bg-violet-700"
+                  >
+                    تنظیم روی شروع شیفت ({toPersianDigits(activeShiftStatus.shift.startTime)})
+                  </button>
+                )}
               </div>
             )}
 
@@ -2321,7 +2555,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 const day = idx + 1;
                 const dKey = jalaliToKey(viewYear, viewMonth, day);
                 const weekday = (firstDayWeekday + idx) % 7;
-                const holiday = getIranHoliday(viewMonth, day);
+                const holiday = getIranHoliday(viewMonth, day, viewYear);
                 const isToday = dKey === todayKey;
                 const isSelected = dKey === selectedDayKey;
                 const ev = dayEventsMap[dKey];
@@ -2394,7 +2628,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 </h4>
                 {(() => {
                   const p = parseJalaliKey(selectedDayKey);
-                  const h = getIranHoliday(p.jm, p.jd);
+                  const h = getIranHoliday(p.jm, p.jd, p.jy);
                   return h ? <p className="text-xs font-bold text-rose-600">{h}</p> : null;
                 })()}
               </div>
@@ -2497,47 +2731,58 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               تغییر روز
             </button>
           </div>
-          {STANDARD_CLINIC_SLOTS.map((slot) => {
-            const matches = selectedDayApts.filter((a) => a.time === slot);
-            return (
-              <div key={slot} className="flex items-stretch gap-3 border-b border-slate-100 pb-2.5">
-                <div className="w-16 text-xs font-black text-fuchsia-700 tabular-nums pt-2">
-                  {toPersianDigits(slot)}
-                </div>
-                <div className="flex-1 space-y-1.5">
-                  {matches.length > 0 ? (
-                    matches.map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-2xl bg-sky-50 p-3 border border-sky-100 text-xs flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="font-black text-slate-900">
-                            {m.patientName} — {m.reason}
-                          </p>
-                          <p className="text-slate-600">{m.doctorName}</p>
+          {(() => {
+            // Merge STANDARD_CLINIC_SLOTS with any custom appointment times (e.g. 11:00, 10:15) so ZERO appointments are hidden
+            const mergedSlots = Array.from(
+              new Set([
+                ...STANDARD_CLINIC_SLOTS,
+                ...selectedDayApts.map((a) => a.time).filter(Boolean),
+              ])
+            ).sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
+            return mergedSlots.map((slot) => {
+              const matches = selectedDayApts.filter((a) => a.time === slot);
+              return (
+                <div key={slot} className="flex items-stretch gap-3 border-b border-slate-100 pb-2.5">
+                  <div className="w-16 text-xs font-black text-fuchsia-700 tabular-nums pt-2">
+                    {toPersianDigits(slot)}
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    {matches.length > 0 ? (
+                      matches.map((m) => (
+                        <div
+                          key={m.id}
+                          className="rounded-2xl bg-sky-50 p-3 border border-sky-100 text-xs flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="font-black text-slate-900">
+                              {m.patientName} — {m.reason}
+                            </p>
+                            <p className="text-slate-600">
+                              {m.doctorName} · {resolveAppointmentUnit(m).split(' (')[0]}
+                            </p>
+                          </div>
+                          {m.toothPalmer && (
+                            <PalmerBadge code={m.toothPalmer} accentHex="#0284C7" size="xs" />
+                          )}
                         </div>
-                        {m.toothPalmer && (
-                          <PalmerBadge code={m.toothPalmer} accentHex="#0284C7" size="xs" />
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAptTime(slot);
-                        setActiveChip('quick_add');
-                      }}
-                      className="w-full text-right rounded-2xl border border-dashed border-slate-200 px-3 py-2 text-xs text-slate-400 hover:border-fuchsia-300 hover:text-fuchsia-700"
-                    >
-                      + ثبت نوبت در ساعت {toPersianDigits(slot)}
-                    </button>
-                  )}
+                      ))
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAptTime(slot);
+                          setActiveChip('quick_add');
+                        }}
+                        className="w-full text-right rounded-2xl border border-dashed border-slate-200 px-3 py-2 text-xs text-slate-400 hover:border-fuchsia-300 hover:text-fuchsia-700"
+                      >
+                        + ثبت نوبت در ساعت {toPersianDigits(slot)}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            });
+          })()}
         </div>
       )}
 
@@ -2627,12 +2872,36 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           />
 
           {quickKind === 'appointment' ? (
-            <input
-              type="time"
-              value={aptTime}
-              onChange={(e) => setAptTime(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm"
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <select
+                value={aptDoctor}
+                onChange={(e) => setAptDoctor(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs font-bold bg-slate-50"
+              >
+                {doctors.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={aptUnit}
+                onChange={(e) => setAptUnit(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs font-bold bg-slate-50"
+              >
+                {CLINIC_DENTAL_UNITS.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="time"
+                value={aptTime}
+                onChange={(e) => setAptTime(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm font-extrabold tabular-nums"
+              />
+            </div>
           ) : (
             <input
               type="number"
@@ -2690,37 +2959,157 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         />
       )}
 
-      {/* SETTINGS CHIP FOR BOTH */}
+      {/* SETTINGS CHIP FOR BOTH (LEAD DAYS + PER-DOCTOR WORKING SHIFTS) */}
       {activeChip === 'settings' && (
-        <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3">
-          <h3 className="text-base font-black text-slate-900">تنظیمات یادآور نوبت و تقویم</h3>
-          <label className="block text-xs font-bold text-slate-600">
-            یادآوری خودکار نوبت چند روز قبل ارسال/نمایش داده شود؟
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              key={`apt-rem-${reminderPrefs.appointmentDaysBefore}`}
-              type="number"
-              min={0}
-              max={15}
-              defaultValue={reminderPrefs.appointmentDaysBefore}
-              onBlur={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
+        <div className="space-y-4">
+          <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3">
+            <h3 className="text-base font-black text-slate-900">تنظیمات یادآور نوبت و تقویم</h3>
+            <label className="block text-xs font-bold text-slate-600">
+              یادآوری خودکار نوبت چند روز قبل ارسال/نمایش داده شود؟
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                key={`apt-rem-${reminderPrefs.appointmentDaysBefore}`}
+                type="number"
+                min={0}
+                max={15}
+                defaultValue={reminderPrefs.appointmentDaysBefore}
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
+                    void updateClinicCatalogs({
+                      reminderPrefs: {
+                        ...reminderPrefs,
+                        appointmentDaysBefore: v,
+                      },
+                    });
+                  }
+                }}
+                className="w-28 rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+              />
+              <span className="text-xs text-slate-600 flex items-center gap-1">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                ذخیره با تأیید دو مرحله‌ای
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3.5">
+            <div>
+              <h3 className="text-base font-black text-slate-900">
+                شیفت کاری اختصاصی پزشکان و یونیت پیش‌فرض
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                روزهای حضور و بازه ساعتی هر پزشک را تعیین کنید تا سیستم نوبت‌دهی هنگام انتخاب خارج از شیفت هشدار دهد.
+              </p>
+            </div>
+            <div className="space-y-3">
+              {doctors.map((doc) => {
+                const existingShift = (reminderPrefs.doctorShifts ?? []).find(
+                  (s) => s.doctorName === doc.name
+                ) ?? {
+                  doctorName: doc.name,
+                  weekdays: [0, 1, 2, 3, 4, 5],
+                  startTime: '09:00',
+                  endTime: '20:30',
+                  preferredUnit: CLINIC_DENTAL_UNITS[0],
+                };
+
+                const saveDoctorShift = (updated: DoctorShiftSchedule) => {
+                  const others = (reminderPrefs.doctorShifts ?? []).filter(
+                    (s) => s.doctorName !== doc.name
+                  );
                   void updateClinicCatalogs({
                     reminderPrefs: {
                       ...reminderPrefs,
-                      appointmentDaysBefore: v,
+                      doctorShifts: [...others, updated],
                     },
                   });
-                }
-              }}
-              className="w-28 rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
-            />
-            <span className="text-xs text-slate-600 flex items-center gap-1">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              ذخیره آنی
-            </span>
+                };
+
+                return (
+                  <div
+                    key={doc.id}
+                    className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-black text-slate-900">{doc.name}</span>
+                      <select
+                        value={existingShift.preferredUnit}
+                        onChange={(e) =>
+                          saveDoctorShift({ ...existingShift, preferredUnit: e.target.value })
+                        }
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                      >
+                        {CLINIC_DENTAL_UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PERSIAN_WEEKDAYS.map((wd, idx) => {
+                        const active = existingShift.weekdays.includes(idx);
+                        return (
+                          <button
+                            key={wd}
+                            type="button"
+                            onClick={() => {
+                              const nextDays = active
+                                ? existingShift.weekdays.filter((d) => d !== idx)
+                                : [...existingShift.weekdays, idx].sort((a, b) => a - b);
+                              saveDoctorShift({ ...existingShift, weekdays: nextDays });
+                            }}
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border transition ${
+                              active
+                                ? 'bg-sky-600 text-white border-sky-600'
+                                : 'bg-white text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {wd}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                          شروع شیفت
+                        </label>
+                        <input
+                          type="time"
+                          defaultValue={existingShift.startTime}
+                          key={`st-${doc.id}-${existingShift.startTime}`}
+                          onBlur={(e) => {
+                            if (e.target.value && e.target.value !== existingShift.startTime) {
+                              saveDoctorShift({ ...existingShift, startTime: e.target.value });
+                            }
+                          }}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-extrabold tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                          پایان شیفت
+                        </label>
+                        <input
+                          type="time"
+                          defaultValue={existingShift.endTime}
+                          key={`et-${doc.id}-${existingShift.endTime}`}
+                          onBlur={(e) => {
+                            if (e.target.value && e.target.value !== existingShift.endTime) {
+                              saveDoctorShift({ ...existingShift, endTime: e.target.value });
+                            }
+                          }}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-extrabold tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

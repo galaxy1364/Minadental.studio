@@ -98,12 +98,12 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         >
           <div className="w-8 h-8 rounded-xl overflow-hidden bg-violet-100 border border-white shadow-xs shrink-0">
             <img
-              src="/src/assets/images/minadental_logo_1796206019340.jpg"
+              src={`${import.meta.env.BASE_URL}src/assets/images/minadental_logo_1796206019340.jpg`}
               alt="لوگوی مینادنتال"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = '/icon.svg';
+                (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg`;
               }}
             />
           </div>

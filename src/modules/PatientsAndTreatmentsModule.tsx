@@ -57,6 +57,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 }) => {
   const {
     patients,
+    appointments,
     treatments,
     labOrders,
     implants,
@@ -72,6 +73,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     canEditLockedPrices,
     upsertPatient,
     deletePatient,
+    upsertAppointment,
     upsertTreatment,
     deleteTreatment,
   } = useClinic();
@@ -118,6 +120,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [trtStatus, setTrtStatus] = useState<'planned' | 'in_progress' | 'completed'>('completed');
   const [trtNotes, setTrtNotes] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [linkedAppointmentId, setLinkedAppointmentId] = useState<string | null>(null);
 
   useEffect(() => {
     const raw = sessionStorage.getItem('minadental_focus_patient_treatment');
@@ -125,6 +128,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     sessionStorage.removeItem('minadental_focus_patient_treatment');
     try {
       const payload = JSON.parse(raw) as {
+        appointmentId?: string;
         patientId?: string;
         patientName?: string;
         toothPalmer?: string;
@@ -133,6 +137,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         doctorName?: string;
         unitName?: string;
       };
+      if (payload.appointmentId) {
+        setLinkedAppointmentId(payload.appointmentId);
+      }
       const matchedPat = patients.find(
         (p) =>
           (payload.patientId && p.id === payload.patientId) ||
@@ -325,13 +332,27 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         trtNotes.trim() ||
         `کار انجام شده: ${trtProcedureShort} روی دندان ${formatPalmerUnicode(selectedTooth)} توسط ${doctor.name}`,
     });
+    const linkedApt = linkedAppointmentId
+      ? appointments.find(
+          (a) =>
+            a.id === linkedAppointmentId &&
+            a.patientId === patient.id &&
+            a.status !== 'completed' &&
+            a.status !== 'cancelled'
+        )
+      : undefined;
+    if (linkedApt) {
+      await upsertAppointment({ ...linkedApt, status: 'completed' });
+      setLinkedAppointmentId(null);
+    }
+
     setTrtNotes('');
     setTrtDiscount(0);
     setTrtPaidAmount(0);
     setFeedbackMsg(
       `کار درمانی «${trtProcedureShort}» روی دندان ${formatPalmerUnicode(selectedTooth)} بیمار ${
         patient.fullName
-      } ثبت و یادآور هوشمند مالی/درمانی آن سینک شد.`
+      } ثبت شد${linkedApt ? ' و نوبت مرتبط به‌صورت خودکار «تکمیل شد» گردید' : ''}.`
     );
     if (mode === 'treatments') setActiveChip('records');
   };
@@ -361,11 +382,26 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         quickFileNotes.trim() ||
         `ثبت کامل در پرونده: ${preset.fullTitle} روی دندان ${formatPalmerUnicode(quickFileTooth)}`,
     });
+
+    const linkedApt = linkedAppointmentId
+      ? appointments.find(
+          (a) =>
+            a.id === linkedAppointmentId &&
+            a.patientId === patient.id &&
+            a.status !== 'completed' &&
+            a.status !== 'cancelled'
+        )
+      : undefined;
+    if (linkedApt) {
+      await upsertAppointment({ ...linkedApt, status: 'completed' });
+      setLinkedAppointmentId(null);
+    }
+
     setQuickFileNotes('');
     setFeedbackMsg(
       `کار «${preset.shortLabel}» روی دندان ${formatPalmerUnicode(quickFileTooth)} در پرونده ${
         patient.fullName
-      } با جزئیات کامل ثبت شد.`
+      } ثبت شد${linkedApt ? ' و وضعیت نوبت مرتبط به‌صورت خودکار به «تکمیل شد» تغییر یافت' : ''}.`
     );
   };
 

@@ -48,36 +48,35 @@ const BUILD_TIME = new Date().toISOString();
 
 export default defineConfig(({ command }) => {
   const syncedBuildCode = command === 'build' ? getNextSyncedBuildCode(semverCode) : semverCode;
-  const ghRepoName =
-    process.env.GITHUB_PAGES === 'true' && process.env.GITHUB_REPOSITORY
-      ? process.env.GITHUB_REPOSITORY.split('/')[1]
-      : '';
-  const basePath = ghRepoName ? `/${ghRepoName}/` : '/';
+  // Use relative './' base for all production builds so the exact same dist/ bundle
+  // works identically on root domains (Cloud Run / custom domain), GitHub Pages subpaths
+  // (https://<user>.github.io/<repo>/), and Capacitor Android/iOS WebViews.
+  const basePath = command === 'build' ? './' : '/';
 
   const appShortcuts = [
     {
       name: 'ثبت نوبت جدید',
       short_name: 'نوبت جدید',
       url: `${basePath}?module=appointments`,
-      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'پرونده بیماران و پالمر',
       short_name: 'بیماران',
       url: `${basePath}?module=patients`,
-      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'چک، اقساط و مالی',
       short_name: 'مالی',
       url: `${basePath}?module=finance`,
-      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'تقویم شمسی مطب',
       short_name: 'تقویم',
       url: `${basePath}?module=calendar`,
-      icons: [{ src: `${basePath}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
     },
   ];
 
@@ -102,7 +101,7 @@ export default defineConfig(({ command }) => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: basePath,
+          id: './',
           name: 'مینادنتال — مدیریت هوشمند مطب دندانپزشکی',
           short_name: 'مینادنتال',
           description:
@@ -114,8 +113,8 @@ export default defineConfig(({ command }) => {
           orientation: 'portrait',
           dir: 'rtl',
           lang: 'fa',
-          start_url: basePath,
-          scope: basePath,
+          start_url: './',
+          scope: './',
           launch_handler: {
             client_mode: 'focus-existing',
           },
@@ -124,19 +123,19 @@ export default defineConfig(({ command }) => {
           shortcuts: appShortcuts,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: 'pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: 'pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: 'pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -147,6 +146,7 @@ export default defineConfig(({ command }) => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
@@ -208,7 +208,7 @@ export default defineConfig(({ command }) => {
             buildTime: BUILD_TIME,
             apkPackageId: 'ir.minadental.app',
             ipaBundleId: 'ir.minadental.ios',
-            pwaManifestUrl: '/manifest.webmanifest',
+            pwaManifestUrl: './manifest.webmanifest',
           };
 
           if (fs.existsSync(publicDir)) {
@@ -222,6 +222,12 @@ export default defineConfig(({ command }) => {
               path.join(distDir, 'version.json'),
               JSON.stringify(versionPayload, null, 2)
             );
+            // GitHub Pages SPA + static asset compatibility files
+            fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
+            const distIndexPath = path.join(distDir, 'index.html');
+            if (fs.existsSync(distIndexPath)) {
+              fs.copyFileSync(distIndexPath, path.join(distDir, '404.html'));
+            }
           }
 
           const twaManifest = {

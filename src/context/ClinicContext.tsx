@@ -123,6 +123,7 @@ export interface PatientDebtSummary {
   patient?: Patient;
   treatmentDebt: number;
   financialDebt: number;
+  guaranteeCheckTotal: number;
   overdueFinancialDebt: number;
   totalDebt: number;
   unpaidTreatments: Treatment[];
@@ -162,6 +163,10 @@ interface ClinicContextValue {
   messages: ClinicMessage[];
   backups: ClinicBackup[];
   notifications: ClinicNotification[];
+  hiddenRemindersCount: number;
+  dismissReminder: (notificationId: string) => Promise<void>;
+  snoozeReminder: (notificationId: string, days?: number) => Promise<void>;
+  restoreDismissedReminders: () => Promise<void>;
   getPatientDebtInfo: (
     patientId?: string,
     patientName?: string,
@@ -2632,23 +2637,81 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const pendingFinancials = financials.filter(
         (f) => matchesPatient(f) && (f.status === 'pending' || f.status === 'bounced')
       );
-      const financialDebt = pendingFinancials.reduce((sum, f) => sum + f.amount, 0);
-      const overdueFinancialDebt = pendingFinancials
+      // Guarantee checks are collateral unless bounced — do not inflate active cash debt
+      const guaranteeCheckTotal = pendingFinancials
+        .filter((f) => f.kind === 'guarantee_check' && f.status !== 'bounced')
+        .reduce((sum, f) => sum + f.amount, 0);
+
+      const activePaymentInstruments = pendingFinancials.filter(
+        (f) => f.kind !== 'guarantee_check' || f.status === 'bounced'
+      );
+      const financialDebt = activePaymentInstruments.reduce((sum, f) => sum + f.amount, 0);
+      const overdueFinancialDebt = activePaymentInstruments
         .filter((f) => f.status === 'bounced' || diffJalaliDays(today, f.dueDateKey) <= 0)
         .reduce((sum, f) => sum + f.amount, 0);
+
+      // Avoid double-counting when a pending check/installment covers the remaining treatment balance
+      const totalDebt = Math.max(treatmentDebt, financialDebt);
 
       return {
         patient: matchedPatient,
         treatmentDebt,
         financialDebt,
+        guaranteeCheckTotal,
         overdueFinancialDebt,
-        totalDebt: treatmentDebt + financialDebt,
+        totalDebt,
         unpaidTreatments,
         pendingFinancials,
       };
     },
     [patients, treatments, financials]
   );
+
+  const dismissReminder = useCallback(
+    async (notificationId: string) => {
+      const currentDismissed = reminderPrefs.dismissedReminderIds ?? [];
+      if (currentDismissed.includes(notificationId)) return;
+      const nextPrefs: ReminderPrefs = {
+        ...reminderPrefs,
+        dismissedReminderIds: [...currentDismissed, notificationId].slice(-300),
+      };
+      setReminderPrefs(nextPrefs);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
+    },
+    [reminderPrefs, firebaseUser]
+  );
+
+  const snoozeReminder = useCallback(
+    async (notificationId: string, days = 1) => {
+      const untilKey = addDaysToJalaliKey(getTodayJalaliKey(), Math.max(1, days));
+      const nextPrefs: ReminderPrefs = {
+        ...reminderPrefs,
+        snoozedReminders: {
+          ...(reminderPrefs.snoozedReminders ?? {}),
+          [notificationId]: untilKey,
+        },
+      };
+      setReminderPrefs(nextPrefs);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
+    },
+    [reminderPrefs, firebaseUser]
+  );
+
+  const restoreDismissedReminders = useCallback(async () => {
+    const nextPrefs: ReminderPrefs = {
+      ...reminderPrefs,
+      dismissedReminderIds: [],
+      snoozedReminders: {},
+    };
+    setReminderPrefs(nextPrefs);
+    if (firebaseUser && firebaseUser.emailVerified) {
+      void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+    }
+  }, [reminderPrefs, firebaseUser]);
 
   // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory
   const notifications = useMemo<ClinicNotification[]>(() => {
@@ -2669,7 +2732,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (f.status !== 'pending' && f.status !== 'bounced') return;
       const daysLeft = diffJalaliDays(today, f.dueDateKey);
       const lead =
-        f.reminderDaysBefore ||
+        f.reminderDaysBefore ??
         (f.kind === 'installment' ? reminderPrefs.installmentDaysBefore : reminderPrefs.checkDaysBefore);
       const label =
         f.status === 'bounced'
@@ -2760,7 +2823,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     // 3. Appointments (یادآوری هوشمند نوبت‌ها — متصل به چند پزشک، چند یونیت و تقویم شمسی)
     appointments.forEach((a) => {
-      if (a.status === 'cancelled' || a.status === 'completed') return;
+      if (a.status === 'cancelled' || a.status === 'completed' || a.status === 'waitlist') return;
       const daysLeft = diffJalaliDays(today, a.dateKey);
       const lead = a.reminderDaysBefore ?? reminderPrefs.appointmentDaysBefore;
       const unitLabel = a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)';
@@ -2890,8 +2953,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     });
 
-    return list.sort((a, b) => a.daysLeft - b.daysLeft);
+    const dismissedSet = new Set(reminderPrefs.dismissedReminderIds ?? []);
+    const snoozedMap = reminderPrefs.snoozedReminders ?? {};
+    return list
+      .filter((n) => {
+        if (dismissedSet.has(n.id)) return false;
+        const snoozedUntil = snoozedMap[n.id];
+        if (snoozedUntil && snoozedUntil > today) return false;
+        return true;
+      })
+      .sort((a, b) => a.daysLeft - b.daysLeft);
   }, [patients, financials, treatments, appointments, labOrders, implants, inventory, reminderPrefs]);
+
+  const hiddenRemindersCount = useMemo(() => {
+    const today = getTodayJalaliKey();
+    const dismissedCount = (reminderPrefs.dismissedReminderIds ?? []).length;
+    const activeSnoozedCount = Object.values(reminderPrefs.snoozedReminders ?? {}).filter(
+      (until) => until > today
+    ).length;
+    return dismissedCount + activeSnoozedCount;
+  }, [reminderPrefs]);
 
   // Dispatch OS-level global reminders & iOS Home Screen app badge count automatically
   useEffect(() => {
@@ -2948,6 +3029,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     messages,
     backups,
     notifications,
+    hiddenRemindersCount,
+    dismissReminder,
+    snoozeReminder,
+    restoreDismissedReminders,
     getPatientDebtInfo,
     signInGoogle: async () => {
       setAuthDeniedMessage(null);

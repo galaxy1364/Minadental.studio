@@ -14,6 +14,24 @@ export const DEFAULT_REMINDER_PREFS: ReminderPrefs = {
   labDaysBefore: 1,
   implantDaysBefore: 3,
   autoBackupDaily: true,
+  doctorShifts: [
+    {
+      doctorName: 'دکتر مهدی امیری',
+      weekdays: [0, 1, 2, 3, 4, 5],
+      startTime: '09:00',
+      endTime: '20:30',
+      preferredUnit: 'یونیت ۱ (جراحی و ایمپلنت)',
+    },
+    {
+      doctorName: 'دکتر سارا کریمی',
+      weekdays: [0, 2, 4, 5],
+      startTime: '09:00',
+      endTime: '19:30',
+      preferredUnit: 'یونیت ۲ (اندو و ترمیمی)',
+    },
+  ],
+  dismissedReminderIds: [],
+  snoozedReminders: {},
 };
 
 export const DEFAULT_SERVICES: ServiceCatalogItem[] = [

@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
   Plus,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
+import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerToothPicker } from '../components/PalmerBadge';
@@ -65,6 +68,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     staff,
     reminderPrefs,
     notifications,
+    hiddenRemindersCount,
+    dismissReminder,
+    snoozeReminder,
+    restoreDismissedReminders,
     upsertFinancial,
     deleteFinancial,
     upsertStaff,
@@ -647,12 +654,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               placeholder="مبلغ (تومان)"
               className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
             />
-            <input
-              type="text"
+            <JalaliDatePicker
               value={finDueDate}
-              onChange={(e) => setFinDueDate(e.target.value)}
-              placeholder="تاریخ سررسید (YYYY-MM-DD)"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
+              onChange={setFinDueDate}
             />
             <PalmerToothPicker
               value={finTooth}
@@ -699,19 +703,32 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         </form>
       )}
 
-      {/* SMART REMINDERS MODULE (100% LIVE-SYNCED ACROSS FINANCE, APPOINTMENTS, PATIENTS, INSTALLMENTS, LAB & IMPLANTS) */}
+      {/* SMART REMINDERS MODULE (100% LIVE-SYNCED WITH SEARCH, SNOOZE & DONE ACTIONS) */}
       {mode === 'reminders' && activeChip !== 'rem_settings' && (
         <PaginatedCardList
           items={notifications.filter((n) => {
-            if (activeChip === 'fin_rem')
-              return n.category === 'check' || n.category === 'installment';
-            if (activeChip === 'clin_rem')
-              return (
-                n.category === 'appointment' ||
-                n.category === 'lab' ||
-                n.category === 'implant'
-              );
-            return true;
+            if (activeChip === 'fin_rem' && n.category !== 'check' && n.category !== 'installment') {
+              return false;
+            }
+            if (
+              activeChip === 'clin_rem' &&
+              n.category !== 'appointment' &&
+              n.category !== 'lab' &&
+              n.category !== 'implant'
+            ) {
+              return false;
+            }
+            const q = searchQuery.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              n.title.toLowerCase().includes(q) ||
+              n.subtitle.toLowerCase().includes(q) ||
+              (n.patientName && n.patientName.toLowerCase().includes(q)) ||
+              (n.patientPhone && n.patientPhone.includes(q)) ||
+              (n.doctorName && n.doctorName.toLowerCase().includes(q)) ||
+              (n.toothPalmer && n.toothPalmer.toLowerCase().includes(q)) ||
+              n.dueDateKey.includes(q)
+            );
           })}
           pageSize={30}
           renderItem={(n) => (
@@ -774,7 +791,39 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   ? 'lab'
                   : undefined
               }
-              onClick={() => onNavigate(n.targetModule)}
+              footerActions={
+                <div className="flex flex-wrap items-center gap-1.5 w-full">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(n.targetModule)}
+                    className="flex-1 py-2 px-3 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold hover:bg-slate-800"
+                  >
+                    مشاهده پرونده / بخش مرتبط
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await snoozeReminder(n.id, 1);
+                      setFeedback(`یادآور «${n.title}» به فردا موکول شد.`);
+                    }}
+                    className="py-2 px-3 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-extrabold flex items-center gap-1 hover:bg-amber-100"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    تعویق به فردا
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await dismissReminder(n.id);
+                      setFeedback(`یادآور «${n.title}» با موفقیت پیگیری و بسته شد.`);
+                    }}
+                    className="py-2 px-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold flex items-center gap-1 hover:bg-emerald-100"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    انجام شد ✓
+                  </button>
+                </div>
+              }
             />
           )}
         />
@@ -877,6 +926,24 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 فعال‌سازی و تست یادآوری سراسری
               </button>
             </div>
+            {hiddenRemindersCount > 0 && (
+              <div className="pt-2 border-t border-violet-200/80 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700">
+                  {toPersianDigits(hiddenRemindersCount)} یادآور انجام‌شده یا به تعویق افتاده
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await restoreDismissedReminders();
+                    setFeedback('تمام یادآوری‌های پنهان‌شده و تعویقی مجدداً بازگردانی شدند.');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-violet-300 text-violet-800 text-xs font-extrabold flex items-center gap-1 hover:bg-violet-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  بازگردانی همه یادآوری‌ها
+                </button>
+              </div>
+            )}
           </div>
 
           <p className="text-xs text-emerald-700 font-bold flex items-center gap-1.5">

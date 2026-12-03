@@ -59,8 +59,27 @@ jobs:
       - name: Run 3-Stage Real-Data E2E, Triple-Platform Signature & GitHub CI Gate
         run: npm run verify:platforms
 
-      - name: Prepare SPA 404 fallback
-        run: cp dist/index.html dist/404.html
+      - name: Prepare GitHub Pages SPA 404 fallback & .nojekyll
+        run: |
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
+
+      - name: Publish Live Compiled PWA (dist/) to gh-pages Branch
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PUBLISH_DIR="$(mktemp -d)"
+          cp -a dist/. "$PUBLISH_DIR/"
+          cd "$PUBLISH_DIR"
+          git init -b gh-pages
+          git config user.name "MinaDental Release Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -m "deploy: MinaDental live PWA (${GITHUB_SHA:0:7})"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
+          rm -rf "$PUBLISH_DIR"
 
       - name: Package synchronized & signed release artifacts
         run: |

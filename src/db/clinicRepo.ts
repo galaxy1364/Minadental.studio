@@ -584,22 +584,64 @@ export async function upsertEntitySql(params: {
       } else if (entityType === 'appointment') {
         if (!hasStaffPermission(ctx, 'appointments_write')) throw new Error('FORBIDDEN_PERMISSION');
         const a = record as unknown as Appointment;
+        const dateKey = String(a.dateKey || '').trim();
+        const timeStr = String(a.time || '10:00').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !/^\d{2}:\d{2}$/.test(timeStr)) {
+          throw new Error('INVALID_APPOINTMENT_DATETIME');
+        }
+        const statusVal = String(a.status || 'scheduled');
+        const durationVal = Math.max(15, Math.min(240, Number(a.durationMin || 45)));
+        const unitVal = String(a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)').trim();
+        const doctorVal = String(a.doctorName || '').trim();
+
+        // Atomic server-side conflict enforcement (prevents concurrent multi-device double-booking)
+        if (statusVal !== 'cancelled' && statusVal !== 'waitlist') {
+          const sameDayRows = await tx
+            .select()
+            .from(appointments)
+            .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, dateKey)));
+          const toMin = (t: string) => {
+            const [hh, mm] = t.split(':').map((x) => Number(x) || 0);
+            return hh * 60 + mm;
+          };
+          const newStart = toMin(timeStr);
+          const newEnd = newStart + durationVal;
+          for (const existing of sameDayRows) {
+            if (existing.id === String(a.id)) continue;
+            if (existing.status === 'cancelled' || existing.status === 'waitlist') continue;
+            const exStart = toMin(existing.time);
+            const exEnd = exStart + (existing.durationMin || 45);
+            const overlaps = newStart < exEnd && newEnd > exStart;
+            if (!overlaps) continue;
+            if (doctorVal && existing.doctorName === doctorVal) {
+              throw new Error(
+                `CONFLICT_DOCTOR_OVERLAP:${existing.doctorName}:${existing.time}:${existing.patientName}`
+              );
+            }
+            if (unitVal && existing.unitName === unitVal) {
+              throw new Error(
+                `CONFLICT_UNIT_OVERLAP:${existing.unitName}:${existing.time}:${existing.doctorName}`
+              );
+            }
+          }
+        }
+
         const aptPayload = {
           id: String(a.id),
           clinicId: CLINIC_ID,
           patientId: String(a.patientId || ''),
           patientName: String(a.patientName || ''),
           patientPhone: String(a.patientPhone || ''),
-          doctorName: String(a.doctorName || ''),
-          unitName: String(a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)'),
-          dateKey: String(a.dateKey || ''),
-          time: String(a.time || '10:00'),
-          durationMin: Number(a.durationMin || 45),
+          doctorName: doctorVal,
+          unitName: unitVal,
+          dateKey,
+          time: timeStr,
+          durationMin: durationVal,
           reason: String(a.reason || ''),
           toothPalmer: String(a.toothPalmer || ''),
           sessionStep: String(a.sessionStep || ''),
           estimatedCost: Number(a.estimatedCost || 0),
-          status: String(a.status || 'scheduled'),
+          status: statusVal,
           reminderDaysBefore: Number(a.reminderDaysBefore ?? 1),
           notes: String(a.notes || ''),
           updatedAt: new Date(),

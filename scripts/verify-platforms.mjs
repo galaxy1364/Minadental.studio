@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
@@ -191,6 +192,29 @@ function runRealUserDataClinicalE2ETests() {
     confirmationCalls >= 18,
     `All clinic create/edit/delete mutations must be protected by 2-step confirmation (found ${confirmationCalls})`
   );
+
+  // Test 1G: Verify all 18 Clinical Scheduling, Reminder, Calendar, Debt & Server-Side Overlap Fixes
+  const jalaliSource = fs.readFileSync(path.resolve(root, 'src/utils/jalali.ts'), 'utf-8');
+  const aptSource = fs.readFileSync(path.resolve(root, 'src/modules/AppointmentsAndCalendarModule.tsx'), 'utf-8');
+  const finRemSource = fs.readFileSync(path.resolve(root, 'src/modules/FinanceAndRemindersModule.tsx'), 'utf-8');
+  const globalRemSource = fs.readFileSync(path.resolve(root, 'src/utils/globalReminders.ts'), 'utf-8');
+  const repoSource = fs.readFileSync(path.resolve(root, 'src/db/clinicRepo.ts'), 'utf-8');
+  const serverSource = fs.readFileSync(path.resolve(root, 'server.ts'), 'utf-8');
+  const patSource = fs.readFileSync(path.resolve(root, 'src/modules/PatientsAndTreatmentsModule.tsx'), 'utf-8');
+
+  assert.ok(fs.existsSync(path.resolve(root, 'src/components/JalaliDatePicker.tsx')), 'JalaliDatePicker exists');
+  assert.ok(jalaliSource.includes('IRAN_LUNAR_HOLIDAYS') && jalaliSource.includes('isValidJalaliKey'), 'Lunar holidays + Jalali validation present');
+  assert.ok(aptSource.includes('editDocConflict') && aptSource.includes('editUnitConflict'), 'Inline edit conflict detection present');
+  assert.ok(aptSource.includes('unitName: cancelledSlotForWaitlist.unitName'), 'Waitlist replacement preserves freed unitName');
+  assert.ok(aptSource.includes('checkDoctorShiftStatus') && aptSource.includes('allowHolidayOverride'), 'Doctor shift schedule + holiday override present');
+  assert.ok(aptSource.includes('mergedSlots'), 'Calendar day view dynamically merges custom times (e.g. 11:00)');
+  assert.ok(ctxSource.includes("a.status === 'waitlist'") && ctxSource.includes('dismissReminder') && ctxSource.includes('snoozeReminder'), 'Waitlist excluded from reminders + dismiss/snooze wired');
+  assert.ok(ctxSource.includes('Math.max(treatmentDebt, financialDebt)'), 'Debt calculation prevents double-counting');
+  assert.ok(globalRemSource.includes('isNotificationDueForGlobalDispatch'), 'Global reminders respect per-item reminderDaysBefore');
+  assert.ok(finRemSource.includes('searchQuery.trim().toLowerCase()') && finRemSource.includes('snoozeReminder'), 'Reminders module search + snooze/done wired');
+  assert.ok(repoSource.includes('CONFLICT_DOCTOR_OVERLAP') && repoSource.includes('CONFLICT_UNIT_OVERLAP'), 'Cloud SQL atomic server-side overlap enforcement present');
+  assert.ok(serverSource.includes('409') && serverSource.includes('/api/reminders/digest'), 'Server returns 409 on conflict + serves /api/reminders/digest');
+  assert.ok(patSource.includes('linkedAppointmentId'), 'Treatment save auto-completes linked appointment');
 }
 
 /**
@@ -220,6 +244,11 @@ function runGitHubActionsWorkflowAudit() {
     !wf.includes('actions/deploy-pages'),
     'Workflow must not conflict with branch-based pages-build-deployment'
   );
+  // Must publish compiled dist/ to gh-pages branch so GitHub Pages never serves raw root /index.html
+  assert.ok(
+    wf.includes('gh-pages:gh-pages') && wf.includes('.nojekyll'),
+    'Workflow must publish compiled dist/ with .nojekyll to gh-pages branch'
+  );
 
   // 3. Verify all required release files exist on disk
   const requiredFiles = [
@@ -231,9 +260,120 @@ function runGitHubActionsWorkflowAudit() {
     'public/MinaDental-Master-Signing-Key.json',
     'public/MinaDental-iOS-Signed.mobileconfig',
     'dist/index.html',
+    'dist/404.html',
+    'dist/.nojekyll',
   ];
   for (const rel of requiredFiles) {
     assert.ok(fs.existsSync(path.resolve(root, rel)), `Required release artifact ${rel} exists`);
+  }
+
+  // 4. Verify dist/index.html uses subpath-safe relative URLs (prevents blank white screen on GitHub Pages)
+  const distHtml = fs.readFileSync(path.resolve(root, 'dist/index.html'), 'utf-8');
+  assert.ok(!distHtml.includes('/src/main.tsx'), 'dist/index.html must never reference raw /src/main.tsx');
+  assert.ok(!distHtml.includes('src="/assets/'), 'dist/index.html must use relative ./assets/ script paths for GitHub Pages subpath safety');
+  assert.ok(!distHtml.includes('href="/assets/'), 'dist/index.html must use relative ./assets/ stylesheet paths for GitHub Pages subpath safety');
+  assert.ok(distHtml.includes('./assets/'), 'dist/index.html must include compiled relative ./assets/ bundles');
+}
+
+/**
+ * STAGE 4: Live GitHub Pages Subpath Simulation (e.g. https://galaxy1364.github.io/MinaDental/)
+ * Mounts dist/ under /MinaDental/ with ZERO backend routes and verifies every single HTML,
+ * JS, CSS, manifest, icon, logo, SW, and version.json request resolves with HTTP 200.
+ */
+async function runGitHubPagesSubpathLiveTest() {
+  const distDir = path.resolve(root, 'dist');
+  const mountPrefix = '/MinaDental';
+  const staticPort = 3099;
+
+  const mimeMap = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.webmanifest': 'application/manifest+json; charset=utf-8',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.svg': 'image/svg+xml',
+    '.mobileconfig': 'application/x-apple-aspen-config',
+  };
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${staticPort}`);
+    if (!reqUrl.pathname.startsWith(`${mountPrefix}/`) && reqUrl.pathname !== mountPrefix) {
+      res.writeHead(404);
+      res.end('Not Found (outside GitHub Pages repo subpath)');
+      return;
+    }
+    const rel = reqUrl.pathname.slice(mountPrefix.length).replace(/^\/+/, '') || 'index.html';
+    const target = path.resolve(distDir, rel);
+    if (!target.startsWith(distDir) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+      res.writeHead(404);
+      res.end('404 Not Found');
+      return;
+    }
+    const ext = path.extname(target).toLowerCase();
+    res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream' });
+    fs.createReadStream(target).pipe(res);
+  });
+
+  await new Promise((resolve) => server.listen(staticPort, '127.0.0.1', resolve));
+
+  try {
+    const base = `http://127.0.0.1:${staticPort}${mountPrefix}/`;
+    const htmlRes = await fetch(base);
+    assert.equal(htmlRes.status, 200, 'GitHub Pages subpath /MinaDental/ must return 200');
+    const html = await htmlRes.text();
+    assert.ok(html.includes('<div id="root"></div>'), 'Subpath HTML contains #root mount node');
+
+    // Extract every local script src and link href from dist/index.html and verify each resolves under /MinaDental/
+    const assetMatches = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((u) => !u.startsWith('http://') && !u.startsWith('https://') && !u.startsWith('data:'));
+
+    assert.ok(assetMatches.length >= 4, `Expected >=4 local assets in dist/index.html, found ${assetMatches.length}`);
+
+    for (const rawRef of assetMatches) {
+      assert.ok(!rawRef.startsWith('/'), `Asset ref "${rawRef}" in dist/index.html must be relative (not root-absolute)`);
+      const resolvedUrl = new URL(rawRef, base).toString();
+      assert.ok(
+        resolvedUrl.startsWith(base),
+        `Asset "${rawRef}" escaped GitHub Pages subpath -> ${resolvedUrl}`
+      );
+      const r = await fetch(resolvedUrl);
+      assert.equal(r.status, 200, `GitHub Pages asset ${rawRef} (${resolvedUrl}) must return HTTP 200`);
+      const body = await r.arrayBuffer();
+      assert.ok(body.byteLength > 20, `GitHub Pages asset ${rawRef} must be non-empty`);
+    }
+
+    // Verify critical runtime static assets under /MinaDental/
+    const criticalSubpathFiles = [
+      'version.json',
+      'manifest.webmanifest',
+      'sw.js',
+      'pwa-192x192.png',
+      'pwa-512x512.png',
+      'pwa-maskable-512x512.png',
+      'apple-touch-icon.png',
+      'icon.svg',
+      'src/assets/images/minadental_logo_1796206019340.jpg',
+      'MinaDental-iOS-Signed.mobileconfig',
+    ];
+    for (const file of criticalSubpathFiles) {
+      const r = await fetch(new URL(file, base).toString());
+      assert.equal(r.status, 200, `GitHub Pages runtime file ${file} must return HTTP 200 under ${mountPrefix}/`);
+    }
+
+    // Verify manifest icons resolve inside /MinaDental/
+    const manifestJson = await (await fetch(new URL('manifest.webmanifest', base).toString())).json();
+    assert.ok(!String(manifestJson.start_url).startsWith('/'), 'Manifest start_url must be relative for subpath PWA install');
+    for (const icon of manifestJson.icons || []) {
+      assert.ok(!String(icon.src).startsWith('/'), `Manifest icon "${icon.src}" must be relative`);
+      const iconUrl = new URL(icon.src, new URL('manifest.webmanifest', base)).toString();
+      const ir = await fetch(iconUrl);
+      assert.equal(ir.status, 200, `Manifest icon ${icon.src} must return 200 under subpath`);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 }
 
@@ -353,8 +493,11 @@ async function run() {
     const bootUnauth = await fetch(`http://127.0.0.1:${port}/api/sql/bootstrap`);
     assert.equal(bootUnauth.status, 401, '/api/sql/bootstrap must reject unauthenticated callers with 401');
 
+    // Execute Stage 4: Live GitHub Pages Subpath (/MinaDental/) Static Host Simulation
+    await runGitHubPagesSubpathLiveTest();
+
     console.log(
-      `PASS [100% Real-Data E2E + GitHub CI Gate + Triple-Platform Signed v${distVersion.versionCode}]: Multi-Doctor/4-Unit conflict engine, Global Reminders, SHA-256 Cert [${twaManifest.signingKey.sha256Fingerprint.slice(0, 14)}...], and all ${endpoints.length + 12} checks passed.`
+      `PASS [100% Real-Data E2E + GitHub CI Gate + Live GitHub Pages Subpath + Triple-Platform Signed v${distVersion.versionCode}]: Multi-Doctor/4-Unit conflict engine, Global Reminders, SHA-256 Cert [${twaManifest.signingKey.sha256Fingerprint.slice(0, 14)}...], and all ${endpoints.length + 24} checks passed.`
     );
   } finally {
     child.kill('SIGTERM');

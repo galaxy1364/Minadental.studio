@@ -441,7 +441,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                     آیفون و آیپد (Safari):
                   </p>
                   <a
-                    href="/api/ios/webclip.mobileconfig"
+                    href={`${import.meta.env.BASE_URL || './'}MinaDental-iOS-Signed.mobileconfig`}
+                    download="MinaDental-iOS-Signed.mobileconfig"
                     className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-xs font-bold"
                   >
                     پروفایل مستقیم iOS

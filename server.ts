@@ -157,7 +157,55 @@ async function startServer() {
         res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
         return;
       }
+      if (msg.startsWith('INVALID_APPOINTMENT_DATETIME')) {
+        res.status(400).json({ error: 'فرمت تاریخ شمسی یا ساعت نوبت نامعتبر است.' });
+        return;
+      }
+      if (msg.startsWith('CONFLICT_DOCTOR_OVERLAP:')) {
+        const [, doc, t, pat] = msg.split(':');
+        res.status(409).json({
+          error: `تداخل هم‌زمان در سرور: ${doc} در ساعت ${t} برای «${pat}» نوبت فعال دارد.`,
+        });
+        return;
+      }
+      if (msg.startsWith('CONFLICT_UNIT_OVERLAP:')) {
+        const [, unit, t, doc] = msg.split(':');
+        res.status(409).json({
+          error: `تداخل یونیت در سرور: ${unit} در ساعت ${t} در اختیار ${doc} است.`,
+        });
+        return;
+      }
       res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/reminders/digest', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const boot = await getClinicBootstrapSql({ patientsLimit: 200 });
+      const activeApts = (boot.appointments || []).filter(
+        (a) => a.status !== 'cancelled' && a.status !== 'completed' && a.status !== 'waitlist'
+      );
+      const pendingFins = (boot.financials || []).filter(
+        (f) => f.status === 'pending' || f.status === 'bounced'
+      );
+      const activeLabs = (boot.labOrders || []).filter((l) => l.stage !== 'delivered');
+      const activeImplants = (boot.implants || []).filter((im) => im.stage !== 'delivered');
+      res.json({
+        ok: true,
+        generatedAt: new Date().toISOString(),
+        counts: {
+          appointments: activeApts.length,
+          financials: pendingFins.length,
+          labOrders: activeLabs.length,
+          implants: activeImplants.length,
+        },
+        appointments: activeApts.slice(0, 50),
+        financials: pendingFins.slice(0, 50),
+      });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Digest error' });
     }
   });
 

@@ -49,14 +49,19 @@ export async function requestGlobalNotificationPermission(): Promise<
   }
 }
 
+const getBaseUrl = () =>
+  (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+
 async function showSystemNotification(
   title: string,
   body: string,
   tag: string,
-  targetUrl = '/?module=reminders'
+  targetUrl = `${getBaseUrl()}?module=reminders`
 ): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
+
+  const iconUrl = `${getBaseUrl()}pwa-192x192.png`;
 
   try {
     if ('serviceWorker' in navigator) {
@@ -64,8 +69,8 @@ async function showSystemNotification(
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, {
           body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
+          icon: iconUrl,
+          badge: iconUrl,
           tag,
           dir: 'rtl',
           lang: 'fa',
@@ -76,7 +81,7 @@ async function showSystemNotification(
     }
     new Notification(title, {
       body,
-      icon: '/pwa-192x192.png',
+      icon: iconUrl,
       tag,
       dir: 'rtl',
       lang: 'fa',
@@ -115,8 +120,43 @@ function saveSentTodaySet(todayKey: string, set: Set<string>): void {
 }
 
 /**
+ * Evaluates whether a clinic notification falls inside its configured lead-day trigger window.
+ * Respects per-record `reminderDaysBefore` (e.g. 3 days before check, 2 days before appointment, 0 for same-day).
+ */
+export function isNotificationDueForGlobalDispatch(n: ClinicNotification): boolean {
+  const lead = typeof n.reminderDaysBefore === 'number' && !Number.isNaN(n.reminderDaysBefore)
+    ? Math.max(0, n.reminderDaysBefore)
+    : 1;
+  return n.daysLeft <= lead;
+}
+
+/**
+ * Attempts to register PWA Periodic Background Sync (when supported by OS/browser)
+ * so due reminders can also refresh while the app is in the background.
+ */
+export async function registerBackgroundReminderSync(): Promise<boolean> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const periodic = (reg as ServiceWorkerRegistration & {
+      periodicSync?: { register: (tag: string, opts: { minInterval: number }) => Promise<void> };
+    }).periodicSync;
+    if (periodic && typeof periodic.register === 'function') {
+      await periodic.register('minadental-reminder-digest', {
+        minInterval: 6 * 60 * 60 * 1000,
+      });
+      return true;
+    }
+  } catch {
+    // Platform does not allow periodicSync or permission not granted
+  }
+  return false;
+}
+
+/**
  * Dispatches OS-level global notifications for due/urgent clinic reminders
- * (checks, installments, appointments, lab orders, implants) with once-per-day deduplication.
+ * (checks, installments, appointments, lab orders, implants) honoring each item's
+ * configured `reminderDaysBefore` with once-per-day deduplication.
  */
 export async function dispatchGlobalReminders(
   notifications: ClinicNotification[]
@@ -124,7 +164,7 @@ export async function dispatchGlobalReminders(
   if (!isGlobalRemindersEnabled()) return;
   if (getNotificationPermissionState() !== 'granted') return;
 
-  const urgentOrDue = notifications.filter((n) => n.daysLeft <= 1);
+  const urgentOrDue = notifications.filter(isNotificationDueForGlobalDispatch);
   if (urgentOrDue.length === 0) return;
 
   const todayKey = getTodayJalaliKey();
@@ -132,14 +172,16 @@ export async function dispatchGlobalReminders(
   const unsent = urgentOrDue.filter((n) => !sentToday.has(n.id));
   if (unsent.length === 0) return;
 
+  void registerBackgroundReminderSync();
+
   // Group if many open checks/installments to avoid OS notification flooding
   if (unsent.length > 3) {
     const urgentCount = unsent.filter((n) => n.urgency === 'urgent').length;
     await showSystemNotification(
       `مینادنتال: ${toPersianDigits(unsent.length)} یادآور فعال`,
-      `${toPersianDigits(urgentCount)} مورد فوری (چک، قسط، نوبت یا لابراتوار) نیازمند بررسی امروز است.`,
+      `${toPersianDigits(urgentCount)} مورد فوری و ${toPersianDigits(unsent.length - urgentCount)} مورد در بازه هشدار چندروز قبل نیازمند بررسی است.`,
       `minadental-digest-${todayKey}`,
-      '/?module=reminders'
+      `${getBaseUrl()}?module=reminders`
     );
     unsent.forEach((n) => sentToday.add(n.id));
     saveSentTodaySet(todayKey, sentToday);
@@ -152,12 +194,14 @@ export async function dispatchGlobalReminders(
         ? `${toPersianDigits(Math.abs(item.daysLeft))} روز گذشته`
         : item.daysLeft === 0
         ? 'امروز'
-        : 'فردا';
+        : item.daysLeft === 1
+        ? 'فردا'
+        : `${toPersianDigits(item.daysLeft)} روز مانده`;
     await showSystemNotification(
       `مینادنتال · ${item.title} (${when})`,
       `${item.subtitle} — سررسید: ${formatJalaliDisplay(item.dueDateKey)}`,
       item.id,
-      `/?module=${item.targetModule}`
+      `${getBaseUrl()}?module=${item.targetModule}`
     );
     sentToday.add(item.id);
   }
@@ -171,7 +215,7 @@ export async function sendTestGlobalNotification(): Promise<boolean> {
     'یادآوری سراسری مینادنتال فعال شد',
     'هشدار سررسید چک‌ها، اقساط، نوبت‌های بیمار، لابراتوار و مراحل ایمپلنت به صورت خودکار نمایش داده می‌شود.',
     `minadental-test-${Date.now()}`,
-    '/?module=reminders'
+    `${getBaseUrl()}?module=reminders`
   );
   return true;
 }

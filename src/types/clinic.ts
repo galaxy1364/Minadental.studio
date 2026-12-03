@@ -63,6 +63,15 @@ export interface LabCatalogItem {
   defaultTurnaroundDays: number;
 }
 
+export interface DoctorShiftSchedule {
+  doctorName: string;
+  /** Persian weekday indices: 0=شنبه, 1=یکشنبه, 2=دوشنبه, 3=سه‌شنبه, 4=چهارشنبه, 5=پنج‌شنبه, 6=جمعه */
+  weekdays: number[];
+  startTime: string;
+  endTime: string;
+  preferredUnit: string;
+}
+
 export interface ReminderPrefs {
   checkDaysBefore: number;
   installmentDaysBefore: number;
@@ -70,6 +79,9 @@ export interface ReminderPrefs {
   labDaysBefore: number;
   implantDaysBefore: number;
   autoBackupDaily: boolean;
+  doctorShifts?: DoctorShiftSchedule[];
+  dismissedReminderIds?: string[];
+  snoozedReminders?: Record<string, string>;
 }
 
 export interface Patient {

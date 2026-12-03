@@ -12,16 +12,14 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     }
   })();
 
-  // Always clear any stale caches that might have been stored by a previous service worker
-  if ('caches' in window) {
-    void caches
-      .keys()
-      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-      .catch(() => {});
-  }
-
   if (import.meta.env.DEV || isInIframe) {
-    // Inside AI Studio preview iframe or dev mode: unregister any active service workers so preview always opens cleanly
+    // Inside AI Studio preview iframe or dev mode: clear caches & unregister SW so preview always opens cleanly
+    if ('caches' in window) {
+      void caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .catch(() => {});
+    }
     void navigator.serviceWorker
       .getRegistrations()
       .then(async (regs) => {
@@ -31,6 +29,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       })
       .catch(() => {});
   } else {
+    const baseUrl = import.meta.env.BASE_URL || './';
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
@@ -44,7 +43,9 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         }
       },
       onRegisterError() {
-        void navigator.serviceWorker.register('/pwa-sw.js', { scope: '/' }).catch(() => {});
+        void navigator.serviceWorker
+          .register(`${baseUrl}pwa-sw.js`, { scope: baseUrl })
+          .catch(() => {});
       },
     });
     window.__MINADENTAL_SW_UPDATE__ = updateSW;
