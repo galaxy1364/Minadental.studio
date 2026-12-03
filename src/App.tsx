@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import React, { useEffect, useState } from 'react';
+import { motion, MotionConfig } from 'motion/react';
+import { ClinicSplashScreen } from './components/ClinicSplashScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IncomingCallModal } from './components/IncomingCallModal';
 import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
@@ -13,6 +14,7 @@ import { LabAndImplantModule } from './modules/LabAndImplantModule';
 import { PatientsAndTreatmentsModule } from './modules/PatientsAndTreatmentsModule';
 import { SettingsBackupStaffModule } from './modules/SettingsBackupStaffModule';
 import { ModuleId } from './types/clinic';
+import { requestClinicWakeLock } from './utils/iosCapabilities';
 
 const VALID_MODULES: ModuleId[] = [
   'dashboard',
@@ -46,6 +48,23 @@ const MinaDentalShell: React.FC = () => {
     patientName?: string;
     patientPhone?: string;
   } | null>(null);
+
+  useEffect(() => {
+    let releaseLock: (() => void) | null = null;
+    const acquire = () => {
+      if (document.visibilityState === 'visible') {
+        void requestClinicWakeLock().then((rel) => {
+          releaseLock = rel;
+        });
+      }
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => {
+      document.removeEventListener('visibilitychange', acquire);
+      releaseLock?.();
+    };
+  }, []);
 
   const navigate = (mod: ModuleId) => {
     setAppointmentPrefill(null);
@@ -132,6 +151,7 @@ const MinaDentalShell: React.FC = () => {
         }}
       />
 
+      <ClinicSplashScreen />
       <PWAInstallAutoModal />
       <OfflineIndicator />
     </div>

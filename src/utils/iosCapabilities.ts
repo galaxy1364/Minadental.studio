@@ -148,3 +148,63 @@ export function downloadAppointmentIcs(apt: {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Dynamically updates iOS Safari / Android PWA status-bar theme color.
+ */
+export function syncIOSThemeColor(colorHex: string): void {
+  if (typeof document === 'undefined') return;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', colorHex);
+  }
+}
+
+export function isStandalonePWA(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true
+  );
+}
+
+export async function requestClinicWakeLock(): Promise<(() => void) | null> {
+  if (typeof navigator === 'undefined') return null;
+  const navWithWake = navigator as Navigator & {
+    wakeLock?: {
+      request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+    };
+  };
+  if (!navWithWake.wakeLock) return null;
+  try {
+    const sentinel = await navWithWake.wakeLock.request('screen');
+    return () => {
+      void sentinel.release().catch(() => {});
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getIOS27PackageCapabilities() {
+  const apple = isAppleDevice();
+  const standalone = isStandalonePWA();
+  const hasNotifications = typeof window !== 'undefined' && 'Notification' in window;
+  const hasBadging =
+    typeof navigator !== 'undefined' &&
+    typeof (navigator as Navigator & { setAppBadge?: unknown }).setAppBadge === 'function';
+  const hasShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  return {
+    isAppleDevice: apple,
+    isStandalone: standalone,
+    liquidGlassUI: true,
+    tapticSwitchBridge: true,
+    widgetKit2x2Ready: true,
+    appIconBadging: hasBadging,
+    nativeShareSheet: hasShare,
+    systemNotifications: hasNotifications,
+    appleCalendarIcs: true,
+    signedWebClipProfile: true,
+  };
+}

@@ -1,4 +1,5 @@
 import { ClinicNotification } from '../types/clinic';
+import { getNotificationToothAssets, ToothMood } from './clinicMood';
 import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from './jalali';
 
 const GLOBAL_REMINDERS_PREF_KEY = 'minadental_global_reminders_enabled_v1';
@@ -52,16 +53,29 @@ export async function requestGlobalNotificationPermission(): Promise<
 const getBaseUrl = () =>
   (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
 
+function inferMoodFromNotifications(notifications: ClinicNotification[]): ToothMood {
+  if (notifications.some((n) => n.daysLeft < 0 || n.urgency === 'urgent')) {
+    return 'crying';
+  }
+  if (notifications.length > 0) {
+    return 'surprised';
+  }
+  return 'happy';
+}
+
 async function showSystemNotification(
   title: string,
   body: string,
   tag: string,
-  targetUrl = `${getBaseUrl()}?module=reminders`
+  targetUrl = `${getBaseUrl()}?module=reminders`,
+  mood: ToothMood = 'happy'
 ): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const iconUrl = `${getBaseUrl()}pwa-192x192.png`;
+  const { iconFile, badgeFile } = getNotificationToothAssets(mood);
+  const iconUrl = `${getBaseUrl()}${iconFile}`;
+  const badgeUrl = `${getBaseUrl()}${badgeFile}`;
 
   try {
     if ('serviceWorker' in navigator) {
@@ -70,11 +84,11 @@ async function showSystemNotification(
         await reg.showNotification(title, {
           body,
           icon: iconUrl,
-          badge: iconUrl,
+          badge: badgeUrl,
           tag,
           dir: 'rtl',
           lang: 'fa',
-          data: { url: targetUrl },
+          data: { url: targetUrl, mood },
         });
         return;
       }
@@ -82,6 +96,7 @@ async function showSystemNotification(
     new Notification(title, {
       body,
       icon: iconUrl,
+      badge: badgeUrl,
       tag,
       dir: 'rtl',
       lang: 'fa',
@@ -159,7 +174,8 @@ export async function registerBackgroundReminderSync(): Promise<boolean> {
  * configured `reminderDaysBefore` with once-per-day deduplication.
  */
 export async function dispatchGlobalReminders(
-  notifications: ClinicNotification[]
+  notifications: ClinicNotification[],
+  explicitMood?: ToothMood
 ): Promise<void> {
   if (!isGlobalRemindersEnabled()) return;
   if (getNotificationPermissionState() !== 'granted') return;
@@ -167,6 +183,7 @@ export async function dispatchGlobalReminders(
   const urgentOrDue = notifications.filter(isNotificationDueForGlobalDispatch);
   if (urgentOrDue.length === 0) return;
 
+  const mood = explicitMood ?? inferMoodFromNotifications(urgentOrDue);
   const todayKey = getTodayJalaliKey();
   const sentToday = getSentTodaySet(todayKey);
   const unsent = urgentOrDue.filter((n) => !sentToday.has(n.id));
@@ -181,7 +198,8 @@ export async function dispatchGlobalReminders(
       `مینادنتال: ${toPersianDigits(unsent.length)} یادآور فعال`,
       `${toPersianDigits(urgentCount)} مورد فوری و ${toPersianDigits(unsent.length - urgentCount)} مورد در بازه هشدار چندروز قبل نیازمند بررسی است.`,
       `minadental-digest-${todayKey}`,
-      `${getBaseUrl()}?module=reminders`
+      `${getBaseUrl()}?module=reminders`,
+      mood
     );
     unsent.forEach((n) => sentToday.add(n.id));
     saveSentTodaySet(todayKey, sentToday);
@@ -189,6 +207,8 @@ export async function dispatchGlobalReminders(
   }
 
   for (const item of unsent) {
+    const itemMood: ToothMood =
+      item.daysLeft < 0 || item.urgency === 'urgent' ? 'crying' : mood;
     const when =
       item.daysLeft < 0
         ? `${toPersianDigits(Math.abs(item.daysLeft))} روز گذشته`
@@ -201,21 +221,25 @@ export async function dispatchGlobalReminders(
       `مینادنتال · ${item.title} (${when})`,
       `${item.subtitle} — سررسید: ${formatJalaliDisplay(item.dueDateKey)}`,
       item.id,
-      `${getBaseUrl()}?module=${item.targetModule}`
+      `${getBaseUrl()}?module=${item.targetModule}`,
+      itemMood
     );
     sentToday.add(item.id);
   }
   saveSentTodaySet(todayKey, sentToday);
 }
 
-export async function sendTestGlobalNotification(): Promise<boolean> {
+export async function sendTestGlobalNotification(
+  mood: ToothMood = 'happy'
+): Promise<boolean> {
   const perm = await requestGlobalNotificationPermission();
   if (perm !== 'granted') return false;
   await showSystemNotification(
     'یادآوری سراسری مینادنتال فعال شد',
     'هشدار سررسید چک‌ها، اقساط، نوبت‌های بیمار، لابراتوار و مراحل ایمپلنت به صورت خودکار نمایش داده می‌شود.',
     `minadental-test-${Date.now()}`,
-    `${getBaseUrl()}?module=reminders`
+    `${getBaseUrl()}?module=reminders`,
+    mood
   );
   return true;
 }

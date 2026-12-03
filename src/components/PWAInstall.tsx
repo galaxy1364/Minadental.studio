@@ -267,9 +267,9 @@ export const PWAInstallAutoModal: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <img
-                  src={`${import.meta.env.BASE_URL || '/'}apple-touch-icon.png`}
+                  src={`${import.meta.env.BASE_URL || './'}pwa-192x192.png`}
                   alt="مینادنتال"
-                  className="w-11 h-11 rounded-2xl shadow-xs shrink-0 border border-violet-100"
+                  className="w-12 h-12 object-contain shrink-0 drop-shadow-sm"
                 />
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">

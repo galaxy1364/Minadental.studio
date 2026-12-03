@@ -1,9 +1,9 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.2.0",
-  "apkVersionCode": 10226,
-  "ipaBuildNumber": 10226,
-  "signedAt": "2026-12-03T23:26:19.267Z",
+  "apkVersionCode": 10228,
+  "ipaBuildNumber": 10228,
+  "signedAt": "2026-12-03T23:34:12.085Z",
   "authority": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
@@ -19,18 +19,18 @@
     "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
   },
   "artifactSha256Checksums": {
-    "package.json": "2cca2955fd2a0d1f1e7a7b4711e6f886028bb8b2f67ff946c6ca63117d95045f",
-    "twa-manifest.json": "6089c7cb800bc8452254b1fce42226298f81b4fe27bf7062f93afff59ba37204",
-    "ios-ipa-manifest.json": "1688f1c2513ada846811d3f3fd39d722da06b0e51abdeb0bfa54113727071264",
-    "capacitor.config.json": "bb00c7b4467261a78549be619ad15bf18c84c873937441c38f8eb07f0f9e5846",
-    "public/version.json": "14882bce3518f19433ffa5246eed70409351a111a23c6bbb4e7a9d07f8234ed9",
+    "package.json": "cbea1c5d868b5ceb30cff1ff4b650e41c53bd611685805325d38ac18fd92f3ee",
+    "twa-manifest.json": "9531c952308ff393e9bf9b897923a19d4ed10aac89e04f3741e6775bb7b94e1b",
+    "ios-ipa-manifest.json": "39f90070158ed94325302388588b37596a82e47fd9729148ef00c91e4162bc9a",
+    "capacitor.config.json": "bb9532dc398516f3880b71bcce608249e6fa07b51a7641a530b9a83a87ae2d55",
+    "public/version.json": "e1437ebebea0f14b682b5a2a7b14b6f20d3f425ac76b5ff441455e16edbc62e7",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
-    "public/MinaDental-iOS-Signed.mobileconfig": "ee9476cb1c7c40b7045057bafcd336535032525bf98fd94fa7518d167bd9f329",
-    "dist/manifest.webmanifest": "6175ea2e50e9f7565a9de492679ff64ff4d94fd2b65502fc6a19e56316669099",
-    "dist/index.html": "2e86f6a2e474a12122f8b895861739180a9019822b2788e234f93ee3d66e2119"
+    "public/MinaDental-iOS-Signed.mobileconfig": "26daf7cee77cc8771ecb9a01ad72f0c11d802dbd4f3e5e9e06681b2c0a940139",
+    "dist/manifest.webmanifest": "a883983dd24b683161705ac50e30f5e7f8357195097f763c1e75b161cc5c744f",
+    "dist/index.html": "bee301ef19e321e7f380e0fc0cb27c5d4a5049f51ae32ae5bbecaf987a0ae952"
   },
-  "signatureHmacSha256": "25e91c6ea10799757d395dd103a2fbd55affcd108c8178123cf7f4319ef23650",
+  "signatureHmacSha256": "396d92d2b5a7f69c939691583ded1a9dd0e9650c3cad8dd00ea974823c1fe8a6",
   "masterSigningCredentials": {
     "signingSeedSecret": "ir.minadental.app:ir.minadental.ios:9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
     "defaultKeystorePassword": "MinaDentalRelease2026!",

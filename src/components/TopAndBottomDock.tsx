@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BarChart3,
   Bell,
   CalendarDays,
-  CheckCircle2,
   Cloud,
   CloudOff,
   Home,
@@ -26,7 +25,14 @@ import {
   getNotificationPermissionState,
   sendTestGlobalNotification,
 } from '../utils/globalReminders';
-import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import {
+  formatJalaliDisplay,
+  getTodayJalaliKey,
+  toPersianDigits,
+} from '../utils/jalali';
+import { computeClinicMood, getSavedMoodPreference } from '../utils/clinicMood';
+import { syncIOSThemeColor } from '../utils/iosCapabilities';
+import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 import { PWAInstallButton } from './PWAInstall';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
@@ -51,6 +57,13 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     signInGoogle,
     signOut,
     notifications,
+    appointments,
+    treatments,
+    labOrders,
+    implants,
+    financials,
+    inventory,
+    reminderPrefs,
   } = useClinic();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -58,6 +71,29 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   const [notifFilter, setNotifFilter] = useState<'all' | 'finance' | 'clinical'>('all');
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
+  const [moodPref, setMoodPref] = useState(() => getSavedMoodPreference());
+
+  useEffect(() => {
+    const onMoodChange = () => setMoodPref(getSavedMoodPreference());
+    window.addEventListener('minadental:mood-change', onMoodChange);
+    return () => window.removeEventListener('minadental:mood-change', onMoodChange);
+  }, []);
+
+  const clinicMood = computeClinicMood({
+    appointments,
+    treatments,
+    labOrders,
+    implants,
+    financials,
+    inventory,
+    notifications,
+    reminderPrefs,
+    preference: moodPref,
+  });
+
+  useEffect(() => {
+    syncIOSThemeColor(clinicMood.themeColorHex);
+  }, [clinicMood.themeColorHex]);
 
   const filteredNotifs = notifications.filter((n) => {
     if (notifFilter === 'finance') return n.category === 'check' || n.category === 'installment';
@@ -115,8 +151,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     <>
       {/* Edge-to-Edge Clean Frosted Top Header Bar */}
       <div className="sticky top-0 z-30 px-1.5 sm:px-3 pt-1.5 pb-1">
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-3 py-2 flex items-center justify-between gap-2">
-          {/* Right (RTL Start): MinaDental Logo + Title + Jalali Date */}
+        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-3 py-1.5 flex items-center justify-between gap-2">
+          {/* Right (RTL Start): Borderless 3D Expressive Tooth Mascot + Title + Jalali Date */}
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
@@ -124,19 +160,15 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               triggerHaptic('light');
               onNavigate('dashboard');
             }}
-            className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none"
+            className="flex items-center gap-2 min-w-0 focus-visible:outline-none"
           >
-            <div className="w-9.5 h-9.5 rounded-[13px] overflow-hidden bg-gradient-to-br from-violet-400 to-purple-500 border border-violet-200/70 shadow-xs shrink-0">
-              <img
-                src={`${import.meta.env.BASE_URL}src/assets/images/minadental_logo_1796206019340.jpg`}
-                alt="لوگوی مینادنتال"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg`;
-                }}
-              />
-            </div>
+            <ExpressiveToothMascot
+              mood={clinicMood.mood}
+              size={42}
+              showSparkles={false}
+              className="shrink-0"
+              label="مینادنتال"
+            />
             <div className="text-right min-w-0">
               <span className="block text-sm sm:text-base font-black tracking-tight text-slate-900 leading-tight truncate">
                 مینادنتال
@@ -314,15 +346,18 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
               className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white/98 backdrop-blur-2xl shadow-2xl flex flex-col"
             >
-              <div className="p-4 bg-gradient-to-l from-rose-500 via-red-500 to-amber-500 text-white flex items-center justify-between">
+              <div className="p-4 bg-gradient-to-l from-rose-500 via-violet-500 to-indigo-500 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center">
-                    <Bell className="w-5 h-5 animate-bell-swing" />
-                  </div>
+                  <ExpressiveToothMascot
+                    mood={clinicMood.mood}
+                    size={46}
+                    showSparkles={false}
+                    className="shrink-0"
+                  />
                   <div>
                     <h2 className="text-base font-black">اعلان‌ها</h2>
                     <p className="text-xs text-white/90 tabular-nums">
-                      {toPersianDigits(notifications.length)} مورد
+                      {toPersianDigits(notifications.length)} مورد · {clinicMood.headline}
                     </p>
                   </div>
                 </div>
@@ -367,7 +402,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      const ok = await sendTestGlobalNotification();
+                      const ok = await sendTestGlobalNotification(clinicMood.mood);
                       setNotifPerm(ok ? 'granted' : getNotificationPermissionState());
                     }}
                     className="w-full py-2 px-3 rounded-xl bg-red-50 text-red-700 text-xs font-extrabold hover:bg-red-100 transition"
@@ -379,9 +414,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
               <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                 {filteredNotifs.length === 0 ? (
-                  <div className="text-center py-12 space-y-2">
-                    <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
-                    <p className="text-sm font-bold text-slate-700">اعلان جدیدی نیست</p>
+                  <div className="text-center py-10 space-y-2.5">
+                    <ExpressiveToothMascot mood="happy" size={76} className="mx-auto" />
+                    <p className="text-sm font-black text-slate-800">اعلان جدیدی نیست</p>
+                    <p className="text-xs font-semibold text-slate-500">همه کارها مرتب و به‌روز است</p>
                   </div>
                 ) : (
                   filteredNotifs.map((n) => (

@@ -23,6 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import { CurvedModuleTile } from '../components/CurvedModuleTile';
+import { ExpressiveClinicWidgets } from '../components/ExpressiveClinicWidgets';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ModuleId } from '../types/clinic';
@@ -240,6 +241,9 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto px-1.5 sm:px-3 pt-2 pb-28 space-y-3">
+      {/* 2x2 & Companion Expressive Interactive Clinic Widgets */}
+      <ExpressiveClinicWidgets onNavigate={onNavigate} />
+
       {/* Clean At-a-Glance Clinic Summary Card */}
       <motion.section
         initial={{ opacity: 0, y: 5 }}

@@ -352,6 +352,43 @@ function runRealUserDataClinicalE2ETests() {
     );
   }
 
+  // Test 1K: Borderless 3D Expressive Tooth Mascot, 2x2 Mood Widgets, Splash Screen & Status Bar Badge
+  const mascotPath = path.resolve(root, 'src/components/ExpressiveToothMascot.tsx');
+  const widgetsPath = path.resolve(root, 'src/components/ExpressiveClinicWidgets.tsx');
+  const splashPath = path.resolve(root, 'src/components/ClinicSplashScreen.tsx');
+  const moodUtilPath = path.resolve(root, 'src/utils/clinicMood.ts');
+  assert.ok(
+    fs.existsSync(mascotPath) &&
+      fs.existsSync(widgetsPath) &&
+      fs.existsSync(splashPath) &&
+      fs.existsSync(moodUtilPath),
+    'ExpressiveToothMascot, ExpressiveClinicWidgets, ClinicSplashScreen, and clinicMood must exist'
+  );
+  const mascotSrc = fs.readFileSync(mascotPath, 'utf-8');
+  const widgetsSrc = fs.readFileSync(widgetsPath, 'utf-8');
+  const splashSrc = fs.readFileSync(splashPath, 'utf-8');
+  assert.ok(
+    mascotSrc.includes("mood === 'crying'") &&
+      mascotSrc.includes("mood === 'surprised'") &&
+      mascotSrc.includes("mood === 'happy'"),
+    'ExpressiveToothMascot must implement crying, surprised, and happy 3D states'
+  );
+  assert.ok(
+    widgetsSrc.includes('ویجت ۲×۲') && dashSource.includes('ExpressiveClinicWidgets'),
+    'Dashboard must mount 2x2 expressive clinic widgets'
+  );
+  assert.ok(
+    globalRemSource.includes('getNotificationToothAssets') &&
+      globalRemSource.includes('badge: badgeUrl'),
+    'OS notifications must pass mood tooth icon and monochrome status bar badge'
+  );
+  for (const phrase of bannedHype) {
+    assert.ok(
+      !widgetsSrc.includes(phrase) && !splashSrc.includes(phrase),
+      `UI copy lock violated in widget/splash components: "${phrase}"`
+    );
+  }
+
   // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)
   const faFmt = new Intl.NumberFormat('fa-IR');
   const formattedSample = `${faFmt.format(2400000)} تومان`;
@@ -507,10 +544,16 @@ async function runGitHubPagesSubpathLiveTest() {
       'version.json',
       'manifest.webmanifest',
       'sw.js',
+      'sw-notifications.js',
       'pwa-192x192.png',
       'pwa-512x512.png',
       'pwa-maskable-512x512.png',
       'apple-touch-icon.png',
+      'apple-splash-1179x2556.png',
+      'tooth-happy-192x192.png',
+      'tooth-surprised-192x192.png',
+      'tooth-crying-192x192.png',
+      'tooth-badge-96x96.png',
       'icon.svg',
       'src/assets/images/minadental_logo_1796206019340.jpg',
       'MinaDental-iOS-Signed.mobileconfig',
@@ -606,6 +649,12 @@ async function run() {
       { path: '/pwa-512x512.png', expectedStatus: 200, typeContains: 'image/png' },
       { path: '/pwa-maskable-512x512.png', expectedStatus: 200, typeContains: 'image/png' },
       { path: '/apple-touch-icon.png', expectedStatus: 200, typeContains: 'image/png' },
+      { path: '/apple-splash-1179x2556.png', expectedStatus: 200, typeContains: 'image/png' },
+      { path: '/tooth-happy-192x192.png', expectedStatus: 200, typeContains: 'image/png' },
+      { path: '/tooth-surprised-192x192.png', expectedStatus: 200, typeContains: 'image/png' },
+      { path: '/tooth-crying-192x192.png', expectedStatus: 200, typeContains: 'image/png' },
+      { path: '/tooth-badge-96x96.png', expectedStatus: 200, typeContains: 'image/png' },
+      { path: '/sw-notifications.js', expectedStatus: 200, typeContains: 'javascript' },
       { path: '/.well-known/assetlinks.json', expectedStatus: 200, typeContains: 'application/json' },
       { path: '/.well-known/apple-app-site-association', expectedStatus: 200, typeContains: 'application/json' },
       { path: '/api/platform/manifests', expectedStatus: 200, typeContains: 'application/json' },

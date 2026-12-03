@@ -3,20 +3,35 @@
   "appName": "مینادنتال",
   "displayName": "مینادنتال",
   "version": "1.2.0",
-  "buildNumber": 10226,
+  "buildNumber": 10228,
   "minimumOSVersion": "15.0",
   "targetPlatform": "iOS",
   "supportsIOS27GlassAndHaptics": true,
+  "ios27Capabilities": {
+    "liquidGlassUI": true,
+    "hardwareTapticEngine": true,
+    "interactiveSplashScreen": true,
+    "widgetKitSizes": [
+      "systemSmall-2x2",
+      "systemMedium-4x2"
+    ],
+    "dynamicAppIconBadge": true,
+    "universalLinks": true,
+    "appleCalendarICS": true,
+    "airDropShareSheet": true
+  },
   "supportsRTL": true,
   "orientation": [
     "UIInterfaceOrientationPortrait"
   ],
   "iconAsset": "/apple-touch-icon.png",
+  "splashAsset": "/apple-splash-1179x2556.png",
   "statusBarStyle": "UIStatusBarStyleLightContent",
   "capabilities": [
     "push-notifications",
     "background-fetch",
-    "associated-domains"
+    "associated-domains",
+    "widget-kit"
   ],
   "webFallbackUrl": "/",
   "webClipProfileEndpoint": "/api/ios/webclip.mobileconfig",
