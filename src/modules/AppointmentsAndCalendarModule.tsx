@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  ArrowRight,
   BellRing,
   CalendarPlus,
   CheckCircle2,
@@ -24,6 +25,7 @@ import {
   UserPlus,
   UserX,
   Wallet,
+  X,
 } from 'lucide-react';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
@@ -319,7 +321,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   // Inline Edit & Inline Reschedule state inside Appointment Card (ALL critical fields start UNSELECTED so user must consciously pick/confirm)
   const [editingAptId, setEditingAptId] = useState<string | null>(null);
-  const [editProcGroup, setEditProcGroup] = useState<ClinicalProcedureGroupId>('fixed_prostho');
+  const [editProcGroup, setEditProcGroup] = useState<ClinicalProcedureGroupId | ''>('');
   const [editDraft, setEditDraft] = useState<{
     toothPalmer: string;
     reason: string;
@@ -347,6 +349,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   });
 
   const [reschedulingAptId, setReschedulingAptId] = useState<string | null>(null);
+  const [quickProfile, setQuickProfile] = useState<{
+    appointment: Appointment;
+    tab: 'overview' | 'treatment' | 'finance' | 'implant' | 'lab';
+  } | null>(null);
   const [stepPopup, setStepPopup] = useState<{
     title: string;
     description?: string;
@@ -389,7 +395,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [aptTime, setAptTime] = useState('');
   const [aptDurationMin, setAptDurationMin] = useState<number>(0);
   const [aptToothPalmer, setAptToothPalmer] = useState<string>('');
-  const [bookingProcGroup, setBookingProcGroup] = useState<ClinicalProcedureGroupId>('fixed_prostho');
+  const [bookingProcGroup, setBookingProcGroup] = useState<ClinicalProcedureGroupId | ''>('');
   const [aptReason, setAptReason] = useState('');
   const [aptIsOtherReason, setAptIsOtherReason] = useState(false);
   const [aptCustomReason, setAptCustomReason] = useState('');
@@ -914,6 +920,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       ? getNextWorkingJalaliDateKey(sug.recommendedDateKey)
       : sug.recommendedDateKey;
     setAptToothPalmer(sug.toothPalmer);
+    const matchedSugPreset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === sug.reason);
+    setBookingProcGroup(matchedSugPreset ? matchedSugPreset.group : '');
     setAptIsOtherReason(false);
     setAptCustomReason('');
     setAptReason(sug.reason);
@@ -959,6 +967,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     setAptTime('');
     setAptDurationMin(0);
     setAptToothPalmer('');
+    setBookingProcGroup('');
     setAptReason('');
     setAptIsOtherReason(false);
     setAptCustomReason('');
@@ -1203,7 +1212,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         icon: <Edit3 className="w-4 h-4" />,
         onClick: () => {
           setReschedulingAptId(null);
-          setEditProcGroup('fixed_prostho');
+          setEditProcGroup('');
           setEditDraft({
             toothPalmer: '',
             reason: '',
@@ -1237,6 +1246,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         },
       });
     }
+
+    actions.push({
+      label: 'نمای سریع پرونده بیمار (خلاصه، درمان، مالی، ایمپلنت، لابراتوار)',
+      tone: 'neutral',
+      icon: <UserCheck className="w-4 h-4" />,
+      onClick: () => setQuickProfile({ appointment: a, tab: 'overview' }),
+    });
 
     actions.push({
       label: 'ورود مستقیم به پرونده درمان بیمار',
@@ -1993,7 +2009,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 if (isEditingThis) {
                                   setEditingAptId(null);
                                 } else {
-                                  setEditProcGroup('fixed_prostho');
+                                  setEditProcGroup('');
                                   setEditDraft({
                                     toothPalmer: '',
                                     reason: '',
@@ -2048,11 +2064,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           </div>
                         )}
 
-                      {/* ROW 3: 4-MODULE QUICK SHORTCUT BAR (ADOPTED FROM REFERENCE CARD HTML) */}
+                      {/* ROW 3: 4-MODULE INSTANT QUICK PROFILE SHORTCUT BAR (ADOPTED FROM REFERENCE CARD HTML) */}
                       <div className="grid grid-cols-4 gap-1 pt-1.5 border-t border-slate-200/70">
                         <button
                           type="button"
-                          onClick={() => handleJumpToPatientModule(a, 'patients')}
+                          onClick={() => setQuickProfile({ appointment: a, tab: 'treatment' })}
                           className="py-1.5 rounded-xl bg-slate-50 hover:bg-violet-50 text-violet-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
                         >
                           <Stethoscope className="w-3.5 h-3.5 shrink-0" />
@@ -2060,7 +2076,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleJumpToPatientModule(a, 'finance')}
+                          onClick={() => setQuickProfile({ appointment: a, tab: 'finance' })}
                           className="py-1.5 rounded-xl bg-slate-50 hover:bg-emerald-50 text-emerald-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
                         >
                           <Wallet className="w-3.5 h-3.5 shrink-0" />
@@ -2068,7 +2084,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleJumpToPatientModule(a, 'implant')}
+                          onClick={() => setQuickProfile({ appointment: a, tab: 'implant' })}
                           className="py-1.5 rounded-xl bg-slate-50 hover:bg-sky-50 text-sky-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
                         >
                           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -2076,7 +2092,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleJumpToPatientModule(a, 'lab')}
+                          onClick={() => setQuickProfile({ appointment: a, tab: 'lab' })}
                           className="py-1.5 rounded-xl bg-slate-50 hover:bg-amber-50 text-amber-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
                         >
                           <FlaskConical className="w-3.5 h-3.5 shrink-0" />
@@ -2086,7 +2102,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
                       {/* WIDE, FIXED, NON-OVERLAPPING INLINE EDIT PANEL (ALL CRITICAL OPTIONS START UNSELECTED) */}
                       {isEditingThis && (
-                        <div className="rounded-2xl bg-sky-50/95 border border-sky-200 p-2.5 sm:p-3 space-y-2.5 text-xs">
+                        <div className="rounded-2xl bg-sky-50/95 border border-sky-200 p-2 sm:p-3 space-y-2.5 text-xs">
                           {/* Compact Previous Values Banner + Mandatory Remaining Counter */}
                           <div className="rounded-xl bg-white/90 border border-sky-200/80 px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5">
                             <div className="text-[10.5px] font-bold text-slate-600 leading-relaxed">
@@ -2132,8 +2148,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           {/* Categorized Session Work: Fixed Prostho, Removable & Flipper, Endo/Restorative, Surgery/Implant, Other */}
                           <div className="space-y-1.5">
                             <span className="block text-[10.5px] font-black text-slate-700">
-                              کار جلسه <span className="text-rose-600">*</span> (دسته‌بندی کامل پروتز
-                              ثابت، متحرک، فلیپر و سایر):
+                              کار جلسه <span className="text-rose-600">*</span> (ابتدا دسته پروتز
+                              ثابت، متحرک/فلیپر یا سایر را انتخاب کنید):
                             </span>
                             <div className="flex flex-wrap gap-1">
                               {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
@@ -2148,6 +2164,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                         isOtherReason: true,
                                         reason: 'سایر',
                                       }));
+                                    } else {
+                                      setEditDraft((prev) => ({
+                                        ...prev,
+                                        isOtherReason: false,
+                                      }));
                                     }
                                   }}
                                   className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border transition ${
@@ -2161,7 +2182,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                               ))}
                             </div>
 
-                            {editProcGroup !== 'other' ? (
+                            {editProcGroup === '' ? (
+                              <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-2 text-[10.5px] font-extrabold text-amber-900">
+                                هیچ گزینه‌ای از قبل انتخاب نشده است — لطفاً ابتدا یکی از دسته‌های
+                                بالا را انتخاب کنید.
+                              </div>
+                            ) : editProcGroup !== 'other' ? (
                               <div className="flex flex-wrap gap-1 pt-0.5">
                                 {activeEditGroupPresets.map((preset) => (
                                   <button
@@ -3107,6 +3133,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       if (grp.id === 'other') {
                         setAptIsOtherReason(true);
                         setAptReason('سایر');
+                      } else {
+                        setAptIsOtherReason(false);
                       }
                     }}
                     className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${
@@ -3120,7 +3148,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 ))}
               </div>
 
-              {bookingProcGroup !== 'other' ? (
+              {bookingProcGroup === '' ? (
+                <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/75 px-3 py-2.5 text-[11px] font-extrabold text-amber-900">
+                  هیچ گزینه‌ای از قبل انتخاب نشده است — لطفاً ابتدا دسته کار جلسه (پروتز ثابت، پروتز
+                  متحرک و فلیپر، اندو/زیبایی، جراحی/ایمپلنت یا سایر) را انتخاب کنید.
+                </div>
+              ) : bookingProcGroup !== 'other' ? (
                 <div className="flex flex-wrap gap-1.5">
                   {CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === bookingProcGroup).map(
                     (preset) => (
@@ -4222,6 +4255,330 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           </div>
         </div>
       )}
+
+      {/* INSTANT IN-PLACE 5-TAB QUICK PATIENT PROFILE SHEET (ADOPTED FROM REFERENCE HTML #profile-view) */}
+      {quickProfile && (() => {
+        const qa = quickProfile.appointment;
+        const qPat = patients.find(
+          (p) =>
+            (qa.patientId && p.id === qa.patientId) ||
+            p.fullName.trim() === qa.patientName.trim()
+        );
+        const matchP = (pid?: string, pname?: string) =>
+          (qa.patientId && pid === qa.patientId) ||
+          (pname && pname.trim() === qa.patientName.trim());
+        const qTrts = treatments.filter((t) => matchP(t.patientId, t.patientName));
+        const qFins = financials.filter((f) => matchP(f.patientId, f.patientName));
+        const qLabs = labOrders.filter((l) => matchP(l.patientId, l.patientName));
+        const qImps = implants.filter((im) => matchP(im.patientId, im.patientName));
+        const qDebt = getPatientDebtInfo(qa.patientId, qa.patientName, qa.patientPhone);
+        const qTabs: {
+          id: 'overview' | 'treatment' | 'finance' | 'implant' | 'lab';
+          label: string;
+          count?: number;
+        }[] = [
+          { id: 'overview', label: 'خلاصه' },
+          { id: 'treatment', label: 'درمان', count: qTrts.length },
+          { id: 'finance', label: 'مالی', count: qFins.length },
+          { id: 'implant', label: 'ایمپلنت', count: qImps.length },
+          { id: 'lab', label: 'لابراتوار', count: qLabs.length },
+        ];
+        const targetModForTab: 'patients' | 'finance' | 'implant' | 'lab' =
+          quickProfile.tab === 'finance'
+            ? 'finance'
+            : quickProfile.tab === 'implant'
+            ? 'implant'
+            : quickProfile.tab === 'lab'
+            ? 'lab'
+            : 'patients';
+
+        return (
+          <div
+            className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-2 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`نمای سریع پرونده ${qa.patientName}`}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setQuickProfile(null);
+            }}
+          >
+            <div className="w-full max-w-[440px] max-h-[88dvh] flex flex-col rounded-[24px] bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
+              {/* Top Back Header */}
+              <div className="px-4 py-3 border-b border-slate-200/80 bg-slate-50/90 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickProfile(null)}
+                  className="min-h-[40px] px-3 rounded-xl bg-white border border-slate-200 text-xs font-black text-slate-700 hover:bg-slate-100 flex items-center gap-1.5 transition"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                  <span>بازگشت به نوبت‌ها</span>
+                </button>
+                <div className="text-left min-w-0">
+                  <p className="text-xs font-black text-slate-900 truncate">{qa.patientName}</p>
+                  <p className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+                    {qPat?.fileNumber ? `پرونده ${toPersianDigits(qPat.fileNumber)}` : 'بیمار کلینیک'}{' '}
+                    {qa.patientPhone ? `· ${toPersianDigits(qa.patientPhone)}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickProfile(null)}
+                  aria-label="بستن پرونده سریع"
+                  className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* 5-Tab Bar (خلاصه | درمان | مالی | ایمپلنت | لابراتوار) */}
+              <div className="px-3 pt-2.5 pb-2 border-b border-slate-100 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {qTabs.map((t) => {
+                  const active = quickProfile.tab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setQuickProfile({ appointment: qa, tab: t.id })}
+                      className={`shrink-0 px-2.5 py-2 rounded-xl text-[11px] font-black transition flex items-center gap-1 ${
+                        active
+                          ? 'bg-teal-700 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      {typeof t.count === 'number' && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[9.5px] tabular-nums ${
+                            active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                          }`}
+                        >
+                          {toPersianDigits(t.count)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Tab Content */}
+              <div className="p-4 overflow-y-auto space-y-3 text-xs flex-1">
+                {quickProfile.tab === 'overview' && (
+                  <div className="space-y-2.5">
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500 font-bold">نوبت فعلی</span>
+                        <span className="font-black text-slate-900 tabular-nums">
+                          {formatJalaliDisplay(qa.dateKey)} ·{' '}
+                          {formatAppointmentTimeRange(qa.time, qa.durationMin || 45)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500 font-bold">کار جلسه</span>
+                        <span className="font-black text-slate-900">{qa.reason}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500 font-bold">پزشک و وضعیت</span>
+                        <span className="font-black text-teal-800">
+                          {qa.doctorName} · {APT_STATUS_LABELS[qa.status]}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500 font-bold">مانده حساب بیمار</span>
+                        <span
+                          className={`font-black tabular-nums ${
+                            qDebt.totalDebt > 0 ? 'text-rose-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {qDebt.totalDebt > 0 ? formatToman(qDebt.totalDebt) : 'تسویه کامل'}
+                        </span>
+                      </div>
+                    </div>
+                    {qPat?.medicalAlerts && qPat.medicalAlerts !== 'ندارد' && (
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 font-extrabold text-rose-800">
+                        هشدار پزشکی پرونده: {qPat.medicalAlerts}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-xl bg-violet-50 border border-violet-100 p-2.5 text-center">
+                        <span className="block text-[10px] font-bold text-violet-700">درمان‌ها</span>
+                        <span className="text-sm font-black text-violet-900 tabular-nums">
+                          {toPersianDigits(qTrts.length)} مورد
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-amber-50 border border-amber-100 p-2.5 text-center">
+                        <span className="block text-[10px] font-bold text-amber-700">
+                          لابراتوار و ایمپلنت
+                        </span>
+                        <span className="text-sm font-black text-amber-900 tabular-nums">
+                          {toPersianDigits(qLabs.length + qImps.length)} مورد
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {quickProfile.tab === 'treatment' && (
+                  <div className="space-y-2">
+                    {qTrts.length === 0 ? (
+                      <p className="text-center py-6 text-slate-500 font-bold">
+                        هنوز درمانی برای این بیمار ثبت نشده است.
+                      </p>
+                    ) : (
+                      qTrts.slice(0, 8).map((t) => (
+                        <div
+                          key={t.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-black text-slate-900 truncate">
+                              {t.title} ({formatPalmerUnicode(t.toothPalmer)})
+                            </p>
+                            <p className="text-[10.5px] font-bold text-slate-500">
+                              {t.doctorName} · {formatJalaliDisplay(t.dateKey)}
+                            </p>
+                          </div>
+                          <div className="text-left shrink-0 tabular-nums">
+                            <p className="font-black text-slate-900">{formatToman(t.finalPrice)}</p>
+                            <p className="text-[10px] font-bold text-emerald-700">
+                              پرداختی: {formatToman(t.paidAmount)}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {quickProfile.tab === 'finance' && (
+                  <div className="space-y-2">
+                    <div
+                      className={`rounded-xl px-3 py-2.5 font-black flex items-center justify-between tabular-nums ${
+                        qDebt.totalDebt > 0
+                          ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                          : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      }`}
+                    >
+                      <span>مانده کل بدهی بیمار:</span>
+                      <span>{qDebt.totalDebt > 0 ? formatToman(qDebt.totalDebt) : '۰ تومان (تسویه)'}</span>
+                    </div>
+                    {qFins.length === 0 ? (
+                      <p className="text-center py-5 text-slate-500 font-bold">
+                        سند مالی (قسط/چک/پرداخت) ثبت نشده است.
+                      </p>
+                    ) : (
+                      qFins.slice(0, 8).map((f) => (
+                        <div
+                          key={f.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-black text-slate-900 truncate">{f.title}</p>
+                            <p className="text-[10.5px] font-bold text-slate-500">
+                              سررسید: {formatJalaliDisplay(f.dueDateKey)}
+                            </p>
+                          </div>
+                          <div className="text-left shrink-0 tabular-nums">
+                            <p className="font-black text-slate-900">{formatToman(f.amount)}</p>
+                            <p
+                              className={`text-[10px] font-extrabold ${
+                                f.status === 'paid' ? 'text-emerald-700' : 'text-amber-700'
+                              }`}
+                            >
+                              {f.status === 'paid' ? 'وصول / پرداخت‌شده' : 'در انتظار پرداخت'}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {quickProfile.tab === 'implant' && (
+                  <div className="space-y-2">
+                    {qImps.length === 0 ? (
+                      <p className="text-center py-6 text-slate-500 font-bold">
+                        پرونده ایمپلنت فعالی برای این بیمار ثبت نشده است.
+                      </p>
+                    ) : (
+                      qImps.map((im) => (
+                        <div
+                          key={im.id}
+                          className="rounded-xl border border-sky-200 bg-sky-50/60 p-2.5 space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-slate-900">
+                              ایمپلنت {im.brand} ({formatPalmerUnicode(im.toothPalmer)})
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 text-[10px] font-black">
+                              {im.stage}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] font-bold text-slate-600 tabular-nums">
+                            جراحی: {formatJalaliDisplay(im.surgeryDateKey)} · هیلینگ:{' '}
+                            {formatJalaliDisplay(im.healingDateKey)} · تحویل:{' '}
+                            {formatJalaliDisplay(im.deliveryDateKey)}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {quickProfile.tab === 'lab' && (
+                  <div className="space-y-2">
+                    {qLabs.length === 0 ? (
+                      <p className="text-center py-6 text-slate-500 font-bold">
+                        سفارش لابراتواری برای این بیمار ثبت نشده است.
+                      </p>
+                    ) : (
+                      qLabs.map((l) => (
+                        <div
+                          key={l.id}
+                          className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-black text-slate-900 truncate">
+                              {l.workType} ({formatPalmerUnicode(l.toothPalmer)})
+                            </p>
+                            <p className="text-[10.5px] font-bold text-slate-600">
+                              {l.labName} · موعد تحویل: {formatJalaliDisplay(l.dueDateKey)}
+                            </p>
+                          </div>
+                          <span className="font-black text-amber-900 tabular-nums shrink-0">
+                            {formatToman(l.cost)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Jump to Full Module */}
+              <div className="p-3 border-t border-slate-200/80 bg-slate-50/90 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetApt = qa;
+                    setQuickProfile(null);
+                    handleJumpToPatientModule(targetApt, targetModForTab);
+                  }}
+                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black transition"
+                >
+                  ورود به ماژول کامل{' '}
+                  {targetModForTab === 'finance'
+                    ? 'مالی'
+                    : targetModForTab === 'implant'
+                    ? 'ایمپلنت'
+                    : targetModForTab === 'lab'
+                    ? 'لابراتوار'
+                    : 'پرونده و درمان'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <StepConfirmPopup

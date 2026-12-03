@@ -218,35 +218,46 @@ function runRealUserDataClinicalE2ETests() {
 
   // Test 1H: Real-Patient End-to-End Prosthodontics/Flipper/Other, Unselected Mandatory Guards, Auto-Focus New Patient & Step-by-Step Progression
   const procSource = fs.readFileSync(path.resolve(root, 'src/utils/clinicalProcedures.ts'), 'utf-8');
+  const stepPopupSource = fs.readFileSync(path.resolve(root, 'src/components/StepConfirmPopup.tsx'), 'utf-8');
   assert.ok(
     procSource.includes('CLINICAL_PROCEDURE_GROUPS') &&
       procSource.includes('فلیپر') &&
+      procSource.includes('تحویل و تنظیم فلیپر') &&
       procSource.includes('دست‌دندان کامل') &&
       procSource.includes('پارسیل کروم‌کبالت') &&
       procSource.includes('پارسیل آکریلی') &&
+      procSource.includes('پارسیل فلکسیبل (ژله‌ای)') &&
+      procSource.includes('اوردنچر ایمپلنت') &&
+      procSource.includes('تنظیم نقاط فشار پروتز') &&
       procSource.includes('بریج ثابت') &&
+      procSource.includes('تراش و قالب‌گیری ثابت') &&
+      procSource.includes('امتحان بیسکویت') &&
       procSource.includes('سایر'),
     'Complete Fixed Prosthodontics, Removable Prosthodontics, Flipper, and Other presets must exist'
   );
   assert.ok(
     aptSource.includes('bookingMissingFields') &&
       aptSource.includes('editMissingFields') &&
+      aptSource.includes("useState<ClinicalProcedureGroupId | ''>('')") &&
       aptSource.includes('newFirstNameRef') &&
       aptSource.includes('newLastNameRef') &&
       aptSource.includes('newPhoneRef') &&
       aptSource.includes('newNotesRef'),
-    'Mandatory unselected guards and auto-focus new patient flow (firstName -> lastName -> mobile -> notes) must exist'
+    'Mandatory unselected guards (including unselected category tabs) and auto-focus new patient flow must exist'
   );
   assert.ok(
     aptSource.includes('STEP_PROGRESSION_MAP') &&
       aptSource.includes('openCriticalStepPopup') &&
       aptSource.includes('openMoreActionsPopup') &&
       aptSource.includes('StepConfirmPopup') &&
+      aptSource.includes('quickProfile') &&
+      aptSource.includes('بازگشت به نوبت‌ها') &&
       aptSource.includes('TomanAmountInput') &&
       aptSource.includes('handleJumpToPatientModule') &&
       aptSource.includes('formatAppointmentTimeRange') &&
-      aptSource.includes('searchedExistingPatients'),
-    'Step-by-step confirmation popup, more-actions popup, TomanAmountInput, 4-module shortcuts, start-end time range, and live patient search must exist'
+      aptSource.includes('searchedExistingPatients') &&
+      stepPopupSource.includes('returnFocusRef'),
+    'Step-by-step confirmation popup with returnFocus, 5-tab quickProfile sheet, more-actions popup, TomanAmountInput, start-end time range, and live patient search must exist'
   );
   assert.ok(
     jalaliSource.includes("from 'jalaali-js'") &&

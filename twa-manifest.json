@@ -14,7 +14,7 @@
   "maskableIconUrl": "/pwa-maskable-512x512.png",
   "splashScreenFadeOutDuration": 250,
   "appVersion": "1.2.0",
-  "appVersionCode": 10223,
+  "appVersionCode": 10224,
   "orientation": "portrait",
   "fallbackType": "customtabs",
   "enableSiteSettingsShortcut": true,
@@ -25,28 +25,35 @@
     {
       "name": "ثبت نوبت جدید",
       "shortName": "نوبت جدید",
-      "url": "/?module=appointments",
+      "url": "./?module=appointments",
       "chosenIconUrl": "/pwa-192x192.png"
     },
     {
       "name": "پرونده بیماران و پالمر",
       "shortName": "بیماران",
-      "url": "/?module=patients",
+      "url": "./?module=patients",
       "chosenIconUrl": "/pwa-192x192.png"
     },
     {
       "name": "چک، اقساط و مالی",
       "shortName": "مالی",
-      "url": "/?module=finance",
+      "url": "./?module=finance",
       "chosenIconUrl": "/pwa-192x192.png"
     },
     {
       "name": "تقویم شمسی مطب",
       "shortName": "تقویم",
-      "url": "/?module=calendar",
+      "url": "./?module=calendar",
       "chosenIconUrl": "/pwa-192x192.png"
     }
   ],
   "generatorApp": "MinaDental-PWA-APK-IPA-Sync",
-  "webManifestUrl": "/manifest.webmanifest"
+  "webManifestUrl": "/manifest.webmanifest",
+  "signingKey": {
+    "path": "./android-keystore/minadental-release.keystore",
+    "alias": "minadental-release-key",
+    "subject": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
+    "algorithm": "RSA-2048 / SHA256withRSA (APK Signature Scheme v2 & v3)",
+    "sha256Fingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+  }
 }

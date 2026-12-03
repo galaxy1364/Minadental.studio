@@ -171,6 +171,42 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   },
   {
+    id: 'proc-fixed-prep-imp',
+    shortLabel: 'تراش و قالب‌گیری ثابت',
+    fullTitle: 'تراش دندان و قالب‌گیری پروتز ثابت (روکش / بریج)',
+    category: 'prostho',
+    group: 'fixed_prostho',
+    defaultPrice: 1800000,
+    defaultLabCost: 0,
+    defaultDurationMin: 45,
+    defaultSessionStep: 'تراش، نخ لثه، قالب‌گیری سیلیکونی و روکش موقت',
+    nextFollowUp: {
+      shortLabel: 'امتحان فریم',
+      sessionStep: 'پرو فریم و چک مارجین روکش ثابت',
+      durationMin: 30,
+      recommendedDaysLater: 5,
+    },
+    badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
+  },
+  {
+    id: 'proc-bisque-tryin',
+    shortLabel: 'امتحان بیسکویت',
+    fullTitle: 'پرو بیسکویت (امتحان پرسلن قبل از گلیز نهایی)',
+    category: 'prostho',
+    group: 'fixed_prostho',
+    defaultPrice: 0,
+    defaultLabCost: 0,
+    defaultDurationMin: 30,
+    defaultSessionStep: 'چک رنگ، فرم و اکلوژن بیسکویت قبل از گلیز',
+    nextFollowUp: {
+      shortLabel: 'سمان روکش',
+      sessionStep: 'تحویل و سمان دائم پروتز ثابت',
+      durationMin: 30,
+      recommendedDaysLater: 3,
+    },
+    badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
+  },
+  {
     id: 'proc-crown-cement',
     shortLabel: 'سمان روکش',
     fullTitle: 'تحویل و سمان دائم پروتز ثابت / روکش',
@@ -193,8 +229,26 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     defaultPrice: 3200000,
     defaultLabCost: 950000,
     defaultDurationMin: 30,
-    defaultSessionStep: 'قالب‌گیری / تحویل فلیپر',
+    defaultSessionStep: 'قالب‌گیری و سفارش ساخت فلیپر',
+    nextFollowUp: {
+      shortLabel: 'تحویل و تنظیم فلیپر',
+      sessionStep: 'تحویل فلیپر و تنظیم گیر و اکلوژن',
+      durationMin: 30,
+      recommendedDaysLater: 4,
+    },
     badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
+  },
+  {
+    id: 'proc-flipper-delivery',
+    shortLabel: 'تحویل و تنظیم فلیپر',
+    fullTitle: 'تحویل نهایی فلیپر و تنظیم اکلوژن و زیبایی',
+    category: 'prostho',
+    group: 'removable_prostho',
+    defaultPrice: 0,
+    defaultLabCost: 0,
+    defaultDurationMin: 30,
+    defaultSessionStep: 'تحویل فلیپر، بررسی نقاط فشار و آموزش استفاده',
+    badgeClass: 'bg-orange-100 text-orange-900 border-orange-300',
   },
   {
     id: 'proc-full-denture',
@@ -227,6 +281,18 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     badgeClass: 'bg-yellow-50 text-yellow-900 border-yellow-200',
   },
   {
+    id: 'proc-flexible-partial',
+    shortLabel: 'پارسیل فلکسیبل (ژله‌ای)',
+    fullTitle: 'پروتز متحرک پارسیل فلکسیبل / والپلاست (ژله‌ای بدون فلز)',
+    category: 'prostho',
+    group: 'removable_prostho',
+    defaultPrice: 9800000,
+    defaultLabCost: 3400000,
+    defaultDurationMin: 45,
+    defaultSessionStep: 'قالب‌گیری دقیق پروتز فلکسیبل (ژله‌ای)',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+  },
+  {
     id: 'proc-chrome-cobalt',
     shortLabel: 'پارسیل کروم‌کبالت',
     fullTitle: 'پروتز متحرک پارسیل اسکلت فلزی (کروم‌کبالت)',
@@ -237,6 +303,18 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     defaultDurationMin: 45,
     defaultSessionStep: 'تراش رست و قالب‌گیری پارسیل کروم‌کبالت',
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+  },
+  {
+    id: 'proc-overdenture',
+    shortLabel: 'اوردنچر ایمپلنت',
+    fullTitle: 'پروتز متحرک متکی بر ایمپلنت (اوردنچر با اتچمنت)',
+    category: 'prostho',
+    group: 'removable_prostho',
+    defaultPrice: 18500000,
+    defaultLabCost: 6200000,
+    defaultDurationMin: 60,
+    defaultSessionStep: 'قالب‌گیری اتچمنت و مراحل ساخت اوردنچر',
+    badgeClass: 'bg-teal-50 text-teal-900 border-teal-200',
   },
   {
     id: 'proc-rem-primary-imp',
@@ -333,6 +411,18 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     defaultDurationMin: 30,
     defaultSessionStep: 'ریلاین نرم/سخت یا اضافه کردن دندان به پروتز',
     badgeClass: 'bg-orange-50 text-orange-900 border-orange-200',
+  },
+  {
+    id: 'proc-denture-adjust',
+    shortLabel: 'تنظیم نقاط فشار پروتز',
+    fullTitle: 'کنترل پس از تحویل و اصلاح نقاط فشار (زخم لثه) پروتز متحرک',
+    category: 'prostho',
+    group: 'removable_prostho',
+    defaultPrice: 500000,
+    defaultLabCost: 0,
+    defaultDurationMin: 20,
+    defaultSessionStep: 'رفع زخم لثه، کوتاه کردن فلنج و چک اکلوژن پروتز',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
   },
 
   // ── 3. اندو، ترمیمی و زیبایی (Endo, Restorative & Esthetic) ──
@@ -513,8 +603,14 @@ export function inferClinicalProcedureTag(
   if (normalized.includes('فلیپر') || normalized.includes('flipper')) {
     return { shortLabel: 'فلیپر', badgeClass: 'bg-orange-50 text-orange-800 border-orange-200' };
   }
+  if (normalized.includes('اوردنچر') || normalized.includes('overdenture')) {
+    return { shortLabel: 'اوردنچر ایمپلنت', badgeClass: 'bg-teal-50 text-teal-900 border-teal-200' };
+  }
   if (normalized.includes('دست‌دندان') || normalized.includes('دست دندان') || normalized.includes('فول دنچر') || normalized.includes('پروتز کامل')) {
     return { shortLabel: 'دست‌دندان کامل', badgeClass: 'bg-amber-50 text-amber-900 border-amber-200' };
+  }
+  if (normalized.includes('فلکسیبل') || normalized.includes('ژله') || normalized.includes('والپلاست')) {
+    return { shortLabel: 'پارسیل فلکسیبل (ژله‌ای)', badgeClass: 'bg-rose-50 text-rose-800 border-rose-200' };
   }
   if (normalized.includes('کروم') || normalized.includes('کبالت')) {
     return { shortLabel: 'پارسیل کروم‌کبالت', badgeClass: 'bg-amber-100 text-amber-900 border-amber-300' };
@@ -524,6 +620,9 @@ export function inferClinicalProcedureTag(
   }
   if (normalized.includes('ریلاین') || normalized.includes('تعمیر پروتز') || normalized.includes('ریپیر')) {
     return { shortLabel: 'ریلاین / تعمیر پروتز', badgeClass: 'bg-orange-50 text-orange-900 border-orange-200' };
+  }
+  if (normalized.includes('نقاط فشار') || normalized.includes('زخم پروتز')) {
+    return { shortLabel: 'تنظیم نقاط فشار پروتز', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' };
   }
   if (normalized.includes('ثبت بایت') || normalized.includes('رکورد')) {
     return { shortLabel: 'ثبت بایت', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' };
@@ -538,6 +637,12 @@ export function inferClinicalProcedureTag(
   // Fixed prosthodontics
   if (normalized.includes('بریج')) {
     return { shortLabel: 'بریج ثابت', badgeClass: 'bg-purple-50 text-purple-800 border-purple-200' };
+  }
+  if (normalized.includes('بیسکویت')) {
+    return { shortLabel: 'امتحان بیسکویت', badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200' };
+  }
+  if (normalized.includes('تراش و قالب')) {
+    return { shortLabel: 'تراش و قالب‌گیری ثابت', badgeClass: 'bg-purple-50 text-purple-800 border-purple-200' };
   }
   if (normalized.includes('روکش موقت')) {
     return { shortLabel: 'روکش موقت', badgeClass: 'bg-violet-50 text-violet-700 border-violet-200' };

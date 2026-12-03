@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 
 export interface StepPopupAction {
@@ -29,6 +29,7 @@ export interface StepConfirmPopupProps {
  * - 48px accessible touch targets for iOS & Android
  * - Clear clinical summary + unambiguous confirmation buttons for critical stage transitions
  * - Destructive red emphasis for cancellation / no-show / delete actions
+ * - Accessible returnFocus restoration on close
  */
 export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
   open,
@@ -40,8 +41,15 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
   dismissLabel,
   onClose,
 }) => {
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+    const focusTimer = window.setTimeout(() => {
+      dialogRef.current?.focus();
+    }, 10);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -49,7 +57,13 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      if (returnFocusRef.current && typeof returnFocusRef.current.focus === 'function') {
+        returnFocusRef.current.focus();
+      }
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -66,7 +80,11 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[390px] max-h-[85dvh] overflow-y-auto rounded-[22px] bg-white border border-slate-200 shadow-2xl p-4 sm:p-5 space-y-3.5 text-slate-900">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-[390px] max-h-[85dvh] overflow-y-auto rounded-[22px] bg-white border border-slate-200 shadow-2xl p-4 sm:p-5 space-y-3.5 text-slate-900 outline-none"
+      >
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
