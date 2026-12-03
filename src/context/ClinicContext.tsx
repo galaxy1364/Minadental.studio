@@ -1472,10 +1472,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       const statusLabels: Record<Appointment['status'], string> = {
-        scheduled: 'ثبت‌شده',
-        arrived: 'حاضر در مطب',
-        completed: 'تکمیل شد',
+        scheduled: 'رزرو شده',
+        confirmed: 'تأیید شده',
+        arrived: 'ورود به مطب',
+        in_progress: 'در حال درمان',
+        completed: 'پایان درمان',
         cancelled: 'لغو شده',
+        no_show: 'عدم مراجعه',
         waitlist: 'لیست انتظار',
       };
 
@@ -2823,7 +2826,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     // 3. Appointments (یادآوری هوشمند نوبت‌ها — متصل به چند پزشک، چند یونیت و تقویم شمسی)
     appointments.forEach((a) => {
-      if (a.status === 'cancelled' || a.status === 'completed' || a.status === 'waitlist') return;
+      if (
+        a.status === 'cancelled' ||
+        a.status === 'completed' ||
+        a.status === 'waitlist' ||
+        a.status === 'no_show'
+      ) {
+        return;
+      }
       const daysLeft = diffJalaliDays(today, a.dateKey);
       const lead = a.reminderDaysBefore ?? reminderPrefs.appointmentDaysBefore;
       const unitLabel = a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)';

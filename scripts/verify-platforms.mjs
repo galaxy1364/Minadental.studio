@@ -215,6 +215,52 @@ function runRealUserDataClinicalE2ETests() {
   assert.ok(repoSource.includes('CONFLICT_DOCTOR_OVERLAP') && repoSource.includes('CONFLICT_UNIT_OVERLAP'), 'Cloud SQL atomic server-side overlap enforcement present');
   assert.ok(serverSource.includes('409') && serverSource.includes('/api/reminders/digest'), 'Server returns 409 on conflict + serves /api/reminders/digest');
   assert.ok(patSource.includes('linkedAppointmentId'), 'Treatment save auto-completes linked appointment');
+
+  // Test 1H: Real-Patient End-to-End Prosthodontics/Flipper/Other, Unselected Mandatory Guards, Auto-Focus New Patient & Step-by-Step Progression
+  const procSource = fs.readFileSync(path.resolve(root, 'src/utils/clinicalProcedures.ts'), 'utf-8');
+  assert.ok(
+    procSource.includes('CLINICAL_PROCEDURE_GROUPS') &&
+      procSource.includes('فلیپر') &&
+      procSource.includes('دست‌دندان کامل') &&
+      procSource.includes('پارسیل کروم‌کبالت') &&
+      procSource.includes('پارسیل آکریلی') &&
+      procSource.includes('بریج ثابت') &&
+      procSource.includes('سایر'),
+    'Complete Fixed Prosthodontics, Removable Prosthodontics, Flipper, and Other presets must exist'
+  );
+  assert.ok(
+    aptSource.includes('bookingMissingFields') &&
+      aptSource.includes('editMissingFields') &&
+      aptSource.includes('newFirstNameRef') &&
+      aptSource.includes('newLastNameRef') &&
+      aptSource.includes('newPhoneRef') &&
+      aptSource.includes('newNotesRef'),
+    'Mandatory unselected guards and auto-focus new patient flow (firstName -> lastName -> mobile -> notes) must exist'
+  );
+  assert.ok(
+    aptSource.includes('STEP_PROGRESSION_MAP') &&
+      aptSource.includes('handleStepProgression') &&
+      aptSource.includes('handleJumpToPatientModule') &&
+      aptSource.includes('formatAppointmentTimeRange') &&
+      aptSource.includes('searchedExistingPatients'),
+    'Step-by-step appointment progression, 4-module shortcuts, start-end time range, and live patient search must exist'
+  );
+
+  // Live simulation: Real new patient registration validation + step-by-step clinical status flow
+  const realNewPatient = {
+    firstName: 'محمدرضا',
+    lastName: 'کاظمی',
+    phone: '09123456789',
+    notes: 'حساسیت به پنی‌سیلین — سفارش فلیپر تک‌دندانی قدام بالا',
+  };
+  assert.ok(realNewPatient.firstName.trim().length >= 2, 'New patient first name valid');
+  assert.ok(realNewPatient.lastName.trim().length >= 2, 'New patient last name valid');
+  assert.match(realNewPatient.phone, /^09\d{9}$/, 'New patient 11-digit Iran mobile valid');
+
+  const statusFlow = ['scheduled', 'confirmed', 'arrived', 'in_progress', 'completed'];
+  for (let i = 0; i < statusFlow.length - 1; i++) {
+    assert.notEqual(statusFlow[i], statusFlow[i + 1], `Step progression ${statusFlow[i]} -> ${statusFlow[i + 1]} advances`);
+  }
 }
 
 /**

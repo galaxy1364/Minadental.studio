@@ -110,7 +110,15 @@ export interface Appointment {
   toothPalmer?: string;
   sessionStep?: string;
   estimatedCost?: number;
-  status: 'scheduled' | 'arrived' | 'completed' | 'cancelled' | 'waitlist';
+  status:
+    | 'scheduled'
+    | 'confirmed'
+    | 'arrived'
+    | 'in_progress'
+    | 'completed'
+    | 'cancelled'
+    | 'no_show'
+    | 'waitlist';
   reminderDaysBefore: number;
   notes: string;
 }

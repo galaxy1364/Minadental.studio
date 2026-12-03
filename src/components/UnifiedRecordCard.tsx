@@ -317,10 +317,10 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
 
         {/* EXPANDED DETAILS & ACTIONS DRAWER (Hidden in Compact View to prevent visual clutter) */}
         {isExpanded && (children || footerActions) && (
-          <div className="px-4 pb-4 pt-1 space-y-3 bg-white">
+          <div className="px-2 sm:px-3.5 pb-3 pt-1 space-y-2.5 bg-white">
             {children}
             {footerActions && (
-              <div className="rounded-2xl bg-slate-50/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-2xl bg-slate-50/85 px-2 sm:px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 {footerActions}
               </div>
             )}

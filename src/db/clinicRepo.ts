@@ -595,7 +595,7 @@ export async function upsertEntitySql(params: {
         const doctorVal = String(a.doctorName || '').trim();
 
         // Atomic server-side conflict enforcement (prevents concurrent multi-device double-booking)
-        if (statusVal !== 'cancelled' && statusVal !== 'waitlist') {
+        if (statusVal !== 'cancelled' && statusVal !== 'waitlist' && statusVal !== 'no_show') {
           const sameDayRows = await tx
             .select()
             .from(appointments)
@@ -608,7 +608,13 @@ export async function upsertEntitySql(params: {
           const newEnd = newStart + durationVal;
           for (const existing of sameDayRows) {
             if (existing.id === String(a.id)) continue;
-            if (existing.status === 'cancelled' || existing.status === 'waitlist') continue;
+            if (
+              existing.status === 'cancelled' ||
+              existing.status === 'waitlist' ||
+              existing.status === 'no_show'
+            ) {
+              continue;
+            }
             const exStart = toMin(existing.time);
             const exEnd = exStart + (existing.durationMin || 45);
             const overlaps = newStart < exEnd && newEnd > exStart;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -13,9 +13,15 @@ import {
   HeartPulse,
   MessageSquareText,
   Plus,
+  Search,
+  ShieldCheck,
   Sparkles,
+  Stethoscope,
   Trash2,
   UserCheck,
+  UserPlus,
+  UserX,
+  Wallet,
 } from 'lucide-react';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
@@ -27,7 +33,9 @@ import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { Appointment, DoctorShiftSchedule, ModuleId } from '../types/clinic';
 import {
+  CLINICAL_PROCEDURE_GROUPS,
   CLINICAL_PROCEDURE_PRESETS,
+  ClinicalProcedureGroupId,
   inferClinicalProcedureTag,
 } from '../utils/clinicalProcedures';
 import {
@@ -56,12 +64,65 @@ interface AppointmentsAndCalendarModuleProps {
 }
 
 const APT_STATUS_LABELS: Record<Appointment['status'], string> = {
-  scheduled: 'ثبت‌شده',
-  arrived: 'حاضر در مطب',
+  scheduled: 'رزرو شده',
+  confirmed: 'تأیید شده',
+  arrived: 'بیمار حاضر است',
+  in_progress: 'در حال درمان',
   completed: 'تکمیل شد',
   cancelled: 'لغو شده',
+  no_show: 'عدم مراجعه',
   waitlist: 'لیست انتظار',
 };
+
+const STEP_PROGRESSION_MAP: Partial<
+  Record<
+    Appointment['status'],
+    { nextStatus: Appointment['status']; buttonLabel: string; toneClass: string }
+  >
+> = {
+  scheduled: {
+    nextStatus: 'confirmed',
+    buttonLabel: 'تأیید نوبت',
+    toneClass: 'bg-teal-600 hover:bg-teal-700 text-white',
+  },
+  confirmed: {
+    nextStatus: 'arrived',
+    buttonLabel: 'ثبت ورود بیمار',
+    toneClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+  },
+  arrived: {
+    nextStatus: 'in_progress',
+    buttonLabel: 'شروع درمان',
+    toneClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+  },
+  in_progress: {
+    nextStatus: 'completed',
+    buttonLabel: 'ثبت پایان درمان',
+    toneClass: 'bg-violet-600 hover:bg-violet-700 text-white',
+  },
+};
+
+const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120] as const;
+
+function normalizeIranPhoneDigits(raw: string): string {
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  return raw
+    .replace(/[۰-۹]/g, (d) => String(persian.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String(arabic.indexOf(d)))
+    .replace(/\D/g, '');
+}
+
+function formatAppointmentTimeRange(startTime: string, durationMin: number): string {
+  const [h = 0, m = 0] = String(startTime || '09:00')
+    .split(':')
+    .map((x) => parseInt(x, 10) || 0);
+  const totalEnd = h * 60 + m + (durationMin || 45);
+  const endH = Math.floor(totalEnd / 60) % 24;
+  const endM = totalEnd % 60;
+  const endStr = `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
+  return `${toPersianDigits(startTime)} – ${toPersianDigits(endStr)}`;
+}
 
 export const CLINIC_DENTAL_UNITS = [
   'یونیت ۱ (جراحی و ایمپلنت)',
@@ -72,13 +133,28 @@ export const CLINIC_DENTAL_UNITS = [
 
 export function inferDefaultDentalUnit(reason?: string): string {
   const r = (reason || '').toLowerCase();
-  if (r.includes('جراحی') || r.includes('ایمپلنت') || r.includes('هیلینگ')) {
+  if (r.includes('جراحی') || r.includes('ایمپلنت') || r.includes('هیلینگ') || r.includes('کشیدن')) {
     return CLINIC_DENTAL_UNITS[0];
   }
   if (r.includes('عصب') || r.includes('ترمیم') || r.includes('پست')) {
     return CLINIC_DENTAL_UNITS[1];
   }
-  if (r.includes('روکش') || r.includes('قالب') || r.includes('ونیر') || r.includes('لمینت')) {
+  if (
+    r.includes('روکش') ||
+    r.includes('قالب') ||
+    r.includes('ونیر') ||
+    r.includes('لمینت') ||
+    r.includes('پروتز') ||
+    r.includes('فلیپر') ||
+    r.includes('دست‌دندان') ||
+    r.includes('پارسیل') ||
+    r.includes('بریج') ||
+    r.includes('بایت') ||
+    r.includes('چیدن') ||
+    r.includes('ریلاین') ||
+    r.includes('سمان') ||
+    r.includes('فریم')
+  ) {
     return CLINIC_DENTAL_UNITS[2];
   }
   return CLINIC_DENTAL_UNITS[3];
@@ -231,27 +307,32 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     formerPatientName: string;
   } | null>(null);
 
-  // Inline Edit & Inline Reschedule state inside Appointment Card
+  // Inline Edit & Inline Reschedule state inside Appointment Card (ALL critical fields start UNSELECTED so user must consciously pick/confirm)
   const [editingAptId, setEditingAptId] = useState<string | null>(null);
+  const [editProcGroup, setEditProcGroup] = useState<ClinicalProcedureGroupId>('fixed_prostho');
   const [editDraft, setEditDraft] = useState<{
     toothPalmer: string;
     reason: string;
+    isOtherReason: boolean;
+    customReason: string;
     sessionStep: string;
     doctorName: string;
     unitName: string;
-    status: Appointment['status'];
+    status: Appointment['status'] | '';
     durationMin: number;
     estimatedCost: number;
     notes: string;
   }>({
-    toothPalmer: 'LR 6',
+    toothPalmer: '',
     reason: '',
+    isOtherReason: false,
+    customReason: '',
     sessionStep: '',
     doctorName: '',
-    unitName: CLINIC_DENTAL_UNITS[1],
-    status: 'scheduled',
-    durationMin: 45,
-    estimatedCost: 3500000,
+    unitName: '',
+    status: '',
+    durationMin: 0,
+    estimatedCost: 0,
     notes: '',
   });
 
@@ -273,42 +354,87 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [viewMonth, setViewMonth] = useState(today.jm);
   const [selectedDayKey, setSelectedDayKey] = useState(todayKey);
 
-  // Appointment Form state
+  // Appointment Form state — ALL critical options start UNSELECTED to prevent wrong accidental defaults
   const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
-  const [aptPatientId, setAptPatientId] = useState(
-    prefillAppointment?.patientId || patients[0]?.id || ''
+  const [bookingPatientMode, setBookingPatientMode] = useState<'existing' | 'new'>(
+    prefillAppointment && !prefillAppointment.patientId ? 'new' : 'existing'
   );
-  const [aptPatientName, setAptPatientName] = useState(
-    prefillAppointment?.patientName || patients[0]?.fullName || ''
-  );
-  const [aptPhone, setAptPhone] = useState(
-    prefillAppointment?.patientPhone || patients[0]?.phone || ''
-  );
-  const [aptDoctor, setAptDoctor] = useState(doctors[0]?.name || 'دکتر مهدی امیری');
-  const [aptUnit, setAptUnit] = useState<string>(CLINIC_DENTAL_UNITS[1]);
+  const [patientSearchTerm, setPatientSearchTerm] = useState('');
+  const [aptPatientId, setAptPatientId] = useState(prefillAppointment?.patientId || '');
+  const [aptPatientName, setAptPatientName] = useState(prefillAppointment?.patientName || '');
+  const [newPatientFirstName, setNewPatientFirstName] = useState('');
+  const [newPatientLastName, setNewPatientLastName] = useState('');
+  const [aptPhone, setAptPhone] = useState(prefillAppointment?.patientPhone || '');
+  const [aptDoctor, setAptDoctor] = useState('');
+  const [aptUnit, setAptUnit] = useState<string>('');
   const [aptDateKey, setAptDateKey] = useState(selectedDayKey);
-  const [aptTime, setAptTime] = useState('10:30');
-  const [aptDurationMin, setAptDurationMin] = useState<number>(45);
-  const [aptToothPalmer, setAptToothPalmer] = useState<string>('LR 6');
-  const [aptReason, setAptReason] = useState('عصب‌کشی');
-  const [aptSessionStep, setAptSessionStep] = useState('جلسه ۱ (عصب‌کشی و پاکسازی کانال)');
-  const [aptEstimatedCost, setAptEstimatedCost] = useState<number>(4800000);
+  const [aptTime, setAptTime] = useState('');
+  const [aptDurationMin, setAptDurationMin] = useState<number>(0);
+  const [aptToothPalmer, setAptToothPalmer] = useState<string>('');
+  const [bookingProcGroup, setBookingProcGroup] = useState<ClinicalProcedureGroupId>('fixed_prostho');
+  const [aptReason, setAptReason] = useState('');
+  const [aptIsOtherReason, setAptIsOtherReason] = useState(false);
+  const [aptCustomReason, setAptCustomReason] = useState('');
+  const [aptSessionStep, setAptSessionStep] = useState('');
+  const [aptEstimatedCost, setAptEstimatedCost] = useState<number>(0);
   const [aptNotes, setAptNotes] = useState('');
-  const [aptStatus, setAptStatus] = useState<Appointment['status']>('scheduled');
+  const [aptStatus, setAptStatus] = useState<Appointment['status'] | ''>('');
   const [aptReminderDays, setAptReminderDays] = useState(reminderPrefs.appointmentDaysBefore);
   const [allowHolidayOverride, setAllowHolidayOverride] = useState(false);
   const [feedback, setFeedback] = useState('');
 
+  // Auto-focus refs for New Patient entry flow: نام -> نام خانوادگی -> موبایل -> توضیحات
+  const newFirstNameRef = useRef<HTMLInputElement | null>(null);
+  const newLastNameRef = useRef<HTMLInputElement | null>(null);
+  const newPhoneRef = useRef<HTMLInputElement | null>(null);
+  const newNotesRef = useRef<HTMLInputElement | null>(null);
+
   // Sync IncomingCallModal prefill even if AppointmentsAndCalendarModule is already mounted
   useEffect(() => {
     if (!prefillAppointment) return;
-    if (prefillAppointment.patientId !== undefined) setAptPatientId(prefillAppointment.patientId);
-    if (prefillAppointment.patientName !== undefined) setAptPatientName(prefillAppointment.patientName);
-    if (prefillAppointment.patientPhone !== undefined) setAptPhone(prefillAppointment.patientPhone);
+    if (prefillAppointment.patientId) {
+      setBookingPatientMode('existing');
+      setAptPatientId(prefillAppointment.patientId);
+      setAptPatientName(prefillAppointment.patientName || '');
+      setAptPhone(prefillAppointment.patientPhone || '');
+    } else {
+      setBookingPatientMode('new');
+      const parts = (prefillAppointment.patientName || '').trim().split(/\s+/);
+      setNewPatientFirstName(parts[0] || '');
+      setNewPatientLastName(parts.slice(1).join(' '));
+      setAptPatientId('');
+      setAptPatientName(prefillAppointment.patientName || '');
+      setAptPhone(prefillAppointment.patientPhone || '');
+    }
     if (mode === 'appointments') {
       setActiveChip('book');
     }
   }, [prefillAppointment, mode]);
+
+  // Keep combined full name synced when in New Patient mode
+  useEffect(() => {
+    if (bookingPatientMode === 'new') {
+      const full = `${newPatientFirstName.trim()} ${newPatientLastName.trim()}`.trim();
+      setAptPatientName(full);
+    }
+  }, [bookingPatientMode, newPatientFirstName, newPatientLastName]);
+
+  // Filtered existing patients for instant search during booking
+  const searchedExistingPatients = useMemo(() => {
+    const q = patientSearchTerm.trim().toLowerCase();
+    const digitsQ = normalizeIranPhoneDigits(patientSearchTerm);
+    const list = !q
+      ? patients
+      : patients.filter((p) => {
+          const phoneNorm = normalizeIranPhoneDigits(p.phone);
+          return (
+            p.fullName.toLowerCase().includes(q) ||
+            p.fileNumber.toLowerCase().includes(q) ||
+            (digitsQ.length >= 2 && phoneNorm.includes(digitsQ))
+          );
+        });
+    return list.slice(0, 12);
+  }, [patients, patientSearchTerm]);
 
   // Reset holiday override whenever user picks another date
   useEffect(() => {
@@ -346,9 +472,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         (aptPatientName && a.patientName.trim() === aptPatientName.trim())
     );
     const completedCount = pApts.filter((a) => a.status === 'completed').length;
-    const cancelledCount = pApts.filter((a) => a.status === 'cancelled').length;
+    const cancelledCount = pApts.filter(
+      (a) => a.status === 'cancelled' || a.status === 'no_show'
+    ).length;
     const activeCount = pApts.filter(
-      (a) => a.status === 'scheduled' || a.status === 'arrived'
+      (a) =>
+        a.status === 'scheduled' ||
+        a.status === 'confirmed' ||
+        a.status === 'arrived' ||
+        a.status === 'in_progress'
     ).length;
     return { total: pApts.length, completedCount, cancelledCount, activeCount };
   }, [appointments, aptPatientId, aptPatientName]);
@@ -506,21 +638,24 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           (a) =>
             a.dateKey === aptDateKey &&
             a.status !== 'cancelled' &&
-            a.status !== 'waitlist'
+            a.status !== 'waitlist' &&
+            a.status !== 'no_show'
         )
         .sort((a, b) => a.time.localeCompare(b.time)),
     [appointments, aptDateKey]
   );
 
   const doctorDayAppointments = useMemo(
-    () => dayActiveAppointments.filter((a) => a.doctorName === aptDoctor),
+    () => (aptDoctor ? dayActiveAppointments.filter((a) => a.doctorName === aptDoctor) : []),
     [dayActiveAppointments, aptDoctor]
   );
 
   const unitDayAppointments = useMemo(
-    () => dayActiveAppointments.filter((a) => resolveAppointmentUnit(a) === aptUnit),
+    () => (aptUnit ? dayActiveAppointments.filter((a) => resolveAppointmentUnit(a) === aptUnit) : []),
     [dayActiveAppointments, aptUnit]
   );
+
+  const effectiveDurationMin = aptDurationMin > 0 ? aptDurationMin : 45;
 
   // Layer 1: Iranian Jalali Calendar Official Holiday (Solar + Lunar) / Friday Conflict
   const activeHolidayConflict = useMemo(
@@ -531,20 +666,23 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   // Layer 1B: Doctor Personal Shift Schedule Guard
   const activeShiftStatus = useMemo(
     () =>
-      checkDoctorShiftStatus(
-        aptDoctor,
-        aptDateKey,
-        aptTime,
-        aptDurationMin,
-        reminderPrefs.doctorShifts
-      ),
-    [aptDoctor, aptDateKey, aptTime, aptDurationMin, reminderPrefs.doctorShifts]
+      aptDoctor && aptTime
+        ? checkDoctorShiftStatus(
+            aptDoctor,
+            aptDateKey,
+            aptTime,
+            effectiveDurationMin,
+            reminderPrefs.doctorShifts
+          )
+        : { inShift: true, message: null },
+    [aptDoctor, aptDateKey, aptTime, effectiveDurationMin, reminderPrefs.doctorShifts]
   );
 
   // Layer 2: Doctor Overlap Conflict
   const activeTimeConflict = useMemo(() => {
+    if (!aptDoctor || !aptTime) return null;
     const start = timeToMinutes(aptTime);
-    const end = start + aptDurationMin;
+    const end = start + effectiveDurationMin;
     return (
       doctorDayAppointments.find((a) => {
         const aStart = timeToMinutes(a.time);
@@ -552,12 +690,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return start < aEnd && end > aStart;
       }) || null
     );
-  }, [aptTime, aptDurationMin, doctorDayAppointments]);
+  }, [aptDoctor, aptTime, effectiveDurationMin, doctorDayAppointments]);
 
   // Layer 3: Dental Unit / Chair Overlap Conflict (another doctor occupying the same unit at the same time)
   const activeUnitConflict = useMemo(() => {
+    if (!aptUnit || !aptTime) return null;
     const start = timeToMinutes(aptTime);
-    const end = start + aptDurationMin;
+    const end = start + effectiveDurationMin;
     return (
       unitDayAppointments.find((a) => {
         const aStart = timeToMinutes(a.time);
@@ -565,15 +704,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return start < aEnd && end > aStart;
       }) || null
     );
-  }, [aptTime, aptDurationMin, unitDayAppointments]);
+  }, [aptUnit, aptTime, effectiveDurationMin, unitDayAppointments]);
 
   // Layer 4: Patient Double-Booking Conflict (same patient booked at overlapping time)
   const activePatientConflict = useMemo(() => {
     const pId = selectedPatientProfile?.id || aptPatientId;
     const pName = (selectedPatientProfile?.fullName || aptPatientName).trim();
-    if (!pId && !pName) return null;
+    if ((!pId && !pName) || !aptTime) return null;
     const start = timeToMinutes(aptTime);
-    const end = start + aptDurationMin;
+    const end = start + effectiveDurationMin;
     return (
       dayActiveAppointments.find((a) => {
         const samePat = (pId && a.patientId === pId) || (pName && a.patientName.trim() === pName);
@@ -583,12 +722,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return start < aEnd && end > aStart;
       }) || null
     );
-  }, [aptTime, aptDurationMin, dayActiveAppointments, selectedPatientProfile, aptPatientId, aptPatientName]);
+  }, [aptTime, effectiveDurationMin, dayActiveAppointments, selectedPatientProfile, aptPatientId, aptPatientName]);
 
   // Free Dental Units at current (aptDateKey, aptTime, aptDurationMin)
   const freeUnitsAtSelectedTime = useMemo(() => {
+    if (!aptTime) return [...CLINIC_DENTAL_UNITS];
     const start = timeToMinutes(aptTime);
-    const end = start + aptDurationMin;
+    const end = start + effectiveDurationMin;
     return CLINIC_DENTAL_UNITS.filter((u) => {
       return !dayActiveAppointments.some((a) => {
         if (resolveAppointmentUnit(a) !== u) return false;
@@ -597,12 +737,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return start < aEnd && end > aStart;
       });
     });
-  }, [aptTime, aptDurationMin, dayActiveAppointments]);
+  }, [aptTime, effectiveDurationMin, dayActiveAppointments]);
 
   // Free Alternative Doctors at current (aptDateKey, aptTime, aptDurationMin)
   const freeDoctorsAtSelectedTime = useMemo(() => {
+    if (!aptTime) return doctors;
     const start = timeToMinutes(aptTime);
-    const end = start + aptDurationMin;
+    const end = start + effectiveDurationMin;
     return doctors.filter((d) => {
       return !dayActiveAppointments.some((a) => {
         if (a.doctorName !== d.name) return false;
@@ -611,12 +752,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return start < aEnd && end > aStart;
       });
     });
-  }, [aptTime, aptDurationMin, dayActiveAppointments, doctors]);
+  }, [aptTime, effectiveDurationMin, dayActiveAppointments, doctors]);
 
   const slotAvailability = useMemo(() => {
     return STANDARD_CLINIC_SLOTS.map((slot) => {
       const slotStart = timeToMinutes(slot);
-      const slotEnd = slotStart + aptDurationMin;
+      const slotEnd = slotStart + effectiveDurationMin;
       const docConflict = doctorDayAppointments.find((a) => {
         const aStart = timeToMinutes(a.time);
         const aEnd = aStart + (a.durationMin || 45);
@@ -635,7 +776,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         isUnitOnlyConflict: !docConflict && Boolean(unitConflict),
       };
     });
-  }, [doctorDayAppointments, unitDayAppointments, aptDurationMin]);
+  }, [doctorDayAppointments, unitDayAppointments, effectiveDurationMin]);
 
   const firstFreeSlot = useMemo(
     () => slotAvailability.find((s) => s.isFree)?.slot || '19:15',
@@ -644,9 +785,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   // SMART LAB READINESS GUARD: Warn if booking a crown/delivery before lab order dueDateKey
   const labReadinessWarning = useMemo(() => {
+    const resolvedWork = aptIsOtherReason ? aptCustomReason : aptReason;
     const isProstheticVisit =
-      aptReason.includes('روکش') ||
-      aptReason.includes('تحویل') ||
+      resolvedWork.includes('روکش') ||
+      resolvedWork.includes('تحویل') ||
+      resolvedWork.includes('فلیپر') ||
+      resolvedWork.includes('پروتز') ||
       aptSessionStep.includes('تحویل');
     if (!isProstheticVisit) return null;
     const pId = selectedPatientProfile?.id || aptPatientId;
@@ -661,12 +805,51 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     return pendingLab || null;
   }, [
     aptReason,
+    aptIsOtherReason,
+    aptCustomReason,
     aptSessionStep,
     selectedPatientProfile,
     aptPatientId,
     aptPatientName,
     labOrders,
     aptDateKey,
+  ]);
+
+  // Live Mandatory Missing-Fields Validator for New Booking (prevents accidental wrong defaults!)
+  const resolvedBookingReason = (aptIsOtherReason ? aptCustomReason : aptReason).trim();
+  const normalizedBookingPhone = normalizeIranPhoneDigits(aptPhone);
+  const bookingMissingFields = useMemo(() => {
+    const missing: string[] = [];
+    if (bookingPatientMode === 'existing') {
+      if (!aptPatientId) missing.push('انتخاب بیمار از پرونده');
+    } else {
+      if (!newPatientFirstName.trim()) missing.push('نام بیمار جدید');
+      if (!newPatientLastName.trim()) missing.push('نام خانوادگی بیمار جدید');
+      if (!/^09\d{9}$/.test(normalizedBookingPhone)) missing.push('شماره موبایل ۱۱ رقمی (۰۹...)');
+    }
+    if (!aptDoctor) missing.push('پزشک معالج');
+    if (!aptUnit) missing.push('یونیت دندانپزشکی');
+    if (!resolvedBookingReason) missing.push('کار جلسه');
+    if (!aptDateKey || !isValidJalaliKey(aptDateKey)) missing.push('تاریخ شمسی');
+    if (aptStatus !== 'waitlist') {
+      if (!aptTime) missing.push('ساعت نوبت');
+      if (!aptDurationMin || aptDurationMin <= 0) missing.push('مدت زمان جلسه');
+    }
+    if (!aptStatus) missing.push('وضعیت ثبت نوبت');
+    return missing;
+  }, [
+    bookingPatientMode,
+    aptPatientId,
+    newPatientFirstName,
+    newPatientLastName,
+    normalizedBookingPhone,
+    aptDoctor,
+    aptUnit,
+    resolvedBookingReason,
+    aptDateKey,
+    aptTime,
+    aptDurationMin,
+    aptStatus,
   ]);
 
   // Waitlist patients ready for instant replacement
@@ -689,11 +872,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   };
 
   const applyProcedurePreset = (shortLabel: string) => {
+    if (shortLabel === 'سایر') {
+      setAptIsOtherReason(true);
+      setAptReason('سایر');
+      return;
+    }
     const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === shortLabel);
+    setAptIsOtherReason(false);
+    setAptCustomReason('');
     setAptReason(shortLabel);
-    setAptUnit(inferDefaultDentalUnit(shortLabel));
     if (preset) {
-      setAptDurationMin(preset.defaultDurationMin);
       setAptSessionStep(preset.defaultSessionStep);
       const matchedCatalog = services.find((s) =>
         s.title.includes(preset.shortLabel.replace('روکش Z', 'زیرکونیا').replace('روکش P', 'PFM'))
@@ -708,19 +896,23 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       ? getNextWorkingJalaliDateKey(sug.recommendedDateKey)
       : sug.recommendedDateKey;
     setAptToothPalmer(sug.toothPalmer);
+    setAptIsOtherReason(false);
+    setAptCustomReason('');
     setAptReason(sug.reason);
     setAptUnit(targetUnit);
     setAptSessionStep(sug.sessionStep);
     setAptDateKey(safeDateKey);
     setAptDurationMin(sug.durationMin);
     setAptEstimatedCost(sug.estimatedCost);
+    setAptStatus('scheduled');
     // Automatically pick first free slot on that working date for selected doctor & unit
     const dayApts = appointments.filter(
       (a) =>
         a.dateKey === safeDateKey &&
-        (a.doctorName === aptDoctor || resolveAppointmentUnit(a) === targetUnit) &&
+        ((aptDoctor && a.doctorName === aptDoctor) || resolveAppointmentUnit(a) === targetUnit) &&
         a.status !== 'cancelled' &&
-        a.status !== 'waitlist'
+        a.status !== 'waitlist' &&
+        a.status !== 'no_show'
     );
     const free = STANDARD_CLINIC_SLOTS.find((slot) => {
       const sStart = timeToMinutes(slot);
@@ -733,8 +925,29 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     });
     if (free) setAptTime(free);
     setFeedback(
-      `پیشنهاد هوشمند «${sug.title}» در ${targetUnit} برای تاریخ کاری ${formatJalaliDisplay(safeDateKey)} ساعت ${toPersianDigits(free || aptTime)} تنظیم شد.`
+      `پیشنهاد هوشمند «${sug.title}» در ${targetUnit} برای تاریخ کاری ${formatJalaliDisplay(safeDateKey)} ساعت ${toPersianDigits(free || aptTime || '09:00')} تنظیم شد. در صورت نیاز پزشک را انتخاب و ثبت کنید.`
     );
+  };
+
+  const resetBookingForm = () => {
+    setAptPatientId('');
+    setAptPatientName('');
+    setPatientSearchTerm('');
+    setNewPatientFirstName('');
+    setNewPatientLastName('');
+    setAptPhone('');
+    setAptDoctor('');
+    setAptUnit('');
+    setAptTime('');
+    setAptDurationMin(0);
+    setAptToothPalmer('');
+    setAptReason('');
+    setAptIsOtherReason(false);
+    setAptCustomReason('');
+    setAptSessionStep('');
+    setAptEstimatedCost(0);
+    setAptNotes('');
+    setAptStatus('');
   };
 
   const chips: ModuleChip[] =
@@ -764,12 +977,22 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!aptPatientName.trim()) return;
-    if (!isValidJalaliKey(aptDateKey)) {
-      setFeedback('تاریخ شمسی واردشده نامعتبر است. لطفاً تاریخ معتبر را از تقویم انتخاب کنید.');
+    if (bookingMissingFields.length > 0) {
+      setFeedback(
+        `برای جلوگیری از ثبت اطلاعات اشتباه، لطفاً ابتدا این موارد الزامی را انتخاب یا تکمیل کنید: ${bookingMissingFields.join('، ')}`
+      );
       return;
     }
-    if (aptStatus !== 'waitlist') {
+    const finalStatus = aptStatus as Appointment['status'];
+    const finalTime = aptTime || firstFreeSlot;
+    const finalDuration = aptDurationMin > 0 ? aptDurationMin : 45;
+    const finalFullName =
+      bookingPatientMode === 'new'
+        ? `${newPatientFirstName.trim()} ${newPatientLastName.trim()}`.trim()
+        : aptPatientName.trim();
+    const finalPhone = normalizedBookingPhone || aptPhone.trim();
+
+    if (finalStatus !== 'waitlist') {
       if (activeHolidayConflict.isClosed && !allowHolidayOverride) {
         setFeedback(
           `تاریخ ${formatJalaliDisplay(aptDateKey)} تعطیل رسمی («${activeHolidayConflict.holidayTitle}») است. اولین روز کاری را انتخاب کنید یا تیک ثبت اضطراری در روز تعطیل را بزنید.`
@@ -779,9 +1002,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       if (activeTimeConflict || activeUnitConflict || activePatientConflict) {
         setFeedback(
           activeTimeConflict
-            ? `تداخل زمانی پزشک: ${aptDoctor} در ساعت ${toPersianDigits(aptTime)} نوبت دارد. لطفاً ساعت خالی (${toPersianDigits(firstFreeSlot)}) یا پزشک آزاد را انتخاب کنید.`
+            ? `تداخل زمانی پزشک: ${aptDoctor} در ساعت ${toPersianDigits(finalTime)} نوبت دارد. لطفاً ساعت خالی (${toPersianDigits(firstFreeSlot)}) یا پزشک آزاد را انتخاب کنید.`
             : activeUnitConflict
-            ? `تداخل یونیت: ${aptUnit} در ساعت ${toPersianDigits(aptTime)} اشغال است. لطفاً یونیت آزاد هم‌زمان یا ساعت خالی را انتخاب کنید.`
+            ? `تداخل یونیت: ${aptUnit} در ساعت ${toPersianDigits(finalTime)} اشغال است. لطفاً یونیت آزاد هم‌زمان یا ساعت خالی را انتخاب کنید.`
             : `تداخل بیمار: «${activePatientConflict!.patientName}» در همین روز ساعت ${toPersianDigits(activePatientConflict!.time)} نوبت فعال دارد.`
         );
         return;
@@ -789,54 +1012,92 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     }
 
     // Auto-create a real patient file when booking for a new patient (never leave patientId="quick")
-    let resolvedPatientId = aptPatientId;
+    let resolvedPatientId = bookingPatientMode === 'existing' ? aptPatientId : '';
     if (!resolvedPatientId) {
       const existingByPhoneOrName = patients.find(
         (p) =>
-          (aptPhone.trim() && p.phone.replace(/\D/g, '') === aptPhone.replace(/\D/g, '')) ||
-          p.fullName.trim() === aptPatientName.trim()
+          (finalPhone && normalizeIranPhoneDigits(p.phone) === finalPhone) ||
+          p.fullName.trim() === finalFullName
       );
       if (existingByPhoneOrName) {
         resolvedPatientId = existingByPhoneOrName.id;
       } else {
         const createdPatient = await upsertPatient({
           fileNumber: `MN-${1044 + patients.length}`,
-          fullName: aptPatientName.trim(),
-          phone: aptPhone.trim() || '09120000000',
+          fullName: finalFullName,
+          phone: finalPhone,
           nationalId: '',
           birthYear: '',
           medicalAlerts: 'ندارد',
-          notes: 'پرونده ایجادشده خودکار هنگام ثبت نوبت',
+          notes: aptNotes.trim() || 'پرونده ایجادشده خودکار هنگام ثبت نوبت',
         });
         resolvedPatientId = createdPatient.id;
-        setAptPatientId(createdPatient.id);
       }
     }
 
     const reminderDateKey = addJalaliDays(aptDateKey, -Math.max(0, aptReminderDays));
     await upsertAppointment({
       patientId: resolvedPatientId,
-      patientName: aptPatientName.trim(),
-      patientPhone: aptPhone.trim() || '09120000000',
+      patientName: finalFullName,
+      patientPhone: finalPhone,
       doctorName: aptDoctor,
       unitName: aptUnit,
       dateKey: aptDateKey,
-      time: aptTime,
-      durationMin: aptDurationMin,
-      reason: aptReason.trim() || 'ویزیت دندانپزشکی',
-      toothPalmer: aptToothPalmer,
+      time: finalTime,
+      durationMin: finalDuration,
+      reason: resolvedBookingReason,
+      toothPalmer: aptToothPalmer || undefined,
       sessionStep: aptSessionStep.trim() || undefined,
       estimatedCost: aptEstimatedCost,
-      status: aptStatus,
+      status: finalStatus,
       reminderDaysBefore: aptReminderDays,
       notes: aptNotes.trim(),
     });
     setFeedback(
-      `نوبت ${aptPatientName} (${aptReason} — دندان ${formatPalmerUnicode(aptToothPalmer)}) در «${aptUnit}» با ${aptDoctor} برای ${formatJalaliDisplay(aptDateKey)} ساعت ${toPersianDigits(aptTime)} ثبت شد و یادآور هوشمند برای ${formatJalaliDisplay(reminderDateKey)} فعال گردید.`
+      `نوبت ${finalFullName} (${resolvedBookingReason}${aptToothPalmer ? ` — دندان ${formatPalmerUnicode(aptToothPalmer)}` : ''}) در «${aptUnit}» با ${aptDoctor} برای ${formatJalaliDisplay(aptDateKey)} ساعت ${toPersianDigits(finalTime)} ثبت شد و یادآور هوشمند برای ${formatJalaliDisplay(reminderDateKey)} فعال گردید.`
     );
+    resetBookingForm();
     if (mode === 'appointments') {
       setActiveChip(aptDateKey === todayKey ? 'today' : 'all');
     }
+  };
+
+  // Guided step-by-step status progression (تأیید نوبت → ثبت ورود → شروع درمان → پایان درمان) protected by 2-step confirm
+  const handleStepProgression = async (a: Appointment, targetStatus: Appointment['status']) => {
+    await upsertAppointment({
+      ...a,
+      status: targetStatus,
+    });
+    if (targetStatus === 'cancelled' || targetStatus === 'no_show') {
+      setCancelledSlotForWaitlist({
+        dateKey: a.dateKey,
+        time: a.time,
+        doctorName: a.doctorName,
+        unitName: resolveAppointmentUnit(a),
+        formerPatientName: a.patientName,
+      });
+    }
+    setFeedback(
+      `وضعیت نوبت «${a.patientName}» با تأیید دو مرحله‌ای به «${APT_STATUS_LABELS[targetStatus]}» تغییر یافت.`
+    );
+  };
+
+  // Direct module jump from appointment card bottom shortcuts (درمان / مالی / ایمپلنت / لابراتوار)
+  const handleJumpToPatientModule = (a: Appointment, targetMod: 'patients' | 'finance' | 'implant' | 'lab') => {
+    if (targetMod === 'patients') {
+      handleEnterPatientTreatmentFile(a);
+      return;
+    }
+    sessionStorage.setItem(
+      'minadental_focus_patient_module',
+      JSON.stringify({
+        patientId: a.patientId,
+        patientName: a.patientName,
+        patientPhone: a.patientPhone,
+        toothPalmer: a.toothPalmer || '',
+      })
+    );
+    onNavigate(targetMod);
   };
 
   // 1-Tap Direct Jump into Patient Treatment File (ورود مستقیم پزشک به پرونده درمان بیمار)
@@ -897,20 +1158,28 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       return;
     }
     const pat = patients.find((p) => p.id === aptPatientId) ?? patients[0];
+    const quickDoctor = aptDoctor || doctors[0]?.name || 'دکتر مهدی امیری';
+    const quickUnit = aptUnit || CLINIC_DENTAL_UNITS[0];
+    const quickTime = aptTime || '10:30';
+    const quickDuration = aptDurationMin > 0 ? aptDurationMin : 45;
     if (quickKind === 'appointment') {
       const quickDayApts = appointments.filter(
-        (a) => a.dateKey === selectedDayKey && a.status !== 'cancelled' && a.status !== 'waitlist'
+        (a) =>
+          a.dateKey === selectedDayKey &&
+          a.status !== 'cancelled' &&
+          a.status !== 'no_show' &&
+          a.status !== 'waitlist'
       );
-      const qStart = timeToMinutes(aptTime);
-      const qEnd = qStart + aptDurationMin;
+      const qStart = timeToMinutes(quickTime);
+      const qEnd = qStart + quickDuration;
       const docOverlap = quickDayApts.find((a) => {
-        if (a.doctorName !== aptDoctor) return false;
+        if (a.doctorName !== quickDoctor) return false;
         const s = timeToMinutes(a.time);
         const en = s + (a.durationMin || 45);
         return qStart < en && qEnd > s;
       });
       const unitOverlap = quickDayApts.find((a) => {
-        if (resolveAppointmentUnit(a) !== aptUnit) return false;
+        if (resolveAppointmentUnit(a) !== quickUnit) return false;
         const s = timeToMinutes(a.time);
         const en = s + (a.durationMin || 45);
         return qStart < en && qEnd > s;
@@ -918,8 +1187,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       if (docOverlap || unitOverlap) {
         setFeedback(
           docOverlap
-            ? `تداخل پزشک در تقویم: ${aptDoctor} ساعت ${toPersianDigits(docOverlap.time)} برای «${docOverlap.patientName}» نوبت دارد.`
-            : `تداخل یونیت در تقویم: ${aptUnit} ساعت ${toPersianDigits(unitOverlap!.time)} اشغال است.`
+            ? `تداخل پزشک در تقویم: ${quickDoctor} ساعت ${toPersianDigits(docOverlap.time)} برای «${docOverlap.patientName}» نوبت دارد.`
+            : `تداخل یونیت در تقویم: ${quickUnit} ساعت ${toPersianDigits(unitOverlap!.time)} اشغال است.`
         );
         return;
       }
@@ -927,12 +1196,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         patientId: pat?.id || 'pat-1',
         patientName: pat?.fullName || aptPatientName || 'بیمار جدید',
         patientPhone: pat?.phone || aptPhone || '09120000000',
-        doctorName: aptDoctor,
-        unitName: aptUnit,
+        doctorName: quickDoctor,
+        unitName: quickUnit,
         dateKey: selectedDayKey,
-        time: aptTime,
-        durationMin: aptDurationMin,
-        reason: quickTitle.trim() || aptReason || 'نوبت ثبت‌شده از تقویم',
+        time: quickTime,
+        durationMin: quickDuration,
+        reason: quickTitle.trim() || resolvedBookingReason || 'نوبت ثبت‌شده از تقویم',
         toothPalmer: quickTooth,
         sessionStep: aptSessionStep,
         estimatedCost: aptEstimatedCost,
@@ -941,13 +1210,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         notes: '',
       });
       setFeedback(
-        `نوبت در ${aptUnit} با ${aptDoctor} در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت و یادآور هوشمند آن فعال شد.`
+        `نوبت در ${quickUnit} با ${quickDoctor} در تاریخ ${formatJalaliDisplay(selectedDayKey)} ثبت و یادآور هوشمند آن فعال شد.`
       );
     } else {
       await upsertFinancial({
         patientId: pat?.id || 'pat-1',
         patientName: pat?.fullName || aptPatientName || 'بیمار',
-        doctorName: aptDoctor,
+        doctorName: quickDoctor,
         toothPalmer: quickTooth,
         kind: quickKind,
         title: quickTitle.trim() || (quickKind === 'check' ? 'چک درمان' : 'قسط درمان'),
@@ -1215,16 +1484,35 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       other.id !== a.id &&
                       other.dateKey === a.dateKey &&
                       other.status !== 'cancelled' &&
+                      other.status !== 'no_show' &&
                       other.status !== 'waitlist'
                   )
                 : [];
 
+              const editResolvedReason = editDraft.isOtherReason
+                ? editDraft.customReason.trim()
+                : editDraft.reason.trim();
+
+              const editMissingFields: string[] = [];
+              if (isEditingThis) {
+                if (!editResolvedReason) editMissingFields.push('کار جلسه');
+                if (!editDraft.doctorName) editMissingFields.push('پزشک معالج');
+                if (!editDraft.unitName) editMissingFields.push('یونیت دندانپزشکی');
+                if (!editDraft.status) editMissingFields.push('وضعیت نوبت');
+                if (editDraft.durationMin <= 0) editMissingFields.push('مدت جلسه');
+              }
+
               const editDocConflict =
-                isEditingThis && editDraft.status !== 'cancelled' && editDraft.status !== 'waitlist'
+                isEditingThis &&
+                editDraft.doctorName &&
+                editDraft.durationMin > 0 &&
+                editDraft.status !== 'cancelled' &&
+                editDraft.status !== 'no_show' &&
+                editDraft.status !== 'waitlist'
                   ? editDayAllApts.find((other) => {
                       if (other.doctorName !== editDraft.doctorName) return false;
                       const s1 = timeToMinutes(a.time);
-                      const e1 = s1 + (editDraft.durationMin || 45);
+                      const e1 = s1 + editDraft.durationMin;
                       const s2 = timeToMinutes(other.time);
                       const e2 = s2 + (other.durationMin || 45);
                       return s1 < e2 && e1 > s2;
@@ -1232,11 +1520,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   : null;
 
               const editUnitConflict =
-                isEditingThis && editDraft.status !== 'cancelled' && editDraft.status !== 'waitlist'
+                isEditingThis &&
+                editDraft.unitName &&
+                editDraft.durationMin > 0 &&
+                editDraft.status !== 'cancelled' &&
+                editDraft.status !== 'no_show' &&
+                editDraft.status !== 'waitlist'
                   ? editDayAllApts.find((other) => {
                       if (resolveAppointmentUnit(other) !== editDraft.unitName) return false;
                       const s1 = timeToMinutes(a.time);
-                      const e1 = s1 + (editDraft.durationMin || 45);
+                      const e1 = s1 + editDraft.durationMin;
                       const s2 = timeToMinutes(other.time);
                       const e2 = s2 + (other.durationMin || 45);
                       return s1 < e2 && e1 > s2;
@@ -1250,6 +1543,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       other.id !== a.id &&
                       other.dateKey === rescheduleDraft.dateKey &&
                       other.status !== 'cancelled' &&
+                      other.status !== 'no_show' &&
                       other.status !== 'waitlist'
                   )
                 : [];
@@ -1293,6 +1587,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   }) || null
                 : null;
 
+              const nextStepInfo = STEP_PROGRESSION_MAP[a.status];
+              const canMarkNoShow =
+                canWriteAppointments &&
+                (a.status === 'scheduled' || a.status === 'confirmed' || a.status === 'arrived');
+              const activeEditGroupPresets = CLINICAL_PROCEDURE_PRESETS.filter(
+                (p) => p.group === editProcGroup
+              );
+
               return (
                 <UnifiedRecordCard
                   key={a.id}
@@ -1303,13 +1605,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   recordTitle={a.sessionStep ? `${a.reason} · ${a.sessionStep}` : a.reason}
                   procedureTag={performedWork}
                   toothPalmer={tooth}
-                  statusLabel={APT_STATUS_LABELS[a.status]}
+                  statusLabel={APT_STATUS_LABELS[a.status] || a.status}
                   statusTone={
-                    a.status === 'completed'
+                    a.status === 'completed' || a.status === 'confirmed'
                       ? 'success'
-                      : a.status === 'cancelled'
+                      : a.status === 'cancelled' || a.status === 'no_show'
                       ? 'danger'
-                      : a.status === 'arrived'
+                      : a.status === 'arrived' || a.status === 'in_progress'
                       ? 'warning'
                       : 'info'
                   }
@@ -1317,7 +1619,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   dateLabel="تاریخ نوبت"
                   dateText={formatJalaliDisplay(a.dateKey)}
                   amountLabel="ساعت و مدت"
-                  amountText={`${toPersianDigits(a.time)} (${toPersianDigits(a.durationMin || 45)}د)`}
+                  amountText={`${formatAppointmentTimeRange(a.time, a.durationMin || 45)} (${toPersianDigits(a.durationMin || 45)} دقیقه)`}
                   balanceLabel="باقیمانده بیمار"
                   balanceText={pBalance > 0 ? formatToman(pBalance) : 'تسویه شده'}
                   balanceTone={pBalance > 0 ? 'danger' : 'success'}
@@ -1325,17 +1627,47 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   smsContextHint="appointment"
                   footerActions={
                     <div className="space-y-2 w-full">
-                      {/* COMPACT 1-ROW EXPANDED BAR: ENTER TREATMENT FILE (WITH LOGO) + EDIT + RESCHEDULE + DELETE */}
+                      {/* ROW 1: GUIDED STEP-BY-STEP PROGRESSION (FROM REFERENCE CARD PATTERN) */}
+                      {canWriteAppointments && (nextStepInfo || canMarkNoShow) && (
+                        <div className="flex items-center gap-1.5">
+                          {nextStepInfo && (
+                            <button
+                              type="button"
+                              onClick={() => void handleStepProgression(a, nextStepInfo.nextStatus)}
+                              className="flex-1 py-2 px-2.5 rounded-xl bg-gradient-to-l from-teal-600 to-emerald-600 text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-2xs hover:from-teal-700 hover:to-emerald-700 active:scale-98 transition"
+                              title="انتقال مرحله‌ای وضعیت نوبت با تأیید دو مرحله‌ای"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>{nextStepInfo.buttonLabel}</span>
+                              <span className="text-[9.5px] bg-white/20 px-1.5 py-0.5 rounded-md font-bold">
+                                مرحله بعد
+                              </span>
+                            </button>
+                          )}
+                          {canMarkNoShow && (
+                            <button
+                              type="button"
+                              onClick={() => void handleStepProgression(a, 'no_show')}
+                              className="shrink-0 py-2 px-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-extrabold hover:bg-rose-100 transition"
+                              title="ثبت عدم مراجعه بیمار و آزادسازی ساعت"
+                            >
+                              عدم مراجعه
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* ROW 2: FIXED NON-TRUNCATED ACTION BAR (ZERO CLIPPING) */}
                       <div className="grid grid-cols-12 gap-1.5 items-center">
                         <button
                           type="button"
                           onClick={() => handleEnterPatientTreatmentFile(a)}
-                          className="col-span-5 py-2 px-2.5 rounded-xl bg-gradient-to-l from-violet-600 to-indigo-600 text-white text-[11.5px] font-black flex items-center justify-center gap-1.5 shadow-2xs hover:from-violet-700 hover:to-indigo-700 active:scale-98 transition truncate"
+                          className="col-span-5 py-2 px-1.5 rounded-xl bg-gradient-to-l from-violet-600 to-indigo-600 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs hover:from-violet-700 hover:to-indigo-700 active:scale-98 transition"
                           title="ورود مستقیم پزشک به پرونده درمان این بیمار و ادامه درمان دندان"
                         >
                           <svg
                             viewBox="0 0 24 24"
-                            className="w-4 h-4 shrink-0"
+                            className="w-3.5 h-3.5 shrink-0"
                             fill="none"
                             xmlns="http://www.w3.org/2000/svg"
                           >
@@ -1355,7 +1687,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                               strokeLinecap="round"
                             />
                           </svg>
-                          <span className="truncate">ورود به پرونده درمان</span>
+                          <span className="whitespace-nowrap">پرونده درمان</span>
                         </button>
 
                         {canWriteAppointments && (
@@ -1367,28 +1699,32 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 if (isEditingThis) {
                                   setEditingAptId(null);
                                 } else {
+                                  // ALL key fields start UNSELECTED so user must consciously pick every critical item
+                                  setEditProcGroup('fixed_prostho');
                                   setEditDraft({
-                                    toothPalmer: tooth,
-                                    reason: a.reason,
-                                    sessionStep: a.sessionStep || '',
-                                    doctorName: a.doctorName,
-                                    unitName: unitLabel,
-                                    status: a.status,
-                                    durationMin: a.durationMin || 45,
-                                    estimatedCost: a.estimatedCost || 3500000,
+                                    toothPalmer: '',
+                                    reason: '',
+                                    isOtherReason: false,
+                                    customReason: '',
+                                    sessionStep: '',
+                                    doctorName: '',
+                                    unitName: '',
+                                    status: '',
+                                    durationMin: 0,
+                                    estimatedCost: a.estimatedCost || 0,
                                     notes: a.notes || '',
                                   });
                                   setEditingAptId(a.id);
                                 }
                               }}
-                              className={`col-span-3 py-2 px-2 rounded-xl text-[11.5px] font-extrabold flex items-center justify-center gap-1 transition truncate ${
+                              className={`col-span-3 py-2 px-1 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                                 isEditingThis
                                   ? 'bg-sky-600 text-white'
                                   : 'bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100'
                               }`}
                             >
                               <Edit3 className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">ویرایش</span>
+                              <span>ویرایش</span>
                             </button>
 
                             <button
@@ -1407,14 +1743,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                   setReschedulingAptId(a.id);
                                 }
                               }}
-                              className={`col-span-3 py-2 px-2 rounded-xl text-[11.5px] font-extrabold flex items-center justify-center gap-1 transition truncate ${
+                              className={`col-span-3 py-2 px-1 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                                 isReschedulingThis
                                   ? 'bg-indigo-600 text-white'
                                   : 'bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100'
                               }`}
                             >
                               <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">جابجایی</span>
+                              <span>جابجایی</span>
                             </button>
 
                             <button
@@ -1423,66 +1759,175 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                               className="col-span-1 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center hover:bg-rose-100"
                               title="حذف نوبت"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </>
                         )}
                       </div>
 
-                      {/* COMPACT INLINE EDIT PANEL (ONLY VISIBLE WHEN «ویرایش» IS CLICKED) */}
-                      {isEditingThis && (
-                        <div className="rounded-2xl bg-sky-50/90 border border-sky-200 p-3 space-y-2 text-xs">
-                          <PalmerToothPicker
-                            value={editDraft.toothPalmer}
-                            onChange={(val) =>
-                              setEditDraft((prev) => ({ ...prev, toothPalmer: val }))
-                            }
-                            accentHex={theme.primaryHex}
-                          />
+                      {/* ROW 3: 4-MODULE QUICK SHORTCUT BAR (ADOPTED FROM REFERENCE CARD HTML) */}
+                      <div className="grid grid-cols-4 gap-1 pt-1.5 border-t border-slate-200/70">
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToPatientModule(a, 'patients')}
+                          className="py-1.5 rounded-xl bg-slate-50 hover:bg-violet-50 text-violet-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
+                        >
+                          <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+                          <span>درمان</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToPatientModule(a, 'finance')}
+                          className="py-1.5 rounded-xl bg-slate-50 hover:bg-emerald-50 text-emerald-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
+                        >
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                          <span>مالی</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToPatientModule(a, 'implant')}
+                          className="py-1.5 rounded-xl bg-slate-50 hover:bg-sky-50 text-sky-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>ایمپلنت</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToPatientModule(a, 'lab')}
+                          className="py-1.5 rounded-xl bg-slate-50 hover:bg-amber-50 text-amber-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1 transition"
+                        >
+                          <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                          <span>لابراتوار</span>
+                        </button>
+                      </div>
 
-                          <div className="flex flex-wrap gap-1">
-                            {CLINICAL_PROCEDURE_PRESETS.map((preset) => (
-                              <button
-                                key={preset.id}
-                                type="button"
-                                onClick={() =>
-                                  setEditDraft((prev) => ({
-                                    ...prev,
-                                    reason: preset.shortLabel,
-                                    unitName: inferDefaultDentalUnit(preset.shortLabel),
-                                    sessionStep: preset.defaultSessionStep,
-                                    durationMin: preset.defaultDurationMin,
-                                    estimatedCost: preset.defaultPrice,
-                                  }))
-                                }
-                                className={`px-2 py-1 rounded-xl border text-[10.5px] font-extrabold ${
-                                  editDraft.reason === preset.shortLabel
-                                    ? 'bg-sky-600 text-white border-sky-600'
-                                    : preset.badgeClass
-                                }`}
-                              >
-                                {preset.shortLabel}
-                              </button>
-                            ))}
+                      {/* WIDE, FIXED, NON-OVERLAPPING INLINE EDIT PANEL (ALL CRITICAL OPTIONS START UNSELECTED) */}
+                      {isEditingThis && (
+                        <div className="rounded-2xl bg-sky-50/95 border border-sky-200 p-2.5 sm:p-3 space-y-2.5 text-xs">
+                          {/* Compact Previous Values Banner + Mandatory Remaining Counter */}
+                          <div className="rounded-xl bg-white/90 border border-sky-200/80 px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="text-[10.5px] font-bold text-slate-600 leading-relaxed">
+                              <span className="font-black text-slate-800">مقدار قبلی: </span>
+                              {a.reason} · {a.doctorName} · {unitLabel.split(' (')[0]} ·{' '}
+                              {APT_STATUS_LABELS[a.status]} · {toPersianDigits(a.durationMin || 45)}{' '}
+                              دقیقه
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${
+                                editMissingFields.length === 0
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              {editMissingFields.length === 0
+                                ? 'آماده ذخیره'
+                                : `${toPersianDigits(editMissingFields.length)} مورد الزامی باقی‌مانده`}
+                            </span>
                           </div>
 
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                کار جلسه
-                              </label>
+                          {/* Palmer Tooth Picker (starts unselected, optional/selectable) */}
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-[10.5px] font-extrabold text-slate-700">
+                                انتخاب دندان (پالمر) — قبلی: {formatPalmerUnicode(tooth)}
+                              </span>
+                              {!editDraft.toothPalmer && (
+                                <span className="text-[10px] font-bold text-amber-700">
+                                  انتخاب نشده
+                                </span>
+                              )}
+                            </div>
+                            <PalmerToothPicker
+                              value={editDraft.toothPalmer}
+                              onChange={(val) =>
+                                setEditDraft((prev) => ({ ...prev, toothPalmer: val }))
+                              }
+                              accentHex={theme.primaryHex}
+                            />
+                          </div>
+
+                          {/* Categorized Session Work: Fixed Prostho, Removable & Flipper, Endo/Restorative, Surgery/Implant, Other */}
+                          <div className="space-y-1.5">
+                            <span className="block text-[10.5px] font-black text-slate-700">
+                              کار جلسه <span className="text-rose-600">*</span> (دسته‌بندی کامل پروتز
+                              ثابت، متحرک، فلیپر و سایر):
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
+                                <button
+                                  key={grp.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setEditProcGroup(grp.id);
+                                    if (grp.id === 'other') {
+                                      setEditDraft((prev) => ({
+                                        ...prev,
+                                        isOtherReason: true,
+                                        reason: 'سایر',
+                                      }));
+                                    }
+                                  }}
+                                  className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border transition ${
+                                    editProcGroup === grp.id
+                                      ? 'bg-sky-600 text-white border-sky-600'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {grp.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {editProcGroup !== 'other' ? (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {activeEditGroupPresets.map((preset) => (
+                                  <button
+                                    key={preset.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setEditDraft((prev) => ({
+                                        ...prev,
+                                        isOtherReason: false,
+                                        customReason: '',
+                                        reason: preset.shortLabel,
+                                        sessionStep: preset.defaultSessionStep,
+                                        estimatedCost: preset.defaultPrice,
+                                      }))
+                                    }
+                                    className={`px-2 py-1 rounded-xl border text-[10.5px] font-extrabold transition ${
+                                      !editDraft.isOtherReason &&
+                                      editDraft.reason === preset.shortLabel
+                                        ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                                        : preset.badgeClass
+                                    }`}
+                                  >
+                                    {preset.shortLabel}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
                               <input
                                 type="text"
-                                value={editDraft.reason}
+                                value={editDraft.customReason}
                                 onChange={(e) =>
-                                  setEditDraft((prev) => ({ ...prev, reason: e.target.value }))
+                                  setEditDraft((prev) => ({
+                                    ...prev,
+                                    isOtherReason: true,
+                                    reason: 'سایر',
+                                    customReason: e.target.value,
+                                  }))
                                 }
-                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-extrabold"
+                                placeholder="عنوان دقیق کار جلسه (سایر) را وارد کنید *"
+                                className="w-full rounded-xl border border-amber-300 bg-white px-2.5 py-2 text-[11.5px] font-extrabold"
                               />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                پزشک معالج
+                            )}
+                          </div>
+
+                          {/* FIXED 2-COLUMN ROWS — ZERO CRAMMING, ZERO OVERLAP, FULL MINUTE LABEL */}
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="min-w-0">
+                              <label className="block text-[10px] font-extrabold text-slate-700 mb-0.5">
+                                پزشک معالج <span className="text-rose-600">*</span>
                               </label>
                               <select
                                 value={editDraft.doctorName}
@@ -1492,8 +1937,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                     doctorName: e.target.value,
                                   }))
                                 }
-                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
+                                className={`w-full rounded-xl border bg-white px-2 py-2 text-[11px] font-bold ${
+                                  !editDraft.doctorName
+                                    ? 'border-amber-400 text-amber-800'
+                                    : 'border-slate-200 text-slate-900'
+                                }`}
                               >
+                                <option value="">— انتخاب پزشک —</option>
                                 {doctors.map((d) => (
                                   <option key={d.id} value={d.name}>
                                     {d.name}
@@ -1501,9 +1951,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 ))}
                               </select>
                             </div>
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                یونیت دندانپزشکی
+
+                            <div className="min-w-0">
+                              <label className="block text-[10px] font-extrabold text-slate-700 mb-0.5">
+                                یونیت دندانپزشکی <span className="text-rose-600">*</span>
                               </label>
                               <select
                                 value={editDraft.unitName}
@@ -1513,8 +1964,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                     unitName: e.target.value,
                                   }))
                                 }
-                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
+                                className={`w-full rounded-xl border bg-white px-2 py-2 text-[11px] font-bold ${
+                                  !editDraft.unitName
+                                    ? 'border-amber-400 text-amber-800'
+                                    : 'border-slate-200 text-slate-900'
+                                }`}
                               >
+                                <option value="">— انتخاب یونیت —</option>
                                 {CLINIC_DENTAL_UNITS.map((u) => (
                                   <option key={u} value={u}>
                                     {u}
@@ -1522,26 +1978,36 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 ))}
                               </select>
                             </div>
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                                وضعیت نوبت
+
+                            <div className="min-w-0">
+                              <label className="block text-[10px] font-extrabold text-slate-700 mb-0.5">
+                                وضعیت نوبت <span className="text-rose-600">*</span>
                               </label>
                               <select
                                 value={editDraft.status}
                                 onChange={(e) =>
                                   setEditDraft((prev) => ({
                                     ...prev,
-                                    status: e.target.value as Appointment['status'],
+                                    status: e.target.value as Appointment['status'] | '',
                                   }))
                                 }
-                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
+                                className={`w-full rounded-xl border bg-white px-2 py-2 text-[11px] font-bold ${
+                                  !editDraft.status
+                                    ? 'border-amber-400 text-amber-800'
+                                    : 'border-slate-200 text-slate-900'
+                                }`}
                               >
+                                <option value="">— انتخاب وضعیت —</option>
                                 {(
                                   [
                                     'scheduled',
+                                    'confirmed',
                                     'arrived',
+                                    'in_progress',
                                     'completed',
+                                    'no_show',
                                     'cancelled',
+                                    'waitlist',
                                   ] as Appointment['status'][]
                                 ).map((st) => (
                                   <option key={st} value={st}>
@@ -1549,6 +2015,66 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                   </option>
                                 ))}
                               </select>
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[10px] font-extrabold text-slate-700 mb-0.5">
+                                مدت جلسه (دقیقه) <span className="text-rose-600">*</span>
+                              </label>
+                              <select
+                                value={editDraft.durationMin}
+                                onChange={(e) =>
+                                  setEditDraft((prev) => ({
+                                    ...prev,
+                                    durationMin: Number(e.target.value),
+                                  }))
+                                }
+                                className={`w-full rounded-xl border bg-white px-2 py-2 text-[11px] font-extrabold tabular-nums ${
+                                  editDraft.durationMin <= 0
+                                    ? 'border-amber-400 text-amber-800'
+                                    : 'border-slate-200 text-slate-900'
+                                }`}
+                              >
+                                <option value={0}>— انتخاب مدت —</option>
+                                {DURATION_OPTIONS.map((m) => (
+                                  <option key={m} value={m}>
+                                    {toPersianDigits(m)} دقیقه
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                مرحله / توضیحات جلسه
+                              </label>
+                              <input
+                                type="text"
+                                value={editDraft.sessionStep}
+                                onChange={(e) =>
+                                  setEditDraft((prev) => ({ ...prev, sessionStep: e.target.value }))
+                                }
+                                placeholder="مثلاً امتحان فریم..."
+                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-bold"
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                تعرفه جلسه (تومان)
+                              </label>
+                              <input
+                                type="number"
+                                value={editDraft.estimatedCost}
+                                onChange={(e) =>
+                                  setEditDraft((prev) => ({
+                                    ...prev,
+                                    estimatedCost: Number(e.target.value),
+                                  }))
+                                }
+                                placeholder="۰"
+                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-extrabold tabular-nums"
+                              />
                             </div>
                           </div>
 
@@ -1560,81 +2086,58 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             </div>
                           )}
 
-                          <div className="grid grid-cols-12 gap-2">
-                            <input
-                              type="text"
-                              value={editDraft.sessionStep}
-                              onChange={(e) =>
-                                setEditDraft((prev) => ({ ...prev, sessionStep: e.target.value }))
+                          {editMissingFields.length > 0 && (
+                            <div className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[10.5px] font-extrabold text-amber-900">
+                              برای ثبت دقیق بدون خطا، موارد الزامی را انتخاب کنید:{' '}
+                              {editMissingFields.join('، ')}
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={
+                              Boolean(editDocConflict || editUnitConflict) ||
+                              editMissingFields.length > 0
+                            }
+                            onClick={async () => {
+                              if (
+                                editDocConflict ||
+                                editUnitConflict ||
+                                editMissingFields.length > 0
+                              ) {
+                                return;
                               }
-                              placeholder="مرحله جلسه..."
-                              className="col-span-4 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
-                            />
-                            <select
-                              value={editDraft.durationMin}
-                              onChange={(e) =>
-                                setEditDraft((prev) => ({
-                                  ...prev,
-                                  durationMin: Number(e.target.value),
-                                }))
-                              }
-                              className="col-span-2 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-xs font-extrabold tabular-nums"
-                              title="مدت جلسه"
-                            >
-                              {[30, 45, 60, 90].map((m) => (
-                                <option key={m} value={m}>
-                                  {toPersianDigits(m)}د
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="number"
-                              value={editDraft.estimatedCost}
-                              onChange={(e) =>
-                                setEditDraft((prev) => ({
-                                  ...prev,
-                                  estimatedCost: Number(e.target.value),
-                                }))
-                              }
-                              placeholder="تعرفه"
-                              className="col-span-3 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-extrabold tabular-nums"
-                            />
-                            <button
-                              type="button"
-                              disabled={Boolean(editDocConflict || editUnitConflict)}
-                              onClick={async () => {
-                                if (editDocConflict || editUnitConflict) return;
-                                await upsertAppointment({
-                                  ...a,
-                                  toothPalmer: editDraft.toothPalmer,
-                                  reason: editDraft.reason.trim() || a.reason,
-                                  sessionStep: editDraft.sessionStep.trim() || undefined,
+                              const finalStatus = editDraft.status as Appointment['status'];
+                              await upsertAppointment({
+                                ...a,
+                                toothPalmer: editDraft.toothPalmer || a.toothPalmer,
+                                reason: editResolvedReason,
+                                sessionStep: editDraft.sessionStep.trim() || undefined,
+                                doctorName: editDraft.doctorName,
+                                unitName: editDraft.unitName,
+                                status: finalStatus,
+                                durationMin: editDraft.durationMin,
+                                estimatedCost: editDraft.estimatedCost,
+                                notes: editDraft.notes.trim(),
+                              });
+                              if (finalStatus === 'cancelled' || finalStatus === 'no_show') {
+                                setCancelledSlotForWaitlist({
+                                  dateKey: a.dateKey,
+                                  time: a.time,
                                   doctorName: editDraft.doctorName,
                                   unitName: editDraft.unitName,
-                                  status: editDraft.status,
-                                  durationMin: editDraft.durationMin,
-                                  estimatedCost: editDraft.estimatedCost,
-                                  notes: editDraft.notes.trim(),
+                                  formerPatientName: a.patientName,
                                 });
-                                if (editDraft.status === 'cancelled') {
-                                  setCancelledSlotForWaitlist({
-                                    dateKey: a.dateKey,
-                                    time: a.time,
-                                    doctorName: editDraft.doctorName,
-                                    unitName: editDraft.unitName,
-                                    formerPatientName: a.patientName,
-                                  });
-                                }
-                                setEditingAptId(null);
-                                setFeedback(
-                                  `نوبت ${a.patientName} (${editDraft.unitName}) ویرایش و با تقویم شمسی و یادآوری سینک شد.`
-                                );
-                              }}
-                              className="col-span-3 py-1.5 rounded-xl bg-sky-600 disabled:bg-slate-300 text-white text-xs font-extrabold hover:bg-sky-700"
-                            >
-                              ذخیره ویرایش
-                            </button>
-                          </div>
+                              }
+                              setEditingAptId(null);
+                              setFeedback(
+                                `نوبت ${a.patientName} (${editResolvedReason} · ${editDraft.unitName}) ویرایش و با تقویم شمسی و یادآوری سینک شد.`
+                              );
+                            }}
+                            className="w-full py-2.5 rounded-xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black hover:bg-sky-700 transition shadow-2xs"
+                          >
+                            ذخیره ویرایش نوبت (با تأیید دو مرحله‌ای)
+                          </button>
                         </div>
                       )}
 
@@ -1996,56 +2499,269 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {/* 4. PATIENT, PHONE, DOCTOR & DENTAL UNIT SELECTION */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                انتخاب از بیماران موجود
-              </label>
-              <select
-                value={aptPatientId}
-                onChange={(e) => selectPatientForBooking(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm bg-slate-50"
+          {/* 4. EXISTING PATIENT LIVE SEARCH OR MANDATORY NEW PATIENT (AUTO-FOCUS FLOW) + DOCTOR & UNIT */}
+          <div className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80 space-y-3">
+            {/* Patient Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingPatientMode('existing');
+                }}
+                className={`py-2 px-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 border transition ${
+                  bookingPatientMode === 'existing'
+                    ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
               >
-                <option value="">-- بیمار جدید / ورود دستی --</option>
-                {patients.map((p) => {
-                  const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName} ({p.fileNumber})
-                      {dInfo.totalDebt > 0 ? ` — ⚠️ بدهکار: ${formatToman(dInfo.totalDebt)}` : ''}
-                    </option>
-                  );
-                })}
-              </select>
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span>جستجو در بیماران پرونده‌دار</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingPatientMode('new');
+                  setAptPatientId('');
+                  setAptPatientName('');
+                  setTimeout(() => newFirstNameRef.current?.focus(), 40);
+                }}
+                className={`py-2 px-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 border transition ${
+                  bookingPatientMode === 'new'
+                    ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>بیمار جدید (نام + فامیلی + موبایل)</span>
+              </button>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">نام بیمار</label>
-              <input
-                type="text"
-                required
-                value={aptPatientName}
-                onChange={(e) => setAptPatientName(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">شماره تماس</label>
-              <input
-                type="tel"
-                value={aptPhone}
-                onChange={(e) => setAptPhone(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">پزشک معالج</label>
+
+            {bookingPatientMode === 'existing' ? (
+              <div className="space-y-2">
+                {aptPatientId ? (
+                  <div className="rounded-xl bg-sky-50 border border-sky-200 p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-sky-950 truncate">{aptPatientName}</p>
+                      <p className="text-[11px] font-bold text-sky-700 tabular-nums">
+                        موبایل: {toPersianDigits(aptPhone || '—')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAptPatientId('');
+                        setAptPatientName('');
+                        setAptPhone('');
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-white border border-sky-200 text-sky-800 text-[11px] font-extrabold hover:bg-sky-100 shrink-0"
+                    >
+                      تغییر بیمار
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={patientSearchTerm}
+                        onChange={(e) => setPatientSearchTerm(e.target.value)}
+                        placeholder="جستجوی نام، نام خانوادگی، شماره پرونده یا موبایل بیمار..."
+                        className="w-full rounded-xl border border-amber-300 bg-white pr-9 pl-3 py-2 text-xs font-bold focus:outline-none focus:border-sky-500"
+                      />
+                    </div>
+                    <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+                      {searchedExistingPatients.length === 0 ? (
+                        <div className="rounded-xl bg-white border border-slate-200 p-2.5 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-600 font-bold">
+                            بیماری با این مشخصات در پرونده‌ها یافت نشد.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBookingPatientMode('new');
+                              const parts = patientSearchTerm.trim().split(/\s+/);
+                              if (parts[0] && !/^\d+$/.test(parts[0])) {
+                                setNewPatientFirstName(parts[0]);
+                                if (parts.length > 1) {
+                                  setNewPatientLastName(parts.slice(1).join(' '));
+                                }
+                              }
+                              setTimeout(() => newFirstNameRef.current?.focus(), 40);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-violet-600 text-white text-[11px] font-extrabold shrink-0"
+                          >
+                            ثبت به عنوان بیمار جدید
+                          </button>
+                        </div>
+                      ) : (
+                        searchedExistingPatients.map((p) => {
+                          const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => selectPatientForBooking(p.id)}
+                              className="w-full text-right rounded-xl bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 px-3 py-2 flex items-center justify-between gap-2 transition"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-black text-slate-900 truncate">
+                                  {p.fullName}
+                                </p>
+                                <p className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+                                  پرونده {toPersianDigits(p.fileNumber)} ·{' '}
+                                  {toPersianDigits(p.phone)}
+                                </p>
+                              </div>
+                              {dInfo.totalDebt > 0 ? (
+                                <span className="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black shrink-0">
+                                  بدهکار: {formatToman(dInfo.totalDebt)}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-black shrink-0">
+                                  انتخاب
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* NEW PATIENT MANDATORY FIELDS WITH AUTO-FOCUS CHAIN: نام → نام خانوادگی → موبایل → توضیحات */
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                      نام <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      ref={newFirstNameRef}
+                      type="text"
+                      enterKeyHint="next"
+                      value={newPatientFirstName}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        // Auto-jump to last name when user types space after entering at least 2 chars of first name
+                        if (raw.endsWith(' ') && raw.trim().length >= 2) {
+                          setNewPatientFirstName(raw.trim());
+                          newLastNameRef.current?.focus();
+                          return;
+                        }
+                        setNewPatientFirstName(raw);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && newPatientFirstName.trim().length >= 2) {
+                          e.preventDefault();
+                          newLastNameRef.current?.focus();
+                        }
+                      }}
+                      placeholder="مثلاً علی"
+                      className={`w-full rounded-xl border bg-white px-2.5 py-2 text-xs font-extrabold ${
+                        newPatientFirstName.trim().length < 2
+                          ? 'border-amber-400'
+                          : 'border-emerald-300'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                      نام خانوادگی <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      ref={newLastNameRef}
+                      type="text"
+                      enterKeyHint="next"
+                      value={newPatientLastName}
+                      onChange={(e) => setNewPatientLastName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && newPatientLastName.trim().length >= 2) {
+                          e.preventDefault();
+                          newPhoneRef.current?.focus();
+                        }
+                      }}
+                      placeholder="مثلاً رضایی"
+                      className={`w-full rounded-xl border bg-white px-2.5 py-2 text-xs font-extrabold ${
+                        newPatientLastName.trim().length < 2
+                          ? 'border-amber-400'
+                          : 'border-emerald-300'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                      شماره موبایل (۱۱ رقم با ۰۹) <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      ref={newPhoneRef}
+                      type="tel"
+                      inputMode="tel"
+                      dir="ltr"
+                      enterKeyHint="next"
+                      value={aptPhone}
+                      onChange={(e) => {
+                        const digits = normalizeIranPhoneDigits(e.target.value).slice(0, 11);
+                        setAptPhone(digits);
+                        // Automatically jump to notes once a complete 11-digit Iran mobile is entered
+                        if (/^09\d{9}$/.test(digits)) {
+                          newNotesRef.current?.focus();
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          newNotesRef.current?.focus();
+                        }
+                      }}
+                      placeholder="09123456789"
+                      className={`w-full rounded-xl border bg-white px-2.5 py-2 text-xs font-extrabold tabular-nums text-left ${
+                        !/^09\d{9}$/.test(normalizedBookingPhone)
+                          ? 'border-amber-400'
+                          : 'border-emerald-300'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                      توضیحات بیمار و یادداشت بالینی
+                    </label>
+                    <input
+                      ref={newNotesRef}
+                      type="text"
+                      value={aptNotes}
+                      onChange={(e) => setAptNotes(e.target.value)}
+                      placeholder="شرح حال، حساسیت دارویی یا رنگ روکش..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10.5px] font-bold text-violet-800">
+                  انتقال خودکار فعال است: پس از تایپ «نام» (با Enter یا فاصله) به «نام خانوادگی» و
+                  پس از تکمیل موبایل ۱۱ رقمی به «توضیحات» منتقل می‌شوید.
+                </p>
+              </div>
+            )}
+
+            {/* DOCTOR & DENTAL UNIT (BOTH START UNSELECTED & MANDATORY) */}
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/70">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                  پزشک معالج <span className="text-rose-600">*</span>
+                </label>
                 <select
                   value={aptDoctor}
                   onChange={(e) => setAptDoctor(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 px-2.5 py-2.5 text-xs font-bold bg-slate-50"
+                  className={`w-full rounded-xl border bg-white px-2.5 py-2 text-xs font-bold ${
+                    !aptDoctor ? 'border-amber-400 text-amber-800' : 'border-slate-200 text-slate-900'
+                  }`}
                 >
+                  <option value="">— انتخاب پزشک (الزامی) —</option>
                   {doctors.map((d) => (
                     <option key={d.id} value={d.name}>
                       {d.name}
@@ -2053,15 +2769,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  یونیت دندانپزشکی
+              <div className="min-w-0">
+                <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                  یونیت دندانپزشکی <span className="text-rose-600">*</span>
                 </label>
                 <select
                   value={aptUnit}
                   onChange={(e) => setAptUnit(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 px-2.5 py-2.5 text-xs font-bold bg-slate-50"
+                  className={`w-full rounded-xl border bg-white px-2.5 py-2 text-xs font-bold ${
+                    !aptUnit ? 'border-amber-400 text-amber-800' : 'border-slate-200 text-slate-900'
+                  }`}
                 >
+                  <option value="">— انتخاب یونیت (الزامی) —</option>
                   {CLINIC_DENTAL_UNITS.map((u) => (
                     <option key={u} value={u}>
                       {u}
@@ -2072,12 +2791,17 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           </div>
 
-          {/* 5. PALMER TOOTH PICKER & 1-TAP CLINICAL PROCEDURE PRESETS */}
-          <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/80 space-y-3">
+          {/* 5. PALMER TOOTH PICKER & CATEGORIZED CLINICAL WORK (FIXED PROSTHO, REMOVABLE & FLIPPER, OTHER) */}
+          <div className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80 space-y-3">
             <div>
-              <label className="block text-xs font-black text-slate-700 mb-1.5">
-                انتخاب شماره دندان پالمر برای ثبت روی کارت نوبت:
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-black text-slate-700">
+                  شماره دندان پالمر (ابتدا خالی — در صورت نیاز انتخاب کنید):
+                </label>
+                {!aptToothPalmer && (
+                  <span className="text-[10.5px] font-bold text-slate-500">انتخاب نشده</span>
+                )}
+              </div>
               <PalmerToothPicker
                 value={aptToothPalmer}
                 onChange={setAptToothPalmer}
@@ -2085,41 +2809,92 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <span className="block text-xs font-black text-slate-700">
-                انتخاب سریع کار درمانی (تنظیم خودکار یونیت تخصصی، مدت زمان جلسه، مرحله و تعرفه):
+                انتخاب کار جلسه <span className="text-rose-600">*</span> (پروتز ثابت، پروتز متحرک و
+                فلیپر، اندو/زیبایی، جراحی/ایمپلنت و سایر):
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {CLINICAL_PROCEDURE_PRESETS.map((preset) => (
+                {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
                   <button
-                    key={preset.id}
+                    key={grp.id}
                     type="button"
-                    onClick={() => applyProcedurePreset(preset.shortLabel)}
-                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${
-                      aptReason === preset.shortLabel
+                    onClick={() => {
+                      setBookingProcGroup(grp.id);
+                      if (grp.id === 'other') {
+                        setAptIsOtherReason(true);
+                        setAptReason('سایر');
+                      }
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${
+                      bookingProcGroup === grp.id
                         ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
-                        : preset.badgeClass
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <span>{preset.shortLabel}</span>
-                    <span className="opacity-75 mr-1 text-[10px]">
-                      ({toPersianDigits(preset.defaultDurationMin)}د)
-                    </span>
+                    {grp.label}
                   </button>
                 ))}
               </div>
+
+              {bookingProcGroup !== 'other' ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === bookingProcGroup).map(
+                    (preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyProcedurePreset(preset.shortLabel)}
+                        className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${
+                          !aptIsOtherReason && aptReason === preset.shortLabel
+                            ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                            : preset.badgeClass
+                        }`}
+                      >
+                        <span>{preset.shortLabel}</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[11px] font-extrabold text-amber-900 mb-1">
+                    عنوان دقیق کار جلسه (سایر) <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={aptCustomReason}
+                    onChange={(e) => {
+                      setAptIsOtherReason(true);
+                      setAptReason('سایر');
+                      setAptCustomReason(e.target.value);
+                    }}
+                    placeholder="مثلاً: نایت‌گارد، جراحی لثه یا سفیدکردن..."
+                    className="w-full rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-extrabold"
+                  />
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  کار انجام شده / علت نوبت
+                  عنوان کار انتخاب‌شده <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="text"
-                  value={aptReason}
-                  onChange={(e) => setAptReason(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold"
+                  value={aptIsOtherReason ? aptCustomReason : aptReason}
+                  onChange={(e) => {
+                    if (aptIsOtherReason) {
+                      setAptCustomReason(e.target.value);
+                    } else {
+                      setAptReason(e.target.value);
+                    }
+                  }}
+                  placeholder="از گزینه‌های بالا انتخاب کنید..."
+                  className={`w-full rounded-xl border bg-white px-3 py-2 text-xs font-extrabold ${
+                    !resolvedBookingReason ? 'border-amber-400' : 'border-slate-200'
+                  }`}
                 />
               </div>
               <div>
@@ -2130,7 +2905,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   type="text"
                   value={aptSessionStep}
                   onChange={(e) => setAptSessionStep(e.target.value)}
-                  placeholder="مثلاً جلسه ۱ (عصب‌کشی)"
+                  placeholder="مثلاً قالب نهایی / چیدن دندان..."
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
                 />
               </div>
@@ -2148,10 +2923,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           </div>
 
-          {/* 6. DATE, DURATION & 4-LAYER CONFLICT DETECTION + JALALI CALENDAR + SMART REMINDER SYNC */}
-          <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/80 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-              <div>
+          {/* 6. DATE, TIME, DURATION, STATUS (ALL START UNSELECTED) & 4-LAYER CONFLICT ENGINE */}
+          <div className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80 space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="col-span-2 sm:col-span-1">
                 <JalaliDatePicker
                   label={`تاریخ شمسی (${activeHolidayConflict.weekdayName})`}
                   value={aptDateKey}
@@ -2159,60 +2934,78 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  ساعت دقیق نوبت
+                <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                  ساعت دقیق نوبت <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="time"
                   value={aptTime}
                   onChange={(e) => setAptTime(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold tabular-nums"
+                  className={`w-full rounded-xl border bg-white px-2.5 py-2 text-xs font-extrabold tabular-nums ${
+                    !aptTime ? 'border-amber-400' : 'border-slate-200'
+                  }`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  مدت زمان جلسه
+                <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                  وضعیت ثبت <span className="text-rose-600">*</span>
                 </label>
-                <div className="grid grid-cols-4 gap-1">
-                  {[30, 45, 60, 90].map((min) => (
-                    <button
-                      key={min}
-                      type="button"
-                      onClick={() => setAptDurationMin(min)}
-                      className={`py-2 rounded-xl text-[11px] font-extrabold border ${
-                        aptDurationMin === min
-                          ? 'bg-sky-600 text-white border-sky-600'
-                          : 'bg-white text-slate-700 border-slate-200'
-                      }`}
-                    >
-                      {toPersianDigits(min)}د
-                    </button>
-                  ))}
-                </div>
+                <select
+                  value={aptStatus}
+                  onChange={(e) => setAptStatus(e.target.value as Appointment['status'] | '')}
+                  className={`w-full rounded-xl border bg-white px-2 py-2 text-xs font-bold ${
+                    !aptStatus ? 'border-amber-400 text-amber-800' : 'border-slate-200 text-slate-900'
+                  }`}
+                >
+                  <option value="">— انتخاب وضعیت —</option>
+                  <option value="scheduled">رزرو شده (ثبت قطعی)</option>
+                  <option value="confirmed">تأیید شده</option>
+                  <option value="waitlist">لیست انتظار</option>
+                </select>
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  وضعیت و یادآوری (روز قبل)
+                  یادآوری (روز قبل)
                 </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    value={aptStatus}
-                    onChange={(e) => setAptStatus(e.target.value as Appointment['status'])}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-bold"
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={aptReminderDays}
+                  onChange={(e) => setAptReminderDays(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-extrabold tabular-nums text-center"
+                  title="یادآوری هوشمند چند روز قبل؟"
+                />
+              </div>
+            </div>
+
+            {/* MANDATORY DURATION PICKER — FULL WIDTH, NO OVERLAP, STARTS UNSELECTED */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-extrabold text-slate-700">
+                  مدت زمان جلسه (دقیقه) <span className="text-rose-600">*</span>
+                </label>
+                {aptDurationMin <= 0 && (
+                  <span className="text-[10.5px] font-bold text-amber-700">
+                    انتخاب مدت الزامی است
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                {DURATION_OPTIONS.map((min) => (
+                  <button
+                    key={min}
+                    type="button"
+                    onClick={() => setAptDurationMin(min)}
+                    className={`py-2 px-1 rounded-xl text-[11px] font-extrabold border transition whitespace-nowrap ${
+                      aptDurationMin === min
+                        ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
                   >
-                    <option value="scheduled">ثبت قطعی</option>
-                    <option value="waitlist">لیست انتظار</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={aptReminderDays}
-                    onChange={(e) => setAptReminderDays(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-extrabold tabular-nums text-center"
-                    title="یادآوری هوشمند چند روز قبل؟"
-                  />
-                </div>
+                    {toPersianDigits(min)} دقیقه
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -2374,14 +3167,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             {/* LIVE MULTI-UNIT STATUS BAR AT SELECTED TIME */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {CLINIC_DENTAL_UNITS.map((unit) => {
-                const start = timeToMinutes(aptTime);
-                const end = start + aptDurationMin;
-                const occ = dayActiveAppointments.find((a) => {
-                  if (resolveAppointmentUnit(a) !== unit) return false;
-                  const aStart = timeToMinutes(a.time);
-                  const aEnd = aStart + (a.durationMin || 45);
-                  return start < aEnd && end > aStart;
-                });
+                const occ = aptTime
+                  ? dayActiveAppointments.find((a) => {
+                      if (resolveAppointmentUnit(a) !== unit) return false;
+                      const start = timeToMinutes(aptTime);
+                      const end = start + effectiveDurationMin;
+                      const aStart = timeToMinutes(a.time);
+                      const aEnd = aStart + (a.durationMin || 45);
+                      return start < aEnd && end > aStart;
+                    })
+                  : undefined;
                 const isSelectedUnit = aptUnit === unit;
                 return (
                   <button
@@ -2398,7 +3193,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   >
                     <div className="flex items-center justify-between text-[10.5px] font-black">
                       <span className="truncate">{unit.split(' (')[0]}</span>
-                      <span>{occ ? 'اشغال' : 'آزاد'}</span>
+                      <span>{!aptTime ? 'انتخاب' : occ ? 'اشغال' : 'آزاد'}</span>
                     </div>
                     <p
                       className={`text-[10px] font-bold truncate mt-0.5 ${
@@ -2414,12 +3209,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
             {/* VISUAL SMART FREE SLOTS TIMELINE FOR DOCTOR & UNIT */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-extrabold text-slate-600">
                 <span>
-                  ساعت‌های خالی {aptDoctor} و {aptUnit.split(' (')[0]} در{' '}
+                  ساعت‌های خالی {aptDoctor || 'پزشک انتخابی'} و{' '}
+                  {aptUnit ? aptUnit.split(' (')[0] : 'یونیت انتخابی'} در{' '}
                   {formatJalaliDisplay(aptDateKey)}:
                 </span>
-                <span className="text-emerald-700">سبز = پزشک و یونیت آزاد · قرمز = تداخل</span>
+                <span className="text-emerald-700">سبز = آزاد · قرمز = تداخل</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {slotAvailability.map(({ slot, isFree, conflictAppointment, isUnitOnlyConflict }) => {
@@ -2472,24 +3268,51 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              یادداشت بالینی نوبت (رنگ دندان، نیاز به بی‌حسی خاص یا هماهنگی منشی)
-            </label>
-            <input
-              type="text"
-              value={aptNotes}
-              onChange={(e) => setAptNotes(e.target.value)}
-              placeholder="مثلاً: رنگ روکش A2 — تست اکلوژن..."
-              className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs font-bold"
-            />
-          </div>
+          {bookingPatientMode === 'existing' && (
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                یادداشت بالینی نوبت (رنگ دندان، نیاز به بی‌حسی خاص یا هماهنگی منشی)
+              </label>
+              <input
+                type="text"
+                value={aptNotes}
+                onChange={(e) => setAptNotes(e.target.value)}
+                placeholder="مثلاً: رنگ روکش A2 — تست اکلوژن..."
+                className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs font-bold"
+              />
+            </div>
+          )}
+
+          {/* LIVE MANDATORY CHECKLIST BANNER SO ZERO WRONG DEFAULTS CAN EVER BE SUBMITTED */}
+          {bookingMissingFields.length > 0 && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-300 p-3 text-xs font-extrabold text-amber-950 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-black">
+                  برای جلوگیری از ثبت اطلاعات اشتباه، تکمیل این موارد الزامی است:
+                </p>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  {bookingMissingFields.join(' · ')}
+                </p>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-2xl bg-sky-600 text-white font-extrabold text-sm hover:bg-sky-700 shadow-sm"
+            disabled={
+              bookingMissingFields.length > 0 ||
+              (aptStatus !== 'waitlist' &&
+                Boolean(
+                  activeTimeConflict ||
+                    activeUnitConflict ||
+                    activePatientConflict ||
+                    (activeHolidayConflict.isClosed && !allowHolidayOverride)
+                ))
+            }
+            className="w-full py-3.5 rounded-2xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white font-extrabold text-sm hover:bg-sky-700 shadow-sm transition"
           >
-            ثبت قطعی نوبت هوشمند + سینک خودکار در تقویم شمسی و یادآوری
+            ثبت قطعی نوبت هوشمند (با تأیید دو مرحله‌ای) + سینک تقویم و یادآوری
           </button>
         </form>
       )}
