@@ -1,7 +1,21 @@
+import {
+  isLeapJalaaliYear,
+  isValidJalaaliDate,
+  jalaaliMonthLength,
+  toGregorian,
+  toJalaali,
+} from 'jalaali-js';
+
 export interface JalaliDate {
   jy: number;
   jm: number;
   jd: number;
+}
+
+export interface HijriDate {
+  hy: number;
+  hm: number;
+  hd: number;
 }
 
 export const PERSIAN_MONTHS = [
@@ -19,6 +33,21 @@ export const PERSIAN_MONTHS = [
   'اسفند',
 ] as const;
 
+export const HIJRI_MONTHS = [
+  'محرم',
+  'صفر',
+  'ربیع‌الاول',
+  'ربیع‌الثانی',
+  'جمادی‌الاول',
+  'جمادی‌الثانی',
+  'رجب',
+  'شعبان',
+  'رمضان',
+  'شوال',
+  'ذی‌القعده',
+  'ذی‌الحجه',
+] as const;
+
 export const PERSIAN_WEEKDAYS = [
   'شنبه',
   'یکشنبه',
@@ -31,6 +60,7 @@ export const PERSIAN_WEEKDAYS = [
 
 export const PERSIAN_WEEKDAYS_SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'] as const;
 
+/** Fixed Iranian Official Solar Public Holidays (MM-DD) */
 const IRAN_SOLAR_HOLIDAYS: Record<string, string> = {
   '01-01': 'جشن نوروز',
   '01-02': 'عید نوروز',
@@ -44,7 +74,28 @@ const IRAN_SOLAR_HOLIDAYS: Record<string, string> = {
   '12-29': 'روز ملی شدن صنعت نفت',
 };
 
-/** Official Iranian Hijri Lunar public holidays mapped to Jalali YYYY-MM-DD (1403-1407) */
+/** Official Iranian Hijri Lunar public holidays mapped by Hijri month-day (auto-updates for ANY future year!) */
+const IRAN_HIJRI_HOLIDAYS_BY_MD: Record<string, string> = {
+  '01-09': 'تاسوعای حسینی',
+  '01-10': 'عاشورای حسینی',
+  '02-20': 'اربعین حسینی',
+  '02-28': 'رحلت پیامبر اکرم (ص) و شهادت امام حسن (ع)',
+  '02-30': 'شهادت امام رضا (ع)',
+  '03-08': 'شهادت امام حسن عسکری (ع)',
+  '03-17': 'میلاد پیامبر اکرم (ص) و امام صادق (ع)',
+  '06-03': 'شهادت حضرت فاطمه زهرا (س)',
+  '07-13': 'ولادت حضرت علی (ع)',
+  '07-27': 'مبعث پیامبر اکرم (ص)',
+  '08-15': 'ولادت حضرت قائم (نیمه شعبان)',
+  '09-21': 'شهادت حضرت علی (ع)',
+  '10-01': 'عید سعید فطر',
+  '10-02': 'تعطیلات عید فطر',
+  '10-25': 'شهادت امام جعفر صادق (ع)',
+  '12-10': 'عید سعید قربان',
+  '12-18': 'عید سعید غدیر خم',
+};
+
+/** High-precision Tehran moon-sighting official overrides (1403-1407); 1408+ auto-calculated via ICU Islamic calendar */
 const IRAN_LUNAR_HOLIDAYS: Record<string, string> = {
   // 1403
   '1403-01-12': 'شهادت حضرت علی (ع)',
@@ -129,111 +180,110 @@ const IRAN_LUNAR_HOLIDAYS: Record<string, string> = {
   '1407-03-14': 'عاشورای حسینی و رحلت امام خمینی',
 };
 
+const FA_INTL_NUMBER = new Intl.NumberFormat('fa-IR');
+
+let hijriFormatter: Intl.DateTimeFormat | null = null;
+try {
+  hijriFormatter = new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+} catch {
+  hijriFormatter = null;
+}
+
 export function toPersianDigits(val: string | number): string {
   const map = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
   return String(val).replace(/\d/g, (d) => map[Number(d)]);
 }
 
+/** Converts Persian (۰-۹) and Arabic-Indic (٠-٩) digits to ASCII 0-9 */
+export function toEnglishDigits(val: string | number): string {
+  return String(val)
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
+/** Formats an integer with genuine Persian 3-digit grouping from right to left (e.g. ۲٬۴۰۰٬۰۰۰) */
+export function formatPersianNumber(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  const abs = Math.abs(safe);
+  const grouped = FA_INTL_NUMBER.format(abs);
+  return safe < 0 ? `−${grouped}` : grouped;
+}
+
+/** Formats Toman currency with Persian digits and 3-by-3 Persian thousand separator (٬) */
 export function formatToman(amount: number): string {
-  const abs = Math.abs(Math.round(amount));
-  const formatted = abs.toLocaleString('en-US');
-  return `${amount < 0 ? '-' : ''}${toPersianDigits(formatted)} تومان`;
+  return `${formatPersianNumber(amount)} تومان`;
+}
+
+/** Formats numeric value for live Toman inputs (3-by-3 Persian separator while typing) */
+export function formatTomanInputDisplay(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '';
+  return FA_INTL_NUMBER.format(Math.round(amount));
+}
+
+/** Parses any user input (Persian/Arabic/English digits + commas) into a clean non-negative integer */
+export function parseTomanInput(raw: string): number {
+  const digitsOnly = toEnglishDigits(raw).replace(/\D/g, '');
+  if (!digitsOnly) return 0;
+  const parsed = Number.parseInt(digitsOnly, 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Human-readable Persian Toman counting helper (e.g. ۲٬۴۰۰٬۰۰۰ → «۲٫۴ میلیون تومان») */
+export function formatTomanReadableHint(amount: number): string {
+  const safe = Math.abs(Math.round(Number.isFinite(amount) ? amount : 0));
+  if (safe <= 0) return '';
+  if (safe >= 1_000_000_000) {
+    const val = Number((safe / 1_000_000_000).toFixed(2));
+    return `${FA_INTL_NUMBER.format(val)} میلیارد تومان`;
+  }
+  if (safe >= 1_000_000) {
+    const val = Number((safe / 1_000_000).toFixed(2));
+    return `${FA_INTL_NUMBER.format(val)} میلیون تومان`;
+  }
+  if (safe >= 1_000) {
+    const val = Number((safe / 1_000).toFixed(1));
+    return `${FA_INTL_NUMBER.format(val)} هزار تومان`;
+  }
+  return `${FA_INTL_NUMBER.format(safe)} تومان`;
 }
 
 export function div(a: number, b: number): number {
   return Math.trunc(a / b);
 }
 
+/** Astronomical Gregorian -> Jalali conversion powered by jalaali-js */
 export function gregorianToJalali(gy: number, gm: number, gd: number): JalaliDate {
-  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-  const gy2 = gm > 2 ? gy + 1 : gy;
-  let days =
-    355666 +
-    365 * gy +
-    div(gy2 + 3, 4) -
-    div(gy2 + 99, 100) +
-    div(gy2 + 399, 400) +
-    gd +
-    gdm[gm - 1];
-  let jy = -1595 + 33 * div(days, 12053);
-  days %= 12053;
-  jy += 4 * div(days, 1461);
-  days %= 1461;
-  if (days > 365) {
-    jy += div(days - 1, 365);
-    days = (days - 1) % 365;
-  }
-  let jm = 0;
-  let jd = 0;
-  if (days < 186) {
-    jm = 1 + div(days, 31);
-    jd = 1 + (days % 31);
-  } else {
-    jm = 7 + div(days - 186, 30);
-    jd = 1 + ((days - 186) % 30);
-  }
-  return { jy, jm, jd };
+  return toJalaali(gy, gm, gd);
 }
 
-export function jalaliToGregorian(jy: number, jm: number, jd: number): { gy: number; gm: number; gd: number } {
-  const jy1 = jy + 1595;
-  let days =
-    -355668 +
-    365 * jy1 +
-    div(jy1, 33) * 8 +
-    div((jy1 % 33) + 3, 4) +
-    jd +
-    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
-  let gy = 400 * div(days, 146097);
-  days %= 146097;
-  if (days > 36524) {
-    gy += 100 * div(--days, 36524);
-    days %= 36524;
-    if (days >= 365) days++;
-  }
-  gy += 4 * div(days, 1461);
-  days %= 1461;
-  if (days > 365) {
-    gy += div(days - 1, 365);
-    days = (days - 1) % 365;
-  }
-  let gd = days + 1;
-  const salA = [0, 31, (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  let gm = 0;
-  for (gm = 1; gm <= 12 && gd > salA[gm]; gm++) {
-    gd -= salA[gm];
-  }
-  return { gy, gm, gd };
+/** Astronomical Jalali -> Gregorian conversion powered by jalaali-js */
+export function jalaliToGregorian(
+  jy: number,
+  jm: number,
+  jd: number
+): { gy: number; gm: number; gd: number } {
+  return toGregorian(jy, jm, jd);
 }
 
+/** Astronomical Jalali leap-year check powered by jalaali-js */
 export function isJalaliLeapYear(jy: number): boolean {
-  const breaks = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
-  let jp = breaks[0];
-  let jump = 0;
-  for (let i = 1; i < breaks.length; i++) {
-    const jm = breaks[i];
-    jump = jm - jp;
-    if (jy < jm) break;
-    jp = jm;
-  }
-  let n = jy - jp;
-  if (jump - n < 6) n = n - jump + div(jump + 4, 33) * 33;
-  let leap = (((n + 1) % 33) - 1) % 4;
-  if (leap === -1) leap = 4;
-  return leap === 0;
+  return isLeapJalaaliYear(jy);
 }
 
 export function getJalaliMonthDays(jy: number, jm: number): number {
-  if (jm <= 6) return 31;
-  if (jm <= 11) return 30;
-  return isJalaliLeapYear(jy) ? 30 : 29;
+  return jalaaliMonthLength(jy, jm);
 }
 
 export function getPersianWeekdayIndex(jy: number, jm: number, jd: number): number {
   const { gy, gm, gd } = jalaliToGregorian(jy, jm, jd);
-  const d = new Date(gy, gm - 1, gd);
-  // JS getDay: 0=Sun..6=Sat -> Persian: 0=Sat..6=Fri
-  return (d.getDay() + 1) % 7;
+  const d = new Date(Date.UTC(gy, gm - 1, gd, 12, 0, 0));
+  // JS getUTCDay: 0=Sun..6=Sat -> Persian: 0=Sat..6=Fri
+  return (d.getUTCDay() + 1) % 7;
 }
 
 export function jalaliToKey(jy: number, jm: number, jd: number): string {
@@ -248,9 +298,7 @@ export function isValidJalaliKey(key?: string | null): boolean {
   const jm = Number(match[2]);
   const jd = Number(match[3]);
   if (jy < 1300 || jy > 1500) return false;
-  if (jm < 1 || jm > 12) return false;
-  const maxDays = getJalaliMonthDays(jy, jm);
-  return jd >= 1 && jd <= maxDays;
+  return isValidJalaaliDate(jy, jm, jd);
 }
 
 export function sanitizeJalaliKey(key?: string | null, fallback?: string): string {
@@ -264,11 +312,27 @@ export function parseJalaliKey(key: string): JalaliDate {
     const [jy, jm, jd] = key.trim().split('-').map(Number);
     return { jy, jm, jd };
   }
-  const today = getTodayJalali();
-  return today;
+  return getTodayJalali();
 }
 
+/** Always returns current Iran/Tehran wall-clock Jalali date (auto-syncs with live date) */
 export function getTodayJalali(): JalaliDate {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Tehran',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    }).formatToParts(new Date());
+    const gy = Number(parts.find((p) => p.type === 'year')?.value);
+    const gm = Number(parts.find((p) => p.type === 'month')?.value);
+    const gd = Number(parts.find((p) => p.type === 'day')?.value);
+    if (gy && gm && gd) {
+      return gregorianToJalali(gy, gm, gd);
+    }
+  } catch {
+    // Fallback to local clock if Asia/Tehran tz is unavailable
+  }
   const now = new Date();
   return gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
@@ -281,8 +345,12 @@ export function getTodayJalaliKey(): string {
 export function addDaysToJalaliKey(key: string, offsetDays: number): string {
   const { jy, jm, jd } = parseJalaliKey(key);
   const { gy, gm, gd } = jalaliToGregorian(jy, jm, jd);
-  const date = new Date(gy, gm - 1, gd + offsetDays);
-  const next = gregorianToJalali(date.getFullYear(), date.getMonth() + 1, date.getDate());
+  const date = new Date(Date.UTC(gy, gm - 1, gd + offsetDays, 12, 0, 0));
+  const next = gregorianToJalali(
+    date.getUTCFullYear(),
+    date.getUTCMonth() + 1,
+    date.getUTCDate()
+  );
   return jalaliToKey(next.jy, next.jm, next.jd);
 }
 
@@ -307,13 +375,67 @@ export function formatJalaliDisplay(key: string, includeWeekday = false): string
   return `${wd}، ${base}`;
 }
 
+/** Dynamically computes the Islamic Hijri Lunar date for ANY Jalali date using ICU islamic-umalqura */
+export function jalaliToHijri(jy: number, jm: number, jd: number): HijriDate | null {
+  if (!hijriFormatter) return null;
+  try {
+    const { gy, gm, gd } = jalaliToGregorian(jy, jm, jd);
+    const utcDate = new Date(Date.UTC(gy, gm - 1, gd, 12, 0, 0));
+    const parts = hijriFormatter.formatToParts(utcDate);
+    const hy = Number(parts.find((p) => p.type === 'year')?.value);
+    const hm = Number(parts.find((p) => p.type === 'month')?.value);
+    const hd = Number(parts.find((p) => p.type === 'day')?.value);
+    if (hy && hm && hd) return { hy, hm, hd };
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function formatHijriDisplay(key: string): string {
+  const { jy, jm, jd } = parseJalaliKey(key);
+  const h = jalaliToHijri(jy, jm, jd);
+  if (!h) return '';
+  const mName = HIJRI_MONTHS[h.hm - 1] ?? '';
+  return `${toPersianDigits(h.hd)} ${mName} ${toPersianDigits(h.hy)}`;
+}
+
+export function formatGregorianDisplay(key: string): string {
+  const { jy, jm, jd } = parseJalaliKey(key);
+  const { gy, gm, gd } = jalaliToGregorian(jy, jm, jd);
+  const d = new Date(Date.UTC(gy, gm - 1, gd, 12, 0, 0));
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(d);
+}
+
+/**
+ * Official Iranian Holiday Resolver (Solar + Tehran Lunar 1403-1407 + Auto-Updating ICU Lunar 1408+)
+ */
 export function getIranHoliday(jm: number, jd: number, jy?: number): string | null {
+  const solarKey = `${String(jm).padStart(2, '0')}-${String(jd).padStart(2, '0')}`;
+  const solarHoliday = IRAN_SOLAR_HOLIDAYS[solarKey] ?? null;
+
+  let lunarHoliday: string | null = null;
   if (jy) {
     const fullKey = jalaliToKey(jy, jm, jd);
     if (IRAN_LUNAR_HOLIDAYS[fullKey]) {
-      return IRAN_LUNAR_HOLIDAYS[fullKey];
+      lunarHoliday = IRAN_LUNAR_HOLIDAYS[fullKey];
+    } else if (jy > 1407 || jy < 1403) {
+      // Auto-updating Hijri Lunar public holiday engine for ALL future years (1408..1500+)
+      const hijri = jalaliToHijri(jy, jm, jd);
+      if (hijri) {
+        const hKey = `${String(hijri.hm).padStart(2, '0')}-${String(hijri.hd).padStart(2, '0')}`;
+        lunarHoliday = IRAN_HIJRI_HOLIDAYS_BY_MD[hKey] ?? null;
+      }
     }
   }
-  const solarKey = `${String(jm).padStart(2, '0')}-${String(jd).padStart(2, '0')}`;
-  return IRAN_SOLAR_HOLIDAYS[solarKey] ?? null;
+
+  if (lunarHoliday && solarHoliday) {
+    return lunarHoliday.includes(solarHoliday) ? lunarHoliday : `${solarHoliday} و ${lunarHoliday}`;
+  }
+  return lunarHoliday ?? solarHoliday;
 }

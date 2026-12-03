@@ -7,6 +7,7 @@ import { ImplantStage3DIcon, Lab3DIcon } from '../components/Clinical3DIcons';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerToothPicker } from '../components/PalmerBadge';
+import { TomanAmountInput } from '../components/TomanAmountInput';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -491,12 +492,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">هزینه لابراتوار</label>
-              <input
-                type="number"
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                هزینه لابراتوار (تومان)
+              </label>
+              <TomanAmountInput
                 value={labCost}
-                onChange={(e) => setLabCost(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                onChange={setLabCost}
+                showReadableHint
+                inputClassName="rounded-2xl py-2 text-sm"
               />
             </div>
             <div>

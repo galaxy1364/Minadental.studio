@@ -12,6 +12,8 @@ import {
   FlaskConical,
   HeartPulse,
   MessageSquareText,
+  MoreHorizontal,
+  Phone,
   Plus,
   Search,
   ShieldCheck,
@@ -28,6 +30,12 @@ import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
+import {
+  StepConfirmPopup,
+  StepPopupAction,
+  StepPopupDetail,
+} from '../components/StepConfirmPopup';
+import { TomanAmountInput } from '../components/TomanAmountInput';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -40,6 +48,8 @@ import {
 } from '../utils/clinicalProcedures';
 import {
   addJalaliDays,
+  formatGregorianDisplay,
+  formatHijriDisplay,
   formatJalaliDisplay,
   formatToman,
   getIranHoliday,
@@ -337,6 +347,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   });
 
   const [reschedulingAptId, setReschedulingAptId] = useState<string | null>(null);
+  const [stepPopup, setStepPopup] = useState<{
+    title: string;
+    description?: string;
+    tone?: 'primary' | 'destructive' | 'neutral';
+    details?: StepPopupDetail[];
+    actions: StepPopupAction[];
+    dismissLabel?: string;
+  } | null>(null);
   const [rescheduleDraft, setRescheduleDraft] = useState<{
     dateKey: string;
     time: string;
@@ -1062,12 +1080,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     }
   };
 
-  // Guided step-by-step status progression (تأیید نوبت → ثبت ورود → شروع درمان → پایان درمان) protected by 2-step confirm
-  const handleStepProgression = async (a: Appointment, targetStatus: Appointment['status']) => {
-    await upsertAppointment({
-      ...a,
-      status: targetStatus,
-    });
+  // Executes a confirmed critical stage transition without stacked double-popups
+  const executeStepProgression = async (a: Appointment, targetStatus: Appointment['status']) => {
+    await upsertAppointment(
+      {
+        ...a,
+        status: targetStatus,
+      },
+      { skipConfirmation: true }
+    );
     if (targetStatus === 'cancelled' || targetStatus === 'no_show') {
       setCancelledSlotForWaitlist({
         dateKey: a.dateKey,
@@ -1078,8 +1099,199 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       });
     }
     setFeedback(
-      `وضعیت نوبت «${a.patientName}» با تأیید دو مرحله‌ای به «${APT_STATUS_LABELS[targetStatus]}» تغییر یافت.`
+      `وضعیت نوبت «${a.patientName}» با تأیید مرحله‌ای به «${APT_STATUS_LABELS[targetStatus]}» تغییر یافت.`
     );
+  };
+
+  // Standardized Critical-Stage Confirmation Popup (learned from MinaDental reference card)
+  const openCriticalStepPopup = (a: Appointment, targetStatus: Appointment['status']) => {
+    const unitLabel = resolveAppointmentUnit(a);
+    const debtInfo = getPatientDebtInfo(a.patientId, a.patientName, a.patientPhone);
+    const timeRange = formatAppointmentTimeRange(a.time, a.durationMin || 45);
+
+    const copyMap: Partial<
+      Record<
+        Appointment['status'],
+        {
+          title: string;
+          description: string;
+          actionLabel: string;
+          tone: 'primary' | 'destructive';
+        }
+      >
+    > = {
+      confirmed: {
+        title: 'تأیید نوبت بیمار',
+        description: `آیا نوبت «${a.patientName}» را برای ${formatJalaliDisplay(a.dateKey)} ساعت ${timeRange} تأیید می‌کنید؟`,
+        actionLabel: 'تأیید قطعی نوبت',
+        tone: 'primary',
+      },
+      arrived: {
+        title: 'ثبت ورود بیمار به مطب',
+        description: `آیا «${a.patientName}» به مطب مراجعه کرده و در سالن انتظار حاضر است؟`,
+        actionLabel: 'ثبت ورود بیمار',
+        tone: 'primary',
+      },
+      in_progress: {
+        title: 'شروع درمان روی یونیت',
+        description: `آیا درمان «${a.patientName}» (${a.reason}) توسط ${a.doctorName} روی ${unitLabel.split(' (')[0]} آغاز شده است؟`,
+        actionLabel: 'شروع درمان',
+        tone: 'primary',
+      },
+      completed: {
+        title: 'ثبت پایان درمان جلسه',
+        description: `آیا درمان جلسه «${a.patientName}» (${a.reason}) به پایان رسیده است؟`,
+        actionLabel: 'ثبت پایان درمان',
+        tone: 'primary',
+      },
+      cancelled: {
+        title: 'لغو نوبت (عملیات حساس)',
+        description: `آیا از لغو نوبت «${a.patientName}» مطمئن هستید؟ ساعت این نوبت برای بیماران لیست انتظار آزاد خواهد شد.`,
+        actionLabel: 'لغو قطعی نوبت',
+        tone: 'destructive',
+      },
+      no_show: {
+        title: 'ثبت عدم مراجعه بیمار',
+        description: `آیا «${a.patientName}» در ساعت تعیین‌شده مراجعه نکرده است؟ این ساعت برای جایگزینی آزاد می‌شود.`,
+        actionLabel: 'ثبت عدم مراجعه',
+        tone: 'destructive',
+      },
+    };
+
+    const meta = copyMap[targetStatus] ?? {
+      title: `تغییر وضعیت به «${APT_STATUS_LABELS[targetStatus]}»`,
+      description: `آیا از تغییر وضعیت نوبت «${a.patientName}» مطمئن هستید؟`,
+      actionLabel: `تأیید و ثبت «${APT_STATUS_LABELS[targetStatus]}»`,
+      tone: 'primary' as const,
+    };
+
+    setStepPopup({
+      title: meta.title,
+      description: meta.description,
+      tone: meta.tone,
+      details: [
+        { label: 'بیمار', value: a.patientName },
+        {
+          label: 'تاریخ و ساعت',
+          value: `${formatJalaliDisplay(a.dateKey)} · ${timeRange} (${toPersianDigits(a.durationMin || 45)} دقیقه)`,
+        },
+        { label: 'پزشک و یونیت', value: `${a.doctorName} · ${unitLabel.split(' (')[0]}` },
+        { label: 'کار جلسه', value: a.reason },
+        ...(debtInfo.totalDebt > 0
+          ? [{ label: 'مانده بدهی بیمار', value: formatToman(debtInfo.totalDebt) }]
+          : []),
+      ],
+      actions: [
+        {
+          label: meta.actionLabel,
+          tone: meta.tone,
+          onClick: () => executeStepProgression(a, targetStatus),
+        },
+      ],
+    });
+  };
+
+  // Standardized «عملیات بیشتر» Popup Menu (learned from reference card `more()`)
+  const openMoreActionsPopup = (a: Appointment) => {
+    const unitLabel = resolveAppointmentUnit(a);
+    const actions: StepPopupAction[] = [];
+
+    if (canWriteAppointments) {
+      actions.push({
+        label: 'ویرایش کامل نوبت (کار جلسه، پزشک، یونیت، تعرفه)',
+        tone: 'neutral',
+        icon: <Edit3 className="w-4 h-4" />,
+        onClick: () => {
+          setReschedulingAptId(null);
+          setEditProcGroup('fixed_prostho');
+          setEditDraft({
+            toothPalmer: '',
+            reason: '',
+            isOtherReason: false,
+            customReason: '',
+            sessionStep: '',
+            doctorName: '',
+            unitName: '',
+            status: '',
+            durationMin: 0,
+            estimatedCost: a.estimatedCost || 0,
+            notes: a.notes || '',
+          });
+          setEditingAptId(a.id);
+        },
+      });
+
+      actions.push({
+        label: 'جابجایی تاریخ و ساعت نوبت',
+        tone: 'neutral',
+        icon: <ArrowLeftRight className="w-4 h-4" />,
+        onClick: () => {
+          setEditingAptId(null);
+          setRescheduleDraft({
+            dateKey: a.dateKey,
+            time: a.time,
+            doctorName: a.doctorName,
+            unitName: unitLabel,
+          });
+          setReschedulingAptId(a.id);
+        },
+      });
+    }
+
+    actions.push({
+      label: 'ورود مستقیم به پرونده درمان بیمار',
+      tone: 'neutral',
+      icon: <Stethoscope className="w-4 h-4" />,
+      onClick: () => handleEnterPatientTreatmentFile(a),
+    });
+
+    if (canWriteAppointments && a.status === 'in_progress') {
+      actions.unshift({
+        label: 'ثبت پایان درمان',
+        tone: 'primary',
+        icon: <CheckCircle2 className="w-4 h-4" />,
+        onClick: () => {
+          setTimeout(() => openCriticalStepPopup(a, 'completed'), 20);
+        },
+      });
+    }
+
+    if (
+      canWriteAppointments &&
+      (a.status === 'scheduled' || a.status === 'confirmed' || a.status === 'arrived')
+    ) {
+      actions.push({
+        label: 'لغو نوبت',
+        tone: 'destructive',
+        onClick: () => {
+          setTimeout(() => openCriticalStepPopup(a, 'cancelled'), 20);
+        },
+      });
+      actions.push({
+        label: 'ثبت عدم مراجعه',
+        tone: 'destructive',
+        onClick: () => {
+          setTimeout(() => openCriticalStepPopup(a, 'no_show'), 20);
+        },
+      });
+    }
+
+    if (canWriteAppointments) {
+      actions.push({
+        label: 'حذف دائمی نوبت',
+        tone: 'destructive',
+        icon: <Trash2 className="w-4 h-4" />,
+        onClick: () => void deleteAppointment(a.id),
+      });
+    }
+
+    setStepPopup({
+      title: `عملیات نوبت «${a.patientName}»`,
+      description: `${formatJalaliDisplay(a.dateKey)} · ${formatAppointmentTimeRange(a.time, a.durationMin || 45)} · ${a.reason}`,
+      tone: 'neutral',
+      actions,
+      dismissLabel: 'بستن',
+    });
   };
 
   // Direct module jump from appointment card bottom shortcuts (درمان / مالی / ایمپلنت / لابراتوار)
@@ -1625,73 +1837,155 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   balanceTone={pBalance > 0 ? 'danger' : 'success'}
                   accentHex={theme.primaryHex}
                   smsContextHint="appointment"
-                  footerActions={
-                    <div className="space-y-2 w-full">
-                      {/* ROW 1: GUIDED STEP-BY-STEP PROGRESSION (FROM REFERENCE CARD PATTERN) */}
-                      {canWriteAppointments && (nextStepInfo || canMarkNoShow) && (
-                        <div className="flex items-center gap-1.5">
-                          {nextStepInfo && (
+                  footerActions={(() => {
+                    const openWorkCount =
+                      pTrts.filter((t) => t.status !== 'completed').length +
+                      labOrders.filter(
+                        (l) =>
+                          (l.patientId === a.patientId || l.patientName === a.patientName) &&
+                          l.stage !== 'delivered'
+                      ).length +
+                      implants.filter(
+                        (im) =>
+                          (im.patientId === a.patientId || im.patientName === a.patientName) &&
+                          im.stage !== 'delivered'
+                      ).length;
+
+                    return (
+                      <div className="space-y-2.5 w-full">
+                        {/* CLINICAL FLAGS STRIP (DEBT IN 3-DIGIT TOMAN + OPEN TASKS) */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black tabular-nums ${
+                              pBalance > 0
+                                ? 'bg-rose-50 text-rose-800 border border-rose-200/80'
+                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                            }`}
+                          >
+                            {pBalance > 0
+                              ? `بدهی: ${formatToman(pBalance)}`
+                              : 'حساب مالی: تسویه کامل'}
+                          </span>
+                          {openWorkCount > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200/80 text-[11px] font-black tabular-nums">
+                              {toPersianDigits(openWorkCount)} کار نیمه‌تمام
+                            </span>
+                          )}
+                          {a.estimatedCost && a.estimatedCost > 0 ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-900 border border-sky-200/80 text-[11px] font-extrabold tabular-nums">
+                              تعرفه: {formatToman(a.estimatedCost)}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {/* ROW 1: STANDARDIZED REFERENCE ACTION BAR (48px TARGETS: PRIMARY STEP POPUP + CALL + SMS + MORE POPUP) */}
+                        <div className="grid grid-cols-[minmax(0,1fr)_44px_44px_44px] gap-1.5 items-center">
+                          {canWriteAppointments && nextStepInfo ? (
                             <button
                               type="button"
-                              onClick={() => void handleStepProgression(a, nextStepInfo.nextStatus)}
-                              className="flex-1 py-2 px-2.5 rounded-xl bg-gradient-to-l from-teal-600 to-emerald-600 text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-2xs hover:from-teal-700 hover:to-emerald-700 active:scale-98 transition"
-                              title="انتقال مرحله‌ای وضعیت نوبت با تأیید دو مرحله‌ای"
+                              onClick={() => openCriticalStepPopup(a, nextStepInfo.nextStatus)}
+                              className="min-h-[44px] px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-2xs active:scale-[0.98] transition"
+                              title="تأیید مرحله‌ای وضعیت نوبت با پاپ‌آپ استاندارد"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>{nextStepInfo.buttonLabel}</span>
-                              <span className="text-[9.5px] bg-white/20 px-1.5 py-0.5 rounded-md font-bold">
-                                مرحله بعد
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{nextStepInfo.buttonLabel}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleEnterPatientTreatmentFile(a)}
+                              className="min-h-[44px] px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-2xs active:scale-[0.98] transition"
+                            >
+                              <Stethoscope className="w-4 h-4 shrink-0" />
+                              <span className="truncate">
+                                {a.status === 'in_progress' ? 'مشاهده درمان' : 'مشاهده پرونده'}
                               </span>
                             </button>
                           )}
-                          {canMarkNoShow && (
+
+                          {/* CALL BUTTON */}
+                          <button
+                            type="button"
+                            aria-label={`تماس با ${a.patientName}`}
+                            title="تماس تلفنی با بیمار"
+                            onClick={() => {
+                              const phone = a.patientPhone || pat?.phone || '';
+                              if (!phone.trim()) {
+                                setStepPopup({
+                                  title: 'تماس با بیمار',
+                                  description: `شماره تماس برای «${a.patientName}» ثبت نشده است.`,
+                                  tone: 'neutral',
+                                  actions: [],
+                                  dismissLabel: 'بستن',
+                                });
+                              } else {
+                                window.location.href = `tel:${phone.replace(/[^\d+]/g, '')}`;
+                              }
+                            }}
+                            className="min-h-[44px] w-[44px] rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 text-slate-800 hover:text-emerald-700 flex items-center justify-center transition"
+                          >
+                            <Phone className="w-4 h-4" />
+                          </button>
+
+                          {/* SMART SMS BUTTON */}
+                          <button
+                            type="button"
+                            aria-label={`پیام به ${a.patientName}`}
+                            title="ارسال پیامک هوشمند نوبت"
+                            onClick={() => {
+                              const phone = a.patientPhone || pat?.phone || '';
+                              if (!phone.trim()) {
+                                setStepPopup({
+                                  title: 'ارسال پیام به بیمار',
+                                  description: `شماره موبایل برای «${a.patientName}» ثبت نشده است.`,
+                                  tone: 'neutral',
+                                  actions: [],
+                                  dismissLabel: 'بستن',
+                                });
+                              } else {
+                                setSmsTarget({
+                                  patientId: a.patientId,
+                                  patientName: a.patientName,
+                                  patientPhone: phone,
+                                  preferredContext: 'appointment',
+                                  customAppointment: {
+                                    dateKey: a.dateKey,
+                                    time: a.time,
+                                    doctorName: a.doctorName,
+                                    reason: a.reason,
+                                  },
+                                });
+                              }
+                            }}
+                            className="min-h-[44px] w-[44px] rounded-xl border border-slate-200 bg-white hover:bg-sky-50 text-slate-800 hover:text-sky-700 flex items-center justify-center transition"
+                          >
+                            <MessageSquareText className="w-4 h-4" />
+                          </button>
+
+                          {/* MORE ACTIONS POPUP BUTTON */}
+                          <button
+                            type="button"
+                            aria-label="عملیات بیشتر نوبت"
+                            title="عملیات بیشتر (ویرایش، جابجایی، لغو، عدم مراجعه)"
+                            onClick={() => openMoreActionsPopup(a)}
+                            className="min-h-[44px] w-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 flex items-center justify-center transition"
+                          >
+                            <MoreHorizontal className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {/* ROW 2: DIRECT INLINE ACCESS FOR EDIT & RESCHEDULE (FIXED, ZERO CLIPPING) */}
+                        {canWriteAppointments && (
+                          <div className="grid grid-cols-3 gap-1.5">
                             <button
                               type="button"
-                              onClick={() => void handleStepProgression(a, 'no_show')}
-                              className="shrink-0 py-2 px-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-extrabold hover:bg-rose-100 transition"
-                              title="ثبت عدم مراجعه بیمار و آزادسازی ساعت"
+                              onClick={() => handleEnterPatientTreatmentFile(a)}
+                              className="py-2 px-1.5 rounded-xl bg-violet-50 text-violet-800 border border-violet-200 text-[11px] font-extrabold flex items-center justify-center gap-1 hover:bg-violet-100 transition whitespace-nowrap"
                             >
-                              عدم مراجعه
+                              <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+                              <span>پرونده درمان</span>
                             </button>
-                          )}
-                        </div>
-                      )}
 
-                      {/* ROW 2: FIXED NON-TRUNCATED ACTION BAR (ZERO CLIPPING) */}
-                      <div className="grid grid-cols-12 gap-1.5 items-center">
-                        <button
-                          type="button"
-                          onClick={() => handleEnterPatientTreatmentFile(a)}
-                          className="col-span-5 py-2 px-1.5 rounded-xl bg-gradient-to-l from-violet-600 to-indigo-600 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs hover:from-violet-700 hover:to-indigo-700 active:scale-98 transition"
-                          title="ورود مستقیم پزشک به پرونده درمان این بیمار و ادامه درمان دندان"
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            className="w-3.5 h-3.5 shrink-0"
-                            fill="none"
-                            xmlns="http://www.w3.org/2000/svg"
-                          >
-                            <path
-                              d="M7.5 3.5C5.2 3.5 3.5 5.4 3.5 7.9C3.5 10.2 4.6 12.1 5.3 14.3C6 16.5 6.4 19.8 7.9 19.8C9.2 19.8 9.6 16.4 11.5 16.4C13.4 16.4 13.8 19.8 15.1 19.8C16.6 19.8 17 16.5 17.7 14.3C18.4 12.1 19.5 10.2 19.5 7.9C19.5 5.4 17.8 3.5 15.5 3.5C13.8 3.5 12.8 4.4 11.5 4.4C10.2 4.4 9.2 3.5 7.5 3.5Z"
-                              fill="currentColor"
-                              fillOpacity="0.28"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                            <path
-                              d="M11.5 7.5V12.5M9 10H14"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                            />
-                          </svg>
-                          <span className="whitespace-nowrap">پرونده درمان</span>
-                        </button>
-
-                        {canWriteAppointments && (
-                          <>
                             <button
                               type="button"
                               onClick={() => {
@@ -1699,7 +1993,6 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 if (isEditingThis) {
                                   setEditingAptId(null);
                                 } else {
-                                  // ALL key fields start UNSELECTED so user must consciously pick every critical item
                                   setEditProcGroup('fixed_prostho');
                                   setEditDraft({
                                     toothPalmer: '',
@@ -1717,7 +2010,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                   setEditingAptId(a.id);
                                 }
                               }}
-                              className={`col-span-3 py-2 px-1 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                              className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                                 isEditingThis
                                   ? 'bg-sky-600 text-white'
                                   : 'bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100'
@@ -1743,7 +2036,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                   setReschedulingAptId(a.id);
                                 }
                               }}
-                              className={`col-span-3 py-2 px-1 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition whitespace-nowrap ${
+                              className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                                 isReschedulingThis
                                   ? 'bg-indigo-600 text-white'
                                   : 'bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100'
@@ -1752,18 +2045,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                               <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
                               <span>جابجایی</span>
                             </button>
-
-                            <button
-                              type="button"
-                              onClick={() => void deleteAppointment(a.id)}
-                              className="col-span-1 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center hover:bg-rose-100"
-                              title="حذف نوبت"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
+                          </div>
                         )}
-                      </div>
 
                       {/* ROW 3: 4-MODULE QUICK SHORTCUT BAR (ADOPTED FROM REFERENCE CARD HTML) */}
                       <div className="grid grid-cols-4 gap-1 pt-1.5 border-t border-slate-200/70">
@@ -2063,17 +2346,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                               <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
                                 تعرفه جلسه (تومان)
                               </label>
-                              <input
-                                type="number"
+                              <TomanAmountInput
                                 value={editDraft.estimatedCost}
-                                onChange={(e) =>
+                                onChange={(amount) =>
                                   setEditDraft((prev) => ({
                                     ...prev,
-                                    estimatedCost: Number(e.target.value),
+                                    estimatedCost: amount,
                                   }))
                                 }
-                                placeholder="۰"
-                                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-extrabold tabular-nums"
+                                showReadableHint
+                                inputClassName="text-[11px]"
                               />
                             </div>
                           </div>
@@ -2354,8 +2636,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           </button>
                         </div>
                       )}
-                    </div>
-                  }
+                      </div>
+                    );
+                  })()}
                 />
               );
             }}
@@ -2913,11 +3196,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
                   تعرفه تخمینی جلسه (تومان)
                 </label>
-                <input
-                  type="number"
+                <TomanAmountInput
                   value={aptEstimatedCost}
-                  onChange={(e) => setAptEstimatedCost(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold tabular-nums"
+                  onChange={setAptEstimatedCost}
+                  showReadableHint
                 />
               </div>
             </div>
@@ -3330,10 +3612,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
-              <div className="text-center">
+              <div className="text-center space-y-0.5">
                 <h3 className="text-base sm:text-lg font-black text-slate-900">
                   {PERSIAN_MONTHS[viewMonth - 1]} {toPersianDigits(viewYear)}
                 </h3>
+                <p className="text-[10.5px] font-bold text-slate-500">
+                  {formatHijriDisplay(selectedDayKey)} ·{' '}
+                  <bdi dir="ltr">{formatGregorianDisplay(selectedDayKey)}</bdi>
+                </p>
                 <button
                   type="button"
                   onClick={() => {
@@ -3726,12 +4012,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               />
             </div>
           ) : (
-            <input
-              type="number"
+            <TomanAmountInput
               value={quickAmount}
-              onChange={(e) => setQuickAmount(Number(e.target.value))}
+              onChange={setQuickAmount}
               placeholder="مبلغ به تومان"
-              className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums"
+              showReadableHint
+              inputClassName="rounded-2xl px-3.5 py-2.5 text-sm"
             />
           )}
 
@@ -3938,6 +4224,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       )}
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
+      <StepConfirmPopup
+        open={Boolean(stepPopup)}
+        title={stepPopup?.title || ''}
+        description={stepPopup?.description}
+        tone={stepPopup?.tone}
+        details={stepPopup?.details}
+        actions={stepPopup?.actions || []}
+        dismissLabel={stepPopup?.dismissLabel}
+        onClose={() => setStepPopup(null)}
+      />
     </ModulePageShell>
   );
 };

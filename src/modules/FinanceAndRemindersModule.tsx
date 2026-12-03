@@ -10,6 +10,7 @@ import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerToothPicker } from '../components/PalmerBadge';
+import { TomanAmountInput } from '../components/TomanAmountInput';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -82,6 +83,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
   const canManageFinance = hasPermission('finance_manage');
   const canViewShares = hasPermission('doctor_shares_view');
+  const [fixedFeeDrafts, setFixedFeeDrafts] = useState<Record<string, number>>({});
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalaliKey();
@@ -552,19 +554,19 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     />
                   )}
                   {doc.shareModel === 'fixed' && (
-                    <input
-                      key={`fix-${doc.id}-${doc.fixedSurgeryFee}`}
-                      type="number"
-                      min={0}
-                      defaultValue={doc.fixedSurgeryFee}
-                      onBlur={(e) => {
-                        const v = Number(e.target.value);
-                        if (!Number.isNaN(v) && v !== doc.fixedSurgeryFee) {
-                          void upsertStaff({ ...doc, fixedSurgeryFee: v });
+                    <TomanAmountInput
+                      value={fixedFeeDrafts[doc.id] ?? doc.fixedSurgeryFee}
+                      onChange={(amount) =>
+                        setFixedFeeDrafts((prev) => ({ ...prev, [doc.id]: amount }))
+                      }
+                      onBlur={(amount) => {
+                        if (amount !== doc.fixedSurgeryFee) {
+                          void upsertStaff({ ...doc, fixedSurgeryFee: amount });
                         }
                       }}
                       placeholder="مبلغ ثابت هر درمان"
-                      className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
+                      showReadableHint
+                      inputClassName="rounded-2xl py-2 text-xs"
                     />
                   )}
                 </div>
@@ -647,12 +649,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               placeholder="عنوان سند و کار انجام شده..."
               className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm"
             />
-            <input
-              type="number"
+            <TomanAmountInput
               value={finAmount}
-              onChange={(e) => setFinAmount(Number(e.target.value))}
-              placeholder="مبلغ (تومان)"
-              className="rounded-2xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
+              onChange={setFinAmount}
+              placeholder="مبلغ به تومان"
+              showReadableHint
+              inputClassName="rounded-2xl py-2.5 text-sm"
             />
             <JalaliDatePicker
               value={finDueDate}

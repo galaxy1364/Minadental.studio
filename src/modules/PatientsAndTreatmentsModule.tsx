@@ -17,6 +17,7 @@ import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
 import { PalmerChart } from '../components/PalmerChart';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
+import { TomanAmountInput } from '../components/TomanAmountInput';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -1190,46 +1191,46 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
                   تعرفه پایه (تومان)
                 </label>
-                <input
-                  type="number"
+                <TomanAmountInput
                   disabled={!canEditLockedPrices}
                   value={trtBasePrice}
-                  onChange={(e) => setTrtBasePrice(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums disabled:bg-slate-100"
+                  onChange={setTrtBasePrice}
+                  showReadableHint
+                  inputClassName="rounded-2xl py-2 text-xs"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  تخفیف دستی
+                  تخفیف دستی (تومان)
                 </label>
-                <input
-                  type="number"
+                <TomanAmountInput
                   disabled={!canEditLockedPrices}
                   value={trtDiscount}
-                  onChange={(e) => setTrtDiscount(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums disabled:bg-slate-100"
+                  onChange={setTrtDiscount}
+                  showReadableHint
+                  inputClassName="rounded-2xl py-2 text-xs"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  هزینه لابراتوار
+                  هزینه لابراتوار (تومان)
                 </label>
-                <input
-                  type="number"
+                <TomanAmountInput
                   value={trtLabCost}
-                  onChange={(e) => setTrtLabCost(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                  onChange={setTrtLabCost}
+                  showReadableHint
+                  inputClassName="rounded-2xl py-2 text-xs"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  مبلغ پرداختی فعلی
+                  مبلغ پرداختی فعلی (تومان)
                 </label>
-                <input
-                  type="number"
+                <TomanAmountInput
                   value={trtPaidAmount}
-                  onChange={(e) => setTrtPaidAmount(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                  onChange={setTrtPaidAmount}
+                  showReadableHint
+                  inputClassName="rounded-2xl py-2 text-xs"
                 />
               </div>
             </div>

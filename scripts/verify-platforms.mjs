@@ -239,12 +239,32 @@ function runRealUserDataClinicalE2ETests() {
   );
   assert.ok(
     aptSource.includes('STEP_PROGRESSION_MAP') &&
-      aptSource.includes('handleStepProgression') &&
+      aptSource.includes('openCriticalStepPopup') &&
+      aptSource.includes('openMoreActionsPopup') &&
+      aptSource.includes('StepConfirmPopup') &&
+      aptSource.includes('TomanAmountInput') &&
       aptSource.includes('handleJumpToPatientModule') &&
       aptSource.includes('formatAppointmentTimeRange') &&
       aptSource.includes('searchedExistingPatients'),
-    'Step-by-step appointment progression, 4-module shortcuts, start-end time range, and live patient search must exist'
+    'Step-by-step confirmation popup, more-actions popup, TomanAmountInput, 4-module shortcuts, start-end time range, and live patient search must exist'
   );
+  assert.ok(
+    jalaliSource.includes("from 'jalaali-js'") &&
+      jalaliSource.includes('IRAN_HIJRI_HOLIDAYS_BY_MD') &&
+      jalaliSource.includes('jalaliToHijri') &&
+      jalaliSource.includes("Intl.NumberFormat('fa-IR')"),
+    'Astronomical jalaali-js library, auto-updating ICU lunar holidays, and Persian 3-digit Intl.NumberFormat(fa-IR) must exist'
+  );
+  assert.ok(
+    fs.existsSync(path.resolve(root, 'src/components/TomanAmountInput.tsx')) &&
+      fs.existsSync(path.resolve(root, 'src/components/StepConfirmPopup.tsx')),
+    'TomanAmountInput and StepConfirmPopup reusable components must exist'
+  );
+
+  // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)
+  const faFmt = new Intl.NumberFormat('fa-IR');
+  const formattedSample = `${faFmt.format(2400000)} تومان`;
+  assert.equal(formattedSample, '۲٬۴۰۰٬۰۰۰ تومان', 'Toman formatting must group 3-by-3 with Persian separator');
 
   // Live simulation: Real new patient registration validation + step-by-step clinical status flow
   const realNewPatient = {

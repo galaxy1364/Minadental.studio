@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PWAInstallButton } from '../components/PWAInstall';
+import { TomanAmountInput } from '../components/TomanAmountInput';
 import { shareClinicContent } from '../utils/iosCapabilities';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -262,12 +263,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   placeholder="نام خدمت درمان"
                   className="rounded-2xl border border-slate-200 px-3 py-2 text-xs"
                 />
-                <input
-                  type="number"
+                <TomanAmountInput
                   value={srvPrice}
-                  onChange={(e) => setSrvPrice(Number(e.target.value))}
+                  onChange={setSrvPrice}
                   placeholder="تعرفه (تومان)"
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
+                  showReadableHint
+                  inputClassName="rounded-2xl py-2 text-xs"
                 />
                 <button
                   type="submit"
@@ -279,11 +280,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </div>
               <div className="flex items-center gap-2 text-xs">
                 <span className="text-slate-500">هزینه پیش‌فرض لابراتوار (اختیاری):</span>
-                <input
-                  type="number"
+                <TomanAmountInput
                   value={srvLab}
-                  onChange={(e) => setSrvLab(Number(e.target.value))}
-                  className="w-40 rounded-xl border border-slate-200 px-2.5 py-1.5 tabular-nums"
+                  onChange={setSrvLab}
+                  className="w-48"
+                  inputClassName="rounded-xl py-1.5 text-xs"
                 />
               </div>
             </form>
@@ -384,17 +385,23 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <option value="fixed">دستمزد ثابت هر درمان</option>
                   <option value="percent">درصدی اختصاصی</option>
                 </select>
-                <input
-                  type="number"
-                  value={stShare === 'fixed' ? stFixed : stPercent}
-                  onChange={(e) =>
-                    stShare === 'fixed'
-                      ? setStFixed(Number(e.target.value))
-                      : setStPercent(Number(e.target.value))
-                  }
-                  placeholder={stShare === 'fixed' ? 'مبلغ ثابت' : 'درصد'}
-                  className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
-                />
+                {stShare === 'fixed' ? (
+                  <TomanAmountInput
+                    value={stFixed}
+                    onChange={setStFixed}
+                    placeholder="مبلغ ثابت (تومان)"
+                    showReadableHint
+                    inputClassName="rounded-2xl py-2 text-xs"
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    value={stPercent}
+                    onChange={(e) => setStPercent(Number(e.target.value))}
+                    placeholder="درصد پزشک"
+                    className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
+                  />
+                )}
               </div>
 
               <div className="flex flex-wrap gap-1.5">

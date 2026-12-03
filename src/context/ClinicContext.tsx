@@ -182,7 +182,10 @@ interface ClinicContextValue {
   searchPatientsCloud: (term: string) => Promise<Patient[]>;
   upsertPatient: (p: Omit<Patient, 'id' | 'createdByUid'> & { id?: string }) => Promise<Patient>;
   deletePatient: (id: string) => Promise<void>;
-  upsertAppointment: (a: Omit<Appointment, 'id'> & { id?: string }) => Promise<Appointment>;
+  upsertAppointment: (
+    a: Omit<Appointment, 'id'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<Appointment>;
   deleteAppointment: (id: string) => Promise<void>;
   upsertTreatment: (t: Omit<Treatment, 'id'> & { id?: string }) => Promise<Treatment>;
   deleteTreatment: (id: string) => Promise<void>;
@@ -1462,7 +1465,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertAppointment = useCallback(
-    async (input: Omit<Appointment, 'id'> & { id?: string }) => {
+    async (
+      input: Omit<Appointment, 'id'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       const existing = appointments.find((a) => a.id === input.id);
       const record: Appointment = {
@@ -1542,15 +1548,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         },
       ];
 
-      await requestTwoStepConfirmation({
-        kind: isNew ? 'create' : 'update',
-        moduleLabel: 'نوبت‌دهی و تقویم',
-        actionTitle: isNew
-          ? `ثبت نوبت جدید برای ${record.patientName}`
-          : `ویرایش / جابجایی نوبت ${record.patientName}`,
-        summaryText: `${formatJalaliDisplay(record.dateKey)} ساعت ${toPersianDigits(record.time)} · ${record.doctorName} · ${record.unitName}`,
-        fields,
-      });
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
+          kind: isNew ? 'create' : 'update',
+          moduleLabel: 'نوبت‌دهی و تقویم',
+          actionTitle: isNew
+            ? `ثبت نوبت جدید برای ${record.patientName}`
+            : `ویرایش / جابجایی نوبت ${record.patientName}`,
+          summaryText: `${formatJalaliDisplay(record.dateKey)} ساعت ${toPersianDigits(record.time)} · ${record.doctorName} · ${record.unitName}`,
+          fields,
+        });
+      }
 
       setAppointments((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
