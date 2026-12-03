@@ -69,8 +69,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                     <PhoneIncoming className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-black text-slate-900">تشخیص هوشمند تماس بیمار</h3>
-                    <p className="text-xs text-slate-500">جستجوی آنی پرونده، هشدار بدهکاری و نوبت‌دهی خودکار</p>
+                    <h3 className="text-base font-black text-slate-900">تماس ورودی</h3>
                   </div>
                 </div>
                 <button

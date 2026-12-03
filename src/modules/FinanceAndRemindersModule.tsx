@@ -110,7 +110,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const chips: ModuleChip[] =
     mode === 'finance'
       ? [
-          { id: 'overview', label: 'نمای کلی مالی' },
+          { id: 'overview', label: 'خلاصه' },
           {
             id: 'installments',
             label: 'اقساط',
@@ -127,11 +127,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             count: financials.filter((f) => f.kind === 'guarantee_check').length,
           },
           { id: 'debtors', label: 'بدهکاران' },
-          ...(canViewShares ? [{ id: 'shares', label: 'سهم‌بندی پزشکان' }] : []),
-          ...(canManageFinance ? [{ id: 'add_fin', label: 'ثبت چک / قسط' }] : []),
+          ...(canViewShares ? [{ id: 'shares', label: 'سهم پزشکان' }] : []),
+          ...(canManageFinance ? [{ id: 'add_fin', label: 'ثبت سند' }] : []),
         ]
       : [
-          { id: 'all_rem', label: 'همه یادآوری‌ها', count: notifications.length },
+          { id: 'all_rem', label: 'همه', count: notifications.length },
           {
             id: 'fin_rem',
             label: 'چک و اقساط',
@@ -140,7 +140,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           },
           {
             id: 'clin_rem',
-            label: 'نوبت، لب، ایمپلنت',
+            label: 'درمانی',
             count: notifications.filter(
               (n) =>
                 n.category === 'appointment' ||
@@ -700,7 +700,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             type="submit"
             className="w-full py-3 rounded-2xl bg-indigo-600 text-white text-sm font-extrabold"
           >
-            ثبت سند مالی و فعال‌سازی یادآور هوشمند
+            ثبت سند
           </button>
         </form>
       )}
@@ -832,17 +832,15 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       )}
 
       {mode === 'reminders' && activeChip === 'rem_settings' && (
-        <div className="rounded-3xl bg-white p-5 border border-orange-100 space-y-4">
-          <h3 className="text-base font-black text-slate-900">
-            تنظیم هوشمند بازه زمانی هشدار (چند روز قبل)
-          </h3>
+        <div className="rounded-3xl bg-white p-4 border border-orange-100 space-y-3.5">
+          <h3 className="text-sm font-black text-slate-900">تنظیمات یادآور (روز قبل)</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {[
-              { key: 'checkDaysBefore', label: 'یادآوری سررسید چک‌ها (روز قبل)' },
-              { key: 'installmentDaysBefore', label: 'یادآوری اقساط بیماران (روز قبل)' },
-              { key: 'appointmentDaysBefore', label: 'یادآوری نوبت‌های ویزیت (روز قبل)' },
-              { key: 'labDaysBefore', label: 'یادآوری دریافت از لابراتوار (روز قبل)' },
-              { key: 'implantDaysBefore', label: 'یادآوری مراحل ایمپلنت (روز قبل)' },
+              { key: 'checkDaysBefore', label: 'چک‌ها' },
+              { key: 'installmentDaysBefore', label: 'اقساط' },
+              { key: 'appointmentDaysBefore', label: 'نوبت‌ها' },
+              { key: 'labDaysBefore', label: 'لابراتوار' },
+              { key: 'implantDaysBefore', label: 'ایمپلنت' },
             ].map((item) => (
               <div key={item.key} className="rounded-2xl bg-orange-50/50 p-3 border border-orange-100">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">{item.label}</label>
@@ -869,16 +867,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </div>
             ))}
           </div>
-          <div className="rounded-2xl bg-violet-50/70 p-4 border border-violet-200 space-y-3">
+          <div className="rounded-2xl bg-violet-50/70 p-3.5 border border-violet-200 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-sm font-black text-violet-950">
-                  یادآوری سراسری گوشی (اعلان سیستمی و پس‌زمینه)
-                </h4>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  نمایش هشدار خودکار سررسید چک، قسط، نوبت و لابراتوار در نوار اعلان آیفون و اندروید
-                </p>
-              </div>
+              <h4 className="text-xs font-black text-violet-950">اعلان گوشی</h4>
               <button
                 type="button"
                 role="switch"

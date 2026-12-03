@@ -102,7 +102,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="text-[11.5px] font-black text-emerald-300 truncate">
-                    تأیید دو مرحله‌ای انجام شد — {committedNotice.actionTitle}
+                    ثبت شد — {committedNotice.actionTitle}
                   </p>
                   <p className="text-[10.5px] font-semibold text-white/90 truncate mt-0.5">
                     {committedNotice.summaryText}

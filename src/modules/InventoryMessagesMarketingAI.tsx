@@ -86,38 +86,38 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const chips: ModuleChip[] =
     mode === 'inventory'
       ? [
-          { id: 'stock', label: 'موجودی انبار', count: inventory.length },
-          { id: 'low', label: 'آلارم کمبود', count: lowStockItems.length },
-          ...(canManageInventory ? [{ id: 'add_inv', label: 'افزودن کالا' }] : []),
-          { id: 'settings', label: 'تنظیمات انبار' },
+          { id: 'stock', label: 'موجودی', count: inventory.length },
+          { id: 'low', label: 'کمبود', count: lowStockItems.length },
+          ...(canManageInventory ? [{ id: 'add_inv', label: 'کالای جدید' }] : []),
+          { id: 'settings', label: 'تنظیمات' },
         ]
       : mode === 'messages'
       ? [
           { id: 'compose', label: 'ارسال پیامک' },
-          { id: 'templates', label: 'قالب‌های آماده' },
-          { id: 'history', label: 'تاریخچه پیام‌ها', count: messages.length },
-          { id: 'settings', label: 'تنظیمات پیامک' },
+          { id: 'templates', label: 'قالب‌ها' },
+          { id: 'history', label: 'تاریخچه', count: messages.length },
+          { id: 'settings', label: 'تنظیمات' },
         ]
       : mode === 'marketing'
       ? [
           {
             id: 'campaigns',
-            label: 'کمپین‌های فعال',
+            label: 'کمپین‌ها',
             count: messages.filter((m) => m.category === 'campaign').length,
           },
           { id: 'new_campaign', label: 'کمپین جدید' },
           {
             id: 'inactive_patients',
-            label: 'بیماران پیگیری',
+            label: 'پیگیری',
             count: totalCloudPatients ?? patients.length,
           },
-          { id: 'settings', label: 'تنظیمات تبلیغات' },
+          { id: 'settings', label: 'تنظیمات' },
         ]
       : [
-          { id: 'clinical', label: 'دستیار کلینیکی' },
-          { id: 'palmer_ai', label: 'تحلیل پالمر و ایمپلنت' },
-          { id: 'sms_ai', label: 'نگارش پیامک هوشمند' },
-          { id: 'finance_ai', label: 'تحلیل مالی مطب' },
+          { id: 'clinical', label: 'مشاوره' },
+          { id: 'palmer_ai', label: 'پالمر و ایمپلنت' },
+          { id: 'sms_ai', label: 'متن پیامک' },
+          { id: 'finance_ai', label: 'تحلیل مالی' },
         ];
 
   const filteredInventory = useMemo(() => {

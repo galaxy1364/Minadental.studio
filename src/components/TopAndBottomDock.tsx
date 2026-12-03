@@ -291,9 +291,9 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     <Bell className="w-5 h-5 animate-bell-swing" />
                   </div>
                   <div>
-                    <h2 className="text-base font-black">مرکز اعلان‌ها و هشدارها</h2>
-                    <p className="text-xs text-white/90">
-                      {toPersianDigits(notifications.length)} مورد نیازمند پیگیری هوشمند
+                    <h2 className="text-base font-black">اعلان‌ها</h2>
+                    <p className="text-xs text-white/90 tabular-nums">
+                      {toPersianDigits(notifications.length)} مورد
                     </p>
                   </div>
                 </div>
@@ -313,8 +313,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 <div className="flex items-center gap-1.5">
                   {[
                     { id: 'all', label: 'همه' },
-                    { id: 'finance', label: 'مالی، چک و قسط' },
-                    { id: 'clinical', label: 'نوبت، لب، ایمپلنت' },
+                    { id: 'finance', label: 'مالی' },
+                    { id: 'clinical', label: 'درمانی' },
                   ].map((t) => (
                     <button
                       key={t.id}
@@ -345,7 +345,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     }}
                     className="w-full py-2 px-3 rounded-xl bg-violet-100 text-violet-900 text-xs font-extrabold hover:bg-violet-200 transition"
                   >
-                    فعال‌سازی یادآوری سراسری روی صفحه گوشی
+                    فعال‌سازی اعلان گوشی
                   </button>
                 )}
               </div>
@@ -354,8 +354,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 {filteredNotifs.length === 0 ? (
                   <div className="text-center py-12 space-y-2">
                     <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
-                    <p className="text-sm font-bold text-slate-700">همه امور امروز مرتب است</p>
-                    <p className="text-xs text-slate-500">هشدار سررسید جدیدی وجود ندارد.</p>
+                    <p className="text-sm font-bold text-slate-700">اعلان جدیدی نیست</p>
                   </div>
                 ) : (
                   filteredNotifs.map((n) => (
@@ -416,7 +415,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                                   customSubtitle: n.subtitle,
                                 });
                               }}
-                              title="ارسال پیامک هوشمند متناسب با شرایط بیمار"
+                              title="ارسال پیامک"
                               className="w-7.5 h-7.5 rounded-xl bg-violet-50 text-violet-700 hover:bg-violet-100 flex items-center justify-center"
                             >
                               <MessageSquareText className="w-3.5 h-3.5" />
@@ -527,16 +526,11 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     <p className="text-xs font-extrabold">
                       {firebaseUser
                         ? hasPendingCloudWrites
-                          ? 'ذخیره لوکال انجام شد (در صف همگام‌سازی ابری)'
+                          ? 'در صف همگام‌سازی'
                           : cloudSynced
-                          ? 'همگام‌سازی ابری و لوکال لحظه‌ای فعال است'
-                          : 'متصل به حساب گوگل کلینیک'
-                        : 'حالت ذخیره لوکال (برای سینک ابری وارد شوید)'}
-                    </p>
-                    <p className="text-[11px] opacity-80">
-                      {firebaseUser
-                        ? 'بدون اینترنت در حافظه دستگاه ثبت شده و به محض اتصال آنی سینک می‌شود.'
-                        : 'با ورود جیمیل مجاز، داده‌های مطب ابری و آنی سینک می‌شوند.'}
+                          ? 'همگام‌سازی فعال'
+                          : 'متصل به گوگل'
+                        : 'حالت محلی'}
                     </p>
                   </div>
                 </div>

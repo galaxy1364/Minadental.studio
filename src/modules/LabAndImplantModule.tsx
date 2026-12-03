@@ -109,24 +109,24 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       ? [
           {
             id: 'sent_list',
-            label: 'کارهای ارسالی و جاری',
+            label: 'ارسالی',
             count: labOrders.filter((l) => l.stage !== 'received' && l.stage !== 'delivered').length,
           },
           {
             id: 'received_list',
-            label: 'دریافتی و تحویل‌شده',
+            label: 'دریافتی',
             count: labOrders.filter((l) => l.stage === 'received' || l.stage === 'delivered').length,
           },
-          { id: 'timeline', label: 'خط روند بیمار' },
-          ...(canManageLab ? [{ id: 'new_order', label: 'ثبت سفارش جدید' }] : []),
-          { id: 'labs_dir', label: 'لیست لابراتوارها', count: labs.length },
-          { id: 'settings', label: 'تنظیمات یادآوری' },
+          { id: 'timeline', label: 'روند بیمار' },
+          ...(canManageLab ? [{ id: 'new_order', label: 'سفارش جدید' }] : []),
+          { id: 'labs_dir', label: 'لابراتوارها', count: labs.length },
+          { id: 'settings', label: 'تنظیمات' },
         ]
       : [
-          { id: 'cases', label: 'پرونده‌های ایمپلنت', count: implants.length },
-          ...(canManageImplant ? [{ id: 'new_implant', label: 'ثبت ایمپلنت جدید' }] : []),
-          { id: 'schedule', label: 'تقویم هیلینگ و قالب‌گیری' },
-          { id: 'settings', label: 'تنظیم یادآور مراحل' },
+          { id: 'cases', label: 'پرونده‌ها', count: implants.length },
+          ...(canManageImplant ? [{ id: 'new_implant', label: 'ایمپلنت جدید' }] : []),
+          { id: 'schedule', label: 'زمان‌بندی' },
+          { id: 'settings', label: 'تنظیمات' },
         ];
 
   const filteredLabs = useMemo(() => {
@@ -516,7 +516,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             type="submit"
             className="w-full py-3 rounded-2xl bg-amber-600 text-white text-sm font-extrabold"
           >
-            ثبت ارسال به لابراتوار و فعال‌سازی یادآور هوشمند
+            ثبت سفارش
           </button>
         </form>
       )}

@@ -336,7 +336,7 @@ export const SmartSmsModal: React.FC<{
       targetPhone: phone,
       category:
         selectedId === 'financial_due' || selectedId === 'treatment_debt' ? 'reminder' : 'sms',
-      title: selectedTemplate?.title || `پیامک هوشمند به ${patientName}`,
+      title: selectedTemplate?.title || `پیامک به ${patientName}`,
       body: messageBody,
       sentDateKey: todayKey,
       status: 'sent',
@@ -365,9 +365,7 @@ export const SmartSmsModal: React.FC<{
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <span className="text-[11px] font-extrabold text-violet-700">
-                پیامک هوشمند بر اساس شرایط زنده بیمار
-              </span>
+              <span className="text-[11px] font-extrabold text-violet-700">ارسال پیامک</span>
               <h3 className="text-base font-black text-slate-900 truncate mt-0.5">
                 {patientName} · <span className="tabular-nums text-xs text-slate-500">{toPersianDigits(phone)}</span>
               </h3>

@@ -189,17 +189,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const chips: ModuleChip[] =
     mode === 'patients'
       ? [
-          { id: 'list', label: 'پرونده بیماران', count: totalCloudPatients ?? patients.length },
-          ...(canWritePatients ? [{ id: 'add', label: 'ثبت بیمار جدید' }] : []),
-          { id: 'palmer', label: 'چارت پالمر' },
-          { id: 'timeline', label: 'روند زنده درمان‌ها' },
-          { id: 'settings', label: 'تنظیمات پرونده' },
+          { id: 'list', label: 'بیماران', count: totalCloudPatients ?? patients.length },
+          ...(canWritePatients ? [{ id: 'add', label: 'بیمار جدید' }] : []),
+          { id: 'palmer', label: 'چارت دندان' },
+          { id: 'timeline', label: 'روند درمان' },
+          { id: 'settings', label: 'تنظیمات' },
         ]
       : [
-          ...(canWriteTreatments ? [{ id: 'new_treatment', label: 'ثبت درمان جدید' }] : []),
-          { id: 'records', label: 'سوابق درمان‌ها', count: treatments.length },
-          { id: 'catalog', label: 'تعرفه خدمات', count: services.length },
-          { id: 'settings', label: 'قوانین قیمت و تخفیف' },
+          ...(canWriteTreatments ? [{ id: 'new_treatment', label: 'ثبت درمان' }] : []),
+          { id: 'records', label: 'سوابق', count: treatments.length },
+          { id: 'catalog', label: 'تعرفه‌ها', count: services.length },
+          { id: 'settings', label: 'تنظیمات' },
         ];
 
   const filteredPatients = useMemo(() => {
@@ -1250,7 +1250,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 type="submit"
                 className="px-5 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700"
               >
-                ثبت کار دندان و همگام‌سازی هوشمند
+                ثبت درمان
               </button>
             </div>
           </form>

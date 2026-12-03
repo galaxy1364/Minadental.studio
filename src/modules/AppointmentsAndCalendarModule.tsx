@@ -982,32 +982,30 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       ? [
           {
             id: 'today',
-            label: 'نوبت‌های امروز',
+            label: 'امروز',
             count: appointments.filter((a) => a.dateKey === todayKey).length,
           },
-          ...(canWriteAppointments ? [{ id: 'book', label: 'نوبت‌دهی فوق هوشمند' }] : []),
-          { id: 'all', label: 'همه نوبت‌ها', count: appointments.length },
+          ...(canWriteAppointments ? [{ id: 'book', label: 'نوبت جدید' }] : []),
+          { id: 'all', label: 'همه', count: appointments.length },
           {
             id: 'waitlist',
-            label: 'لیست انتظار هوشمند',
+            label: 'لیست انتظار',
             count: waitlistAppointments.length,
           },
-          { id: 'settings', label: 'تنظیمات نوبت‌دهی' },
+          { id: 'settings', label: 'تنظیمات' },
         ]
       : [
-          { id: 'month', label: 'تقویم ماهانه' },
-          { id: 'day', label: 'نمای روزانه و رویدادها' },
-          ...(canWriteAppointments ? [{ id: 'quick_add', label: 'ثبت صفر تا صد از تقویم' }] : []),
-          { id: 'finance_cal', label: 'تقویم چک و اقساط' },
-          { id: 'settings', label: 'مناسبت‌ها و تنظیمات' },
+          { id: 'month', label: 'ماهانه' },
+          { id: 'day', label: 'روزانه' },
+          ...(canWriteAppointments ? [{ id: 'quick_add', label: 'ثبت سریع' }] : []),
+          { id: 'finance_cal', label: 'چک و اقساط' },
+          { id: 'settings', label: 'تنظیمات' },
         ];
 
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (bookingMissingFields.length > 0) {
-      setFeedback(
-        `برای جلوگیری از ثبت اطلاعات اشتباه، لطفاً ابتدا این موارد الزامی را انتخاب یا تکمیل کنید: ${bookingMissingFields.join('، ')}`
-      );
+      setFeedback(`موارد الزامی: ${bookingMissingFields.join('، ')}`);
       return;
     }
     const finalStatus = aptStatus as Appointment['status'];
@@ -1081,7 +1079,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       notes: aptNotes.trim(),
     });
     setFeedback(
-      `نوبت ${finalFullName} (${resolvedBookingReason}${aptToothPalmer ? ` — دندان ${formatPalmerUnicode(aptToothPalmer)}` : ''}) در «${aptUnit}» با ${aptDoctor} برای ${formatJalaliDisplay(aptDateKey)} ساعت ${toPersianDigits(finalTime)} ثبت شد و یادآور هوشمند برای ${formatJalaliDisplay(reminderDateKey)} فعال گردید.`
+      `نوبت ${finalFullName} (${formatJalaliDisplay(aptDateKey)} · ${toPersianDigits(finalTime)}) ثبت شد.`
     );
     resetBookingForm();
     if (mode === 'appointments') {
@@ -1572,7 +1570,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       onSelectChip={setActiveChip}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
-      searchPlaceholder="جستجو در نام بیمار، شماره تماس، دندان پالمر یا پزشک..."
+      searchPlaceholder="جستجو نام، موبایل یا پرونده..."
       onBack={onBack}
       headerAction={
         canWriteAppointments ? (
@@ -1583,7 +1581,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             style={{ backgroundColor: theme.primaryHex }}
           >
             <Plus className="w-4 h-4" />
-            نوبت هوشمند
+            نوبت جدید
           </button>
         ) : undefined
       }
@@ -1597,16 +1595,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         </div>
       )}
 
-      {/* SMART WAITLIST AUTO-FILL BANNER WHEN AN APPOINTMENT IS CANCELLED */}
+      {/* WAITLIST AUTO-FILL BANNER WHEN AN APPOINTMENT IS CANCELLED */}
       {cancelledSlotForWaitlist && waitlistAppointments.length > 0 && (
-        <div className="mb-3 rounded-2xl bg-amber-50 border-2 border-amber-200 p-3.5 space-y-2">
+        <div className="mb-3 rounded-2xl bg-amber-50 border-2 border-amber-200 p-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-amber-900 text-xs font-black">
               <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
               <span>
-                جایگزینی هوشمند لیست انتظار: نوبت ساعت{' '}
-                {toPersianDigits(cancelledSlotForWaitlist.time)} (
-                {formatJalaliDisplay(cancelledSlotForWaitlist.dateKey)}) آزاد شد!
+                ساعت {toPersianDigits(cancelledSlotForWaitlist.time)} (
+                {formatJalaliDisplay(cancelledSlotForWaitlist.dateKey)}) آزاد شد
               </span>
             </div>
             <button
@@ -1627,7 +1624,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               >
                 <UserCheck className="w-3.5 h-3.5" />
                 <span>
-                  جایگزینی با {w.patientName} ({w.reason}) + ارسال پیامک
+                  جایگزینی با {w.patientName} ({w.reason})
                 </span>
               </button>
             ))}
@@ -1637,13 +1634,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
       {/* SEARCH DEBTOR WARNING BANNER IN APPOINTMENTS */}
       {searchQuery.trim() && matchedSearchDebtors.length > 0 && (
-        <div className="mb-3 rounded-2xl bg-red-50 border border-red-200 p-3.5 space-y-2">
+        <div className="mb-3 rounded-2xl bg-red-50 border border-red-200 p-3 space-y-2">
           <div className="flex items-center gap-2 text-red-700 font-black text-xs">
             <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
-            <span>
-              هشدار بدهکاری در نتایج جستجو ({toPersianDigits(matchedSearchDebtors.length)} بیمار
-              بدهکار):
-            </span>
+            <span>بدهکاران ({toPersianDigits(matchedSearchDebtors.length)} نفر)</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {matchedSearchDebtors.map((d) => (
@@ -1667,7 +1661,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   }
                   className="px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10.5px] font-bold"
                 >
-                  پیامک بدهی
+                  پیامک
                 </button>
               </div>
             ))}
@@ -1684,13 +1678,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             emptyState={
               <div className="rounded-3xl bg-white p-8 text-center border border-sky-100 space-y-2">
                 <Clock className="w-10 h-10 text-sky-400 mx-auto" />
-                <p className="text-sm font-bold text-slate-700">نوبتی در این فیلتر ثبت نشده است</p>
+                <p className="text-sm font-bold text-slate-700">نوبتی ثبت نشده</p>
                 <button
                   type="button"
                   onClick={() => setActiveChip('book')}
                   className="px-4 py-2 rounded-2xl bg-sky-600 text-white text-xs font-bold"
                 >
-                  ثبت اولین نوبت هوشمند
+                  نوبت جدید
                 </button>
               </div>
             }
@@ -2145,11 +2139,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             />
                           </div>
 
-                          {/* Categorized Session Work: Fixed Prostho, Removable & Flipper, Endo/Restorative, Surgery/Implant, Other */}
+                          {/* Categorized Session Work */}
                           <div className="space-y-1.5">
                             <span className="block text-[10.5px] font-black text-slate-700">
-                              کار جلسه <span className="text-rose-600">*</span> (ابتدا دسته پروتز
-                              ثابت، متحرک/فلیپر یا سایر را انتخاب کنید):
+                              کار جلسه <span className="text-rose-600">*</span>
                             </span>
                             <div className="flex flex-wrap gap-1">
                               {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
@@ -2183,9 +2176,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             </div>
 
                             {editProcGroup === '' ? (
-                              <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-2 text-[10.5px] font-extrabold text-amber-900">
-                                هیچ گزینه‌ای از قبل انتخاب نشده است — لطفاً ابتدا یکی از دسته‌های
-                                بالا را انتخاب کنید.
+                              <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-[10.5px] font-extrabold text-amber-900">
+                                دسته کار را انتخاب کنید
                               </div>
                             ) : editProcGroup !== 'other' ? (
                               <div className="flex flex-wrap gap-1 pt-0.5">
@@ -2396,8 +2388,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
                           {editMissingFields.length > 0 && (
                             <div className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[10.5px] font-extrabold text-amber-900">
-                              برای ثبت دقیق بدون خطا، موارد الزامی را انتخاب کنید:{' '}
-                              {editMissingFields.join('، ')}
+                              الزامی: {editMissingFields.join(' · ')}
                             </div>
                           )}
 
@@ -2438,13 +2429,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 });
                               }
                               setEditingAptId(null);
-                              setFeedback(
-                                `نوبت ${a.patientName} (${editResolvedReason} · ${editDraft.unitName}) ویرایش و با تقویم شمسی و یادآوری سینک شد.`
-                              );
+                              setFeedback(`نوبت ${a.patientName} ویرایش شد.`);
                             }}
                             className="w-full py-2.5 rounded-xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black hover:bg-sky-700 transition shadow-2xs"
                           >
-                            ذخیره ویرایش نوبت (با تأیید دو مرحله‌ای)
+                            ذخیره ویرایش
                           </button>
                         </div>
                       )}
@@ -2658,7 +2647,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             }}
                             className="w-full py-2 rounded-xl bg-indigo-600 disabled:bg-slate-300 text-white text-xs font-extrabold hover:bg-indigo-700"
                           >
-                            ثبت جابجایی و آپدیت خودکار تقویم شمسی و یادآوری
+                            ثبت جابجایی
                           </button>
                         </div>
                       )}
@@ -2671,32 +2660,26 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           />
         )}
 
-      {/* ULTRA-SMART APPOINTMENT BOOKING ENGINE WITH 4-LAYER CONFLICT & JALALI CALENDAR SYNC */}
+      {/* APPOINTMENT BOOKING FORM */}
       {mode === 'appointments' && activeChip === 'book' && (
         <form
           onSubmit={handleBookAppointment}
-          className="rounded-3xl bg-white p-5 border border-sky-100 shadow-sm space-y-4"
+          className="rounded-3xl bg-white p-4 sm:p-5 border border-sky-100 shadow-sm space-y-3.5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-black text-slate-900 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-sky-600" />
-                <span>سیستم نوبت‌دهی فوق هوشمند چندپزشکی و چندیونیتی</span>
-              </h3>
-              <p className="text-[11px] font-bold text-slate-500 mt-0.5">
-                تشخیص تداخل ۴لایه (پزشک، یونیت، بیمار و تعطیلات تقویم شمسی) + سینک زنده با یادآوری
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] font-extrabold">
-              <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
-                حضور موفق: {toPersianDigits(patientAttendanceStats.completedCount)}
-              </span>
-              {patientAttendanceStats.cancelledCount > 0 && (
-                <span className="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
-                  لغو قبلی: {toPersianDigits(patientAttendanceStats.cancelledCount)}
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-black text-slate-900">نوبت جدید</h3>
+            {(patientAttendanceStats.completedCount > 0 || patientAttendanceStats.cancelledCount > 0) && (
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold">
+                <span className="px-2 py-0.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums">
+                  حضور: {toPersianDigits(patientAttendanceStats.completedCount)}
                 </span>
-              )}
-            </div>
+                {patientAttendanceStats.cancelledCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
+                    لغو: {toPersianDigits(patientAttendanceStats.cancelledCount)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 1. VIVID RED DEBTOR WARNING ALERT DURING APPOINTMENT BOOKING */}
@@ -2758,25 +2741,17 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {/* 3. SMART NEXT-SESSION CLINICAL SUGGESTIONS (FROM FILE, LAB & IMPLANT) */}
+          {/* 3. NEXT-SESSION CLINICAL SUGGESTIONS */}
           {smartPatientSuggestions.length > 0 && (
-            <div className="rounded-2xl bg-sky-50/70 border border-sky-200 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-sky-950 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-sky-600" />
-                  <span>
-                    پیشنهادهای هوشمند جلسه بعدی بر اساس پرونده، لابراتوار و ایمپلنت بیمار (با ۱ کلیک
-                    انتخاب کنید):
-                  </span>
-                </span>
-              </div>
+            <div className="rounded-2xl bg-sky-50/70 border border-sky-200 p-3 space-y-2">
+              <span className="text-xs font-black text-sky-950 block">پیشنهاد جلسه بعدی</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {smartPatientSuggestions.map((sug) => (
                   <button
                     key={sug.id}
                     type="button"
                     onClick={() => applySmartSuggestion(sug)}
-                    className="text-right rounded-2xl bg-white p-3 border border-sky-200 hover:border-sky-500 shadow-2xs transition flex flex-col justify-between gap-1.5"
+                    className="text-right rounded-2xl bg-white p-2.5 border border-sky-200 hover:border-sky-500 shadow-2xs transition flex flex-col justify-between gap-1"
                   >
                     <div className="flex items-center justify-between gap-1.5 w-full">
                       <span
@@ -2795,12 +2770,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       <PalmerBadge code={sug.toothPalmer} accentHex={theme.primaryHex} size="xs" />
                     </div>
                     <p className="text-xs font-black text-slate-900">{sug.title}</p>
-                    <p className="text-[10.5px] font-bold text-slate-600 leading-relaxed">
-                      {sug.subtitle}
-                    </p>
-                    <div className="flex items-center justify-between text-[10.5px] font-extrabold text-sky-700 pt-1">
-                      <span>تاریخ پیشنهادی: {formatJalaliDisplay(sug.recommendedDateKey)}</span>
-                      <span>مدت: {toPersianDigits(sug.durationMin)} دقیقه</span>
+                    <div className="flex items-center justify-between text-[10.5px] font-extrabold text-sky-700">
+                      <span>{formatJalaliDisplay(sug.recommendedDateKey)}</span>
+                      <span>{toPersianDigits(sug.durationMin)} دقیقه</span>
                     </div>
                   </button>
                 ))}
@@ -2808,7 +2780,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {/* 4. EXISTING PATIENT LIVE SEARCH OR MANDATORY NEW PATIENT (AUTO-FOCUS FLOW) + DOCTOR & UNIT */}
+          {/* 4. PATIENT SELECTION */}
           <div className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80 space-y-3">
             {/* Patient Mode Switcher */}
             <div className="grid grid-cols-2 gap-1.5">
@@ -2824,7 +2796,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 }`}
               >
                 <Search className="w-3.5 h-3.5 shrink-0" />
-                <span>جستجو در بیماران پرونده‌دار</span>
+                <span>بیمار پرونده‌دار</span>
               </button>
               <button
                 type="button"
@@ -2841,7 +2813,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>بیمار جدید (نام + فامیلی + موبایل)</span>
+                <span>بیمار جدید</span>
               </button>
             </div>
 
@@ -3120,8 +3092,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
             <div className="space-y-2">
               <span className="block text-xs font-black text-slate-700">
-                انتخاب کار جلسه <span className="text-rose-600">*</span> (پروتز ثابت، پروتز متحرک و
-                فلیپر، اندو/زیبایی، جراحی/ایمپلنت و سایر):
+                کار جلسه <span className="text-rose-600">*</span>
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
@@ -3149,9 +3120,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
 
               {bookingProcGroup === '' ? (
-                <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/75 px-3 py-2.5 text-[11px] font-extrabold text-amber-900">
-                  هیچ گزینه‌ای از قبل انتخاب نشده است — لطفاً ابتدا دسته کار جلسه (پروتز ثابت، پروتز
-                  متحرک و فلیپر، اندو/زیبایی، جراحی/ایمپلنت یا سایر) را انتخاب کنید.
+                <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/75 px-3 py-2 text-[11px] font-extrabold text-amber-900">
+                  دسته کار را انتخاب کنید
                 </div>
               ) : bookingProcGroup !== 'other' ? (
                 <div className="flex flex-wrap gap-1.5">
@@ -3567,49 +3537,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
             </div>
 
-            {/* LIVE SMART REMINDER SYNC STATUS BAR */}
-            <div className="rounded-xl bg-violet-50/90 border border-violet-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold text-violet-950">
-              <span className="flex items-center gap-1.5">
-                <BellRing className="w-3.5 h-3.5 text-violet-600 shrink-0" />
-                <span>
-                  اتصال زنده به یادآوری هوشمند و تقویم شمسی: یادآور خودکار در تاریخ{' '}
-                  {formatJalaliDisplay(addJalaliDays(aptDateKey, -Math.max(0, aptReminderDays)))}{' '}
-                  ({toPersianDigits(aptReminderDays)} روز قبل از نوبت) فعال می‌شود.
-                </span>
-              </span>
-              <span className="px-2 py-0.5 rounded-lg bg-violet-200/70 text-violet-900 text-[10px] font-black">
-                سینک با زنگوله و پیامک هوشمند
-              </span>
-            </div>
           </div>
 
           {bookingPatientMode === 'existing' && (
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                یادداشت بالینی نوبت (رنگ دندان، نیاز به بی‌حسی خاص یا هماهنگی منشی)
-              </label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">توضیحات</label>
               <input
                 type="text"
                 value={aptNotes}
                 onChange={(e) => setAptNotes(e.target.value)}
-                placeholder="مثلاً: رنگ روکش A2 — تست اکلوژن..."
-                className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs font-bold"
+                placeholder="یادداشت..."
+                className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
               />
             </div>
           )}
 
-          {/* LIVE MANDATORY CHECKLIST BANNER SO ZERO WRONG DEFAULTS CAN EVER BE SUBMITTED */}
           {bookingMissingFields.length > 0 && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-300 p-3 text-xs font-extrabold text-amber-950 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-black">
-                  برای جلوگیری از ثبت اطلاعات اشتباه، تکمیل این موارد الزامی است:
-                </p>
-                <p className="text-[11px] text-amber-800 mt-0.5">
-                  {bookingMissingFields.join(' · ')}
-                </p>
-              </div>
+            <div className="rounded-2xl bg-amber-50 border border-amber-300 px-3 py-2 text-xs font-extrabold text-amber-950 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span className="truncate">الزامی: {bookingMissingFields.join(' · ')}</span>
             </div>
           )}
 
@@ -3627,7 +3573,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             }
             className="w-full py-3.5 rounded-2xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white font-extrabold text-sm hover:bg-sky-700 shadow-sm transition"
           >
-            ثبت قطعی نوبت هوشمند (با تأیید دو مرحله‌ای) + سینک تقویم و یادآوری
+            ثبت نوبت
           </button>
         </form>
       )}
@@ -4104,11 +4050,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       {/* SETTINGS CHIP FOR BOTH (LEAD DAYS + PER-DOCTOR WORKING SHIFTS) */}
       {activeChip === 'settings' && (
         <div className="space-y-4">
-          <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3">
-            <h3 className="text-base font-black text-slate-900">تنظیمات یادآور نوبت و تقویم</h3>
-            <label className="block text-xs font-bold text-slate-600">
-              یادآوری خودکار نوبت چند روز قبل ارسال/نمایش داده شود؟
-            </label>
+          <div className="rounded-3xl bg-white p-4 border border-slate-200 space-y-2.5">
+            <h3 className="text-sm font-black text-slate-900">یادآور نوبت</h3>
+            <label className="block text-xs font-bold text-slate-600">روز قبل از نوبت</label>
             <div className="flex items-center gap-2">
               <input
                 key={`apt-rem-${reminderPrefs.appointmentDaysBefore}`}
@@ -4127,24 +4071,17 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     });
                   }
                 }}
-                className="w-28 rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                className="w-24 rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
               />
               <span className="text-xs text-slate-600 flex items-center gap-1">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                ذخیره با تأیید دو مرحله‌ای
+                ذخیره خودکار
               </span>
             </div>
           </div>
 
-          <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-3.5">
-            <div>
-              <h3 className="text-base font-black text-slate-900">
-                شیفت کاری اختصاصی پزشکان و یونیت پیش‌فرض
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                روزهای حضور و بازه ساعتی هر پزشک را تعیین کنید تا سیستم نوبت‌دهی هنگام انتخاب خارج از شیفت هشدار دهد.
-              </p>
-            </div>
+          <div className="rounded-3xl bg-white p-4 border border-slate-200 space-y-3">
+            <h3 className="text-sm font-black text-slate-900">شیفت پزشکان</h3>
             <div className="space-y-3">
               {doctors.map((doc) => {
                 const existingShift = (reminderPrefs.doctorShifts ?? []).find(

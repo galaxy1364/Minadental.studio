@@ -121,11 +121,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
 
   const chips: ModuleChip[] = [
-    { id: 'services', label: 'خدمات و تعرفه‌ها', count: services.length },
-    ...(canManageSettings ? [{ id: 'staff', label: 'پرسنل و سطح دسترسی', count: staff.length }] : []),
-    ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان ابری و گوگل درایو', count: backups.length }] : []),
-    { id: 'pwa', label: 'نصب آیفون و اندروید' },
-    { id: 'clinic', label: 'مشخصات مطب' },
+    { id: 'services', label: 'تعرفه‌ها', count: services.length },
+    ...(canManageSettings ? [{ id: 'staff', label: 'پرسنل', count: staff.length }] : []),
+    ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان‌گیری', count: backups.length }] : []),
+    { id: 'pwa', label: 'نصب اپ' },
+    { id: 'clinic', label: 'مطب' },
   ];
 
   const handleAddService = async (e: React.FormEvent) => {

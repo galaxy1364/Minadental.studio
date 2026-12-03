@@ -32,7 +32,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   appointments: {
     id: 'appointments',
     title: 'نوبت‌دهی',
-    subtitle: 'صف و ویزیت روزانه',
+    subtitle: 'نوبت‌های امروز',
     primaryHex: '#0284C7',
     lightHex: '#E0F4FF',
     blobAHex: '#7DD3FC',
@@ -45,7 +45,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   patients: {
     id: 'patients',
     title: 'بیماران',
-    subtitle: 'پرونده و چارت پالمر',
+    subtitle: 'پرونده و پالمر',
     primaryHex: '#E11D48',
     lightHex: '#FFE8EE',
     blobAHex: '#FDA4AF',
@@ -58,7 +58,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   treatments: {
     id: 'treatments',
     title: 'درمان',
-    subtitle: 'تعرفه و ثبت خدمات',
+    subtitle: 'ثبت خدمات',
     primaryHex: '#059669',
     lightHex: '#E2FBF1',
     blobAHex: '#6EE7B7',
@@ -71,7 +71,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   lab: {
     id: 'lab',
     title: 'لابراتوار',
-    subtitle: 'رفت و برگشت پروتز',
+    subtitle: 'ارسال و دریافت',
     primaryHex: '#D97706',
     lightHex: '#FFF3DF',
     blobAHex: '#FCD34D',
@@ -84,7 +84,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   implant: {
     id: 'implant',
     title: 'ایمپلنت',
-    subtitle: 'مراحل جراحی و پروتز',
+    subtitle: 'مراحل درمان',
     primaryHex: '#0D9488',
     lightHex: '#E0FBF7',
     blobAHex: '#5EEAD4',
@@ -96,8 +96,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   },
   finance: {
     id: 'finance',
-    title: 'مالی و چک',
-    subtitle: 'اقساط، چک و سهم پزشک',
+    title: 'مالی',
+    subtitle: 'اقساط، چک و سهم',
     primaryHex: '#4338CA',
     lightHex: '#EAEBFF',
     blobAHex: '#A5B4FC',
@@ -109,8 +109,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   },
   calendar: {
     id: 'calendar',
-    title: 'تقویم ایرانی',
-    subtitle: 'نمای کامل شمسی',
+    title: 'تقویم',
+    subtitle: 'تقویم شمسی',
     primaryHex: '#C026D3',
     lightHex: '#FCEAFF',
     blobAHex: '#F0ABFC',
@@ -123,7 +123,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   reminders: {
     id: 'reminders',
     title: 'یادآوری',
-    subtitle: 'هشدار هوشمند سررسید',
+    subtitle: 'سررسیدها',
     primaryHex: '#EA580C',
     lightHex: '#FFF0E6',
     blobAHex: '#FDBA74',
@@ -136,7 +136,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   inventory: {
     id: 'inventory',
     title: 'انبار',
-    subtitle: 'موجودی و آلارم کمبود',
+    subtitle: 'موجودی و کمبود',
     primaryHex: '#65A30D',
     lightHex: '#F1FCE2',
     blobAHex: '#BEF264',
@@ -149,7 +149,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   messages: {
     id: 'messages',
     title: 'پیام‌ها',
-    subtitle: 'پیامک و اطلاع‌رسانی',
+    subtitle: 'ارسال پیامک',
     primaryHex: '#2563EB',
     lightHex: '#E6F0FF',
     blobAHex: '#93C5FD',
@@ -162,7 +162,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   marketing: {
     id: 'marketing',
     title: 'تبلیغات',
-    subtitle: 'کمپین و بازگشت بیمار',
+    subtitle: 'کمپین و پیگیری',
     primaryHex: '#DB2777',
     lightHex: '#FFEAF4',
     blobAHex: '#F472B6',
@@ -175,7 +175,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   ai: {
     id: 'ai',
     title: 'هوش مصنوعی',
-    subtitle: 'دستیار هوشمند مینا',
+    subtitle: 'دستیار مطب',
     primaryHex: '#6D28D9',
     lightHex: '#EFE8FF',
     blobAHex: '#A78BFA',
@@ -188,7 +188,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   settings: {
     id: 'settings',
     title: 'تنظیمات',
-    subtitle: 'پرسنل، خدمات و بکاپ',
+    subtitle: 'پرسنل، تعرفه و بکاپ',
     primaryHex: '#475569',
     lightHex: '#EEF2F7',
     blobAHex: '#CBD5E1',
@@ -200,8 +200,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   },
   more: {
     id: 'more',
-    title: 'همه بخش‌ها',
-    subtitle: 'دسترسی کامل به ماژول‌ها',
+    title: 'بیشتر',
+    subtitle: 'همه بخش‌ها',
     primaryHex: '#9333EA',
     lightHex: '#F5EAFF',
     blobAHex: '#D8B4FE',

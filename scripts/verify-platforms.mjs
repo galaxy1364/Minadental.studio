@@ -271,6 +271,15 @@ function runRealUserDataClinicalE2ETests() {
       fs.existsSync(path.resolve(root, 'src/components/StepConfirmPopup.tsx')),
     'TomanAmountInput and StepConfirmPopup reusable components must exist'
   );
+  // Permanent UI Copy Lock: zero hype/bloated phrases allowed in UI modules
+  const themeSource = fs.readFileSync(path.resolve(root, 'src/theme/moduleThemes.ts'), 'utf-8');
+  const bannedHype = ['فوق هوشمند', 'فوق پیشرفته', 'صفر تا صد', 'جهانی'];
+  for (const phrase of bannedHype) {
+    assert.ok(
+      !aptSource.includes(phrase) && !themeSource.includes(phrase),
+      `UI copy lock violated: banned hype phrase "${phrase}" must not appear in UI`
+    );
+  }
 
   // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)
   const faFmt = new Intl.NumberFormat('fa-IR');
