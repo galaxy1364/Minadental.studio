@@ -6,7 +6,9 @@ import {
   ChevronDown,
   ChevronUp,
   CircleDot,
+  Edit3,
   FlaskConical,
+  Lock,
   Plus,
   Printer,
   Send,
@@ -22,7 +24,7 @@ import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
-import { ImplantStage, LabCatalogItem, LabStage } from '../types/clinic';
+import { ImplantCase, ImplantStage, LabCatalogItem, LabOrder, LabStage } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import {
   addDaysToJalaliKey,
@@ -74,12 +76,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
     deleteImplant,
     updateClinicCatalogs,
     hasPermission,
-    canEditLockedPrices,
+    isAdminUser,
+    strictAdminOnlyEdit,
   } = useClinic();
 
   const canManageLab = hasPermission('lab_manage');
   const canManageImplant = hasPermission('implant_manage');
   const canManageCurrent = mode === 'lab' ? canManageLab : canManageImplant;
+  const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalaliKey();
@@ -93,9 +97,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
   const [feedback, setFeedback] = useState('');
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
   const [labSheetOpen, setLabSheetOpen] = useState(false);
+  const [editingLabOrderId, setEditingLabOrderId] = useState<string | undefined>(undefined);
   const [implantSheetOpen, setImplantSheetOpen] = useState(false);
+  const [editingImplantId, setEditingImplantId] = useState<string | undefined>(undefined);
 
-  // New Lab Order state
+  // New / Edit Lab Order state
   const [labPatientId, setLabPatientId] = useState(patients[0]?.id ?? '');
   const [labTooth, setLabTooth] = useState('LR 6');
   const [labDoctor, setLabDoctor] = useState(doctors[0]?.name ?? 'دکتر مهدی امیری');
@@ -111,12 +117,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
   const [labRemDays, setLabRemDays] = useState(reminderPrefs.labDaysBefore);
   const [labNotes, setLabNotes] = useState('');
 
-  // New Lab Directory Item state
+  // New / Edit Lab Directory Item state
+  const [editingLabCatId, setEditingLabCatId] = useState<string | undefined>(undefined);
   const [newLabName, setNewLabName] = useState('');
   const [newLabType, setNewLabType] = useState<'fixed' | 'mobile'>('fixed');
   const [newLabPhone, setNewLabPhone] = useState('');
 
-  // New Implant state
+  // New / Edit Implant state
   const [impPatientId, setImpPatientId] = useState(patients[0]?.id ?? '');
   const [impTooth, setImpTooth] = useState('UR 4');
   const [impDoctor, setImpDoctor] = useState(doctors[0]?.name ?? 'دکتر مهدی امیری');
@@ -194,11 +201,91 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
     );
   }, [implants, searchQuery]);
 
+  const openNewLabOrderSheet = () => {
+    setEditingLabOrderId(undefined);
+    setLabPatientId(patients[0]?.id ?? '');
+    setLabTooth('LR 6');
+    setLabDoctor(doctors[0]?.name ?? 'دکتر مهدی امیری');
+    setSelectedLabName(labs[0]?.name ?? '');
+    setLabType(labs[0]?.type ?? 'fixed');
+    setWorkType('روکش زیرکونیا');
+    setLabMaterial('زیرکونیا');
+    setShade('A2');
+    setLabInitialStage('sent');
+    setSendDate(today);
+    setDueDate(addDaysToJalaliKey(today, 5));
+    setLabCost(1800000);
+    setLabRemDays(reminderPrefs.labDaysBefore);
+    setLabNotes('');
+    setLabSheetOpen(true);
+  };
+
+  const openEditLabOrderSheet = (l: LabOrder) => {
+    setEditingLabOrderId(l.id);
+    setLabPatientId(l.patientId);
+    setLabTooth(l.toothPalmer);
+    setLabDoctor(l.doctorName);
+    setSelectedLabName(l.labName);
+    setLabType(l.labType);
+    setWorkType(l.workType);
+    setLabMaterial(l.material ?? 'زیرکونیا');
+    setShade(l.shade);
+    setLabInitialStage(l.stage);
+    setSendDate(l.sendDateKey);
+    setDueDate(l.dueDateKey);
+    setLabCost(l.cost);
+    setLabRemDays(l.reminderDaysBefore);
+    setLabNotes(l.notes);
+    setLabSheetOpen(true);
+  };
+
+  const openNewImplantSheet = () => {
+    setEditingImplantId(undefined);
+    setImpPatientId(patients[0]?.id ?? '');
+    setImpTooth('UR 4');
+    setImpDoctor(doctors[0]?.name ?? 'دکتر مهدی امیری');
+    setImpBrand('Straumann');
+    setImpSize('4.3 × 10 mm');
+    setImpStage('planned');
+    setImpTotalCost(12000000);
+    setImpPaidAmount(0);
+    setSurgeryDate(today);
+    setHealingDate(addDaysToJalaliKey(today, 60));
+    setImpressionDate(addDaysToJalaliKey(today, 75));
+    setLabOrderDate(addDaysToJalaliKey(today, 77));
+    setDeliveryDate(addDaysToJalaliKey(today, 84));
+    setImpRemDays(reminderPrefs.implantDaysBefore);
+    setImpNotes('');
+    setImplantSheetOpen(true);
+  };
+
+  const openEditImplantSheet = (im: ImplantCase) => {
+    setEditingImplantId(im.id);
+    setImpPatientId(im.patientId);
+    setImpTooth(im.toothPalmer);
+    setImpDoctor(im.doctorName);
+    setImpBrand(im.brand);
+    setImpSize(im.implantSize || '');
+    setImpStage(im.stage);
+    setImpTotalCost(im.totalCost ?? 0);
+    setImpPaidAmount(im.paidAmount ?? 0);
+    setSurgeryDate(im.surgeryDateKey);
+    setHealingDate(im.healingDateKey);
+    setImpressionDate(im.impressionDateKey);
+    setLabOrderDate(im.labOrderDateKey);
+    setDeliveryDate(im.deliveryDateKey);
+    setImpRemDays(im.reminderDaysBefore);
+    setImpNotes(im.notes);
+    setImplantSheetOpen(true);
+  };
+
   const handleSaveLabOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     const p = patients.find((x) => x.id === labPatientId) ?? patients[0];
     if (!p) return;
+    const prevOrder = editingLabOrderId ? labOrders.find((x) => x.id === editingLabOrderId) : undefined;
     await upsertLabOrder({
+      id: editingLabOrderId,
       patientId: p.id,
       patientName: p.fullName,
       toothPalmer: labTooth,
@@ -211,32 +298,55 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       sendDateKey: sendDate,
       dueDateKey: dueDate,
       receivedDateKey:
-        labInitialStage === 'received' || labInitialStage === 'delivered' ? today : '',
+        labInitialStage === 'received' || labInitialStage === 'delivered'
+          ? prevOrder?.receivedDateKey || today
+          : '',
       cost: labCost,
       stage: labInitialStage,
       reminderDaysBefore: labRemDays,
       notes: labNotes.trim(),
     });
     setLabSheetOpen(false);
+    setEditingLabOrderId(undefined);
     setLabNotes('');
-    setFeedback(`سفارش لابراتوار ${p.fullName} ثبت شد.`);
+    setFeedback(
+      editingLabOrderId
+        ? `سفارش لابراتوار ${p.fullName} ویرایش شد.`
+        : `سفارش لابراتوار ${p.fullName} ثبت شد.`
+    );
   };
 
-  const handleAddLabDirectory = async (e: React.FormEvent) => {
+  const handleSaveLabDirectory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLabName.trim()) return;
-    const item: LabCatalogItem = {
-      id: `lab-${Date.now()}`,
-      name: newLabName.trim(),
-      type: newLabType,
-      phone: newLabPhone.trim(),
-      address: '',
-      defaultTurnaroundDays: 5,
-    };
-    await updateClinicCatalogs({ labs: [...labs, item] });
+    if (editingLabCatId) {
+      const next = labs.map((x) =>
+        x.id === editingLabCatId
+          ? {
+              ...x,
+              name: newLabName.trim(),
+              type: newLabType,
+              phone: newLabPhone.trim(),
+            }
+          : x
+      );
+      await updateClinicCatalogs({ labs: next });
+      setFeedback(`مشخصات لابراتوار «${newLabName.trim()}» ویرایش شد.`);
+    } else {
+      const item: LabCatalogItem = {
+        id: `lab-${Date.now()}`,
+        name: newLabName.trim(),
+        type: newLabType,
+        phone: newLabPhone.trim(),
+        address: '',
+        defaultTurnaroundDays: 5,
+      };
+      await updateClinicCatalogs({ labs: [...labs, item] });
+      setFeedback(`لابراتوار «${item.name}» اضافه شد.`);
+    }
+    setEditingLabCatId(undefined);
     setNewLabName('');
     setNewLabPhone('');
-    setFeedback(`لابراتوار «${item.name}» اضافه شد.`);
   };
 
   const handleSaveImplant = async (e: React.FormEvent) => {
@@ -244,6 +354,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
     const p = patients.find((x) => x.id === impPatientId) ?? patients[0];
     if (!p) return;
     await upsertImplant({
+      id: editingImplantId,
       patientId: p.id,
       patientName: p.fullName,
       toothPalmer: impTooth,
@@ -262,8 +373,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       notes: impNotes.trim(),
     });
     setImplantSheetOpen(false);
+    setEditingImplantId(undefined);
     setImpNotes('');
-    setFeedback(`ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) ثبت شد.`);
+    setFeedback(
+      editingImplantId
+        ? `ایمپلنت ${p.fullName} ویرایش شد.`
+        : `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) ثبت شد.`
+    );
   };
 
   return (
@@ -284,8 +400,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             type="button"
             onClick={() => {
               triggerHaptic('selection');
-              if (mode === 'lab') setLabSheetOpen(true);
-              else setImplantSheetOpen(true);
+              if (mode === 'lab') openNewLabOrderSheet();
+              else openNewImplantSheet();
             }}
             className="w-10 h-10 rounded-full text-white flex items-center justify-center shadow-sm active:scale-95 transition"
             style={{ backgroundColor: theme.primaryHex }}
@@ -380,8 +496,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                   </div>
 
                   {/* Action Row */}
-                  <div className="flex items-center gap-2 pt-0.5">
-                    {nextStep && canManageLab && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {nextStep && canManageLab && canEditExistingRecords && (
                       <button
                         type="button"
                         onClick={() => {
@@ -399,6 +515,17 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                         className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-pink-50 text-pink-600 text-xs font-black transition"
                       >
                         {nextStep.label}
+                      </button>
+                    )}
+
+                    {canManageLab && canEditExistingRecords && (
+                      <button
+                        type="button"
+                        onClick={() => openEditLabOrderSheet(l)}
+                        className="px-3 py-2.5 rounded-2xl bg-pink-50 text-pink-700 hover:bg-pink-100 text-xs font-black flex items-center gap-1"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>ویرایش</span>
                       </button>
                     )}
 
@@ -437,12 +564,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                       <span>چاپ دستور کار</span>
                     </button>
 
-                    {canEditLockedPrices && (
+                    {isAdminUser && (
                       <button
                         type="button"
                         onClick={() => void deleteLabOrder(l.id)}
-                        className="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 text-xs font-bold transition"
+                        className="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 text-xs font-bold transition flex items-center gap-1"
+                        title="حذف (قفل رمز مدیر)"
                       >
+                        <Lock className="w-3 h-3" />
                         حذف
                       </button>
                     )}
@@ -457,7 +586,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                           <button
                             key={st.id}
                             type="button"
-                            disabled={!canManageLab}
+                            disabled={!canManageLab || !canEditExistingRecords}
                             onClick={() => {
                               void upsertLabOrder({
                                 ...l,
@@ -489,9 +618,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       {/* ==================== LAB DIRECTORY ==================== */}
       {mode === 'lab' && activeChip === 'labs_dir' && (
         <div className="space-y-3">
-          {canManageLab && (
+          {canManageLab && (editingLabCatId ? canEditExistingRecords : true) && (
             <form
-              onSubmit={handleAddLabDirectory}
+              onSubmit={handleSaveLabDirectory}
               className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2"
             >
               <input
@@ -499,7 +628,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 required
                 value={newLabName}
                 onChange={(e) => setNewLabName(e.target.value)}
-                placeholder="نام لابراتوار جدید..."
+                placeholder={editingLabCatId ? 'ویرایش نام لابراتوار...' : 'نام لابراتوار جدید...'}
                 className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
               />
               <select
@@ -517,12 +646,27 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 placeholder="شماره تماس"
                 className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
               />
-              <button
-                type="submit"
-                className="rounded-xl bg-pink-500 text-white text-xs font-black py-2"
-              >
-                افزودن
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-pink-500 text-white text-xs font-black py-2"
+                >
+                  {editingLabCatId ? 'ذخیره ویرایش' : 'افزودن'}
+                </button>
+                {editingLabCatId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLabCatId(undefined);
+                      setNewLabName('');
+                      setNewLabPhone('');
+                    }}
+                    className="px-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold py-2"
+                  >
+                    لغو
+                  </button>
+                )}
+              </div>
             </form>
           )}
 
@@ -544,18 +688,36 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                     </p>
                   </div>
                 </div>
-                {canManageLab && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void updateClinicCatalogs({ labs: labs.filter((x) => x.id !== lb.id) })
-                    }
-                    className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                    aria-label="حذف"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {canManageLab && canEditExistingRecords && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLabCatId(lb.id);
+                        setNewLabName(lb.name);
+                        setNewLabType(lb.type);
+                        setNewLabPhone(lb.phone || '');
+                      }}
+                      className="p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      aria-label="ویرایش"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                  )}
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateClinicCatalogs({ labs: labs.filter((x) => x.id !== lb.id) })
+                      }
+                      className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                      aria-label="حذف"
+                      title="حذف (قفل رمز مدیر)"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -651,7 +813,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                       <React.Fragment key={st.id}>
                         <button
                           type="button"
-                          disabled={!canManageImplant}
+                          disabled={!canManageImplant || !canEditExistingRecords}
                           onClick={() => {
                             triggerHaptic('selection');
                             void upsertImplant({ ...im, stage: st.id });
@@ -704,8 +866,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                 </div>
 
                 {/* Bottom Action Row */}
-                <div className="flex items-center gap-2">
-                  {canManageImplant && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {canManageImplant && canEditExistingRecords && (
                     <button
                       type="button"
                       onClick={() => {
@@ -720,12 +882,24 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                       {nextStep ? nextStep.label : curStep.label}
                     </button>
                   )}
-                  {canEditLockedPrices && (
+                  {canManageImplant && canEditExistingRecords && (
+                    <button
+                      type="button"
+                      onClick={() => openEditImplantSheet(im)}
+                      className="px-3.5 py-2.5 rounded-2xl bg-cyan-50 text-cyan-800 hover:bg-cyan-100 text-xs font-black flex items-center gap-1"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      ویرایش
+                    </button>
+                  )}
+                  {isAdminUser && (
                     <button
                       type="button"
                       onClick={() => void deleteImplant(im.id)}
-                      className="px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 text-xs font-bold transition"
+                      className="px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 text-xs font-bold transition flex items-center gap-1"
+                      title="حذف (قفل رمز مدیر)"
                     >
+                      <Lock className="w-3 h-3" />
                       حذف
                     </button>
                   )}
@@ -741,7 +915,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                         <button
                           key={st.id}
                           type="button"
-                          disabled={!canManageImplant}
+                          disabled={!canManageImplant || !canEditExistingRecords}
                           onClick={() => void upsertImplant({ ...im, stage: st.id })}
                           className={`rounded-xl p-2 border text-right flex items-center gap-2 transition ${
                             active
@@ -798,13 +972,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
         </div>
       )}
 
-      {/* ==================== NEW LAB ORDER SHEET (MATCHING 001448 + LOCKED PALMER) ==================== */}
+      {/* ==================== NEW / EDIT LAB ORDER SHEET ==================== */}
       <GlassBottomSheet
         open={labSheetOpen}
-        onClose={() => setLabSheetOpen(false)}
-        title="کار لابراتوار جدید"
+        onClose={() => {
+          setLabSheetOpen(false);
+          setEditingLabOrderId(undefined);
+        }}
+        title={editingLabOrderId ? 'ویرایش سفارش لابراتوار' : 'کار لابراتوار جدید'}
         accentHex="#EC4899"
-        icon={<FlaskConical className="w-5 h-5" />}
+        icon={editingLabOrderId ? <Edit3 className="w-5 h-5" /> : <FlaskConical className="w-5 h-5" />}
       >
         <form onSubmit={handleSaveLabOrder} className="space-y-3">
           <div>
@@ -991,13 +1168,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
         </form>
       </GlassBottomSheet>
 
-      {/* ==================== NEW IMPLANT SHEET (MATCHING 001500 + LOCKED PALMER) ==================== */}
+      {/* ==================== NEW / EDIT IMPLANT SHEET ==================== */}
       <GlassBottomSheet
         open={implantSheetOpen}
-        onClose={() => setImplantSheetOpen(false)}
-        title="ایمپلنت جدید"
+        onClose={() => {
+          setImplantSheetOpen(false);
+          setEditingImplantId(undefined);
+        }}
+        title={editingImplantId ? 'ویرایش پرونده ایمپلنت' : 'ایمپلنت جدید'}
         accentHex="#06B6D4"
-        icon={<Anchor className="w-5 h-5" />}
+        icon={editingImplantId ? <Edit3 className="w-5 h-5" /> : <Anchor className="w-5 h-5" />}
       >
         <form onSubmit={handleSaveImplant} className="space-y-3">
           <div>

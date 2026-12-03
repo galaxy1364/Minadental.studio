@@ -11,6 +11,7 @@ import {
   FileText,
   FlaskConical,
   Heart,
+  Lock,
   MapPin,
   Phone,
   Pill,
@@ -119,7 +120,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     deleteCustomReminder,
     toggleCustomReminderDone,
     deletePatient,
+    isAdminUser,
+    strictAdminOnlyEdit,
   } = useClinic();
+  const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
 
   const [activeTab, setActiveTab] = useState<PatientHubTab>(initialTab);
   const [selectedTooth, setSelectedTooth] = useState('UR 6');
@@ -342,16 +346,18 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         maxWidthClass="max-w-xl"
         footer={
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onEditPatient(patient);
-              }}
-              className="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-black transition"
-            >
-              ویرایش پرونده
-            </button>
+            {canEditExistingRecords && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEditPatient(patient);
+                }}
+                className="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-black transition"
+              >
+                ویرایش پرونده
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -381,16 +387,24 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <Printer className="w-4 h-4" />
               <span>چاپ</span>
             </button>
-            <button
-              type="button"
-              onClick={async () => {
-                await deletePatient(patient.id);
-                onClose();
-              }}
-              className="flex-1 py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-black transition"
-            >
-              حذف پرونده
-            </button>
+            {isAdminUser ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await deletePatient(patient.id);
+                  onClose();
+                }}
+                className="flex-1 py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-black transition flex items-center justify-center gap-1"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>بایگانی / حذف پرونده</span>
+              </button>
+            ) : (
+              <span className="px-3 py-3 rounded-2xl bg-slate-100 text-slate-500 text-[11px] font-bold flex items-center gap-1">
+                <Lock className="w-3.5 h-3.5" />
+                قفل مدیر
+              </span>
+            )}
           </div>
         }
       >
@@ -734,13 +748,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           ? 'در حال انجام'
                           : 'برنامه‌ریزی'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void deleteTreatment(t.id)}
-                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteTreatment(t.id)}
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          title="حذف (قفل رمز مدیر)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
@@ -860,13 +877,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 text-[10.5px] font-extrabold">
                       پرداخت‌شده
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => void deleteFinancial(pay.id)}
-                      className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isAdminUser && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteFinancial(pay.id)}
+                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                        title="حذف (قفل رمز مدیر)"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))
@@ -987,13 +1007,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         >
                           {inst.status === 'paid' ? 'تسویه' : 'فعال'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void deleteFinancial(inst.id)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {isAdminUser && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteFinancial(inst.id)}
+                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                            title="حذف (قفل رمز مدیر)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 tabular-nums">
@@ -1157,13 +1180,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       >
                         {c.status === 'paid' ? 'وصول‌شده' : c.status === 'bounced' ? 'برگشتی' : 'در جریان'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void deleteFinancial(c.id)}
-                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteFinancial(c.id)}
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          title="حذف (قفل رمز مدیر)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                   {c.status === 'pending' && (
@@ -1303,13 +1329,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       >
                         {pr.status === 'paid' ? 'تسویه' : pr.status === 'bounced' ? 'برگشتی' : 'در جریان'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void deleteFinancial(pr.id)}
-                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteFinancial(pr.id)}
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          title="حذف (قفل رمز مدیر)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                   {pr.status === 'pending' && (
@@ -1442,13 +1471,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 text-[10.5px] font-extrabold">
                         {LAB_STAGE_LABELS[l.stage]}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void deleteLabOrder(l.id)}
-                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteLabOrder(l.id)}
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          title="حذف (قفل رمز مدیر)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                   {l.stage !== 'delivered' && (
@@ -1561,13 +1593,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           {IMPLANT_7_STAGES[idx]?.label}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void deleteImplant(im.id)}
-                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteImplant(im.id)}
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          title="حذف (قفل رمز مدیر)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                     {/* 7-step dot progress track */}
                     <div className="flex items-center gap-1">
@@ -1693,13 +1728,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   >
                     {cr.done ? 'انجام شد' : 'تکمیل'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void deleteCustomReminder(cr.id)}
-                    className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteCustomReminder(cr.id)}
+                      className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                      title="حذف (قفل رمز مدیر)"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

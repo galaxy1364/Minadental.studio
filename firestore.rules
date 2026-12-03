@@ -355,7 +355,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (isDoctorOrAdmin(clinicId)
             || incoming().diff(existing()).affectedKeys().hasOnly(['fileNumber', 'fullName', 'phone', 'nationalId', 'birthYear', 'medicalAlerts', 'notes', 'staffEmails', 'updatedAt']));
-        allow delete: if isValidId(clinicId) && isValidId(patientId) && isDoctorOrAdmin(clinicId);
+        allow delete: if false;
       }
 
       match /appointments/{appointmentId} {
@@ -372,7 +372,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['patientId', 'patientName', 'patientPhone', 'doctorName', 'dateKey', 'time', 'durationMin', 'reason', 'status', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']);
-        allow delete: if isValidId(clinicId) && isValidId(appointmentId) && isDoctorOrAdmin(clinicId);
+        allow delete: if isValidId(clinicId) && isValidId(appointmentId) && isAdmin();
       }
 
       match /treatments/{treatmentId} {
@@ -393,7 +393,7 @@ service cloud.firestore {
             || (!existing().priceLocked && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt']))
             || (existing().priceLocked && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'notes', 'updatedAt']))
           );
-        allow delete: if isValidId(clinicId) && isValidId(treatmentId) && isDoctorOrAdmin(clinicId);
+        allow delete: if isValidId(clinicId) && isValidId(treatmentId) && isAdmin();
       }
 
       match /labOrders/{orderId} {
@@ -411,7 +411,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (existing().stage != 'delivered' || isDoctorOrAdmin(clinicId))
           && incoming().diff(existing()).affectedKeys().hasOnly(['labName', 'labType', 'workType', 'shade', 'sendDateKey', 'dueDateKey', 'receivedDateKey', 'cost', 'stage', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']);
-        allow delete: if isValidId(clinicId) && isValidId(orderId) && isDoctorOrAdmin(clinicId);
+        allow delete: if isValidId(clinicId) && isValidId(orderId) && isAdmin();
       }
 
       match /implants/{implantId} {
@@ -429,7 +429,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (existing().stage != 'delivered' || isDoctorOrAdmin(clinicId))
           && incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'surgeryDateKey', 'healingDateKey', 'impressionDateKey', 'labOrderDateKey', 'deliveryDateKey', 'stage', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']);
-        allow delete: if isValidId(clinicId) && isValidId(implantId) && isDoctorOrAdmin(clinicId);
+        allow delete: if isValidId(clinicId) && isValidId(implantId) && isAdmin();
       }
 
       match /financials/{itemId} {
@@ -449,7 +449,7 @@ service cloud.firestore {
             (isDoctorOrAdmin(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'dueDateKey', 'status', 'bankName', 'checkNumber', 'reminderDaysBefore', 'notes', 'staffEmails', 'updatedAt']))
             || (existing().status != 'paid' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
           );
-        allow delete: if isValidId(clinicId) && isValidId(itemId) && isDoctorOrAdmin(clinicId);
+        allow delete: if isValidId(clinicId) && isValidId(itemId) && isAdmin();
       }
 
       match /inventory/{itemId} {
@@ -466,7 +466,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'minQuantity', 'unit', 'expiryKey', 'supplier', 'staffEmails', 'updatedAt']);
-        allow delete: if isValidId(clinicId) && isValidId(itemId) && isDoctorOrAdmin(clinicId);
+        allow delete: if isValidId(clinicId) && isValidId(itemId) && isAdmin();
       }
 
       match /messages/{msgId} {
@@ -483,7 +483,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sentDateKey', 'body', 'title', 'staffEmails', 'updatedAt']);
-        allow delete: if isValidId(clinicId) && isValidId(msgId) && isDoctorOrAdmin(clinicId);
+        allow delete: if isValidId(clinicId) && isValidId(msgId) && isAdmin();
       }
 
       match /backups/{backupId} {

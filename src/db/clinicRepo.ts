@@ -1,4 +1,5 @@
-import { and, desc, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
+import crypto from 'crypto';
+import { and, desc, eq, gt, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   appointments,
@@ -148,10 +149,170 @@ export async function assertClinicStaffAccess(email?: string): Promise<Authorize
   }
 }
 
+export function isClinicAdmin(ctx: AuthorizedStaffContext): boolean {
+  return ctx.isOwner || ctx.staff.role === 'admin';
+}
+
 export function hasStaffPermission(ctx: AuthorizedStaffContext, perm: StaffPermission): boolean {
-  if (ctx.isOwner || ctx.staff.role === 'admin') return true;
-  if (perm === 'edit_locked_prices' && ctx.staff.role === 'doctor') return true;
+  if (isClinicAdmin(ctx)) return true;
   return ctx.staff.permissions.includes(perm);
+}
+
+interface StoredSecurityLock {
+  deletePasswordHash?: string;
+  deletePasswordSalt?: string;
+  hasDeletePassword?: boolean;
+  passwordUpdatedAtIso?: string;
+  strictAdminOnlyEdit?: boolean;
+  lockPatientFileDelete?: boolean;
+  autoBackupBeforeDelete?: boolean;
+}
+
+function sanitizeReminderPrefsForClient(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const prefs = { ...(raw as Record<string, unknown>) };
+  const rawSec = (prefs.securityLock && typeof prefs.securityLock === 'object'
+    ? prefs.securityLock
+    : {}) as StoredSecurityLock;
+  prefs.securityLock = {
+    hasDeletePassword: Boolean(rawSec.deletePasswordHash && rawSec.deletePasswordSalt),
+    passwordUpdatedAtIso: rawSec.passwordUpdatedAtIso,
+    strictAdminOnlyEdit: rawSec.strictAdminOnlyEdit ?? true,
+    lockPatientFileDelete: rawSec.lockPatientFileDelete ?? true,
+    autoBackupBeforeDelete: rawSec.autoBackupBeforeDelete ?? true,
+  };
+  return prefs;
+}
+
+function hashScryptPassword(password: string, saltHex: string): string {
+  return crypto.scryptSync(password, saltHex, 64).toString('hex');
+}
+
+function verifyScryptPassword(password: string, saltHex: string, expectedHashHex: string): boolean {
+  try {
+    const derived = crypto.scryptSync(password, saltHex, 64);
+    const expected = Buffer.from(expectedHashHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export async function getClinicSecurityConfigSql() {
+  const rows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (rows[0]?.reminderPrefsJson) {
+      prefs = JSON.parse(rows[0].reminderPrefsJson) as Record<string, unknown>;
+    }
+  } catch {
+    prefs = {};
+  }
+  const sec = (prefs.securityLock && typeof prefs.securityLock === 'object'
+    ? prefs.securityLock
+    : {}) as StoredSecurityLock;
+  return {
+    hasDeletePassword: Boolean(sec.deletePasswordHash && sec.deletePasswordSalt),
+    deletePasswordHash: sec.deletePasswordHash,
+    deletePasswordSalt: sec.deletePasswordSalt,
+    passwordUpdatedAtIso: sec.passwordUpdatedAtIso,
+    strictAdminOnlyEdit: sec.strictAdminOnlyEdit ?? true,
+    lockPatientFileDelete: sec.lockPatientFileDelete ?? true,
+    autoBackupBeforeDelete: sec.autoBackupBeforeDelete ?? true,
+  };
+}
+
+export async function setClinicDeletePasswordSql(params: {
+  newPassword: string;
+  currentPassword?: string;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  if (!isClinicAdmin(params.ctx)) {
+    throw new Error('FORBIDDEN_ADMIN_ONLY');
+  }
+  const cleanNew = params.newPassword.trim();
+  if (cleanNew.length < 4) {
+    throw new Error('BAD_REQUEST_PASSWORD_TOO_SHORT');
+  }
+
+  const rows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  const cur = rows[0];
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (cur?.reminderPrefsJson) {
+      prefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+    }
+  } catch {
+    prefs = {};
+  }
+  const curSec = (prefs.securityLock && typeof prefs.securityLock === 'object'
+    ? prefs.securityLock
+    : {}) as StoredSecurityLock;
+
+  if (curSec.deletePasswordHash && curSec.deletePasswordSalt) {
+    const curPass = (params.currentPassword || '').trim();
+    if (!curPass || !verifyScryptPassword(curPass, curSec.deletePasswordSalt, curSec.deletePasswordHash)) {
+      throw new Error('FORBIDDEN_INVALID_CURRENT_PASSWORD');
+    }
+  }
+
+  const saltHex = crypto.randomBytes(16).toString('hex');
+  const hashHex = hashScryptPassword(cleanNew, saltHex);
+  const nowIso = new Date().toISOString();
+  const nextPrefs: Record<string, unknown> = {
+    ...prefs,
+    securityLock: {
+      ...curSec,
+      deletePasswordHash: hashHex,
+      deletePasswordSalt: saltHex,
+      hasDeletePassword: true,
+      passwordUpdatedAtIso: nowIso,
+      strictAdminOnlyEdit: curSec.strictAdminOnlyEdit ?? true,
+      lockPatientFileDelete: curSec.lockPatientFileDelete ?? true,
+      autoBackupBeforeDelete: curSec.autoBackupBeforeDelete ?? true,
+    },
+  };
+
+  await db
+    .insert(clinics)
+    .values({
+      clinicId: CLINIC_ID,
+      clinicName: cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+      ownerEmail: OWNER_EMAIL,
+      servicesJson: cur?.servicesJson ?? '[]',
+      labsJson: cur?.labsJson ?? '[]',
+      reminderPrefsJson: JSON.stringify(nextPrefs),
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: clinics.clinicId,
+      set: {
+        reminderPrefsJson: JSON.stringify(nextPrefs),
+        updatedAt: new Date(),
+      },
+    });
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    action: 'SET_DELETE_PASSWORD',
+    entityType: 'clinic',
+    entityId: CLINIC_ID,
+  });
+
+  return { ok: true, passwordUpdatedAtIso: nowIso };
+}
+
+export async function verifyClinicDeletePasswordSql(password: string): Promise<boolean> {
+  const cfg = await getClinicSecurityConfigSql();
+  if (!cfg.hasDeletePassword || !cfg.deletePasswordSalt || !cfg.deletePasswordHash) {
+    return false;
+  }
+  return verifyScryptPassword(password.trim(), cfg.deletePasswordSalt, cfg.deletePasswordHash);
 }
 
 export async function getClinicRevision(): Promise<{ revision: string; serverTime: string }> {
@@ -436,7 +597,7 @@ export async function getClinicBootstrapSql(opts: {
       clinicName: c?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
       services: c ? JSON.parse(c.servicesJson) : [],
       labs: c ? JSON.parse(c.labsJson) : [],
-      reminderPrefs: c ? JSON.parse(c.reminderPrefsJson) : null,
+      reminderPrefs: c ? sanitizeReminderPrefsForClient(JSON.parse(c.reminderPrefsJson)) : null,
       staff: staffRows.map((r) => ({
         id: r.id,
         name: r.name,
@@ -546,8 +707,34 @@ export async function upsertEntitySql(params: {
   const id = String(record.id || '');
   if (!id) throw new Error('BAD_REQUEST_MISSING_ID');
 
+  const secCfg = await getClinicSecurityConfigSql();
+
   try {
     await db.transaction(async (tx) => {
+      // Admin-only modification guard for existing records
+      if (secCfg.strictAdminOnlyEdit && !isClinicAdmin(ctx)) {
+        const tableMap = {
+          patient: patients,
+          appointment: appointments,
+          treatment: treatments,
+          labOrder: labOrders,
+          implant: implantCases,
+          financial: financialItems,
+          inventory: inventoryItems,
+          message: clinicMessages,
+          staff: staffMembers,
+        } as const;
+        const tbl = tableMap[entityType];
+        const existingCheck = await tx
+          .select({ id: tbl.id })
+          .from(tbl)
+          .where(and(eq(tbl.id, id), eq(tbl.clinicId, CLINIC_ID)))
+          .limit(1);
+        if (existingCheck.length > 0) {
+          throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+        }
+      }
+
       if (entityType === 'patient') {
         if (!hasStaffPermission(ctx, 'patients_write')) throw new Error('FORBIDDEN_PERMISSION');
         const p = record as unknown as Patient;
@@ -994,8 +1181,8 @@ export async function deleteEntitySql(params: {
   ctx: AuthorizedStaffContext;
 }) {
   const { entityType, id, actorUid, actorEmail, ctx } = params;
-  if (!hasStaffPermission(ctx, 'edit_locked_prices') && !ctx.isOwner) {
-    throw new Error('FORBIDDEN_PERMISSION');
+  if (!isClinicAdmin(ctx)) {
+    throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
 
   try {
@@ -1018,6 +1205,8 @@ export async function deleteEntitySql(params: {
         await tx.delete(financialItems).where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
       } else if (entityType === 'inventory') {
         await tx.delete(inventoryItems).where(and(eq(inventoryItems.id, id), eq(inventoryItems.clinicId, CLINIC_ID)));
+      } else if (entityType === 'message') {
+        await tx.delete(clinicMessages).where(and(eq(clinicMessages.id, id), eq(clinicMessages.clinicId, CLINIC_ID)));
       } else if (entityType === 'staff') {
         await tx.delete(staffMembers).where(and(eq(staffMembers.id, id), eq(staffMembers.clinicId, CLINIC_ID)));
       }
@@ -1038,6 +1227,58 @@ export async function deleteEntitySql(params: {
   }
 }
 
+export async function getArchivedPatientsSql(): Promise<Patient[]> {
+  try {
+    const rows = await db
+      .select()
+      .from(patients)
+      .where(and(eq(patients.clinicId, CLINIC_ID), isNotNull(patients.archivedAt)))
+      .orderBy(desc(patients.archivedAt))
+      .limit(200);
+    return rows.map((p) => ({
+      id: p.id,
+      fileNumber: p.fileNumber,
+      fullName: p.fullName,
+      phone: p.phone,
+      nationalId: p.nationalId,
+      birthYear: p.birthYear,
+      medicalAlerts: p.medicalAlerts,
+      notes: p.notes,
+      createdByUid: p.createdByUid,
+      archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
+    }));
+  } catch (error) {
+    console.error('Database getArchivedPatients failed:', error);
+    throw new Error('خطا در دریافت لیست بایگانی بیماران', { cause: error });
+  }
+}
+
+export async function restoreArchivedPatientSql(params: {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  if (!isClinicAdmin(params.ctx)) {
+    throw new Error('FORBIDDEN_ADMIN_ONLY');
+  }
+  await db.transaction(async (tx) => {
+    await tx
+      .update(patients)
+      .set({ archivedAt: null, updatedAt: new Date() })
+      .where(and(eq(patients.id, params.id), eq(patients.clinicId, CLINIC_ID)));
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'RESTORE_PATIENT',
+      entityType: 'patient',
+      entityId: params.id,
+    });
+  });
+  return await getClinicRevision();
+}
+
 export async function updateClinicCatalogsSql(params: {
   clinicName?: string;
   services?: unknown[];
@@ -1047,12 +1288,51 @@ export async function updateClinicCatalogsSql(params: {
   actorEmail: string;
   ctx: AuthorizedStaffContext;
 }) {
+  const secCfg = await getClinicSecurityConfigSql();
+  if (secCfg.strictAdminOnlyEdit && !isClinicAdmin(params.ctx)) {
+    throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+  }
   if (!hasStaffPermission(params.ctx, 'settings_manage') && !hasStaffPermission(params.ctx, 'lab_manage')) {
     throw new Error('FORBIDDEN_PERMISSION');
   }
   try {
     const existing = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
     const cur = existing[0];
+    let mergedReminderPrefsJson = cur?.reminderPrefsJson ?? '{}';
+    if (params.reminderPrefs) {
+      let curPrefs: Record<string, unknown> = {};
+      try {
+        if (cur?.reminderPrefsJson) curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+      } catch {
+        curPrefs = {};
+      }
+      const curSec = (curPrefs.securityLock && typeof curPrefs.securityLock === 'object'
+        ? curPrefs.securityLock
+        : {}) as StoredSecurityLock;
+      const incomingSec = (params.reminderPrefs.securityLock &&
+      typeof params.reminderPrefs.securityLock === 'object'
+        ? params.reminderPrefs.securityLock
+        : {}) as StoredSecurityLock;
+
+      // Never allow client catalog update to erase or overwrite the scrypt hash/salt
+      const nextPrefs: Record<string, unknown> = {
+        ...params.reminderPrefs,
+        securityLock: {
+          ...incomingSec,
+          deletePasswordHash: curSec.deletePasswordHash,
+          deletePasswordSalt: curSec.deletePasswordSalt,
+          hasDeletePassword: Boolean(curSec.deletePasswordHash && curSec.deletePasswordSalt),
+          passwordUpdatedAtIso: curSec.passwordUpdatedAtIso,
+          strictAdminOnlyEdit: isClinicAdmin(params.ctx)
+            ? incomingSec.strictAdminOnlyEdit ?? curSec.strictAdminOnlyEdit ?? true
+            : curSec.strictAdminOnlyEdit ?? true,
+          lockPatientFileDelete: curSec.lockPatientFileDelete ?? true,
+          autoBackupBeforeDelete: curSec.autoBackupBeforeDelete ?? true,
+        },
+      };
+      mergedReminderPrefsJson = JSON.stringify(nextPrefs);
+    }
+
     await db
       .insert(clinics)
       .values({
@@ -1061,9 +1341,7 @@ export async function updateClinicCatalogsSql(params: {
         ownerEmail: OWNER_EMAIL,
         servicesJson: params.services ? JSON.stringify(params.services) : cur?.servicesJson ?? '[]',
         labsJson: params.labs ? JSON.stringify(params.labs) : cur?.labsJson ?? '[]',
-        reminderPrefsJson: params.reminderPrefs
-          ? JSON.stringify(params.reminderPrefs)
-          : cur?.reminderPrefsJson ?? '{}',
+        reminderPrefsJson: mergedReminderPrefsJson,
         updatedAt: new Date(),
       })
       .onConflictDoUpdate({
@@ -1072,9 +1350,7 @@ export async function updateClinicCatalogsSql(params: {
           clinicName: params.clinicName ?? cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
           servicesJson: params.services ? JSON.stringify(params.services) : cur?.servicesJson ?? '[]',
           labsJson: params.labs ? JSON.stringify(params.labs) : cur?.labsJson ?? '[]',
-          reminderPrefsJson: params.reminderPrefs
-            ? JSON.stringify(params.reminderPrefs)
-            : cur?.reminderPrefsJson ?? '{}',
+          reminderPrefsJson: mergedReminderPrefsJson,
           updatedAt: new Date(),
         },
       });
@@ -1088,6 +1364,9 @@ export async function updateClinicCatalogsSql(params: {
     });
     return await getClinicRevision();
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('FORBIDDEN_')) {
+      throw error;
+    }
     console.error('Database updateClinicCatalogs failed:', error);
     throw new Error('خطا در ذخیره تنظیمات کلینیک', { cause: error });
   }

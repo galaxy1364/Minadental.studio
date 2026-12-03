@@ -1,4 +1,5 @@
 import { getFirebaseIdToken } from '../firebase';
+import { getMemoryDeleteUnlockToken } from './securityLock';
 import type {
   ClinicBackup,
   ClinicSnapshotPayload,
@@ -10,6 +11,13 @@ export class SqlForbiddenError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'SqlForbiddenError';
+  }
+}
+
+export class SqlDeleteLockedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SqlDeleteLockedError';
   }
 }
 
@@ -30,6 +38,12 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new SqlForbiddenError(
       data.error || 'ایمیل شما توسط مدیر مطب در لیست دسترسی تعریف نشده است.'
+    );
+  }
+  if (res.status === 423) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new SqlDeleteLockedError(
+      data.error || 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.'
     );
   }
   if (!res.ok) {
@@ -87,6 +101,21 @@ export async function searchPatientsSqlApi(term: string): Promise<Patient[]> {
   return res.patients ?? [];
 }
 
+export async function fetchArchivedPatientsSql(): Promise<Patient[]> {
+  const res = await sqlFetch<{ patients: Patient[] }>('/api/sql/patients/archived', {
+    cache: 'no-store',
+  });
+  return res.patients ?? [];
+}
+
+export async function restoreArchivedPatientSql(
+  id: string
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  return sqlFetch(`/api/sql/patients/${encodeURIComponent(id)}/restore`, {
+    method: 'POST',
+  });
+}
+
 export async function upsertSqlEntity(
   entityType:
     | 'patient'
@@ -108,10 +137,17 @@ export async function upsertSqlEntity(
 
 export async function deleteSqlEntity(
   entityType: string,
-  id: string
+  id: string,
+  unlockTokenOverride?: string
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
   return sqlFetch(`/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    headers: unlockToken
+      ? {
+          'X-MinaDental-Delete-Unlock': unlockToken,
+        }
+      : undefined,
   });
 }
 
@@ -124,6 +160,40 @@ export async function updateSqlCatalogs(patch: {
   return sqlFetch('/api/sql/catalogs', {
     method: 'PUT',
     body: JSON.stringify(patch),
+  });
+}
+
+export async function fetchSqlSecurityStatus(): Promise<{
+  hasDeletePassword: boolean;
+  strictAdminOnlyEdit: boolean;
+  lockPatientFileDelete: boolean;
+  passwordUpdatedAtIso?: string;
+}> {
+  return sqlFetch('/api/sql/security/status', { cache: 'no-store' });
+}
+
+export async function setSqlDeletePassword(
+  newPassword: string,
+  currentPassword?: string
+): Promise<{ ok: boolean; passwordUpdatedAtIso: string }> {
+  return sqlFetch('/api/sql/security/set-password', {
+    method: 'POST',
+    body: JSON.stringify({ newPassword, currentPassword }),
+  });
+}
+
+export async function unlockSqlDelete(
+  password: string
+): Promise<{ ok: boolean; unlockToken: string; expiresAtMs: number }> {
+  return sqlFetch('/api/sql/security/unlock', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function lockSqlDelete(): Promise<{ ok: boolean }> {
+  return sqlFetch('/api/sql/security/lock', {
+    method: 'POST',
   });
 }
 

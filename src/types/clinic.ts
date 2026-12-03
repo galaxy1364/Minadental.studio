@@ -86,6 +86,16 @@ export interface CustomReminder {
   done: boolean;
 }
 
+export interface ClinicSecurityPrefs {
+  deletePasswordHash?: string;
+  deletePasswordSalt?: string;
+  hasDeletePassword?: boolean;
+  passwordUpdatedAtIso?: string;
+  strictAdminOnlyEdit?: boolean;
+  lockPatientFileDelete?: boolean;
+  autoBackupBeforeDelete?: boolean;
+}
+
 export interface ReminderPrefs {
   checkDaysBefore: number;
   installmentDaysBefore: number;
@@ -97,6 +107,7 @@ export interface ReminderPrefs {
   dismissedReminderIds?: string[];
   snoozedReminders?: Record<string, string>;
   customReminders?: CustomReminder[];
+  securityLock?: ClinicSecurityPrefs;
 }
 
 export interface Patient {
@@ -113,6 +124,7 @@ export interface Patient {
   address?: string;
   notes: string;
   createdByUid: string;
+  archivedAt?: string;
 }
 
 export interface Appointment {

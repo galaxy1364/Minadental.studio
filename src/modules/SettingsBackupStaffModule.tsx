@@ -4,17 +4,22 @@ import {
   CheckCircle2,
   Cloud,
   Download,
+  Edit3,
   FolderSync,
+  KeyRound,
+  Lock,
   Percent,
   Phone,
   Plus,
   RefreshCw,
   RotateCcw,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Stethoscope,
   Trash2,
+  Unlock,
   Upload,
   UserPlus,
   Users,
@@ -79,6 +84,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     driveBusy,
     hasPermission,
     canManageStaffAndBackup,
+    isAdminUser,
+    hasDeletePassword,
+    isDeleteUnlocked,
+    strictAdminOnlyEdit,
+    archivedPatients,
+    setAdminDeletePassword,
+    unlockDeleteWithPassword,
+    lockDeleteNow,
+    setStrictAdminOnlyEdit,
+    refreshArchivedPatients,
+    restoreArchivedPatient,
     signInGoogle,
     refreshDriveBackups,
     backupToGoogleDrive,
@@ -94,6 +110,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const canManageSettings = hasPermission('settings_manage');
   const canManageBackups = hasPermission('backup_manage');
+  const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
 
   const [pendingConfirm, setPendingConfirm] = useState<{
     title: string;
@@ -104,7 +121,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   } | null>(null);
 
   const theme = MODULE_THEMES.settings;
-  const [activeChip, setActiveChip] = useState(canManageSettings ? 'staff' : 'services');
+  const [activeChip, setActiveChip] = useState(
+    isAdminUser ? 'staff' : canManageSettings ? 'staff' : 'services'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState('');
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticsEnabled());
@@ -115,8 +134,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [ghUser, setGhUser] = useState('mehdi-amiri');
   const [ghRepo, setGhRepo] = useState('minadental');
 
+  // Security & Delete-Lock Form
+  const [secCurrentPass, setSecCurrentPass] = useState('');
+  const [secNewPass, setSecNewPass] = useState('');
+  const [secConfirmPass, setSecConfirmPass] = useState('');
+  const [secUnlockPass, setSecUnlockPass] = useState('');
+  const [secError, setSecError] = useState('');
+  const [secBusy, setSecBusy] = useState(false);
+
   // Modals
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
+  const [editingServiceId, setEditingServiceId] = useState<string | undefined>(undefined);
   const [staffModalOpen, setStaffModalOpen] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | undefined>(undefined);
 
@@ -147,6 +175,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const chips: ModuleChip[] = [
     ...(canManageSettings ? [{ id: 'staff', label: 'پرسنل', count: staff.length }] : []),
+    ...(isAdminUser
+      ? [
+          {
+            id: 'security',
+            label: 'امنیت و قفل',
+            count: archivedPatients.length > 0 ? archivedPatients.length : undefined,
+          },
+        ]
+      : []),
     { id: 'services', label: 'تعرفه‌ها', count: services.length },
     ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان‌گیری', count: backups.length }] : []),
     { id: 'pwa', label: 'نصب اپ' },
@@ -181,24 +218,59 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     setStaffModalOpen(true);
   };
 
-  const handleAddService = async (e: React.FormEvent) => {
+  const openNewServiceSheet = () => {
+    setEditingServiceId(undefined);
+    setSrvCat('ترمیم و زیبایی');
+    setSrvTitle('');
+    setSrvPrice(4000000);
+    setSrvLab(0);
+    setServiceModalOpen(true);
+  };
+
+  const openEditServiceSheet = (s: (typeof services)[number]) => {
+    setEditingServiceId(s.id);
+    setSrvCat(s.category);
+    setSrvTitle(s.title);
+    setSrvPrice(s.price);
+    setSrvLab(s.defaultLabCost);
+    setServiceModalOpen(true);
+  };
+
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!srvTitle.trim()) return;
-    const next = [
-      ...services,
-      {
-        id: `srv-${Date.now()}`,
-        category: srvCat,
-        title: srvTitle.trim(),
-        price: srvPrice,
-        defaultLabCost: srvLab,
-        durationMin: 45,
-      },
-    ];
+    const next = editingServiceId
+      ? services.map((x) =>
+          x.id === editingServiceId
+            ? {
+                ...x,
+                category: srvCat,
+                title: srvTitle.trim(),
+                price: srvPrice,
+                defaultLabCost: srvLab,
+              }
+            : x
+        )
+      : [
+          ...services,
+          {
+            id: `srv-${Date.now()}`,
+            category: srvCat,
+            title: srvTitle.trim(),
+            price: srvPrice,
+            defaultLabCost: srvLab,
+            durationMin: 45,
+          },
+        ];
     await updateClinicCatalogs({ services: next });
     setSrvTitle('');
+    setEditingServiceId(undefined);
     setServiceModalOpen(false);
-    setFeedback('تعرفه جدید ذخیره شد و در درمان‌ها اعمال می‌شود.');
+    setFeedback(
+      editingServiceId
+        ? 'تعرفه ویرایش و ذخیره شد.'
+        : 'تعرفه جدید ذخیره شد و در درمان‌ها اعمال می‌شود.'
+    );
   };
 
   const handleSaveStaff = async (e: React.FormEvent) => {
@@ -291,7 +363,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       }
       onBack={onBack}
       headerAction={
-        canManageStaffAndBackup && activeChip === 'staff' ? (
+        isAdminUser && activeChip === 'staff' ? (
           <button
             type="button"
             onClick={() => {
@@ -303,12 +375,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           >
             <Plus className="w-5 h-5" />
           </button>
-        ) : canManageStaffAndBackup && activeChip === 'services' ? (
+        ) : (canManageStaffAndBackup || isAdminUser) && activeChip === 'services' ? (
           <button
             type="button"
             onClick={() => {
               triggerHaptic('selection');
-              setServiceModalOpen(true);
+              openNewServiceSheet();
             }}
             className="w-10 h-10 rounded-full bg-indigo-500 hover:bg-indigo-600 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
             aria-label="تعرفه جدید"
@@ -410,7 +482,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       </div>
                     </div>
 
-                    {canManageStaffAndBackup && (
+                    {isAdminUser && (
                       <div className="flex flex-col gap-1.5 shrink-0">
                         <button
                           type="button"
@@ -423,8 +495,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           <button
                             type="button"
                             onClick={() => void deleteStaff(m.id)}
-                            className="px-3.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-[11px] font-black hover:bg-rose-100"
+                            className="px-3.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-[11px] font-black hover:bg-rose-100 flex items-center justify-center gap-1"
+                            title="حذف (قفل رمز مدیر)"
                           >
+                            <Lock className="w-3 h-3" />
                             حذف
                           </button>
                         )}
@@ -583,6 +657,277 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         </div>
       )}
 
+      {/* ==================== ADMIN SECURITY, DELETE-LOCK & PATIENT ARCHIVE ==================== */}
+      {activeChip === 'security' && isAdminUser && (
+        <div className="space-y-3">
+          {/* 1. Delete Lock Status & Instant Lock / Unlock */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
+                    isDeleteUnlocked
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {isDeleteUnlocked ? <Unlock className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">قفل حذف و حفاظت اطلاعات</h3>
+                  <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                    {!hasDeletePassword
+                      ? 'هنوز رمز قفل حذف مدیر تعریف نشده است — حذف در تمام بخش‌ها مسدود است'
+                      : isDeleteUnlocked
+                      ? 'قفل حذف موقتاً باز است (پس از هر عملیات خودکار قفل می‌شود)'
+                      : 'قفل حذف فعال و بسته است'}
+                  </p>
+                </div>
+              </div>
+              {isDeleteUnlocked && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await lockDeleteNow();
+                    triggerHaptic('success');
+                    setFeedback('قفل حذف بلافاصله بسته شد.');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  قفل فوری
+                </button>
+              )}
+            </div>
+
+            {hasDeletePassword && !isDeleteUnlocked && (
+              <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+                <input
+                  type="password"
+                  value={secUnlockPass}
+                  onChange={(e) => {
+                    setSecUnlockPass(e.target.value);
+                    setSecError('');
+                  }}
+                  placeholder="وارد کردن رمز مدیر برای باز کردن موقت قفل حذف..."
+                  className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold"
+                />
+                <button
+                  type="button"
+                  disabled={secBusy}
+                  onClick={async () => {
+                    setSecBusy(true);
+                    setSecError('');
+                    try {
+                      const res = await unlockDeleteWithPassword(secUnlockPass);
+                      if (res.ok) {
+                        triggerHaptic('success');
+                        setSecUnlockPass('');
+                        setFeedback('قفل حذف موقتاً باز شد.');
+                      } else {
+                        triggerHaptic('error');
+                        setSecError(res.error || 'رمز اشتباه است.');
+                      }
+                    } finally {
+                      setSecBusy(false);
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <Unlock className="w-4 h-4" />
+                  باز کردن قفل حذف
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Create or Change Admin Delete Password */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSecError('');
+              if (secNewPass.trim().length < 4) {
+                setSecError('رمز قفل حذف باید حداقل ۴ کاراکتر باشد.');
+                return;
+              }
+              if (secNewPass.trim() !== secConfirmPass.trim()) {
+                setSecError('تکرار رمز جدید با رمز واردشده یکسان نیست.');
+                return;
+              }
+              setSecBusy(true);
+              try {
+                const res = await setAdminDeletePassword(
+                  secNewPass.trim(),
+                  hasDeletePassword ? secCurrentPass.trim() : undefined
+                );
+                if (res.ok) {
+                  triggerHaptic('success');
+                  setSecCurrentPass('');
+                  setSecNewPass('');
+                  setSecConfirmPass('');
+                  setFeedback('رمز قفل حذف مدیر با موفقیت ثبت شد.');
+                } else {
+                  triggerHaptic('error');
+                  setSecError(res.error || 'خطا در ذخیره رمز قفل حذف.');
+                }
+              } finally {
+                setSecBusy(false);
+              }
+            }}
+            className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
+          >
+            <div className="flex items-center gap-2">
+              <KeyRound className="w-4.5 h-4.5 text-indigo-600" />
+              <h4 className="text-sm font-black text-slate-900">
+                {hasDeletePassword ? 'تغییر رمز قفل حذف مدیر' : 'تعریف رمز قفل حذف مدیر'}
+              </h4>
+            </div>
+
+            {hasDeletePassword && (
+              <input
+                type="password"
+                value={secCurrentPass}
+                onChange={(e) => {
+                  setSecCurrentPass(e.target.value);
+                  setSecError('');
+                }}
+                placeholder="رمز فعلی قفل حذف"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold"
+              />
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="password"
+                minLength={4}
+                required
+                value={secNewPass}
+                onChange={(e) => {
+                  setSecNewPass(e.target.value);
+                  setSecError('');
+                }}
+                placeholder="رمز جدید (حداقل ۴ کاراکتر)"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold"
+              />
+              <input
+                type="password"
+                minLength={4}
+                required
+                value={secConfirmPass}
+                onChange={(e) => {
+                  setSecConfirmPass(e.target.value);
+                  setSecError('');
+                }}
+                placeholder="تکرار رمز جدید"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold"
+              />
+            </div>
+
+            {secError && (
+              <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-bold text-rose-700 flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>{secError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={secBusy}
+              className="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              <KeyRound className="w-4 h-4" />
+              {hasDeletePassword ? 'بروزرسانی رمز قفل حذف' : 'ثبت و فعال‌سازی رمز قفل حذف'}
+            </button>
+          </form>
+
+          {/* 3. Admin-Only Edit Lock & Zero-Deletion Rule */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-black text-slate-900">
+                  قفل تغییرات و ویرایش فقط برای مدیر
+                </h4>
+                <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                  پرسنل فقط مجاز به ثبت مورد جدید هستند؛ ویرایش پرونده‌ها و رکوردهای قبلی فقط با مدیر است.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={strictAdminOnlyEdit}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  void setStrictAdminOnlyEdit(!strictAdminOnlyEdit);
+                }}
+                className={`relative w-11 h-6 rounded-full shrink-0 transition-colors ${
+                  strictAdminOnlyEdit ? 'bg-indigo-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    strictAdminOnlyEdit ? 'left-0.5' : 'left-[22px]'
+                  }`}
+                />
+              </button>
+            </div>
+            <div className="rounded-2xl bg-rose-50/80 border border-rose-200 p-3 text-[11px] font-bold text-rose-900 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                قفل عدم حذف قطعی پرونده بیمار فعال است: در صورت تأیید با رمز مدیر، بکاپ خودکار گرفته شده و پرونده به بایگانی منتقل می‌شود.
+              </span>
+            </div>
+          </div>
+
+          {/* 4. Patient Archive Recovery */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-2.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-black text-slate-900">
+                بایگانی پرونده‌های بیمار ({toPersianDigits(archivedPatients.length)})
+              </h4>
+              <button
+                type="button"
+                onClick={() => void refreshArchivedPatients()}
+                className="text-xs font-bold text-indigo-700 flex items-center gap-1"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                بروزرسانی
+              </button>
+            </div>
+
+            {archivedPatients.length === 0 ? (
+              <p className="text-center text-xs font-bold text-slate-400 py-5">
+                پرونده‌ای در بایگانی وجود ندارد — تمام پرونده‌ها محافظت‌شده و فعال هستند.
+              </p>
+            ) : (
+              archivedPatients.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-900 truncate">{p.fullName}</p>
+                    <p className="text-[11px] font-bold text-slate-500 tabular-nums mt-0.5">
+                      پرونده: {p.fileNumber} · {toPersianDigits(p.phone)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await restoreArchivedPatient(p.id);
+                      setFeedback(`پرونده ${p.fullName} به لیست فعال بازگردانی شد.`);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    بازگردانی پرونده
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ==================== SERVICES CATALOG ==================== */}
       {activeChip === 'services' && (
         <div className="space-y-2.5">
@@ -613,7 +958,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <span className="text-sm font-black text-indigo-700 tabular-nums">
                     {formatToman(s.price)}
                   </span>
-                  {canManageStaffAndBackup && (
+                  {canManageStaffAndBackup && canEditExistingRecords && (
+                    <button
+                      type="button"
+                      onClick={() => openEditServiceSheet(s)}
+                      className="p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      aria-label="ویرایش تعرفه"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                  )}
+                  {isAdminUser && (
                     <button
                       type="button"
                       onClick={() =>
@@ -623,6 +978,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       }
                       className="p-2 rounded-xl bg-rose-50 text-rose-600"
                       aria-label="حذف تعرفه"
+                      title="حذف (قفل رمز مدیر)"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -798,24 +1154,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       <RotateCcw className="w-3.5 h-3.5" />
                       بازیابی
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingConfirm({
-                          title: 'حذف فایل درایو',
-                          message: `فایل «${df.name}» حذف شود؟`,
-                          confirmLabel: 'حذف',
-                          danger: true,
-                          onConfirm: async () => {
-                            await deleteFromGoogleDriveFile(df.id);
-                            setFeedback(`فایل «${df.name}» حذف شد.`);
-                          },
-                        })
-                      }
-                      className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isAdminUser && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingConfirm({
+                            title: 'حذف فایل درایو (قفل رمز مدیر)',
+                            message: `فایل «${df.name}» حذف شود؟`,
+                            confirmLabel: 'حذف',
+                            danger: true,
+                            onConfirm: async () => {
+                              await deleteFromGoogleDriveFile(df.id);
+                              setFeedback(`فایل «${df.name}» حذف شد.`);
+                            },
+                          })
+                        }
+                        className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                        title="حذف (قفل رمز مدیر)"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1108,15 +1467,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         </div>
       )}
 
-      {/* ==================== ADD SERVICE SHEET ==================== */}
+      {/* ==================== ADD / EDIT SERVICE SHEET ==================== */}
       <GlassBottomSheet
         open={serviceModalOpen}
-        onClose={() => setServiceModalOpen(false)}
-        title="تعرفه جدید"
+        onClose={() => {
+          setServiceModalOpen(false);
+          setEditingServiceId(undefined);
+        }}
+        title={editingServiceId ? 'ویرایش تعرفه درمان' : 'تعرفه جدید'}
         accentHex="#6366F1"
-        icon={<Plus className="w-5 h-5" />}
+        icon={editingServiceId ? <Edit3 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
       >
-        <form onSubmit={handleAddService} className="space-y-3">
+        <form onSubmit={handleSaveService} className="space-y-3">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
             <select

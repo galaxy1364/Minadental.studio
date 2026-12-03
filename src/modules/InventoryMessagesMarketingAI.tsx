@@ -4,6 +4,8 @@ import {
   Bot,
   Calendar,
   Check,
+  Edit3,
+  Lock,
   Mail,
   MailOpen,
   Megaphone,
@@ -22,10 +24,17 @@ import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge } from '../components/PalmerBadge';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
-import { ClinicMessage } from '../types/clinic';
+import { ClinicMessage, InventoryItem } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, shareClinicContent } from '../utils/iosCapabilities';
-import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import {
+  addDaysToJalaliKey,
+  diffJalaliDays,
+  formatJalaliDisplay,
+  formatToman,
+  getTodayJalaliKey,
+  toPersianDigits,
+} from '../utils/jalali';
 
 interface InventoryMessagesMarketingAIProps {
   mode: 'inventory' | 'messages' | 'marketing' | 'ai';
@@ -53,13 +62,16 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     deleteMessage,
     activeStaff,
     hasPermission,
-    canEditLockedPrices,
+    isAdminUser,
+    strictAdminOnlyEdit,
   } = useClinic();
 
   const canManageInventory = hasPermission('inventory_manage');
+  const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalaliKey();
+  const expiryCutoffKey = useMemo(() => addDaysToJalaliKey(today, 30), [today]);
 
   const [activeChip, setActiveChip] = useState<string>(
     mode === 'inventory'
@@ -74,6 +86,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [feedback, setFeedback] = useState('');
   const [msgFilter, setMsgFilter] = useState<'all' | 'unread'>('all');
   const [invModalOpen, setInvModalOpen] = useState(false);
+  const [editingInvId, setEditingInvId] = useState<string | undefined>(undefined);
   const [msgModalOpen, setMsgModalOpen] = useState(false);
   const [msgPriority, setMsgPriority] = useState<NonNullable<ClinicMessage['priority']>>('normal');
 
@@ -101,12 +114,16 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [aiError, setAiError] = useState('');
 
   const lowStockItems = inventory.filter((i) => i.quantity <= i.minQuantity);
+  const isExpiringSoon = (i: InventoryItem) =>
+    Boolean(i.expiryKey && i.expiryKey.trim() && i.expiryKey <= expiryCutoffKey);
+  const expiringItems = inventory.filter(isExpiringSoon);
 
   const chips: ModuleChip[] =
     mode === 'inventory'
       ? [
           { id: 'stock', label: 'موجودی', count: inventory.length },
           { id: 'low', label: 'کمبود', count: lowStockItems.length },
+          { id: 'expiring', label: 'نزدیک انقضا', count: expiringItems.length },
           { id: 'settings', label: 'تنظیمات' },
         ]
       : mode === 'messages'
@@ -140,15 +157,41 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     const q = searchQuery.trim().toLowerCase();
     return inventory.filter((i) => {
       if (activeChip === 'low' && i.quantity > i.minQuantity) return false;
+      if (activeChip === 'expiring' && (!i.expiryKey || i.expiryKey > expiryCutoffKey)) return false;
       if (!q) return true;
       return i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q);
     });
-  }, [inventory, activeChip, searchQuery]);
+  }, [inventory, activeChip, searchQuery, expiryCutoffKey]);
 
-  const handleAddInventory = async (e: React.FormEvent) => {
+  const openNewInvSheet = () => {
+    setEditingInvId(undefined);
+    setInvName('');
+    setInvCat('ترمیم و زیبایی');
+    setInvQty(5);
+    setInvMin(3);
+    setInvUnit('عدد');
+    setInvExp('1407-01-01');
+    setInvSupplier('تامین‌کننده مطب');
+    setInvModalOpen(true);
+  };
+
+  const openEditInvSheet = (item: InventoryItem) => {
+    setEditingInvId(item.id);
+    setInvName(item.name);
+    setInvCat(item.category);
+    setInvQty(item.quantity);
+    setInvMin(item.minQuantity);
+    setInvUnit(item.unit);
+    setInvExp(item.expiryKey || '1407-01-01');
+    setInvSupplier(item.supplier || 'تامین‌کننده مطب');
+    setInvModalOpen(true);
+  };
+
+  const handleSaveInventory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!invName.trim()) return;
     await upsertInventory({
+      id: editingInvId,
       name: invName.trim(),
       category: invCat,
       quantity: invQty,
@@ -158,8 +201,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       supplier: invSupplier.trim() || 'تامین‌کننده مطب',
     });
     setInvName('');
+    setEditingInvId(undefined);
     setInvModalOpen(false);
-    setFeedback('کالا به انبار اضافه شد.');
+    setFeedback(editingInvId ? 'مشخصات کالای انبار ویرایش شد.' : 'کالا به انبار اضافه شد.');
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -242,7 +286,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             type="button"
             onClick={() => {
               triggerHaptic('selection');
-              setInvModalOpen(true);
+              openNewInvSheet();
             }}
             className="w-10 h-10 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-sm hover:bg-amber-700 active:scale-95 transition"
             aria-label="کالای جدید"
@@ -289,7 +333,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       )}
 
       {/* ==================== INVENTORY ==================== */}
-      {mode === 'inventory' && (activeChip === 'stock' || activeChip === 'low') && (
+      {mode === 'inventory' && (activeChip === 'stock' || activeChip === 'low' || activeChip === 'expiring') && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
@@ -305,18 +349,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </div>
             <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
               <div>
-                <span className="text-[11px] font-bold text-slate-500">کمبود و آلارم</span>
+                <span className="text-[11px] font-bold text-slate-500">کمبود / نزدیک انقضا</span>
                 <p
                   className={`text-lg font-black tabular-nums mt-0.5 ${
-                    lowStockItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'
+                    lowStockItems.length + expiringItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'
                   }`}
                 >
-                  {toPersianDigits(lowStockItems.length)}
+                  {toPersianDigits(lowStockItems.length)} / {toPersianDigits(expiringItems.length)}
                 </p>
               </div>
               <div
                 className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
-                  lowStockItems.length > 0
+                  lowStockItems.length + expiringItems.length > 0
                     ? 'bg-rose-50 text-rose-600'
                     : 'bg-emerald-50 text-emerald-600'
                 }`}
@@ -331,6 +375,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             pageSize={30}
             renderItem={(item) => {
               const isLow = item.quantity <= item.minQuantity;
+              const expiring = isExpiringSoon(item);
+              const expDaysLeft = item.expiryKey ? diffJalaliDays(today, item.expiryKey) : 999;
               return (
                 <div
                   key={item.id}
@@ -340,7 +386,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
                         className={`w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0 ${
-                          isLow ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600'
+                          isLow || expiring ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600'
                         }`}
                       >
                         <Package className="w-5 h-5" />
@@ -353,13 +399,20 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         </p>
                       </div>
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[10.5px] font-black shrink-0 ${
-                        isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
-                      }`}
-                    >
-                      {isLow ? 'آلارم کمبود' : 'موجود'}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${
+                          isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                        }`}
+                      >
+                        {isLow ? 'آلارم کمبود' : 'موجود'}
+                      </span>
+                      {expiring && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                          {expDaysLeft <= 0 ? 'منقضی شده' : 'نزدیک انقضا'}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-bold text-slate-500 tabular-nums">
@@ -373,48 +426,68 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   </div>
 
                   {canManageInventory && (
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('light');
-                            void upsertInventory({
-                              ...item,
-                              quantity: Math.max(0, item.quantity - 1),
-                            });
-                          }}
-                          className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
-                          aria-label="کاهش موجودی"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <span className="min-w-[64px] text-center text-xs font-black text-slate-900 tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      {canEditExistingRecords ? (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              void upsertInventory({
+                                ...item,
+                                quantity: Math.max(0, item.quantity - 1),
+                              });
+                            }}
+                            className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
+                            aria-label="کاهش موجودی"
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                          <span className="min-w-[64px] text-center text-xs font-black text-slate-900 tabular-nums">
+                            {toPersianDigits(item.quantity)} {item.unit}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              void upsertInventory({ ...item, quantity: item.quantity + 1 });
+                            }}
+                            className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center hover:bg-amber-700"
+                            aria-label="افزایش موجودی"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs font-black text-slate-900 tabular-nums">
                           {toPersianDigits(item.quantity)} {item.unit}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('light');
-                            void upsertInventory({ ...item, quantity: item.quantity + 1 });
-                          }}
-                          className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center hover:bg-amber-700"
-                          aria-label="افزایش موجودی"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </div>
-                      {canEditLockedPrices && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteInventory(item.id)}
-                          className="px-3 py-2 rounded-xl bg-slate-100 text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center gap-1"
-                          aria-label="حذف کالا"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>حذف</span>
-                        </button>
                       )}
+                      <div className="flex items-center gap-1.5">
+                        {canEditExistingRecords && (
+                          <button
+                            type="button"
+                            onClick={() => openEditInvSheet(item)}
+                            className="px-3 py-2 rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-black flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>ویرایش</span>
+                          </button>
+                        )}
+                        {isAdminUser && (
+                          <button
+                            type="button"
+                            onClick={() => void deleteInventory(item.id)}
+                            className="px-3 py-2 rounded-xl bg-slate-100 text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center gap-1"
+                            aria-label="حذف کالا"
+                            title="حذف (قفل رمز مدیر)"
+                          >
+                            <Lock className="w-3 h-3" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -541,14 +614,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         </a>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void deleteMessage(m.id)}
-                      className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                      aria-label="حذف پیام"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isAdminUser && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteMessage(m.id)}
+                        className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                        aria-label="حذف پیام"
+                        title="حذف (قفل رمز مدیر)"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -635,14 +711,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   <Share2 className="w-3.5 h-3.5" />
                   اشتراک‌گذاری
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteMessage(m.id)}
-                  className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                  aria-label="حذف کمپین"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => void deleteMessage(m.id)}
+                    className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                    aria-label="حذف کمپین"
+                    title="حذف (قفل رمز مدیر)"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -787,15 +866,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         </div>
       )}
 
-      {/* ==================== NEW INVENTORY ITEM SHEET ==================== */}
+      {/* ==================== NEW / EDIT INVENTORY ITEM SHEET ==================== */}
       <GlassBottomSheet
         open={invModalOpen}
-        onClose={() => setInvModalOpen(false)}
-        title="کالای جدید انبار"
+        onClose={() => {
+          setInvModalOpen(false);
+          setEditingInvId(undefined);
+        }}
+        title={editingInvId ? 'ویرایش کالای انبار' : 'کالای جدید انبار'}
         accentHex="#D97706"
-        icon={<Package className="w-5 h-5" />}
+        icon={editingInvId ? <Edit3 className="w-5 h-5" /> : <Package className="w-5 h-5" />}
       >
-        <form onSubmit={handleAddInventory} className="space-y-3">
+        <form onSubmit={handleSaveInventory} className="space-y-3">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">نام کالا / متریال</label>
             <input

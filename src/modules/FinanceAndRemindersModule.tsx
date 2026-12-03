@@ -15,6 +15,7 @@ import {
   CreditCard,
   FileCheck2,
   FlaskConical,
+  Lock,
   Package,
   Plus,
   Printer,
@@ -124,6 +125,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     updateClinicCatalogs,
     hasPermission,
     canEditLockedPrices,
+    isAdminUser,
   } = useClinic();
 
   const canManageFinance = hasPermission('finance_manage');
@@ -937,12 +939,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         >
                           <Printer className="w-3.5 h-3.5" />
                         </button>
-                        {canManageFinance && canEditLockedPrices && (
+                        {canManageFinance && isAdminUser && (
                           <button
                             type="button"
                             onClick={() => void deleteFinancial(f.id)}
                             className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center"
                             aria-label="حذف"
+                            title="حذف (قفل رمز مدیر)"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1283,7 +1286,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   </div>
                 </div>
 
-                {canEditLockedPrices && (
+                {(isAdminUser || canEditLockedPrices) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <select
                       value={doc.shareModel}
@@ -1501,15 +1504,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       بخش
                     </button>
 
-                    {n.isCustom && n.customReminderId && (
+                    {n.isCustom && n.customReminderId && isAdminUser && (
                       <button
                         type="button"
                         onClick={async () => {
                           await deleteCustomReminder(n.customReminderId!);
                           setFeedback('یادآوری حذف شد.');
                         }}
-                        className="py-2 px-3 rounded-xl bg-slate-100 text-rose-600 text-xs font-bold hover:bg-rose-50"
+                        className="py-2 px-3 rounded-xl bg-slate-100 text-rose-600 text-xs font-bold hover:bg-rose-50 flex items-center gap-1"
+                        title="حذف (قفل رمز مدیر)"
                       >
+                        <Lock className="w-3 h-3" />
                         حذف
                       </button>
                     )}

@@ -14,6 +14,7 @@ import {
   Edit3,
   FlaskConical,
   HeartPulse,
+  Lock,
   MessageSquareText,
   MoreHorizontal,
   Phone,
@@ -391,9 +392,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     deleteAppointment,
     upsertFinancial,
     hasPermission,
+    isAdminUser,
+    strictAdminOnlyEdit,
   } = useClinic();
 
   const canWriteAppointments = hasPermission('appointments_write');
+  const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalali();
   const todayKey = getTodayJalaliKey();
@@ -1277,7 +1281,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const openMoreActionsPopup = (a: Appointment) => {
     const actions: StepPopupAction[] = [];
 
-    if (canWriteAppointments) {
+    if (canWriteAppointments && canEditExistingRecords) {
       actions.push({
         label: 'ویرایش نوبت',
         tone: 'neutral',
@@ -1337,11 +1341,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       });
     }
 
-    if (canWriteAppointments) {
+    if (isAdminUser) {
       actions.push({
-        label: 'حذف نوبت',
+        label: 'حذف نوبت (قفل رمز مدیر)',
         tone: 'destructive',
-        icon: <Trash2 className="w-4 h-4" />,
+        icon: <Lock className="w-4 h-4" />,
         onClick: () => void deleteAppointment(a.id),
       });
     }
@@ -1927,7 +1931,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
                 {/* Quick Actions: Edit / Reschedule + 4-Module Quick Profile */}
                 <div className="grid grid-cols-6 gap-1 pt-1 border-t border-slate-100">
-                  {canWriteAppointments && (
+                  {canWriteAppointments && canEditExistingRecords && (
                     <>
                       <button
                         type="button"

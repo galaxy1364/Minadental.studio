@@ -389,6 +389,51 @@ function runRealUserDataClinicalE2ETests() {
     );
   }
 
+  // Test 1L: Zero-Deletion Lock, Admin Password Protection, Patient Soft-Archive, Security Panel & Lab/Implant/Inventory Gaps
+  const secUtilPath = path.resolve(root, 'src/utils/securityLock.ts');
+  const rulesPath = path.resolve(root, 'firestore.rules');
+  assert.ok(fs.existsSync(secUtilPath), 'src/utils/securityLock.ts must exist');
+  const secUtilSrc = fs.readFileSync(secUtilPath, 'utf-8');
+  const rulesSrc = fs.readFileSync(rulesPath, 'utf-8');
+  assert.ok(
+    secUtilSrc.includes('PBKDF2') && secUtilSrc.includes('setMemoryDeleteUnlockToken'),
+    'securityLock.ts must use PBKDF2 hashing and memory-only delete unlock tokens'
+  );
+  assert.ok(
+    repoSource.includes('FORBIDDEN_ADMIN_ONLY_DELETE') &&
+      repoSource.includes('FORBIDDEN_ADMIN_ONLY_EDIT') &&
+      repoSource.includes('scryptSync') &&
+      repoSource.includes('getArchivedPatientsSql') &&
+      repoSource.includes('restoreArchivedPatientSql'),
+    'clinicRepo.ts must enforce Admin-only delete/edit locks, scrypt password hashing, and patient archive/restore'
+  );
+  assert.ok(
+    serverSource.includes('/api/sql/security/unlock') &&
+      serverSource.includes('423') &&
+      serverSource.includes('DELETE_LOCKED'),
+    'server.ts must expose /api/sql/security/unlock and enforce HTTP 423 DELETE_LOCKED on locked deletions'
+  );
+  assert.ok(
+    rulesSrc.includes('allow delete: if false;') && /allow delete:\s*if\s+[^;]*isAdmin\(\);/.test(rulesSrc),
+    'firestore.rules must block permanent patient deletion and enforce isAdmin() delete locks'
+  );
+  assert.ok(
+    staffModSource.includes('امنیت و قفل') &&
+      staffModSource.includes('بازگردانی پرونده') &&
+      staffModSource.includes('editingServiceId'),
+    'SettingsBackupStaffModule must include Security & Archive panel, restore action, and service editing'
+  );
+  assert.ok(
+    labSource.includes('editingLabOrderId') &&
+      labSource.includes('editingLabCatId') &&
+      labSource.includes('editingImplantId'),
+    'LabAndImplantModule must support editing lab orders, lab directory entries, and implant cases'
+  );
+  assert.ok(
+    msgModSource.includes('نزدیک انقضا') && msgModSource.includes('editingInvId'),
+    'InventoryMessagesMarketingAI must include near-expiry filter and inventory item editing'
+  );
+
   // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)
   const faFmt = new Intl.NumberFormat('fa-IR');
   const formattedSample = `${faFmt.format(2400000)} تومان`;

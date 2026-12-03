@@ -109,10 +109,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     upsertAppointment,
     upsertTreatment,
     deleteTreatment,
+    isAdminUser,
+    strictAdminOnlyEdit,
   } = useClinic();
 
   const canWritePatients = hasPermission('patients_write');
   const canWriteTreatments = hasPermission('treatments_write');
+  const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
 
   const theme = MODULE_THEMES[mode];
   const [activeChip, setActiveChip] = useState<string>(
@@ -1063,7 +1066,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       </div>
 
                       {/* Quick Status Switch */}
-                      {canWriteTreatments && (
+                      {canWriteTreatments && canEditExistingRecords && (
                         <select
                           value={t.status}
                           onChange={(e) =>
@@ -1082,7 +1085,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
                       {/* Action Row */}
                       <div className="flex items-center gap-2">
-                        {canWriteTreatments && (
+                        {canWriteTreatments && canEditExistingRecords && (
                           <button
                             type="button"
                             onClick={() => openEditTreatmentSheet(t)}
@@ -1102,12 +1105,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         >
                           چارت پالمر
                         </button>
-                        {canEditLockedPrices && (
+                        {isAdminUser && (
                           <button
                             type="button"
                             onClick={() => void deleteTreatment(t.id)}
                             className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black flex items-center gap-1"
+                            title="حذف (قفل رمز مدیر)"
                           >
+                            <Lock className="w-3 h-3" />
                             <Trash2 className="w-3.5 h-3.5" />
                             حذف
                           </button>

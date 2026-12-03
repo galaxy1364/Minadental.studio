@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -10,15 +11,21 @@ import {
   assertClinicStaffAccess,
   type ClinicEntityType,
   deleteEntitySql,
+  getArchivedPatientsSql,
   getClinicBootstrapSql,
   getClinicRevision,
+  getClinicSecurityConfigSql,
   getOrCreateUser,
+  isClinicAdmin,
+  restoreArchivedPatientSql,
   restoreSnapshotSql,
   saveBackupSql,
   searchPatientsSql,
   seedClinicIfEmpty,
+  setClinicDeletePasswordSql,
   updateClinicCatalogsSql,
   upsertEntitySql,
+  verifyClinicDeletePasswordSql,
 } from './src/db/clinicRepo.ts';
 import type { ClinicBackup, ClinicSnapshotPayload } from './src/types/clinic.ts';
 
@@ -50,6 +57,48 @@ const VALID_ENTITY_TYPES = new Set<ClinicEntityType>([
   'message',
   'staff',
 ]);
+
+const DELETE_LOCK_SECRET =
+  process.env.DELETE_LOCK_SECRET || crypto.randomBytes(32).toString('hex');
+const DELETE_UNLOCK_TTL_MS = 10 * 60 * 1000;
+const revokedDeleteUnlockBeforeMs = new Map<string, number>();
+
+function issueDeleteUnlockToken(uid: string): { unlockToken: string; expiresAtMs: number } {
+  const issuedAtMs = Date.now();
+  const expiresAtMs = issuedAtMs + DELETE_UNLOCK_TTL_MS;
+  const payloadB64 = Buffer.from(JSON.stringify({ uid, iat: issuedAtMs, exp: expiresAtMs })).toString(
+    'base64url'
+  );
+  const sig = crypto.createHmac('sha256', DELETE_LOCK_SECRET).update(payloadB64).digest('base64url');
+  return { unlockToken: `${payloadB64}.${sig}`, expiresAtMs };
+}
+
+function verifyDeleteUnlockToken(token: string, expectedUid: string): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return false;
+    const [payloadB64, sigB64] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', DELETE_LOCK_SECRET)
+      .update(payloadB64)
+      .digest('base64url');
+    const a = Buffer.from(sigB64);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      uid?: string;
+      iat?: number;
+      exp?: number;
+    };
+    if (parsed.uid !== expectedUid) return false;
+    if (!parsed.exp || Date.now() > parsed.exp) return false;
+    const revokedBefore = revokedDeleteUnlockBeforeMs.get(expectedUid) ?? 0;
+    if (!parsed.iat || parsed.iat <= revokedBefore) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 async function startServer() {
   const app = express();
@@ -153,6 +202,12 @@ async function startServer() {
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Save error';
+      if (msg === 'FORBIDDEN_ADMIN_ONLY_EDIT') {
+        res.status(403).json({
+          error: 'تغییر و ویرایش داده‌های ثبت‌شده قفل است — فقط مدیر کلینیک مجاز است.',
+        });
+        return;
+      }
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
         return;
@@ -209,6 +264,137 @@ async function startServer() {
     }
   });
 
+  app.get('/api/sql/security/status', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const sec = await getClinicSecurityConfigSql();
+      res.json({
+        hasDeletePassword: sec.hasDeletePassword,
+        strictAdminOnlyEdit: sec.strictAdminOnlyEdit,
+        lockPatientFileDelete: sec.lockPatientFileDelete,
+        passwordUpdatedAtIso: sec.passwordUpdatedAtIso,
+      });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Security status error' });
+    }
+  });
+
+  app.post('/api/sql/security/set-password', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'تعریف یا تغییر رمز قفل حذف فقط توسط مدیر کلینیک مجاز است.' });
+      return;
+    }
+    const { newPassword, currentPassword } = (req.body || {}) as {
+      newPassword?: string;
+      currentPassword?: string;
+    };
+    if (!newPassword || typeof newPassword !== 'string') {
+      res.status(400).json({ error: 'رمز جدید وارد نشده است.' });
+      return;
+    }
+    try {
+      const out = await setClinicDeletePasswordSql({
+        newPassword,
+        currentPassword,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      revokedDeleteUnlockBeforeMs.set(req.user.uid, Date.now());
+      res.json(out);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Password error';
+      if (msg === 'FORBIDDEN_INVALID_CURRENT_PASSWORD') {
+        res.status(403).json({ error: 'رمز فعلی قفل حذف اشتباه است.' });
+        return;
+      }
+      if (msg === 'BAD_REQUEST_PASSWORD_TOO_SHORT') {
+        res.status(400).json({ error: 'رمز قفل حذف باید حداقل ۴ کاراکتر باشد.' });
+        return;
+      }
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'فقط مدیر کلینیک مجاز است.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/sql/security/unlock', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'فقط مدیر کلینیک مجاز به باز کردن قفل حذف است.' });
+      return;
+    }
+    const password = String((req.body as { password?: string } | undefined)?.password || '');
+    if (!password.trim()) {
+      res.status(400).json({ error: 'لطفاً رمز قفل حذف را وارد کنید.' });
+      return;
+    }
+    try {
+      const sec = await getClinicSecurityConfigSql();
+      if (!sec.hasDeletePassword) {
+        res.status(423).json({ error: 'هنوز رمزی برای قفل حذف تعریف نشده است.' });
+        return;
+      }
+      const valid = await verifyClinicDeletePasswordSql(password);
+      if (!valid) {
+        res.status(403).json({ error: 'رمز قفل حذف مدیر نادرست است.' });
+        return;
+      }
+      const issued = issueDeleteUnlockToken(req.user.uid);
+      res.json({ ok: true, ...issued });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Unlock error' });
+    }
+  });
+
+  app.post('/api/sql/security/lock', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    revokedDeleteUnlockBeforeMs.set(req.user.uid, Date.now());
+    res.json({ ok: true });
+  });
+
+  app.get('/api/sql/patients/archived', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'مشاهده بایگانی پرونده‌ها فقط برای مدیر مجاز است.' });
+      return;
+    }
+    try {
+      const list = await getArchivedPatientsSql();
+      res.json({ patients: list });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Archived list error' });
+    }
+  });
+
+  app.post('/api/sql/patients/:id/restore', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'بازگردانی پرونده فقط توسط مدیر کلینیک مجاز است.' });
+      return;
+    }
+    try {
+      const rev = await restoreArchivedPatientSql({
+        id: req.params.id,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Restore error' });
+    }
+  });
+
   app.delete('/api/sql/entity/:type/:id', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
@@ -218,7 +404,27 @@ async function startServer() {
       res.status(400).json({ error: 'شناسه رکورد نامعتبر است.' });
       return;
     }
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
+      return;
+    }
     try {
+      const sec = await getClinicSecurityConfigSql();
+      if (!sec.hasDeletePassword) {
+        res.status(423).json({
+          error: 'قفل حذف فعال است. ابتدا مدیر کلینیک باید رمز قفل حذف تعریف کند.',
+          code: 'DELETE_LOCKED_NO_PASSWORD',
+        });
+        return;
+      }
+      const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
+      if (!unlockToken || !verifyDeleteUnlockToken(unlockToken, req.user.uid)) {
+        res.status(423).json({
+          error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.',
+          code: 'DELETE_LOCKED',
+        });
+        return;
+      }
       const rev = await deleteEntitySql({
         entityType,
         id,
@@ -230,7 +436,7 @@ async function startServer() {
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Delete error';
       if (msg.startsWith('FORBIDDEN_')) {
-        res.status(403).json({ error: 'حذف فقط توسط مدیر یا پزشک مجاز است.' });
+        res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
         return;
       }
       res.status(500).json({ error: msg });
@@ -259,6 +465,12 @@ async function startServer() {
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Catalog update error';
+      if (msg === 'FORBIDDEN_ADMIN_ONLY_EDIT') {
+        res.status(403).json({
+          error: 'تغییر تنظیمات و تعرفه‌ها قفل است — فقط مدیر کلینیک مجاز است.',
+        });
+        return;
+      }
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'تغییر تعرفه و تنظیمات فقط با مجوز مدیر امکان‌پذیر است.' });
         return;

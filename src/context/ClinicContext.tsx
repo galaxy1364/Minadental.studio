@@ -79,14 +79,27 @@ import {
   uploadBackupToGoogleDrive,
 } from '../utils/googleDriveBackup';
 import {
+  clearMemoryDeleteUnlockToken,
+  generateSaltHex,
+  hashDeletePasscodeClient,
+  setMemoryDeleteUnlockToken,
+  verifyDeletePasscodeClient,
+} from '../utils/securityLock';
+import {
   deleteSqlEntity,
+  fetchArchivedPatientsSql,
   fetchSqlBootstrap,
   fetchSqlRevision,
+  lockSqlDelete,
+  restoreArchivedPatientSql,
   restoreSqlSnapshot,
   saveSqlBackup,
   searchPatientsSqlApi,
   seedSqlClinic,
+  setSqlDeletePassword,
+  SqlDeleteLockedError,
   SqlForbiddenError,
+  unlockSqlDelete,
   updateSqlCatalogs,
   upsertSqlEntity,
 } from '../utils/sqlSyncClient';
@@ -141,6 +154,22 @@ interface ClinicContextValue {
   activeStaff: StaffMember;
   setLocalStaffId: (staffId: string) => void;
   hasPermission: (perm: StaffPermission) => boolean;
+  isAdminUser: boolean;
+  hasDeletePassword: boolean;
+  isDeleteUnlocked: boolean;
+  strictAdminOnlyEdit: boolean;
+  securityAlertMessage: string | null;
+  clearSecurityAlert: () => void;
+  archivedPatients: Patient[];
+  setAdminDeletePassword: (
+    newPassword: string,
+    currentPassword?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  unlockDeleteWithPassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  lockDeleteNow: () => Promise<void>;
+  setStrictAdminOnlyEdit: (enabled: boolean) => Promise<void>;
+  refreshArchivedPatients: () => Promise<void>;
+  restoreArchivedPatient: (id: string) => Promise<void>;
   canEditLockedPrices: boolean;
   canManageStaffAndBackup: boolean;
   driveConnected: boolean;
@@ -302,8 +331,42 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const [pendingPreview, setPendingPreview] = useState<PendingMutationPreview | null>(null);
   const [committedNotice, setCommittedNotice] = useState<CommittedMutationNotice | null>(null);
+  const [isDeleteUnlocked, setIsDeleteUnlocked] = useState(false);
+  const [securityAlertMessage, setSecurityAlertMessage] = useState<string | null>(null);
+  const [archivedPatients, setArchivedPatients] = useState<Patient[]>(() => {
+    try {
+      const raw = localStorage.getItem('minadental_archived_patients_v1');
+      return raw ? (JSON.parse(raw) as Patient[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const lastConfirmedTsRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
+  const secAlertTimerRef = useRef<number | null>(null);
+  const createBackupRef = useRef<((label?: string) => Promise<ClinicBackup>) | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('minadental_archived_patients_v1', JSON.stringify(archivedPatients.slice(0, 200)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [archivedPatients]);
+
+  const showSecurityAlert = useCallback((message: string) => {
+    if (secAlertTimerRef.current) {
+      window.clearTimeout(secAlertTimerRef.current);
+    }
+    setSecurityAlertMessage(message);
+    secAlertTimerRef.current = window.setTimeout(() => {
+      setSecurityAlertMessage(null);
+    }, 5200);
+  }, []);
+
+  const clearSecurityAlert = useCallback(() => {
+    setSecurityAlertMessage(null);
+  }, []);
 
   const showCommittedNotice = useCallback(
     (actionTitle: string, summaryText: string, kind: 'create' | 'update' | 'delete') => {
@@ -323,6 +386,153 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
+  const activeStaff: StaffMember = useMemo(() => {
+    if (sqlActiveStaff) return sqlActiveStaff;
+    if (firebaseUser?.email) {
+      const email = firebaseUser.email.toLowerCase();
+      const matched = staff.find((s) => s.email.toLowerCase() === email);
+      if (matched) return matched;
+      if (email === OWNER_EMAIL) return DEFAULT_STAFF[0];
+    }
+    return staff.find((s) => s.id === localStaffId) ?? staff[0] ?? DEFAULT_STAFF[0];
+  }, [sqlActiveStaff, firebaseUser, staff, localStaffId]);
+
+  const isAdminUser = useMemo(
+    () => activeStaff.role === 'admin' || activeStaff.email.toLowerCase() === OWNER_EMAIL,
+    [activeStaff]
+  );
+
+  const strictAdminOnlyEdit = useMemo(
+    () => reminderPrefs.securityLock?.strictAdminOnlyEdit ?? true,
+    [reminderPrefs.securityLock?.strictAdminOnlyEdit]
+  );
+
+  const hasDeletePassword = useMemo(
+    () =>
+      Boolean(
+        reminderPrefs.securityLock?.hasDeletePassword ||
+          (reminderPrefs.securityLock?.deletePasswordHash &&
+            reminderPrefs.securityLock?.deletePasswordSalt)
+      ),
+    [reminderPrefs.securityLock]
+  );
+
+  const handleSwitchLocalStaffId = useCallback((nextId: string) => {
+    clearMemoryDeleteUnlockToken();
+    setIsDeleteUnlocked(false);
+    setLocalStaffId(nextId);
+  }, []);
+
+  const lockDeleteNow = useCallback(async () => {
+    clearMemoryDeleteUnlockToken();
+    setIsDeleteUnlocked(false);
+    if (firebaseUser?.emailVerified) {
+      await lockSqlDelete().catch(() => {});
+    }
+  }, [firebaseUser]);
+
+  const setAdminDeletePassword = useCallback(
+    async (newPassword: string, currentPassword?: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!isAdminUser) {
+        return { ok: false, error: 'تعریف رمز قفل حذف فقط توسط مدیر کلینیک مجاز است.' };
+      }
+      const cleanNew = newPassword.trim();
+      if (cleanNew.length < 4) {
+        return { ok: false, error: 'رمز قفل حذف باید حداقل ۴ کاراکتر باشد.' };
+      }
+      const localSec = reminderPrefs.securityLock;
+      if (
+        (!firebaseUser?.emailVerified || typeof navigator !== 'undefined' && !navigator.onLine) &&
+        localSec?.deletePasswordHash &&
+        localSec?.deletePasswordSalt
+      ) {
+        const curOk = await verifyDeletePasscodeClient(
+          (currentPassword || '').trim(),
+          localSec.deletePasswordSalt,
+          localSec.deletePasswordHash
+        );
+        if (!curOk) {
+          return { ok: false, error: 'رمز فعلی قفل حذف اشتباه است.' };
+        }
+      }
+
+      if (firebaseUser?.emailVerified && (typeof navigator === 'undefined' || navigator.onLine)) {
+        try {
+          await setSqlDeletePassword(cleanNew, currentPassword);
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'خطا در ثبت رمز قفل حذف در سرور',
+          };
+        }
+      }
+
+      const saltHex = generateSaltHex();
+      const hashHex = await hashDeletePasscodeClient(cleanNew, saltHex);
+      const nowIso = new Date().toISOString();
+      const nextPrefs: ReminderPrefs = {
+        ...reminderPrefs,
+        securityLock: {
+          ...reminderPrefs.securityLock,
+          deletePasswordHash: hashHex,
+          deletePasswordSalt: saltHex,
+          hasDeletePassword: true,
+          passwordUpdatedAtIso: nowIso,
+          strictAdminOnlyEdit: reminderPrefs.securityLock?.strictAdminOnlyEdit ?? true,
+          lockPatientFileDelete: true,
+          autoBackupBeforeDelete: true,
+        },
+      };
+      setReminderPrefs(nextPrefs);
+      clearMemoryDeleteUnlockToken();
+      setIsDeleteUnlocked(false);
+      return { ok: true };
+    },
+    [isAdminUser, reminderPrefs, firebaseUser]
+  );
+
+  const unlockDeleteWithPassword = useCallback(
+    async (password: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!isAdminUser) {
+        return { ok: false, error: 'فقط مدیر کلینیک مجاز به باز کردن قفل حذف است.' };
+      }
+      const cleanPass = password.trim();
+      if (!cleanPass) {
+        return { ok: false, error: 'لطفاً رمز قفل حذف مدیر را وارد کنید.' };
+      }
+
+      if (firebaseUser?.emailVerified && (typeof navigator === 'undefined' || navigator.onLine)) {
+        try {
+          const res = await unlockSqlDelete(cleanPass);
+          setMemoryDeleteUnlockToken(res.unlockToken, res.expiresAtMs);
+          setIsDeleteUnlocked(true);
+          return { ok: true };
+        } catch (err) {
+          if (err instanceof SqlForbiddenError || err instanceof SqlDeleteLockedError) {
+            return { ok: false, error: err.message };
+          }
+          // Fall back to local salted PBKDF2 check only if server unreachable
+        }
+      }
+
+      const localSec = reminderPrefs.securityLock;
+      if (!localSec?.deletePasswordHash || !localSec?.deletePasswordSalt) {
+        return { ok: false, error: 'هنوز رمزی برای قفل حذف تعریف نشده است.' };
+      }
+      const ok = await verifyDeletePasscodeClient(
+        cleanPass,
+        localSec.deletePasswordSalt,
+        localSec.deletePasswordHash
+      );
+      if (!ok) {
+        return { ok: false, error: 'رمز قفل حذف مدیر نادرست است.' };
+      }
+      setIsDeleteUnlocked(true);
+      return { ok: true };
+    },
+    [isAdminUser, firebaseUser, reminderPrefs.securityLock]
+  );
+
   const requestTwoStepConfirmation = useCallback(
     (opts: {
       kind: 'create' | 'update' | 'delete';
@@ -330,9 +540,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       actionTitle: string;
       summaryText: string;
       fields: PreviewFieldItem[];
+      requiresDeletePassword?: boolean;
+      isPatientDelete?: boolean;
     }): Promise<boolean> => {
-      // Allow immediate chained sub-mutations triggered within 850ms of an already-confirmed 2-step action
-      if (Date.now() - lastConfirmedTsRef.current < 850) {
+      // Deletions can NEVER bypass confirmation; only chained create/update sub-actions within 850ms may proceed
+      if (opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
         return Promise.resolve(true);
       }
       return new Promise<boolean>((resolve) => {
@@ -343,6 +555,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           actionTitle: opts.actionTitle,
           summaryText: opts.summaryText,
           fields: opts.fields,
+          isAdminUser,
+          requiresDeletePassword: opts.kind === 'delete' ? (opts.requiresDeletePassword ?? true) : false,
+          isPatientDelete: opts.isPatientDelete,
+          hasDeletePassword,
+          isDeleteUnlocked,
+          onVerifyDeletePassword: unlockDeleteWithPassword,
+          onSetupDeletePassword: async (pw) => setAdminDeletePassword(pw),
           onConfirmFinal: () => {
             lastConfirmedTsRef.current = Date.now();
             setPendingPreview(null);
@@ -356,7 +575,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       });
     },
-    [showCommittedNotice]
+    [
+      showCommittedNotice,
+      isAdminUser,
+      hasDeletePassword,
+      isDeleteUnlocked,
+      unlockDeleteWithPassword,
+      setAdminDeletePassword,
+    ]
   );
 
   useEffect(() => {
@@ -494,6 +720,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setAuthReady(true);
       setDriveConnected(Boolean(user && getDriveAccessToken()));
       if (!user) {
+        clearMemoryDeleteUnlockToken();
+        setIsDeleteUnlocked(false);
         setCloudSynced(false);
         setSqlActiveStaff(null);
         setTotalCloudPatients(null);
@@ -997,7 +1225,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (boot.clinicName) setClinicName(boot.clinicName);
     if (boot.services?.length) setServices(boot.services);
     if (boot.labs?.length) setLabs(boot.labs);
-    if (boot.reminderPrefs) setReminderPrefs(boot.reminderPrefs);
+    if (boot.reminderPrefs) {
+      setReminderPrefs((prev) => ({
+        ...boot.reminderPrefs,
+        securityLock: {
+          ...boot.reminderPrefs.securityLock,
+          deletePasswordHash: prev.securityLock?.deletePasswordHash,
+          deletePasswordSalt: prev.securityLock?.deletePasswordSalt,
+        },
+      }));
+    }
     if (boot.staff?.length) setStaff(boot.staff);
 
     if (boot.delta) {
@@ -1206,32 +1443,156 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [firebaseUser]
   );
 
-  const activeStaff: StaffMember = useMemo(() => {
-    if (sqlActiveStaff) return sqlActiveStaff;
-    if (firebaseUser?.email) {
-      const email = firebaseUser.email.toLowerCase();
-      const matched = staff.find((s) => s.email.toLowerCase() === email);
-      if (matched) return matched;
-      if (email === OWNER_EMAIL) return DEFAULT_STAFF[0];
-    }
-    return staff.find((s) => s.id === localStaffId) ?? staff[0] ?? DEFAULT_STAFF[0];
-  }, [sqlActiveStaff, firebaseUser, staff, localStaffId]);
-
   const hasPermission = useCallback(
     (perm: StaffPermission): boolean => {
-      if (activeStaff.role === 'admin' || activeStaff.email.toLowerCase() === OWNER_EMAIL) {
-        return true;
-      }
-      if (perm === 'edit_locked_prices' && activeStaff.role === 'doctor') {
+      if (isAdminUser) {
         return true;
       }
       return activeStaff.permissions.includes(perm);
     },
-    [activeStaff]
+    [activeStaff, isAdminUser]
   );
 
-  const canEditLockedPrices = hasPermission('edit_locked_prices');
-  const canManageStaffAndBackup = hasPermission('settings_manage') || hasPermission('backup_manage');
+  const canEditLockedPrices = isAdminUser || hasPermission('edit_locked_prices');
+  const canManageStaffAndBackup =
+    isAdminUser || hasPermission('settings_manage') || hasPermission('backup_manage');
+
+  const assertCanEditExisting = useCallback(
+    (actionLabel: string): boolean => {
+      if (strictAdminOnlyEdit && !isAdminUser) {
+        showSecurityAlert(
+          `تغییر و ویرایش (${actionLabel}) قفل است — فقط مدیر کلینیک (دکتر مهدی امیری) مجاز است.`
+        );
+        return false;
+      }
+      return true;
+    },
+    [strictAdminOnlyEdit, isAdminUser, showSecurityAlert]
+  );
+
+  const assertCanDelete = useCallback(
+    (actionLabel: string): boolean => {
+      if (!isAdminUser) {
+        showSecurityAlert(
+          `حذف (${actionLabel}) قفل است — فقط مدیر کلینیک مجاز به باز کردن قفل حذف است.`
+        );
+        return false;
+      }
+      return true;
+    },
+    [isAdminUser, showSecurityAlert]
+  );
+
+  const refreshArchivedPatients = useCallback(async () => {
+    if (!isAdminUser) return;
+    if (firebaseUser?.emailVerified && (typeof navigator === 'undefined' || navigator.onLine)) {
+      try {
+        const rows = await fetchArchivedPatientsSql();
+        setArchivedPatients((prev) => {
+          const map = new Map<string, Patient>();
+          prev.forEach((p) => map.set(p.id, p));
+          rows.forEach((p) => map.set(p.id, p));
+          return Array.from(map.values());
+        });
+      } catch {
+        // ignore if offline or endpoint unreachable
+      }
+    }
+  }, [isAdminUser, firebaseUser]);
+
+  useEffect(() => {
+    if (authReady && firebaseUser?.emailVerified && isAdminUser) {
+      void refreshArchivedPatients();
+    }
+  }, [authReady, firebaseUser, isAdminUser, refreshArchivedPatients]);
+
+  const restoreArchivedPatient = useCallback(
+    async (id: string) => {
+      if (!isAdminUser) {
+        showSecurityAlert('بازگردانی پرونده از بایگانی فقط توسط مدیر کلینیک مجاز است.');
+        return;
+      }
+      const target = archivedPatients.find((p) => p.id === id);
+      if (!target) return;
+
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'بایگانی و امنیت پرونده',
+        actionTitle: `بازگردانی پرونده بیمار (${target.fullName})`,
+        summaryText: `شماره پرونده: ${target.fileNumber} · موبایل: ${toPersianDigits(target.phone)}`,
+        fields: [
+          { label: 'نام بیمار', afterValue: target.fullName },
+          { label: 'شماره پرونده', afterValue: target.fileNumber },
+          { label: 'وضعیت جدید', beforeValue: 'بایگانی محافظت‌شده', afterValue: 'فعال در لیست بیماران', isChanged: true },
+        ],
+      });
+
+      const restored: Patient = { ...target };
+      delete restored.archivedAt;
+
+      setArchivedPatients((prev) => prev.filter((p) => p.id !== id));
+      setPatients((prev) => mergeById(prev, [restored]));
+      if (typeof totalCloudPatients === 'number') {
+        setTotalCloudPatients((c) => (typeof c === 'number' ? c + 1 : c));
+      }
+
+      if (firebaseUser?.emailVerified && (typeof navigator === 'undefined' || navigator.onLine)) {
+        try {
+          const res = await restoreArchivedPatientSql(id);
+          lastSqlRevisionRef.current = res.revision;
+          lastSqlSyncTimeRef.current = res.serverTime;
+        } catch {
+          // fallback to local + outbox upsert
+        }
+        if (db) {
+          await setDoc(doc(db, 'clinics', CLINIC_ID, 'patients', restored.id), {
+            ...restored,
+            clinicId: CLINIC_ID,
+            staffEmails: getStaffEmails(),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      }
+    },
+    [
+      isAdminUser,
+      archivedPatients,
+      firebaseUser,
+      totalCloudPatients,
+      getStaffEmails,
+      requestTwoStepConfirmation,
+      showSecurityAlert,
+    ]
+  );
+
+  const setStrictAdminOnlyEdit = useCallback(
+    async (enabled: boolean) => {
+      if (!isAdminUser) {
+        showSecurityAlert('تغییر تنظیمات قفل ویرایش فقط توسط مدیر کلینیک مجاز است.');
+        return;
+      }
+      const nextPrefs: ReminderPrefs = {
+        ...reminderPrefs,
+        securityLock: {
+          ...reminderPrefs.securityLock,
+          strictAdminOnlyEdit: enabled,
+          lockPatientFileDelete: true,
+          autoBackupBeforeDelete: true,
+        },
+      };
+      setReminderPrefs(nextPrefs);
+      if (firebaseUser?.emailVerified && (typeof navigator === 'undefined' || navigator.onLine)) {
+        try {
+          const rev = await updateSqlCatalogs({ reminderPrefs: nextPrefs });
+          lastSqlRevisionRef.current = rev.revision;
+          lastSqlSyncTimeRef.current = rev.serverTime;
+        } catch {
+          // ignore if offline
+        }
+      }
+    },
+    [isAdminUser, reminderPrefs, firebaseUser, showSecurityAlert]
+  );
 
   const ENTITY_TYPE_MAP: Record<
     string,
@@ -1338,7 +1699,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const deleteDocCloud = useCallback(
-    async (colName: string, id: string) => {
+    async (colName: string, id: string): Promise<boolean> => {
+      if (!isAdminUser) {
+        showSecurityAlert('حذف فقط توسط مدیر کلینیک مجاز است.');
+        return false;
+      }
       const sqlType = ENTITY_TYPE_MAP[colName];
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
@@ -1351,7 +1716,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             createdAt: Date.now(),
           });
         }
-        return;
+        return true;
       }
 
       setHasPendingCloudWrites(true);
@@ -1370,13 +1735,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const rev = await deleteSqlEntity(sqlType, id);
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
-          } catch {
-            // ignore offline/transient errors cleanly
+          } catch (err) {
+            if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
+              showSecurityAlert(err.message);
+              setHasPendingCloudWrites(false);
+              return false;
+            }
           }
         }
       }
 
-      if (db) {
+      if (db && colName !== 'patients') {
         const guarded = deleteDoc(doc(db, 'clinics', CLINIC_ID, colName, id)).catch((err) => {
           if (typeof navigator !== 'undefined' && !navigator.onLine) return;
           console.warn(`Delete mirror notice (${colName}/${id}):`, err instanceof Error ? err.message : err);
@@ -1390,13 +1759,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
       setHasPendingCloudWrites(false);
+      return true;
     },
-    [firebaseUser, ENTITY_TYPE_MAP]
+    [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert]
   );
 
   const upsertPatient = useCallback(
     async (input: Omit<Patient, 'id' | 'createdByUid'> & { id?: string }) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش پرونده بیمار')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const existing = patients.find((p) => p.id === input.id);
       const record: Patient = {
         ...input,
@@ -1448,30 +1821,41 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await writeDocCloud('patients', record.id, record as unknown as Record<string, unknown>, isNew);
       return record;
     },
-    [patients, firebaseUser, writeDocCloud, totalCloudPatients, requestTwoStepConfirmation]
+    [patients, firebaseUser, writeDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deletePatient = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('بایگانی پرونده بیمار')) return;
       const target = patients.find((p) => p.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'بیماران',
-        actionTitle: `حذف پرونده بیمار (${target?.fullName || id})`,
+        actionTitle: `انتقال پرونده بیمار به بایگانی (${target?.fullName || id})`,
         summaryText: `شماره پرونده: ${target?.fileNumber || '—'} · موبایل: ${toPersianDigits(target?.phone || '—')}`,
+        requiresDeletePassword: true,
+        isPatientDelete: true,
         fields: [
           { label: 'نام بیمار', afterValue: target?.fullName || '—' },
           { label: 'شماره پرونده', afterValue: target?.fileNumber || '—' },
           { label: 'شماره تماس', afterValue: toPersianDigits(target?.phone || '—') },
         ],
       });
+      if (createBackupRef.current) {
+        await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`).catch(() => {});
+      }
+      if (target) {
+        const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
+        setArchivedPatients((prev) => [archivedRecord, ...prev.filter((x) => x.id !== id)]);
+      }
       setPatients((prev) => prev.filter((x) => x.id !== id));
       if (typeof totalCloudPatients === 'number') {
         setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
       }
       await deleteDocCloud('patients', id);
+      await lockDeleteNow();
     },
-    [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation]
+    [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertAppointment = useCallback(
@@ -1480,6 +1864,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       options?: { skipConfirmation?: boolean }
     ) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش نوبت بیمار')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const existing = appointments.find((a) => a.id === input.id);
       const record: Appointment = {
         ...input,
@@ -1581,11 +1968,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [appointments, writeDocCloud, requestTwoStepConfirmation]
+    [appointments, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deleteAppointment = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف نوبت بیمار')) return;
       const target = appointments.find((a) => a.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
@@ -1594,6 +1982,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         summaryText: target
           ? `${formatJalaliDisplay(target.dateKey)} ساعت ${toPersianDigits(target.time)} · ${target.doctorName}`
           : 'حذف نوبت از تقویم مطب',
+        requiresDeletePassword: true,
         fields: [
           { label: 'نام بیمار', afterValue: target?.patientName || '—' },
           ...(target?.toothPalmer
@@ -1608,13 +1997,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setAppointments((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('appointments', id);
+      await lockDeleteNow();
     },
-    [appointments, deleteDocCloud, requestTwoStepConfirmation]
+    [appointments, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertTreatment = useCallback(
     async (input: Omit<Treatment, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش درمان و پرونده پالمر')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const prevItem = treatments.find((t) => t.id === input.id);
       const effectiveRecord: Treatment =
         !isNew && prevItem?.priceLocked && !canEditLockedPrices
@@ -1706,17 +2099,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return effectiveRecord;
     },
-    [treatments, canEditLockedPrices, writeDocCloud, requestTwoStepConfirmation]
+    [treatments, canEditLockedPrices, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deleteTreatment = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف رکورد درمان')) return;
       const target = treatments.find((t) => t.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'درمان و پرونده پالمر',
         actionTitle: `حذف رکورد درمان ${target?.patientName || ''}`,
         summaryText: target ? `${target.title} (${formatToman(target.finalPrice)})` : 'حذف درمان',
+        requiresDeletePassword: true,
         fields: [
           { label: 'نام بیمار', afterValue: target?.patientName || '—' },
           ...(target?.toothPalmer
@@ -1728,13 +2123,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setTreatments((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('treatments', id);
+      await lockDeleteNow();
     },
-    [treatments, deleteDocCloud, requestTwoStepConfirmation]
+    [treatments, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertLabOrder = useCallback(
     async (input: Omit<LabOrder, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش سفارش لابراتوار')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const existing = labOrders.find((l) => l.id === input.id);
       const record: LabOrder = { ...input, id: input.id ?? genId('lab') };
       const labStages: Record<LabOrder['stage'], string> = {
@@ -1812,17 +2211,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [labOrders, writeDocCloud, requestTwoStepConfirmation]
+    [labOrders, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deleteLabOrder = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف سفارش لابراتوار')) return;
       const target = labOrders.find((l) => l.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'لابراتوار رفت و برگشت',
         actionTitle: `حذف سفارش لابراتوار ${target?.patientName || ''}`,
         summaryText: target ? `${target.workType} · ${target.labName}` : 'حذف سفارش لابراتوار',
+        requiresDeletePassword: true,
         fields: [
           { label: 'نام بیمار', afterValue: target?.patientName || '—' },
           ...(target?.toothPalmer
@@ -1834,13 +2235,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setLabOrders((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('labOrders', id);
+      await lockDeleteNow();
     },
-    [labOrders, deleteDocCloud, requestTwoStepConfirmation]
+    [labOrders, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertImplant = useCallback(
     async (input: Omit<ImplantCase, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش پرونده ایمپلنت')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const existing = implants.find((i) => i.id === input.id);
       const record: ImplantCase = { ...input, id: input.id ?? genId('imp') };
       const impStages: Record<ImplantCase['stage'], string> = {
@@ -1918,17 +2323,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [implants, writeDocCloud, requestTwoStepConfirmation]
+    [implants, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deleteImplant = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف پرونده ایمپلنت')) return;
       const target = implants.find((i) => i.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'ایمپلنت',
         actionTitle: `حذف پرونده ایمپلنت ${target?.patientName || ''}`,
         summaryText: target ? `برند ${target.brand} · ${target.doctorName}` : 'حذف پرونده ایمپلنت',
+        requiresDeletePassword: true,
         fields: [
           { label: 'نام بیمار', afterValue: target?.patientName || '—' },
           ...(target?.toothPalmer
@@ -1939,13 +2346,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setImplants((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('implants', id);
+      await lockDeleteNow();
     },
-    [implants, deleteDocCloud, requestTwoStepConfirmation]
+    [implants, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertFinancial = useCallback(
     async (input: Omit<FinancialItem, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش سند مالی / چک / قسط')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const existing = financials.find((f) => f.id === input.id);
       const record: FinancialItem = { ...input, id: input.id ?? genId('fin') };
       const finKindLabels: Record<FinancialItem['kind'], string> = {
@@ -2021,17 +2432,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [financials, writeDocCloud, requestTwoStepConfirmation]
+    [financials, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deleteFinancial = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف سند مالی')) return;
       const target = financials.find((f) => f.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'مالی، چک و اقساط',
         actionTitle: `حذف سند مالی ${target?.patientName || ''}`,
         summaryText: target ? `${target.title} (${formatToman(target.amount)})` : 'حذف سند مالی',
+        requiresDeletePassword: true,
         fields: [
           { label: 'نام بیمار', afterValue: target?.patientName || '—' },
           { label: 'عنوان سند', afterValue: target?.title || '—' },
@@ -2040,13 +2453,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setFinancials((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('financials', id);
+      await lockDeleteNow();
     },
-    [financials, deleteDocCloud, requestTwoStepConfirmation]
+    [financials, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertInventory = useCallback(
     async (input: Omit<InventoryItem, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش کالای انبار')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const existing = inventory.find((i) => i.id === input.id);
       const record: InventoryItem = { ...input, id: input.id ?? genId('inv') };
 
@@ -2096,17 +2513,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [inventory, writeDocCloud, requestTwoStepConfirmation]
+    [inventory, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deleteInventory = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف کالای انبار')) return;
       const target = inventory.find((i) => i.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'انبار و متریال',
         actionTitle: `حذف کالای انبار (${target?.name || ''})`,
         summaryText: target ? `موجودی: ${toPersianDigits(target.quantity)} ${target.unit}` : 'حذف از انبار',
+        requiresDeletePassword: true,
         fields: [
           { label: 'نام کالا', afterValue: target?.name || '—' },
           { label: 'دسته‌بندی', afterValue: target?.category || '—' },
@@ -2114,13 +2533,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setInventory((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('inventory', id);
+      await lockDeleteNow();
     },
-    [inventory, deleteDocCloud, requestTwoStepConfirmation]
+    [inventory, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertMessage = useCallback(
     async (input: Omit<ClinicMessage, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش پیام')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const record: ClinicMessage = { ...input, id: input.id ?? genId('msg') };
 
       await requestTwoStepConfirmation({
@@ -2147,27 +2570,34 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [writeDocCloud, requestTwoStepConfirmation]
+    [writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
   );
 
   const deleteMessage = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف پیام')) return;
       const target = messages.find((m) => m.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'پیام‌ها',
         actionTitle: `حذف پیام (${target?.title || ''})`,
         summaryText: target?.targetName || 'حذف پیام',
+        requiresDeletePassword: true,
         fields: [{ label: 'عنوان پیام', afterValue: target?.title || '—' }],
       });
       setMessages((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('messages', id);
+      await lockDeleteNow();
     },
-    [messages, deleteDocCloud, requestTwoStepConfirmation]
+    [messages, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertStaff = useCallback(
     async (input: Omit<StaffMember, 'id'> & { id?: string }) => {
+      if (!isAdminUser) {
+        showSecurityAlert('مدیریت پرسنل و سطح دسترسی فقط توسط مدیر کلینیک مجاز است.');
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const isNew = !input.id;
       const existing = staff.find((s) => s.id === input.id);
       const record: StaffMember = {
@@ -2236,31 +2666,34 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return record;
     },
-    [staff, firebaseUser, writeDocCloud, requestTwoStepConfirmation]
+    [staff, firebaseUser, writeDocCloud, requestTwoStepConfirmation, isAdminUser, showSecurityAlert]
   );
 
   const deleteStaff = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف پرسنل مطب')) return;
       const target = staff.find((s) => s.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'تنظیمات پرسنل',
         actionTitle: `حذف دسترسی پرسنل (${target?.name || ''})`,
         summaryText: target?.email || 'حذف پرسنل از لیست مجاز',
+        requiresDeletePassword: true,
         fields: [
           { label: 'نام پرسنل', afterValue: target?.name || '—' },
           { label: 'جیمیل', afterValue: target?.email || '—' },
         ],
       });
       setStaff((prev) => prev.filter((x) => x.id !== id));
-      if (target && firebaseUser?.email?.toLowerCase() === OWNER_EMAIL) {
+      if (target && isAdminUser) {
         await deleteDocCloud('staff', id);
         if (db) {
           await deleteDoc(doc(db, 'staffLookup', target.email.toLowerCase())).catch(() => {});
         }
       }
+      await lockDeleteNow();
     },
-    [staff, firebaseUser, deleteDocCloud, requestTwoStepConfirmation]
+    [staff, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, isAdminUser, lockDeleteNow]
   );
 
   const updateClinicCatalogs = useCallback(
@@ -2270,10 +2703,38 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       labs?: LabCatalogItem[];
       reminderPrefs?: ReminderPrefs;
     }) => {
+      const removedService = Boolean(
+        patch.services && services.some((s) => !patch.services!.some((n) => n.id === s.id))
+      );
+      const removedLab = Boolean(
+        patch.labs && labs.some((l) => !patch.labs!.some((n) => n.id === l.id))
+      );
+      const isCatalogDeletion = removedService || removedLab;
+
+      if (isCatalogDeletion) {
+        if (!assertCanDelete('حذف از لیست خدمات یا لابراتوارها')) return;
+      } else {
+        if (!assertCanEditExisting('تنظیمات و کاتالوگ کلینیک')) return;
+      }
+
       const nextName = patch.clinicName ?? clinicName;
       const nextServices = patch.services ?? services;
       const nextLabs = patch.labs ?? labs;
-      const nextPrefs = patch.reminderPrefs ?? reminderPrefs;
+      const nextPrefs: ReminderPrefs = patch.reminderPrefs
+        ? {
+            ...patch.reminderPrefs,
+            securityLock: {
+              ...reminderPrefs.securityLock,
+              ...patch.reminderPrefs.securityLock,
+              deletePasswordHash:
+                patch.reminderPrefs.securityLock?.deletePasswordHash ??
+                reminderPrefs.securityLock?.deletePasswordHash,
+              deletePasswordSalt:
+                patch.reminderPrefs.securityLock?.deletePasswordSalt ??
+                reminderPrefs.securityLock?.deletePasswordSalt,
+            },
+          }
+        : reminderPrefs;
 
       const fields: PreviewFieldItem[] = [];
       if (patch.clinicName !== undefined && patch.clinicName !== clinicName) {
@@ -2302,7 +2763,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (patch.reminderPrefs !== undefined) {
         fields.push({
-          label: 'تنظیمات روزهای یادآوری هوشمند',
+          label: 'تنظیمات روزهای یادآوری و امنیت',
           beforeValue: `نوبت: ${toPersianDigits(reminderPrefs.appointmentDaysBefore)}ر · چک: ${toPersianDigits(reminderPrefs.checkDaysBefore)}ر · لب: ${toPersianDigits(reminderPrefs.labDaysBefore)}ر`,
           afterValue: `نوبت: ${toPersianDigits(patch.reminderPrefs.appointmentDaysBefore)}ر · چک: ${toPersianDigits(patch.reminderPrefs.checkDaysBefore)}ر · لب: ${toPersianDigits(patch.reminderPrefs.labDaysBefore)}ر`,
           isChanged: true,
@@ -2310,10 +2771,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       await requestTwoStepConfirmation({
-        kind: 'update',
+        kind: isCatalogDeletion ? 'delete' : 'update',
         moduleLabel: 'تنظیمات و تعرفه‌های کلینیک',
-        actionTitle: 'تغییر در تعرفه‌ها، لابراتوارها یا تنظیمات یادآوری',
+        actionTitle: isCatalogDeletion
+          ? 'حذف آیتم از کاتالوگ خدمات یا لابراتوارها'
+          : 'تغییر در تعرفه‌ها، لابراتوارها یا تنظیمات یادآوری',
         summaryText: 'اعمال تغییر سراسری در کاتالوگ کلینیک مینادنتال',
+        requiresDeletePassword: isCatalogDeletion,
         fields:
           fields.length > 0
             ? fields
@@ -2325,17 +2789,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (patch.labs !== undefined) setLabs(nextLabs);
       if (patch.reminderPrefs !== undefined) setReminderPrefs(nextPrefs);
 
-      if (
-        firebaseUser &&
-        firebaseUser.emailVerified &&
-        firebaseUser.email?.toLowerCase() === OWNER_EMAIL
-      ) {
+      if (firebaseUser && firebaseUser.emailVerified && isAdminUser) {
         try {
           const rev = await updateSqlCatalogs({
             clinicName: patch.clinicName,
             services: patch.services,
             labs: patch.labs,
-            reminderPrefs: patch.reminderPrefs,
+            reminderPrefs: patch.reminderPrefs ? nextPrefs : undefined,
           });
           lastSqlRevisionRef.current = rev.revision;
           lastSqlSyncTimeRef.current = rev.serverTime;
@@ -2357,8 +2817,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
       }
+      if (isCatalogDeletion) {
+        await lockDeleteNow();
+      }
     },
-    [clinicName, services, labs, reminderPrefs, firebaseUser, getStaffEmails, requestTwoStepConfirmation]
+    [
+      clinicName,
+      services,
+      labs,
+      reminderPrefs,
+      firebaseUser,
+      isAdminUser,
+      getStaffEmails,
+      requestTwoStepConfirmation,
+      assertCanEditExisting,
+      assertCanDelete,
+      lockDeleteNow,
+    ]
   );
 
   const exportClinicJson = useCallback(() => {
@@ -2456,6 +2931,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       getStaffEmails,
     ]
   );
+
+  useEffect(() => {
+    createBackupRef.current = createBackup;
+  }, [createBackup]);
 
   const refreshDriveBackups = useCallback(async () => {
     const token = getDriveAccessToken();
@@ -2632,17 +3111,27 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const deleteFromGoogleDriveFile = useCallback(
     async (fileId: string) => {
+      if (!assertCanDelete('حذف فایل پشتیبان گوگل درایو')) return;
       const token = getDriveAccessToken();
       if (!token) throw new Error('DRIVE_AUTH_REQUIRED');
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'پشتیبان گوگل درایو',
+        actionTitle: 'حذف فایل پشتیبان از گوگل درایو',
+        summaryText: 'حذف فایل بکاپ از حساب ابری گوگل درایو',
+        requiresDeletePassword: true,
+        fields: [{ label: 'شناسه فایل درایو', afterValue: fileId }],
+      });
       setDriveBusy(true);
       try {
         await deleteGoogleDriveBackup(token, fileId);
         setDriveFiles((prev) => prev.filter((f) => f.id !== fileId));
+        await lockDeleteNow();
       } finally {
         setDriveBusy(false);
       }
     },
-    []
+    [assertCanDelete, requestTwoStepConfirmation, lockDeleteNow]
   );
 
   const getPatientDebtInfo = useCallback(
@@ -2721,11 +3210,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         dismissedReminderIds: [...currentDismissed, notificationId].slice(-300),
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
         void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
       }
     },
-    [reminderPrefs, firebaseUser]
+    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit]
   );
 
   const snoozeReminder = useCallback(
@@ -2739,11 +3228,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         },
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
         void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
       }
     },
-    [reminderPrefs, firebaseUser]
+    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit]
   );
 
   const restoreDismissedReminders = useCallback(async () => {
@@ -2753,10 +3242,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       snoozedReminders: {},
     };
     setReminderPrefs(nextPrefs);
-    if (firebaseUser && firebaseUser.emailVerified) {
+    if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
       void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
     }
-  }, [reminderPrefs, firebaseUser]);
+  }, [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit]);
 
   const customReminders = useMemo(
     () => reminderPrefs.customReminders ?? [],
@@ -2766,6 +3255,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const upsertCustomReminder = useCallback(
     async (input: Omit<CustomReminder, 'id'> & { id?: string }): Promise<CustomReminder> => {
       const isNew = !input.id;
+      if (!isNew && !assertCanEditExisting('ویرایش یادآور سفارشی')) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
       const record: CustomReminder = { ...input, id: input.id ?? genId('rem') };
       const current = reminderPrefs.customReminders ?? [];
       const nextList = isNew
@@ -2773,42 +3265,54 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : current.map((r) => (r.id === record.id ? record : r));
       const nextPrefs: ReminderPrefs = { ...reminderPrefs, customReminders: nextList };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
         void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
       }
       return record;
     },
-    [reminderPrefs, firebaseUser]
+    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit, assertCanEditExisting]
   );
 
   const deleteCustomReminder = useCallback(
     async (id: string) => {
+      if (!assertCanDelete('حذف یادآور سفارشی')) return;
       const current = reminderPrefs.customReminders ?? [];
+      const target = current.find((r) => r.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'یادآورهای مطب',
+        actionTitle: `حذف یادآور (${target?.title || ''})`,
+        summaryText: target?.dueDateKey ? `سررسید: ${formatJalaliDisplay(target.dueDateKey)}` : 'حذف یادآور',
+        requiresDeletePassword: true,
+        fields: [{ label: 'عنوان یادآور', afterValue: target?.title || '—' }],
+      });
       const nextPrefs: ReminderPrefs = {
         ...reminderPrefs,
         customReminders: current.filter((r) => r.id !== id),
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && isAdminUser) {
         void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
       }
+      await lockDeleteNow();
     },
-    [reminderPrefs, firebaseUser]
+    [reminderPrefs, firebaseUser, isAdminUser, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow]
   );
 
   const toggleCustomReminderDone = useCallback(
     async (id: string) => {
+      if (!assertCanEditExisting('تغییر وضعیت یادآور')) return;
       const current = reminderPrefs.customReminders ?? [];
       const nextPrefs: ReminderPrefs = {
         ...reminderPrefs,
         customReminders: current.map((r) => (r.id === id ? { ...r, done: !r.done } : r)),
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
         void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
       }
     },
-    [reminderPrefs, firebaseUser]
+    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit, assertCanEditExisting]
   );
 
   // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory
@@ -3152,8 +3656,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     cloudSynced,
     hasPendingCloudWrites,
     activeStaff,
-    setLocalStaffId,
+    setLocalStaffId: handleSwitchLocalStaffId,
     hasPermission,
+    isAdminUser,
+    hasDeletePassword,
+    isDeleteUnlocked,
+    strictAdminOnlyEdit,
+    securityAlertMessage,
+    clearSecurityAlert,
+    archivedPatients,
+    setAdminDeletePassword,
+    unlockDeleteWithPassword,
+    lockDeleteNow,
+    setStrictAdminOnlyEdit,
+    refreshArchivedPatients,
+    restoreArchivedPatient,
     canEditLockedPrices,
     canManageStaffAndBackup,
     driveConnected,
@@ -3195,6 +3712,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     signOut: async () => {
+      await lockDeleteNow();
       await signOutClinic();
     },
     refreshDriveBackups,
@@ -3234,6 +3752,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pending={pendingPreview}
         committedNotice={committedNotice}
         onDismissNotice={() => setCommittedNotice(null)}
+        securityAlertMessage={securityAlertMessage}
+        onDismissSecurityAlert={clearSecurityAlert}
       />
     </ClinicContext.Provider>
   );
