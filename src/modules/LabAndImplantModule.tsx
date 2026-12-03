@@ -820,20 +820,23 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             چند روز قبل از موعد تحویل/مرحله یادآوری شود؟
           </label>
           <input
+            key={`rem-${mode}-${mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore}`}
             type="number"
             min={0}
             max={30}
-            value={mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore}
-            onChange={(e) =>
-              void updateClinicCatalogs({
-                reminderPrefs: {
-                  ...reminderPrefs,
-                  ...(mode === 'lab'
-                    ? { labDaysBefore: Number(e.target.value) }
-                    : { implantDaysBefore: Number(e.target.value) }),
-                },
-              })
-            }
+            defaultValue={mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore}
+            onBlur={(e) => {
+              const v = Number(e.target.value);
+              const cur = mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore;
+              if (!Number.isNaN(v) && v !== cur) {
+                void updateClinicCatalogs({
+                  reminderPrefs: {
+                    ...reminderPrefs,
+                    ...(mode === 'lab' ? { labDaysBefore: v } : { implantDaysBefore: v }),
+                  },
+                });
+              }
+            }}
             className="w-32 rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
           />
         </div>

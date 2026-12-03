@@ -14,7 +14,7 @@
   "maskableIconUrl": "/pwa-maskable-512x512.png",
   "splashScreenFadeOutDuration": 250,
   "appVersion": "1.2.0",
-  "appVersionCode": 10220,
+  "appVersionCode": 10223,
   "orientation": "portrait",
   "fallbackType": "customtabs",
   "enableSiteSettingsShortcut": true,
@@ -48,12 +48,5 @@
     }
   ],
   "generatorApp": "MinaDental-PWA-APK-IPA-Sync",
-  "webManifestUrl": "/manifest.webmanifest",
-  "signingKey": {
-    "path": "./android-keystore/minadental-release.keystore",
-    "alias": "minadental-release-key",
-    "subject": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
-    "algorithm": "RSA-2048 / SHA256withRSA (APK Signature Scheme v2 & v3)",
-    "sha256Fingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
-  }
+  "webManifestUrl": "/manifest.webmanifest"
 }

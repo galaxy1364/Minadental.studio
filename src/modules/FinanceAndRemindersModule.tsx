@@ -529,25 +529,33 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   </select>
                   {doc.shareModel === 'percent' && (
                     <input
+                      key={`pct-${doc.id}-${doc.sharePercent}`}
                       type="number"
                       min={0}
                       max={100}
-                      value={doc.sharePercent}
-                      onChange={(e) =>
-                        void upsertStaff({ ...doc, sharePercent: Number(e.target.value) })
-                      }
+                      defaultValue={doc.sharePercent}
+                      onBlur={(e) => {
+                        const v = Number(e.target.value);
+                        if (!Number.isNaN(v) && v !== doc.sharePercent) {
+                          void upsertStaff({ ...doc, sharePercent: v });
+                        }
+                      }}
                       placeholder="درصد پزشک"
                       className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
                     />
                   )}
                   {doc.shareModel === 'fixed' && (
                     <input
+                      key={`fix-${doc.id}-${doc.fixedSurgeryFee}`}
                       type="number"
                       min={0}
-                      value={doc.fixedSurgeryFee}
-                      onChange={(e) =>
-                        void upsertStaff({ ...doc, fixedSurgeryFee: Number(e.target.value) })
-                      }
+                      defaultValue={doc.fixedSurgeryFee}
+                      onBlur={(e) => {
+                        const v = Number(e.target.value);
+                        if (!Number.isNaN(v) && v !== doc.fixedSurgeryFee) {
+                          void upsertStaff({ ...doc, fixedSurgeryFee: v });
+                        }
+                      }}
                       placeholder="مبلغ ثابت هر درمان"
                       className="rounded-2xl border border-slate-200 px-3 py-2 text-xs tabular-nums"
                     />
@@ -788,18 +796,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <div key={item.key} className="rounded-2xl bg-orange-50/50 p-3 border border-orange-100">
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">{item.label}</label>
                 <input
+                  key={`${item.key}-${reminderPrefs[item.key as keyof typeof reminderPrefs]}`}
                   type="number"
                   min={0}
                   max={60}
-                  value={reminderPrefs[item.key as keyof typeof reminderPrefs] as number}
-                  onChange={(e) =>
-                    void updateClinicCatalogs({
-                      reminderPrefs: {
-                        ...reminderPrefs,
-                        [item.key]: Number(e.target.value),
-                      },
-                    })
-                  }
+                  defaultValue={reminderPrefs[item.key as keyof typeof reminderPrefs] as number}
+                  onBlur={(e) => {
+                    const v = Number(e.target.value);
+                    const cur = reminderPrefs[item.key as keyof typeof reminderPrefs] as number;
+                    if (!Number.isNaN(v) && v !== cur) {
+                      void updateClinicCatalogs({
+                        reminderPrefs: {
+                          ...reminderPrefs,
+                          [item.key]: v,
+                        },
+                      });
+                    }
+                  }}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums bg-white"
                 />
               </div>

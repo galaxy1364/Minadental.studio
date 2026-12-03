@@ -2699,18 +2699,22 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           </label>
           <div className="flex items-center gap-2">
             <input
+              key={`apt-rem-${reminderPrefs.appointmentDaysBefore}`}
               type="number"
               min={0}
               max={15}
-              value={reminderPrefs.appointmentDaysBefore}
-              onChange={(e) =>
-                void updateClinicCatalogs({
-                  reminderPrefs: {
-                    ...reminderPrefs,
-                    appointmentDaysBefore: Number(e.target.value),
-                  },
-                })
-              }
+              defaultValue={reminderPrefs.appointmentDaysBefore}
+              onBlur={(e) => {
+                const v = Number(e.target.value);
+                if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
+                  void updateClinicCatalogs({
+                    reminderPrefs: {
+                      ...reminderPrefs,
+                      appointmentDaysBefore: v,
+                    },
+                  });
+                }
+              }}
               className="w-28 rounded-2xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
             />
             <span className="text-xs text-slate-600 flex items-center gap-1">

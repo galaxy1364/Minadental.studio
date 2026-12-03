@@ -90,9 +90,22 @@ import {
   upsertSqlEntity,
 } from '../utils/sqlSyncClient';
 import { dispatchGlobalReminders } from '../utils/globalReminders';
-import { addDaysToJalaliKey, diffJalaliDays, getTodayJalaliKey } from '../utils/jalali';
+import {
+  addDaysToJalaliKey,
+  diffJalaliDays,
+  formatJalaliDisplay,
+  formatToman,
+  getTodayJalaliKey,
+  toPersianDigits,
+} from '../utils/jalali';
 import { syncAppIconBadge } from '../utils/iosCapabilities';
 import { formatPalmerUnicode } from '../components/PalmerBadge';
+import {
+  CommittedMutationNotice,
+  PendingMutationPreview,
+  PreviewFieldItem,
+  TwoStepConfirmModal,
+} from '../components/TwoStepConfirmModal';
 
 const LEGACY_STORAGE_KEY = 'minadental_clinic_state_v1';
 const LEGACY_BACKUP_KEY = 'minadental_backups_v1';
@@ -269,6 +282,64 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const idbHydratedRef = useRef(false);
   const cloudSyncedRef = useRef(false);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
+  const [pendingPreview, setPendingPreview] = useState<PendingMutationPreview | null>(null);
+  const [committedNotice, setCommittedNotice] = useState<CommittedMutationNotice | null>(null);
+  const lastConfirmedTsRef = useRef<number>(0);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const showCommittedNotice = useCallback(
+    (actionTitle: string, summaryText: string, kind: 'create' | 'update' | 'delete') => {
+      if (noticeTimerRef.current) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+      setCommittedNotice({
+        id: genId('ok'),
+        actionTitle,
+        summaryText,
+        kind,
+      });
+      noticeTimerRef.current = window.setTimeout(() => {
+        setCommittedNotice(null);
+      }, 3800);
+    },
+    []
+  );
+
+  const requestTwoStepConfirmation = useCallback(
+    (opts: {
+      kind: 'create' | 'update' | 'delete';
+      moduleLabel: string;
+      actionTitle: string;
+      summaryText: string;
+      fields: PreviewFieldItem[];
+    }): Promise<boolean> => {
+      // Allow immediate chained sub-mutations triggered within 850ms of an already-confirmed 2-step action
+      if (Date.now() - lastConfirmedTsRef.current < 850) {
+        return Promise.resolve(true);
+      }
+      return new Promise<boolean>((resolve) => {
+        setPendingPreview({
+          id: genId('prv'),
+          kind: opts.kind,
+          moduleLabel: opts.moduleLabel,
+          actionTitle: opts.actionTitle,
+          summaryText: opts.summaryText,
+          fields: opts.fields,
+          onConfirmFinal: () => {
+            lastConfirmedTsRef.current = Date.now();
+            setPendingPreview(null);
+            showCommittedNotice(opts.actionTitle, opts.summaryText, opts.kind);
+            resolve(true);
+          },
+          onCancel: () => {
+            setPendingPreview(null);
+            // Intentionally keep promise pending on cancel so callers after `await upsert...` do not clear form state
+          },
+        });
+      });
+    },
+    [showCommittedNotice]
+  );
 
   useEffect(() => {
     cloudSyncedRef.current = cloudSynced;
@@ -1314,6 +1385,42 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: input.id ?? genId('pat'),
         createdByUid: existing?.createdByUid ?? firebaseUser?.uid ?? 'local',
       };
+
+      const fields: PreviewFieldItem[] = [
+        {
+          label: 'نام و نام خانوادگی',
+          beforeValue: existing?.fullName,
+          afterValue: record.fullName,
+          isChanged: Boolean(existing && existing.fullName !== record.fullName),
+        },
+        {
+          label: 'شماره پرونده',
+          beforeValue: existing?.fileNumber,
+          afterValue: record.fileNumber,
+          isChanged: Boolean(existing && existing.fileNumber !== record.fileNumber),
+        },
+        {
+          label: 'شماره موبایل',
+          beforeValue: existing?.phone,
+          afterValue: toPersianDigits(record.phone),
+          isChanged: Boolean(existing && existing.phone !== record.phone),
+        },
+        {
+          label: 'هشدار پزشکی',
+          beforeValue: existing?.medicalAlerts,
+          afterValue: record.medicalAlerts || 'ندارد',
+          isChanged: Boolean(existing && existing.medicalAlerts !== record.medicalAlerts),
+        },
+      ];
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'بیماران',
+        actionTitle: isNew ? `ثبت پرونده بیمار جدید (${record.fullName})` : `ویرایش پرونده بیمار (${record.fullName})`,
+        summaryText: `شماره پرونده: ${record.fileNumber} · موبایل: ${toPersianDigits(record.phone)}`,
+        fields,
+      });
+
       setPatients((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
@@ -1323,24 +1430,120 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await writeDocCloud('patients', record.id, record as unknown as Record<string, unknown>, isNew);
       return record;
     },
-    [patients, firebaseUser, writeDocCloud, totalCloudPatients]
+    [patients, firebaseUser, writeDocCloud, totalCloudPatients, requestTwoStepConfirmation]
   );
 
   const deletePatient = useCallback(
     async (id: string) => {
+      const target = patients.find((p) => p.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'بیماران',
+        actionTitle: `حذف پرونده بیمار (${target?.fullName || id})`,
+        summaryText: `شماره پرونده: ${target?.fileNumber || '—'} · موبایل: ${toPersianDigits(target?.phone || '—')}`,
+        fields: [
+          { label: 'نام بیمار', afterValue: target?.fullName || '—' },
+          { label: 'شماره پرونده', afterValue: target?.fileNumber || '—' },
+          { label: 'شماره تماس', afterValue: toPersianDigits(target?.phone || '—') },
+        ],
+      });
       setPatients((prev) => prev.filter((x) => x.id !== id));
       if (typeof totalCloudPatients === 'number') {
         setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
       }
       await deleteDocCloud('patients', id);
     },
-    [deleteDocCloud, totalCloudPatients]
+    [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation]
   );
 
   const upsertAppointment = useCallback(
     async (input: Omit<Appointment, 'id'> & { id?: string }) => {
       const isNew = !input.id;
-      const record: Appointment = { ...input, id: input.id ?? genId('apt') };
+      const existing = appointments.find((a) => a.id === input.id);
+      const record: Appointment = {
+        ...input,
+        unitName: input.unitName || existing?.unitName || 'یونیت ۱ (جراحی و ایمپلنت)',
+        id: input.id ?? genId('apt'),
+      };
+
+      const statusLabels: Record<Appointment['status'], string> = {
+        scheduled: 'ثبت‌شده',
+        arrived: 'حاضر در مطب',
+        completed: 'تکمیل شد',
+        cancelled: 'لغو شده',
+        waitlist: 'لیست انتظار',
+      };
+
+      const fields: PreviewFieldItem[] = [
+        {
+          label: 'نام بیمار',
+          beforeValue: existing?.patientName,
+          afterValue: record.patientName,
+          isChanged: Boolean(existing && existing.patientName !== record.patientName),
+        },
+        ...(record.toothPalmer || existing?.toothPalmer
+          ? [
+              {
+                label: 'دندان پالمر',
+                beforeValue: existing?.toothPalmer,
+                afterValue: record.toothPalmer || 'عمومی',
+                isChanged: Boolean(existing && existing.toothPalmer !== record.toothPalmer),
+                isToothPalmer: Boolean(record.toothPalmer),
+              },
+            ]
+          : []),
+        {
+          label: 'درمان / علت مراجعه',
+          beforeValue: existing?.reason,
+          afterValue: record.reason,
+          isChanged: Boolean(existing && existing.reason !== record.reason),
+        },
+        {
+          label: 'پزشک معالج',
+          beforeValue: existing?.doctorName,
+          afterValue: record.doctorName,
+          isChanged: Boolean(existing && existing.doctorName !== record.doctorName),
+        },
+        {
+          label: 'یونیت دندانپزشکی',
+          beforeValue: existing?.unitName,
+          afterValue: record.unitName || 'یونیت ۱ (جراحی و ایمپلنت)',
+          isChanged: Boolean(existing && (existing.unitName || '') !== (record.unitName || '')),
+        },
+        {
+          label: 'تاریخ شمسی نوبت',
+          beforeValue: existing ? formatJalaliDisplay(existing.dateKey) : undefined,
+          afterValue: formatJalaliDisplay(record.dateKey),
+          isChanged: Boolean(existing && existing.dateKey !== record.dateKey),
+        },
+        {
+          label: 'ساعت و مدت',
+          beforeValue: existing
+            ? `${toPersianDigits(existing.time)} (${toPersianDigits(existing.durationMin)}د)`
+            : undefined,
+          afterValue: `${toPersianDigits(record.time)} (${toPersianDigits(record.durationMin)}د)`,
+          isChanged: Boolean(
+            existing && (existing.time !== record.time || existing.durationMin !== record.durationMin)
+          ),
+        },
+        {
+          label: 'وضعیت نوبت',
+          beforeValue: existing ? statusLabels[existing.status] : undefined,
+          afterValue: statusLabels[record.status],
+          isChanged: Boolean(existing && existing.status !== record.status),
+        },
+      ];
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'نوبت‌دهی و تقویم',
+        actionTitle: isNew
+          ? `ثبت نوبت جدید برای ${record.patientName}`
+          : `ویرایش / جابجایی نوبت ${record.patientName}`,
+        summaryText: `${formatJalaliDisplay(record.dateKey)} ساعت ${toPersianDigits(record.time)} · ${record.doctorName} · ${record.unitName}`,
+        fields,
+      });
+
       setAppointments((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
@@ -1352,63 +1555,226 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [writeDocCloud]
+    [appointments, writeDocCloud, requestTwoStepConfirmation]
   );
 
   const deleteAppointment = useCallback(
     async (id: string) => {
+      const target = appointments.find((a) => a.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'نوبت‌دهی و تقویم',
+        actionTitle: `حذف نوبت ${target?.patientName || ''}`,
+        summaryText: target
+          ? `${formatJalaliDisplay(target.dateKey)} ساعت ${toPersianDigits(target.time)} · ${target.doctorName}`
+          : 'حذف نوبت از تقویم مطب',
+        fields: [
+          { label: 'نام بیمار', afterValue: target?.patientName || '—' },
+          ...(target?.toothPalmer
+            ? [{ label: 'دندان پالمر', afterValue: target.toothPalmer, isToothPalmer: true }]
+            : []),
+          { label: 'پزشک و یونیت', afterValue: `${target?.doctorName || ''} · ${target?.unitName || ''}` },
+          {
+            label: 'تاریخ و ساعت',
+            afterValue: target ? `${formatJalaliDisplay(target.dateKey)} — ${toPersianDigits(target.time)}` : '—',
+          },
+        ],
+      });
       setAppointments((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('appointments', id);
     },
-    [deleteDocCloud]
+    [appointments, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertTreatment = useCallback(
     async (input: Omit<Treatment, 'id'> & { id?: string }) => {
       const isNew = !input.id;
       const prevItem = treatments.find((t) => t.id === input.id);
+      const effectiveRecord: Treatment =
+        !isNew && prevItem?.priceLocked && !canEditLockedPrices
+          ? {
+              ...prevItem,
+              paidAmount: input.paidAmount,
+              notes: input.notes,
+            }
+          : { ...input, id: input.id ?? genId('trt') };
+
+      const trtStatusLabels: Record<Treatment['status'], string> = {
+        planned: 'طرح درمان',
+        in_progress: 'در حال انجام',
+        completed: 'تکمیل شده',
+      };
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'درمان و پرونده پالمر',
+        actionTitle: isNew
+          ? `ثبت درمان جدید برای ${effectiveRecord.patientName}`
+          : `ویرایش درمان ${effectiveRecord.patientName}`,
+        summaryText: `${effectiveRecord.title} · مبلغ نهایی: ${formatToman(effectiveRecord.finalPrice)}`,
+        fields: [
+          {
+            label: 'نام بیمار',
+            beforeValue: prevItem?.patientName,
+            afterValue: effectiveRecord.patientName,
+            isChanged: Boolean(prevItem && prevItem.patientName !== effectiveRecord.patientName),
+          },
+          {
+            label: 'دندان پالمر',
+            beforeValue: prevItem?.toothPalmer,
+            afterValue: effectiveRecord.toothPalmer || 'عمومی',
+            isChanged: Boolean(prevItem && prevItem.toothPalmer !== effectiveRecord.toothPalmer),
+            isToothPalmer: Boolean(effectiveRecord.toothPalmer),
+          },
+          {
+            label: 'عنوان درمان',
+            beforeValue: prevItem?.title,
+            afterValue: effectiveRecord.title,
+            isChanged: Boolean(prevItem && prevItem.title !== effectiveRecord.title),
+          },
+          {
+            label: 'پزشک معالج',
+            beforeValue: prevItem?.doctorName,
+            afterValue: effectiveRecord.doctorName,
+            isChanged: Boolean(prevItem && prevItem.doctorName !== effectiveRecord.doctorName),
+          },
+          {
+            label: 'مبلغ نهایی',
+            beforeValue: prevItem ? formatToman(prevItem.finalPrice) : undefined,
+            afterValue: formatToman(effectiveRecord.finalPrice),
+            isChanged: Boolean(prevItem && prevItem.finalPrice !== effectiveRecord.finalPrice),
+          },
+          {
+            label: 'دریافتی / پرداخت‌شده',
+            beforeValue: prevItem ? formatToman(prevItem.paidAmount) : undefined,
+            afterValue: formatToman(effectiveRecord.paidAmount),
+            isChanged: Boolean(prevItem && prevItem.paidAmount !== effectiveRecord.paidAmount),
+          },
+          {
+            label: 'مرحله درمان',
+            beforeValue: prevItem ? trtStatusLabels[prevItem.status] : undefined,
+            afterValue: trtStatusLabels[effectiveRecord.status],
+            isChanged: Boolean(prevItem && prevItem.status !== effectiveRecord.status),
+          },
+        ],
+      });
+
       if (!isNew && prevItem?.priceLocked && !canEditLockedPrices) {
-        const safeRecord: Treatment = {
-          ...prevItem,
-          paidAmount: input.paidAmount,
-          notes: input.notes,
-        };
-        setTreatments((prev) => prev.map((x) => (x.id === safeRecord.id ? safeRecord : x)));
+        setTreatments((prev) => prev.map((x) => (x.id === effectiveRecord.id ? effectiveRecord : x)));
         await writeDocCloud(
           'treatments',
-          safeRecord.id,
-          { paidAmount: safeRecord.paidAmount, notes: safeRecord.notes },
+          effectiveRecord.id,
+          { paidAmount: effectiveRecord.paidAmount, notes: effectiveRecord.notes },
           false
         );
-        return safeRecord;
+        return effectiveRecord;
       }
-      const record: Treatment = { ...input, id: input.id ?? genId('trt') };
       setTreatments((prev) =>
-        isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
+        isNew ? [effectiveRecord, ...prev] : prev.map((x) => (x.id === effectiveRecord.id ? effectiveRecord : x))
       );
       await writeDocCloud(
         'treatments',
-        record.id,
-        record as unknown as Record<string, unknown>,
+        effectiveRecord.id,
+        effectiveRecord as unknown as Record<string, unknown>,
         isNew
       );
-      return record;
+      return effectiveRecord;
     },
-    [treatments, canEditLockedPrices, writeDocCloud]
+    [treatments, canEditLockedPrices, writeDocCloud, requestTwoStepConfirmation]
   );
 
   const deleteTreatment = useCallback(
     async (id: string) => {
+      const target = treatments.find((t) => t.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'درمان و پرونده پالمر',
+        actionTitle: `حذف رکورد درمان ${target?.patientName || ''}`,
+        summaryText: target ? `${target.title} (${formatToman(target.finalPrice)})` : 'حذف درمان',
+        fields: [
+          { label: 'نام بیمار', afterValue: target?.patientName || '—' },
+          ...(target?.toothPalmer
+            ? [{ label: 'دندان پالمر', afterValue: target.toothPalmer, isToothPalmer: true }]
+            : []),
+          { label: 'عنوان درمان', afterValue: target?.title || '—' },
+          { label: 'مبلغ', afterValue: target ? formatToman(target.finalPrice) : '—' },
+        ],
+      });
       setTreatments((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('treatments', id);
     },
-    [deleteDocCloud]
+    [treatments, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertLabOrder = useCallback(
     async (input: Omit<LabOrder, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      const existing = labOrders.find((l) => l.id === input.id);
       const record: LabOrder = { ...input, id: input.id ?? genId('lab') };
+      const labStages: Record<LabOrder['stage'], string> = {
+        impression: '۱. قالب‌گیری شده',
+        sent: '۲. ارسال به لابراتوار',
+        try_in: '۳. پرو و امتحان (Try-in)',
+        received: '۴. دریافت از لابراتوار',
+        delivered: '۵. تحویل نهایی به بیمار',
+      };
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'لابراتوار رفت و برگشت',
+        actionTitle: isNew
+          ? `ثبت سفارش لابراتوار برای ${record.patientName}`
+          : `تغییر / ویرایش سفارش لابراتوار ${record.patientName}`,
+        summaryText: `${record.workType} · ${record.labName} · مرحله: ${labStages[record.stage]}`,
+        fields: [
+          {
+            label: 'نام بیمار',
+            beforeValue: existing?.patientName,
+            afterValue: record.patientName,
+            isChanged: Boolean(existing && existing.patientName !== record.patientName),
+          },
+          {
+            label: 'دندان پالمر',
+            beforeValue: existing?.toothPalmer,
+            afterValue: record.toothPalmer,
+            isChanged: Boolean(existing && existing.toothPalmer !== record.toothPalmer),
+            isToothPalmer: true,
+          },
+          {
+            label: 'نوع پروتز و رنگ',
+            beforeValue: existing ? `${existing.workType} (${existing.shade})` : undefined,
+            afterValue: `${record.workType} (${record.shade})`,
+            isChanged: Boolean(
+              existing && (existing.workType !== record.workType || existing.shade !== record.shade)
+            ),
+          },
+          {
+            label: 'نام لابراتوار',
+            beforeValue: existing?.labName,
+            afterValue: record.labName,
+            isChanged: Boolean(existing && existing.labName !== record.labName),
+          },
+          {
+            label: 'مرحله لابراتوار',
+            beforeValue: existing ? labStages[existing.stage] : undefined,
+            afterValue: labStages[record.stage],
+            isChanged: Boolean(existing && existing.stage !== record.stage),
+          },
+          {
+            label: 'موعد تحویل',
+            beforeValue: existing ? formatJalaliDisplay(existing.dueDateKey) : undefined,
+            afterValue: formatJalaliDisplay(record.dueDateKey),
+            isChanged: Boolean(existing && existing.dueDateKey !== record.dueDateKey),
+          },
+          {
+            label: 'هزینه لابراتوار',
+            beforeValue: existing ? formatToman(existing.cost) : undefined,
+            afterValue: formatToman(record.cost),
+            isChanged: Boolean(existing && existing.cost !== record.cost),
+          },
+        ],
+      });
+
       setLabOrders((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
@@ -1420,21 +1786,99 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [writeDocCloud]
+    [labOrders, writeDocCloud, requestTwoStepConfirmation]
   );
 
   const deleteLabOrder = useCallback(
     async (id: string) => {
+      const target = labOrders.find((l) => l.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'لابراتوار رفت و برگشت',
+        actionTitle: `حذف سفارش لابراتوار ${target?.patientName || ''}`,
+        summaryText: target ? `${target.workType} · ${target.labName}` : 'حذف سفارش لابراتوار',
+        fields: [
+          { label: 'نام بیمار', afterValue: target?.patientName || '—' },
+          ...(target?.toothPalmer
+            ? [{ label: 'دندان پالمر', afterValue: target.toothPalmer, isToothPalmer: true }]
+            : []),
+          { label: 'کار لابراتوار', afterValue: target?.workType || '—' },
+          { label: 'لابراتوار', afterValue: target?.labName || '—' },
+        ],
+      });
       setLabOrders((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('labOrders', id);
     },
-    [deleteDocCloud]
+    [labOrders, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertImplant = useCallback(
     async (input: Omit<ImplantCase, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      const existing = implants.find((i) => i.id === input.id);
       const record: ImplantCase = { ...input, id: input.id ?? genId('imp') };
+      const impStages: Record<ImplantCase['stage'], string> = {
+        surgery: '۱. جراحی فیکسچر',
+        healing: '۲. بستن هیلینگ',
+        impression: '۳. قالب‌گیری ایمپلنت',
+        lab: '۴. سفارش روکش لب',
+        delivered: '۵. تحویل نهایی روکش',
+      };
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'ایمپلنت',
+        actionTitle: isNew
+          ? `ثبت پرونده ایمپلنت جدید (${record.patientName})`
+          : `تغییر مرحله / ویرایش ایمپلنت ${record.patientName}`,
+        summaryText: `برند ${record.brand} · مرحله: ${impStages[record.stage]}`,
+        fields: [
+          {
+            label: 'نام بیمار',
+            beforeValue: existing?.patientName,
+            afterValue: record.patientName,
+            isChanged: Boolean(existing && existing.patientName !== record.patientName),
+          },
+          {
+            label: 'دندان پالمر',
+            beforeValue: existing?.toothPalmer,
+            afterValue: record.toothPalmer,
+            isChanged: Boolean(existing && existing.toothPalmer !== record.toothPalmer),
+            isToothPalmer: true,
+          },
+          {
+            label: 'برند فیکسچر',
+            beforeValue: existing?.brand,
+            afterValue: record.brand,
+            isChanged: Boolean(existing && existing.brand !== record.brand),
+          },
+          {
+            label: 'پزشک جراح',
+            beforeValue: existing?.doctorName,
+            afterValue: record.doctorName,
+            isChanged: Boolean(existing && existing.doctorName !== record.doctorName),
+          },
+          {
+            label: 'مرحله فعلی ایمپلنت',
+            beforeValue: existing ? impStages[existing.stage] : undefined,
+            afterValue: impStages[record.stage],
+            isChanged: Boolean(existing && existing.stage !== record.stage),
+          },
+          {
+            label: 'تاریخ هیلینگ / قالب‌گیری',
+            beforeValue: existing
+              ? `${formatJalaliDisplay(existing.healingDateKey)} / ${formatJalaliDisplay(existing.impressionDateKey)}`
+              : undefined,
+            afterValue: `${formatJalaliDisplay(record.healingDateKey)} / ${formatJalaliDisplay(record.impressionDateKey)}`,
+            isChanged: Boolean(
+              existing &&
+                (existing.healingDateKey !== record.healingDateKey ||
+                  existing.impressionDateKey !== record.impressionDateKey)
+            ),
+          },
+        ],
+      });
+
       setImplants((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
@@ -1446,21 +1890,96 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [writeDocCloud]
+    [implants, writeDocCloud, requestTwoStepConfirmation]
   );
 
   const deleteImplant = useCallback(
     async (id: string) => {
+      const target = implants.find((i) => i.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'ایمپلنت',
+        actionTitle: `حذف پرونده ایمپلنت ${target?.patientName || ''}`,
+        summaryText: target ? `برند ${target.brand} · ${target.doctorName}` : 'حذف پرونده ایمپلنت',
+        fields: [
+          { label: 'نام بیمار', afterValue: target?.patientName || '—' },
+          ...(target?.toothPalmer
+            ? [{ label: 'دندان پالمر', afterValue: target.toothPalmer, isToothPalmer: true }]
+            : []),
+          { label: 'برند ایمپلنت', afterValue: target?.brand || '—' },
+        ],
+      });
       setImplants((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('implants', id);
     },
-    [deleteDocCloud]
+    [implants, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertFinancial = useCallback(
     async (input: Omit<FinancialItem, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      const existing = financials.find((f) => f.id === input.id);
       const record: FinancialItem = { ...input, id: input.id ?? genId('fin') };
+      const finKindLabels: Record<FinancialItem['kind'], string> = {
+        installment: 'قسط بیمار',
+        check: 'چک بانکی',
+        guarantee_check: 'چک ضمانت',
+        payment: 'پرداخت نقدی / کارتخوان',
+      };
+      const finStatusLabels: Record<FinancialItem['status'], string> = {
+        pending: 'در انتظار سررسید',
+        paid: 'وصول و تسویه شده',
+        bounced: 'برگشتی / معوق',
+        returned: 'عودت چک ضمانت',
+      };
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'مالی، چک و اقساط',
+        actionTitle: isNew
+          ? `ثبت ${finKindLabels[record.kind]} برای ${record.patientName}`
+          : `تغییر وضعیت / ویرایش ${finKindLabels[record.kind]} (${record.patientName})`,
+        summaryText: `${record.title} · مبلغ: ${formatToman(record.amount)} · وضعیت: ${finStatusLabels[record.status]}`,
+        fields: [
+          {
+            label: 'نام بیمار',
+            beforeValue: existing?.patientName,
+            afterValue: record.patientName,
+            isChanged: Boolean(existing && existing.patientName !== record.patientName),
+          },
+          {
+            label: 'نوع سند مالی',
+            beforeValue: existing ? finKindLabels[existing.kind] : undefined,
+            afterValue: finKindLabels[record.kind],
+            isChanged: Boolean(existing && existing.kind !== record.kind),
+          },
+          {
+            label: 'شرح و عنوان',
+            beforeValue: existing?.title,
+            afterValue: record.title,
+            isChanged: Boolean(existing && existing.title !== record.title),
+          },
+          {
+            label: 'مبلغ',
+            beforeValue: existing ? formatToman(existing.amount) : undefined,
+            afterValue: formatToman(record.amount),
+            isChanged: Boolean(existing && existing.amount !== record.amount),
+          },
+          {
+            label: 'تاریخ سررسید',
+            beforeValue: existing ? formatJalaliDisplay(existing.dueDateKey) : undefined,
+            afterValue: formatJalaliDisplay(record.dueDateKey),
+            isChanged: Boolean(existing && existing.dueDateKey !== record.dueDateKey),
+          },
+          {
+            label: 'وضعیت سند',
+            beforeValue: existing ? finStatusLabels[existing.status] : undefined,
+            afterValue: finStatusLabels[record.status],
+            isChanged: Boolean(existing && existing.status !== record.status),
+          },
+        ],
+      });
+
       setFinancials((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
@@ -1472,21 +1991,70 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [writeDocCloud]
+    [financials, writeDocCloud, requestTwoStepConfirmation]
   );
 
   const deleteFinancial = useCallback(
     async (id: string) => {
+      const target = financials.find((f) => f.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'مالی، چک و اقساط',
+        actionTitle: `حذف سند مالی ${target?.patientName || ''}`,
+        summaryText: target ? `${target.title} (${formatToman(target.amount)})` : 'حذف سند مالی',
+        fields: [
+          { label: 'نام بیمار', afterValue: target?.patientName || '—' },
+          { label: 'عنوان سند', afterValue: target?.title || '—' },
+          { label: 'مبلغ', afterValue: target ? formatToman(target.amount) : '—' },
+        ],
+      });
       setFinancials((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('financials', id);
     },
-    [deleteDocCloud]
+    [financials, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertInventory = useCallback(
     async (input: Omit<InventoryItem, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      const existing = inventory.find((i) => i.id === input.id);
       const record: InventoryItem = { ...input, id: input.id ?? genId('inv') };
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'انبار و متریال',
+        actionTitle: isNew
+          ? `ثبت کالای جدید در انبار (${record.name})`
+          : `تغییر موجودی / ویرایش کالای انبار (${record.name})`,
+        summaryText: `موجودی جدید: ${toPersianDigits(record.quantity)} ${record.unit} (حداقل مجاز: ${toPersianDigits(record.minQuantity)})`,
+        fields: [
+          {
+            label: 'نام کالا / متریال',
+            beforeValue: existing?.name,
+            afterValue: record.name,
+            isChanged: Boolean(existing && existing.name !== record.name),
+          },
+          {
+            label: 'دسته‌بندی',
+            beforeValue: existing?.category,
+            afterValue: record.category,
+            isChanged: Boolean(existing && existing.category !== record.category),
+          },
+          {
+            label: 'موجودی فعلی',
+            beforeValue: existing ? `${toPersianDigits(existing.quantity)} ${existing.unit}` : undefined,
+            afterValue: `${toPersianDigits(record.quantity)} ${record.unit}`,
+            isChanged: Boolean(existing && existing.quantity !== record.quantity),
+          },
+          {
+            label: 'حداقل موجودی (خط آلارم)',
+            beforeValue: existing ? toPersianDigits(existing.minQuantity) : undefined,
+            afterValue: toPersianDigits(record.minQuantity),
+            isChanged: Boolean(existing && existing.minQuantity !== record.minQuantity),
+          },
+        ],
+      });
+
       setInventory((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
@@ -1498,21 +2066,46 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [writeDocCloud]
+    [inventory, writeDocCloud, requestTwoStepConfirmation]
   );
 
   const deleteInventory = useCallback(
     async (id: string) => {
+      const target = inventory.find((i) => i.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'انبار و متریال',
+        actionTitle: `حذف کالای انبار (${target?.name || ''})`,
+        summaryText: target ? `موجودی: ${toPersianDigits(target.quantity)} ${target.unit}` : 'حذف از انبار',
+        fields: [
+          { label: 'نام کالا', afterValue: target?.name || '—' },
+          { label: 'دسته‌بندی', afterValue: target?.category || '—' },
+        ],
+      });
       setInventory((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('inventory', id);
     },
-    [deleteDocCloud]
+    [inventory, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertMessage = useCallback(
     async (input: Omit<ClinicMessage, 'id'> & { id?: string }) => {
       const isNew = !input.id;
       const record: ClinicMessage = { ...input, id: input.id ?? genId('msg') };
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'پیام‌ها و اطلاع‌رسانی',
+        actionTitle: `ارسال و ثبت پیامک برای ${record.targetName}`,
+        summaryText: record.title,
+        fields: [
+          { label: 'گیرنده پیام', afterValue: record.targetName },
+          { label: 'شماره تماس', afterValue: toPersianDigits(record.targetPhone || '—') },
+          { label: 'عنوان پیام', afterValue: record.title },
+          { label: 'متن پیامک', afterValue: record.body.slice(0, 80) + (record.body.length > 80 ? '...' : '') },
+        ],
+      });
+
       setMessages((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
@@ -1524,17 +2117,57 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return record;
     },
-    [writeDocCloud]
+    [writeDocCloud, requestTwoStepConfirmation]
   );
 
   const upsertStaff = useCallback(
     async (input: Omit<StaffMember, 'id'> & { id?: string }) => {
       const isNew = !input.id;
+      const existing = staff.find((s) => s.id === input.id);
       const record: StaffMember = {
         ...input,
         email: input.email.trim().toLowerCase(),
         id: input.id ?? genId('st'),
       };
+      const shareLabels: Record<StaffMember['shareModel'], string> = {
+        net_half: 'تقسیم به دو پس از کسر لب',
+        fixed: 'دستمزد ثابت هر جراحی/درمان',
+        percent: `درصدی (${toPersianDigits(record.sharePercent)}٪)`,
+        owner_full: 'مدیر کل و مالک (۱۰۰٪)',
+      };
+
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'پرسنل و سهم پزشک',
+        actionTitle: isNew ? `افزودن پرسنل جدید (${record.name})` : `ویرایش مشخصات / سهم ${record.name}`,
+        summaryText: `${record.email} · مدل سهم: ${shareLabels[record.shareModel]}`,
+        fields: [
+          {
+            label: 'نام پرسنل / پزشک',
+            beforeValue: existing?.name,
+            afterValue: record.name,
+            isChanged: Boolean(existing && existing.name !== record.name),
+          },
+          {
+            label: 'جیمیل مجاز ورود',
+            beforeValue: existing?.email,
+            afterValue: record.email,
+            isChanged: Boolean(existing && existing.email !== record.email),
+          },
+          {
+            label: 'مدل سهم‌بندی مالی',
+            beforeValue: existing ? shareLabels[existing.shareModel] : undefined,
+            afterValue: shareLabels[record.shareModel],
+            isChanged: Boolean(
+              existing &&
+                (existing.shareModel !== record.shareModel ||
+                  existing.sharePercent !== record.sharePercent ||
+                  existing.fixedSurgeryFee !== record.fixedSurgeryFee)
+            ),
+          },
+        ],
+      });
+
       const nextStaff = isNew
         ? [...staff, record]
         : staff.map((x) => (x.id === record.id ? record : x));
@@ -1557,12 +2190,22 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return record;
     },
-    [staff, firebaseUser, writeDocCloud]
+    [staff, firebaseUser, writeDocCloud, requestTwoStepConfirmation]
   );
 
   const deleteStaff = useCallback(
     async (id: string) => {
       const target = staff.find((s) => s.id === id);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'تنظیمات پرسنل',
+        actionTitle: `حذف دسترسی پرسنل (${target?.name || ''})`,
+        summaryText: target?.email || 'حذف پرسنل از لیست مجاز',
+        fields: [
+          { label: 'نام پرسنل', afterValue: target?.name || '—' },
+          { label: 'جیمیل', afterValue: target?.email || '—' },
+        ],
+      });
       setStaff((prev) => prev.filter((x) => x.id !== id));
       if (target && firebaseUser?.email?.toLowerCase() === OWNER_EMAIL) {
         await deleteDocCloud('staff', id);
@@ -1571,7 +2214,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     },
-    [staff, firebaseUser, deleteDocCloud]
+    [staff, firebaseUser, deleteDocCloud, requestTwoStepConfirmation]
   );
 
   const updateClinicCatalogs = useCallback(
@@ -1585,6 +2228,51 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextServices = patch.services ?? services;
       const nextLabs = patch.labs ?? labs;
       const nextPrefs = patch.reminderPrefs ?? reminderPrefs;
+
+      const fields: PreviewFieldItem[] = [];
+      if (patch.clinicName !== undefined && patch.clinicName !== clinicName) {
+        fields.push({
+          label: 'نام کلینیک',
+          beforeValue: clinicName,
+          afterValue: patch.clinicName,
+          isChanged: true,
+        });
+      }
+      if (patch.services !== undefined) {
+        fields.push({
+          label: 'تعداد خدمات و تعرفه‌ها',
+          beforeValue: `${toPersianDigits(services.length)} خدمت`,
+          afterValue: `${toPersianDigits(patch.services.length)} خدمت`,
+          isChanged: services.length !== patch.services.length,
+        });
+      }
+      if (patch.labs !== undefined) {
+        fields.push({
+          label: 'لیست لابراتوارهای طرف قرارداد',
+          beforeValue: `${toPersianDigits(labs.length)} لابراتوار`,
+          afterValue: `${toPersianDigits(patch.labs.length)} لابراتوار`,
+          isChanged: labs.length !== patch.labs.length,
+        });
+      }
+      if (patch.reminderPrefs !== undefined) {
+        fields.push({
+          label: 'تنظیمات روزهای یادآوری هوشمند',
+          beforeValue: `نوبت: ${toPersianDigits(reminderPrefs.appointmentDaysBefore)}ر · چک: ${toPersianDigits(reminderPrefs.checkDaysBefore)}ر · لب: ${toPersianDigits(reminderPrefs.labDaysBefore)}ر`,
+          afterValue: `نوبت: ${toPersianDigits(patch.reminderPrefs.appointmentDaysBefore)}ر · چک: ${toPersianDigits(patch.reminderPrefs.checkDaysBefore)}ر · لب: ${toPersianDigits(patch.reminderPrefs.labDaysBefore)}ر`,
+          isChanged: true,
+        });
+      }
+
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'تنظیمات و تعرفه‌های کلینیک',
+        actionTitle: 'تغییر در تعرفه‌ها، لابراتوارها یا تنظیمات یادآوری',
+        summaryText: 'اعمال تغییر سراسری در کاتالوگ کلینیک مینادنتال',
+        fields:
+          fields.length > 0
+            ? fields
+            : [{ label: 'تنظیمات کلینیک', afterValue: nextName }],
+      });
 
       if (patch.clinicName !== undefined) setClinicName(nextName);
       if (patch.services !== undefined) setServices(nextServices);
@@ -1624,7 +2312,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     },
-    [clinicName, services, labs, reminderPrefs, firebaseUser, getStaffEmails]
+    [clinicName, services, labs, reminderPrefs, firebaseUser, getStaffEmails, requestTwoStepConfirmation]
   );
 
   const exportClinicJson = useCallback(() => {
@@ -2301,7 +2989,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     exportClinicJson,
   };
 
-  return <ClinicContext.Provider value={value}>{children}</ClinicContext.Provider>;
+  return (
+    <ClinicContext.Provider value={value}>
+      {children}
+      <TwoStepConfirmModal
+        pending={pendingPreview}
+        committedNotice={committedNotice}
+        onDismissNotice={() => setCommittedNotice(null)}
+      />
+    </ClinicContext.Provider>
+  );
 };
 
 export function useClinic() {

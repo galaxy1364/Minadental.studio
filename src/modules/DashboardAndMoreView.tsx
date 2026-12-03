@@ -24,7 +24,6 @@ import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ModuleId } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import {
-  formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
   toPersianDigits,
@@ -53,7 +52,6 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     inventory,
     messages,
     notifications,
-    activeStaff,
   } = useClinic();
 
   const today = getTodayJalaliKey();
@@ -117,17 +115,12 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
 
     return (
       <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-3 pb-28 space-y-3">
-        <div className="rounded-3xl bg-white border border-slate-200/80 px-4 py-3 shadow-[0_4px_16px_rgba(15,23,42,0.03)] flex items-center justify-between">
-          <div>
-            <h1 className="text-sm sm:text-base font-black text-slate-800">
-              همه بخش‌های مینادنتال
-            </h1>
-            <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-              دسترسی سریع به تمام ماژول‌های کلینیک
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-xl bg-violet-50 border border-violet-100 text-[11px] font-extrabold text-violet-800">
-            {formatJalaliDisplay(today, true)}
+        <div className="rounded-3xl bg-white border border-slate-200/80 px-4 py-2.5 shadow-[0_4px_16px_rgba(15,23,42,0.03)] flex items-center justify-between">
+          <h1 className="text-sm sm:text-base font-black text-slate-800">
+            همه بخش‌های مینادنتال
+          </h1>
+          <span className="text-[11px] font-semibold text-slate-500">
+            دسترسی کامل به ماژول‌ها
           </span>
         </div>
 
@@ -226,23 +219,15 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-2.5 pb-28 space-y-3.5">
-      {/* Clean White Framed Clinic Summary Card (matching the calm, structured Appointments card aesthetic) */}
+      {/* Clean White Framed Clinic Summary Card (No duplicate staff name or date underneath top dock) */}
       <motion.section
         initial={{ opacity: 0, y: 5 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.15 }}
-        className="rounded-[26px] bg-white border border-slate-200/80 p-3.5 sm:p-4 shadow-[0_6px_20px_rgba(15,23,42,0.035)] space-y-3"
+        className="rounded-[26px] bg-white border border-slate-200/80 p-3 sm:p-4 shadow-[0_6px_20px_rgba(15,23,42,0.035)] space-y-2.5"
       >
-        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="px-2.5 py-1 rounded-xl bg-violet-50 border border-violet-100 text-violet-800 text-[11px] font-extrabold truncate">
-              {formatJalaliDisplay(today, true)}
-            </span>
-            <span className="text-xs font-extrabold text-slate-700 truncate">
-              {activeStaff.name}
-            </span>
-          </div>
-
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-black text-slate-800">وضعیت لحظه‌ای مطب</span>
           <div className="flex items-center gap-1.5 shrink-0">
             {lowInventory.length > 0 && (
               <button

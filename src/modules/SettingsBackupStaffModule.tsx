@@ -920,9 +920,20 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         <div className="rounded-3xl bg-white p-5 border border-slate-200 space-y-4">
           <h3 className="text-base font-black text-slate-900">مشخصات کلینیک و بازخورد لمسی</h3>
           <input
+            key={clinicName}
             type="text"
-            value={clinicName}
-            onChange={(e) => void updateClinicCatalogs({ clinicName: e.target.value })}
+            defaultValue={clinicName}
+            onBlur={(e) => {
+              const nextVal = e.target.value.trim();
+              if (nextVal && nextVal !== clinicName) {
+                void updateClinicCatalogs({ clinicName: nextVal });
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+            }}
             className="w-full rounded-2xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold"
           />
           <label className="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1">

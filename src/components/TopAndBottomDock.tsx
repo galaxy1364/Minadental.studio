@@ -25,7 +25,7 @@ import {
   getNotificationPermissionState,
   sendTestGlobalNotification,
 } from '../utils/globalReminders';
-import { formatJalaliDisplay, toPersianDigits } from '../utils/jalali';
+import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import { PWAInstallButton } from './PWAInstall';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
@@ -85,8 +85,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
   return (
     <>
-      {/* Clean, Clutter-Free Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-violet-100/80 px-3 sm:px-5 h-13 flex items-center justify-between gap-3">
+      {/* Clean, Clutter-Free Top Bar with Centered User Name & Small Jalali Date Underneath */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-violet-100/80 px-3 sm:px-5 h-13 flex items-center justify-between gap-2">
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
@@ -107,12 +107,29 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               }}
             />
           </div>
-          <span className="text-base font-black tracking-tight text-violet-950 whitespace-nowrap">
+          <span className="text-sm sm:text-base font-black tracking-tight text-violet-950 whitespace-nowrap">
             مینادنتال
           </span>
         </motion.button>
 
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Center of Top Dock: Logged-in Person Name (Small) + Today's Jalali Date Underneath (Tiny) */}
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            setAccountOpen(true);
+          }}
+          className="flex flex-col items-center justify-center min-w-0 flex-1 px-1 text-center focus-visible:outline-none"
+        >
+          <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight truncate max-w-[145px] sm:max-w-[240px]">
+            {activeStaff.name}
+          </span>
+          <span className="text-[9.5px] sm:text-[10.5px] font-semibold text-slate-500 leading-tight truncate mt-0.5">
+            {formatJalaliDisplay(getTodayJalaliKey(), true)}
+          </span>
+        </button>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PWAInstallButton compact />
 
           <motion.button
@@ -122,7 +139,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               triggerHaptic('medium');
               setNotifOpen(true);
             }}
-            className="relative w-9.5 h-9.5 rounded-2xl bg-gradient-to-br from-amber-100 via-rose-100 to-violet-100 text-rose-600 border border-rose-200/70 flex items-center justify-center"
+            className="relative w-9 h-9 sm:w-9.5 sm:h-9.5 rounded-2xl bg-gradient-to-br from-amber-100 via-rose-100 to-violet-100 text-rose-600 border border-rose-200/70 flex items-center justify-center"
             aria-label="اعلان‌ها و یادآوری‌ها"
           >
             <Bell className={`w-4.5 h-4.5 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
@@ -140,7 +157,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               triggerHaptic('light');
               setAccountOpen(true);
             }}
-            className="w-9.5 h-9.5 rounded-2xl bg-violet-100/90 text-violet-800 border border-violet-200/80 flex items-center justify-center"
+            className="w-9 h-9 sm:w-9.5 sm:h-9.5 rounded-2xl bg-violet-100/90 text-violet-800 border border-violet-200/80 flex items-center justify-center"
             aria-label="حساب کاربری"
             title={activeStaff.name}
           >

@@ -175,6 +175,22 @@ function runRealUserDataClinicalE2ETests() {
   };
   assert.equal(focusTreatmentPayload.toothPalmer, 'LR 6');
   assert.ok(focusTreatmentPayload.patientName.length > 0);
+
+  // Test 1F: Universal 2-Step Preview & Anti-Accidental-Touch Confirmation across all clinic mutations
+  const twoStepModalPath = path.resolve(root, 'src/components/TwoStepConfirmModal.tsx');
+  const clinicContextPath = path.resolve(root, 'src/context/ClinicContext.tsx');
+  assert.ok(fs.existsSync(twoStepModalPath), 'TwoStepConfirmModal component must exist');
+  const modalSource = fs.readFileSync(twoStepModalPath, 'utf-8');
+  assert.ok(
+    modalSource.includes('مرحله ۱ از ۲') && modalSource.includes('مرحله ۲ از ۲'),
+    'TwoStepConfirmModal must enforce Step 1 (پیش‌نمایش) and Step 2 (تأیید نهایی) confirmation lock'
+  );
+  const ctxSource = fs.readFileSync(clinicContextPath, 'utf-8');
+  const confirmationCalls = (ctxSource.match(/await requestTwoStepConfirmation\(/g) || []).length;
+  assert.ok(
+    confirmationCalls >= 18,
+    `All clinic create/edit/delete mutations must be protected by 2-step confirmation (found ${confirmationCalls})`
+  );
 }
 
 /**
