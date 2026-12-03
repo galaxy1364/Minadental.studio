@@ -273,13 +273,42 @@ function runRealUserDataClinicalE2ETests() {
   );
   // Permanent UI Copy Lock: zero hype/bloated phrases allowed in UI modules
   const themeSource = fs.readFileSync(path.resolve(root, 'src/theme/moduleThemes.ts'), 'utf-8');
+  const dashSource = fs.readFileSync(path.resolve(root, 'src/modules/DashboardAndMoreView.tsx'), 'utf-8');
+  const labSource = fs.readFileSync(path.resolve(root, 'src/modules/LabAndImplantModule.tsx'), 'utf-8');
   const bannedHype = ['فوق هوشمند', 'فوق پیشرفته', 'صفر تا صد', 'جهانی'];
   for (const phrase of bannedHype) {
     assert.ok(
-      !aptSource.includes(phrase) && !themeSource.includes(phrase),
+      !aptSource.includes(phrase) &&
+        !themeSource.includes(phrase) &&
+        !dashSource.includes(phrase) &&
+        !finRemSource.includes(phrase) &&
+        !patSource.includes(phrase) &&
+        !labSource.includes(phrase),
       `UI copy lock violated: banned hype phrase "${phrase}" must not appear in UI`
     );
   }
+
+  // Test 1I: Clean Visual Parity + Printable Clinic Receipts & Lab Slips (no window.open)
+  const printSlipPath = path.resolve(root, 'src/components/PrintSlipModal.tsx');
+  assert.ok(fs.existsSync(printSlipPath), 'PrintSlipModal component must exist');
+  const printSlipSource = fs.readFileSync(printSlipPath, 'utf-8');
+  assert.ok(
+    printSlipSource.includes('window.print()') && !printSlipSource.includes('window.open'),
+    'PrintSlipModal must use iFrame-safe window.print() without window.open'
+  );
+  assert.ok(dashSource.includes('نوبت‌های بعدی'), 'Dashboard must include live upcoming appointments strip');
+  assert.ok(aptSource.includes('upcomingRibbonDays'), 'Appointments must include 5-day Jalali date ribbon');
+  assert.ok(
+    finRemSource.includes('هفته ۴') && finRemSource.includes('چاپ قبض'),
+    'Finance overview must include 4-week bar chart and Print Receipt action'
+  );
+  assert.ok(
+    patSource.includes('دسترسی سریع') &&
+      patSource.includes('وضعیت مالی و اقساط') &&
+      patSource.includes('چاپ صورت‌حساب'),
+    'Patient Profile must include 6-cell Quick Access grid, Financial summary, and Print Statement action'
+  );
+  assert.ok(labSource.includes('چاپ دستور کار'), 'Lab module must include Print Lab Work Order action');
 
   // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)
   const faFmt = new Intl.NumberFormat('fa-IR');

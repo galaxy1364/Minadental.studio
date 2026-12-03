@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   Plus,
+  Printer,
   Trash2,
 } from 'lucide-react';
 import { ImplantStage3DIcon, Lab3DIcon } from '../components/Clinical3DIcons';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerToothPicker } from '../components/PalmerBadge';
+import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
@@ -73,6 +75,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
   const [searchQuery, setSearchQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState('');
+  const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
 
   // New Lab Order state
   const [labPatientId, setLabPatientId] = useState(patients[0]?.id ?? '');
@@ -341,7 +344,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                                     : l.receivedDateKey,
                               });
                               setFeedback(
-                                `مرحله لابراتوار ${l.patientName} به «${step.label}» تغییر یافت و یادآور هوشمند آن به‌روزرسانی شد.`
+                                `مرحله لابراتوار ${l.patientName} به «${step.label}» تغییر یافت.`
                               );
                             }}
                             className={`p-2 rounded-2xl text-[10.5px] font-extrabold text-center transition active:scale-95 disabled:opacity-75 ${
@@ -355,8 +358,42 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                         );
                       })}
                     </div>
-                    {canEditLockedPrices && (
-                      <div className="flex justify-end">
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrintSlip({
+                            kind: 'lab_order',
+                            title: 'دستور کار لابراتوار',
+                            slipNumber: `LB-${l.id.slice(-5).toUpperCase()}`,
+                            dateKey: l.sendDateKey,
+                            patientName: l.patientName,
+                            patientPhone: pat?.phone,
+                            fileNumber: pat?.fileNumber,
+                            doctorName: l.doctorName,
+                            rows: [
+                              {
+                                label: 'لابراتوار',
+                                value: `${l.labName} (${l.labType === 'fixed' ? 'ثابت' : 'متحرک'})`,
+                                highlight: 'primary',
+                              },
+                              { label: 'نوع کار', value: l.workType },
+                              { label: 'شماره دندان (پالمر)', value: formatPalmerUnicode(l.toothPalmer) },
+                              { label: 'کد رنگ (Shade)', value: l.shade },
+                              { label: 'مرحله فعلی', value: LAB_STEPS[stageIdx]?.label || 'ارسال' },
+                              { label: 'تاریخ ارسال', value: formatJalaliDisplay(l.sendDateKey) },
+                              { label: 'موعد تحویل', value: formatJalaliDisplay(l.dueDateKey) },
+                            ],
+                            totalAmount: l.cost,
+                            notes: l.notes || undefined,
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-slate-800"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>چاپ دستور کار</span>
+                      </button>
+                      {canEditLockedPrices && (
                         <button
                           type="button"
                           onClick={() => void deleteLabOrder(l.id)}
@@ -365,8 +402,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                           <Trash2 className="w-3.5 h-3.5" />
                           حذف سفارش
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </UnifiedRecordCard>
               );
@@ -844,6 +881,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
           />
         </div>
       )}
+      <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
     </ModulePageShell>
   );
 };

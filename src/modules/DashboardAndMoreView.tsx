@@ -8,6 +8,7 @@ import {
   Bot,
   CalendarDays,
   CalendarPlus,
+  ChevronLeft,
   CreditCard,
   FileText,
   FlaskConical,
@@ -80,6 +81,25 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     (sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount),
     0
   );
+
+  const upcomingAppointments = appointments
+    .filter(
+      (a) =>
+        a.dateKey >= today &&
+        a.status !== 'cancelled' &&
+        a.status !== 'completed' &&
+        a.status !== 'no_show' &&
+        a.status !== 'waitlist'
+    )
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time))
+    .slice(0, 3);
+
+  const aptStatusMeta: Record<string, { label: string; cls: string }> = {
+    scheduled: { label: 'در انتظار', cls: 'bg-emerald-50 text-emerald-700' },
+    confirmed: { label: 'تایید شده', cls: 'bg-sky-50 text-sky-700' },
+    arrived: { label: 'حاضر در مطب', cls: 'bg-amber-50 text-amber-800' },
+    in_progress: { label: 'در حال درمان', cls: 'bg-violet-50 text-violet-700' },
+  };
 
   const moduleIcons: Record<ModuleId, React.ReactNode> = {
     dashboard: <Activity className="w-4.5 h-4.5" />,
@@ -316,6 +336,70 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
           ))}
         </div>
       </motion.section>
+
+      {/* Clean Upcoming Appointments Strip ('نوبت‌های بعدی') */}
+      {upcomingAppointments.length > 0 && (
+        <section className="rounded-[24px] bg-white border border-slate-200/80 p-3.5 shadow-[0_4px_16px_rgba(15,23,42,0.03)] space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs sm:text-sm font-black text-slate-900">نوبت‌های بعدی</h2>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onNavigate('appointments');
+              }}
+              className="text-[11px] font-extrabold text-sky-700 hover:text-sky-800 flex items-center gap-0.5"
+            >
+              <span>همه نوبت‌ها</span>
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {upcomingAppointments.map((apt) => {
+              const st = aptStatusMeta[apt.status] ?? {
+                label: 'ثبت‌شده',
+                cls: 'bg-slate-100 text-slate-700',
+              };
+              return (
+                <button
+                  key={apt.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onNavigate('appointments');
+                  }}
+                  className="w-full py-2 first:pt-1 last:pb-0 flex items-center justify-between gap-2 text-right hover:bg-slate-50/70 rounded-xl px-1.5 transition"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-sky-50 border border-sky-100 text-sky-700 font-black text-xs flex items-center justify-center shrink-0">
+                      {apt.patientName.trim().slice(0, 1)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-slate-900 truncate">{apt.patientName}</p>
+                      <p className="text-[10.5px] font-bold text-slate-500 truncate">
+                        {apt.reason}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-left">
+                      <p className="text-xs font-black text-slate-900 tabular-nums">
+                        {toPersianDigits(apt.time)}
+                      </p>
+                      <span
+                        className={`inline-block mt-0.5 px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${st.cls}`}
+                      >
+                        {st.label}
+                      </span>
+                    </div>
+                    <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Clean Mellow Pastel QBank Notched Module Tiles Grid */}
       <div className="space-y-2.5">

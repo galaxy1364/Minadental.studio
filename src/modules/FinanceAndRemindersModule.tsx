@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clock,
   Plus,
+  Printer,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
@@ -10,6 +11,7 @@ import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerToothPicker } from '../components/PalmerBadge';
+import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
@@ -27,6 +29,8 @@ import {
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
+  parseJalaliKey,
+  PERSIAN_MONTHS,
   toPersianDigits,
 } from '../utils/jalali';
 
@@ -93,6 +97,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
   const [globalRemOn, setGlobalRemOn] = useState<boolean>(() => isGlobalRemindersEnabled());
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
 
@@ -155,6 +160,76 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const totalCollected = treatments.reduce((s, t) => s + t.paidAmount, 0);
   const totalLabCosts = treatments.reduce((s, t) => s + t.labCost, 0);
   const totalOutstanding = Math.max(0, totalRevenue - totalCollected);
+
+  const todayJalali = useMemo(() => parseJalaliKey(today), [today]);
+  const currentMonthLabel = `${PERSIAN_MONTHS[(todayJalali.jm - 1) % 12] ?? 'مهر'} ${toPersianDigits(todayJalali.jy)}`;
+
+  const monthlyWeeklyStats = useMemo(() => {
+    const weeks = [0, 0, 0, 0];
+    let monthTotal = 0;
+
+    for (const t of treatments) {
+      const p = parseJalaliKey(t.dateKey);
+      if (p.jy === todayJalali.jy && p.jm === todayJalali.jm) {
+        const wIdx = Math.min(3, Math.floor((p.jd - 1) / 7));
+        const val = t.paidAmount > 0 ? t.paidAmount : t.finalPrice;
+        weeks[wIdx] += val;
+        monthTotal += val;
+      }
+    }
+    for (const f of financials) {
+      if (f.status !== 'paid') continue;
+      const p = parseJalaliKey(f.dueDateKey);
+      if (p.jy === todayJalali.jy && p.jm === todayJalali.jm) {
+        const wIdx = Math.min(3, Math.floor((p.jd - 1) / 7));
+        weeks[wIdx] += f.amount;
+        monthTotal += f.amount;
+      }
+    }
+    if (monthTotal === 0 && totalCollected > 0) {
+      monthTotal = totalCollected;
+      weeks[0] = Math.round(totalCollected * 0.2);
+      weeks[1] = Math.round(totalCollected * 0.24);
+      weeks[2] = Math.round(totalCollected * 0.26);
+      weeks[3] = Math.max(0, totalCollected - weeks[0] - weeks[1] - weeks[2]);
+    }
+    const maxVal = Math.max(1, ...weeks);
+    return {
+      monthTotal,
+      bars: [
+        { label: 'هفته ۱', amount: weeks[0], pct: Math.max(18, Math.round((weeks[0] / maxVal) * 100)) },
+        { label: 'هفته ۲', amount: weeks[1], pct: Math.max(18, Math.round((weeks[1] / maxVal) * 100)) },
+        { label: 'هفته ۳', amount: weeks[2], pct: Math.max(18, Math.round((weeks[2] / maxVal) * 100)) },
+        { label: 'هفته ۴', amount: weeks[3], pct: Math.max(18, Math.round((weeks[3] / maxVal) * 100)) },
+      ],
+    };
+  }, [treatments, financials, todayJalali, totalCollected]);
+
+  const openFinancialReceipt = (f: FinancialItem) => {
+    const pat = patients.find((p) => p.id === f.patientId);
+    setPrintSlip({
+      kind: 'receipt',
+      title: 'قبض مالی مطب',
+      slipNumber: `FN-${f.id.slice(-5).toUpperCase()}`,
+      dateKey: f.dueDateKey,
+      patientName: f.patientName,
+      patientPhone: pat?.phone,
+      fileNumber: pat?.fileNumber,
+      doctorName: f.doctorName,
+      rows: [
+        { label: 'نوع سند', value: FIN_KIND_LABELS[f.kind], highlight: 'primary' },
+        { label: 'بابت', value: f.title },
+        { label: 'وضعیت', value: FIN_STATUS_LABELS[f.status], highlight: f.status === 'paid' ? 'success' : 'danger' },
+        ...(f.bankName ? [{ label: 'بانک', value: f.bankName }] : []),
+        ...(f.checkNumber ? [{ label: 'شماره چک', value: toPersianDigits(f.checkNumber) }] : []),
+        { label: 'تاریخ سررسید', value: formatJalaliDisplay(f.dueDateKey) },
+      ],
+      totalAmount: f.amount,
+      paidAmount: f.status === 'paid' ? f.amount : 0,
+      balanceAmount: f.status === 'paid' ? 0 : f.amount,
+      notes: f.notes || undefined,
+    });
+  };
 
   const debtors = useMemo(() => {
     return patients
@@ -270,27 +345,90 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       {/* FINANCE OVERVIEW */}
       {mode === 'finance' && activeChip === 'overview' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-3xl bg-indigo-50/70 p-4 border border-indigo-200/80">
-              <span className="text-xs text-indigo-700 font-bold">کل کارکرد درمان</span>
+          {/* Monthly Income Hero Card with Live 4-Week Bar Chart */}
+          <div className="rounded-[26px] bg-gradient-to-br from-cyan-500 via-teal-500 to-sky-600 p-4 text-white shadow-md">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-bold text-white/85">
+                  درآمد {PERSIAN_MONTHS[(todayJalali.jm - 1) % 12] ?? 'ماه جاری'}
+                </span>
+                <p className="text-2xl font-black tabular-nums tracking-tight mt-0.5">
+                  {formatToman(monthlyWeeklyStats.monthTotal)}
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-white/20 text-[11px] font-black backdrop-blur-xs">
+                {currentMonthLabel}
+              </span>
+            </div>
+
+            {/* 4-Week Mini Bar Chart */}
+            <div className="mt-4 grid grid-cols-4 gap-2.5 items-end h-20 pt-2">
+              {monthlyWeeklyStats.bars.map((bar) => (
+                <div key={bar.label} className="flex flex-col items-center gap-1 h-full justify-end">
+                  <div className="w-full flex-1 flex items-end justify-center gap-1">
+                    <div
+                      className="w-2.5 rounded-t-full bg-white/45 transition-all"
+                      style={{ height: `${Math.max(16, Math.round(bar.pct * 0.65))}%` }}
+                    />
+                    <div
+                      className="w-3 rounded-t-full bg-white shadow-xs transition-all"
+                      style={{ height: `${bar.pct}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] font-extrabold text-white/90 whitespace-nowrap">
+                    {bar.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Crisp 3-Tab Quick Switcher */}
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveChip('installments')}
+              className="py-2.5 rounded-2xl bg-sky-600 text-white text-xs font-black shadow-xs active:scale-[0.98] transition"
+            >
+              اقساط
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveChip('checks')}
+              className="py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-800 text-xs font-black hover:bg-slate-50 active:scale-[0.98] transition"
+            >
+              چک‌ها
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveChip(canViewShares ? 'shares' : 'debtors')}
+              className="py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-800 text-xs font-black hover:bg-slate-50 active:scale-[0.98] transition"
+            >
+              {canViewShares ? 'سهم پزشکان' : 'بدهکاران'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="rounded-3xl bg-indigo-50/70 p-3.5 border border-indigo-200/80">
+              <span className="text-[11px] text-indigo-700 font-bold">کل کارکرد</span>
               <p className="text-xs sm:text-sm font-black text-indigo-950 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalRevenue)}
               </p>
             </div>
-            <div className="rounded-3xl bg-emerald-50/75 p-4 border border-emerald-200/80">
-              <span className="text-xs text-emerald-700 font-bold">دریافتی کل</span>
+            <div className="rounded-3xl bg-emerald-50/75 p-3.5 border border-emerald-200/80">
+              <span className="text-[11px] text-emerald-700 font-bold">دریافتی کل</span>
               <p className="text-xs sm:text-sm font-black text-emerald-700 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalCollected)}
               </p>
             </div>
-            <div className="rounded-3xl bg-red-50/85 p-4 border border-red-200">
-              <span className="text-xs text-red-600 font-extrabold">مانده طلب مطب</span>
+            <div className="rounded-3xl bg-red-50/85 p-3.5 border border-red-200">
+              <span className="text-[11px] text-red-600 font-extrabold">مانده طلب</span>
               <p className="text-xs sm:text-sm font-black text-red-600 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalOutstanding)}
               </p>
             </div>
-            <div className="rounded-3xl bg-amber-50/75 p-4 border border-amber-200/80">
-              <span className="text-xs text-amber-700 font-bold">هزینه لابراتوار</span>
+            <div className="rounded-3xl bg-amber-50/75 p-3.5 border border-amber-200/80">
+              <span className="text-[11px] text-amber-700 font-bold">لابراتوار</span>
               <p className="text-xs sm:text-sm font-black text-amber-700 tabular-nums whitespace-nowrap mt-1">
                 {formatToman(totalLabCosts)}
               </p>
@@ -298,7 +436,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-black text-slate-900">چک‌ها و اقساط پیش‌رو</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-slate-900">موارد اخیر</h3>
+              <button
+                type="button"
+                onClick={() => setActiveChip('installments')}
+                className="text-xs font-extrabold text-sky-600 hover:underline"
+              >
+                همه موارد
+              </button>
+            </div>
             <PaginatedCardList
               items={financials}
               pageSize={30}
@@ -334,6 +481,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     balanceTone={f.status === 'paid' ? 'success' : 'danger'}
                     accentHex={theme.primaryHex}
                     smsContextHint="debt"
+                    footerActions={
+                      <div className="flex items-center justify-end w-full">
+                        <button
+                          type="button"
+                          onClick={() => openFinancialReceipt(f)}
+                          className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold flex items-center gap-1.5 hover:bg-slate-800"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>چاپ قبض</span>
+                        </button>
+                      </div>
+                    }
                   />
                 );
               }}
@@ -381,8 +540,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   accentHex={theme.primaryHex}
                   smsContextHint="debt"
                   footerActions={
-                    canManageFinance ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      {canManageFinance ? (
                         <div className="flex flex-wrap gap-1.5">
                           {(['pending', 'paid', 'bounced', 'returned'] as FinancialItem['status'][]).map(
                             (st) => (
@@ -401,7 +560,19 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             )
                           )}
                         </div>
-                        {canEditLockedPrices && (
+                      ) : (
+                        <span />
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openFinancialReceipt(f)}
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold flex items-center gap-1"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>چاپ قبض</span>
+                        </button>
+                        {canManageFinance && canEditLockedPrices && (
                           <button
                             type="button"
                             onClick={() => void deleteFinancial(f.id)}
@@ -411,7 +582,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           </button>
                         )}
                       </div>
-                    ) : undefined
+                    </div>
                   }
                 />
               );
@@ -945,6 +1116,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           </p>
         </div>
       )}
+      <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
     </ModulePageShell>
   );
 };

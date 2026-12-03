@@ -377,6 +377,31 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [viewYear, setViewYear] = useState(today.jy);
   const [viewMonth, setViewMonth] = useState(today.jm);
   const [selectedDayKey, setSelectedDayKey] = useState(todayKey);
+  const [ribbonDateKey, setRibbonDateKey] = useState(todayKey);
+
+  const upcomingRibbonDays = useMemo(
+    () =>
+      [0, 1, 2, 3, 4].map((offset) => {
+        const key = addJalaliDays(todayKey, offset);
+        const parsed = parseJalaliKey(key);
+        const weekdayIdx = getPersianWeekdayIndex(parsed.jy, parsed.jm, parsed.jd);
+        const count = appointments.filter(
+          (a) =>
+            a.dateKey === key &&
+            a.status !== 'cancelled' &&
+            a.status !== 'no_show' &&
+            a.status !== 'waitlist'
+        ).length;
+        return {
+          key,
+          dayNum: parsed.jd,
+          monthName: PERSIAN_MONTHS[parsed.jm - 1],
+          weekday: PERSIAN_WEEKDAYS[weekdayIdx],
+          count,
+        };
+      }),
+    [todayKey, appointments]
+  );
 
   // Appointment Form state — ALL critical options start UNSELECTED to prevent wrong accidental defaults
   const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
@@ -1506,7 +1531,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     return appointments
       .filter((a) => {
         if (mode === 'appointments') {
-          if (activeChip === 'today' && a.dateKey !== todayKey) return false;
+          if (activeChip === 'today' && a.dateKey !== ribbonDateKey) return false;
           if (activeChip === 'waitlist' && a.status !== 'waitlist') return false;
         }
         if (!q) return true;
@@ -1519,7 +1544,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         );
       })
       .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time));
-  }, [appointments, mode, activeChip, todayKey, searchQuery]);
+  }, [appointments, mode, activeChip, ribbonDateKey, searchQuery]);
 
   // Debtor patients matched in appointment search
   const matchedSearchDebtors = useMemo(() => {
@@ -1666,6 +1691,49 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* CLEAN 5-DAY HORIZONTAL DATE RIBBON (FROM SCREENSHOT 3) */}
+      {mode === 'appointments' && activeChip === 'today' && (
+        <div className="mb-3 grid grid-cols-5 gap-1.5">
+          {upcomingRibbonDays.map((d) => {
+            const active = d.key === ribbonDateKey;
+            return (
+              <button
+                key={d.key}
+                type="button"
+                onClick={() => setRibbonDateKey(d.key)}
+                className={`rounded-2xl py-2 px-1 text-center border transition ${
+                  active
+                    ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                    : 'bg-white text-slate-700 border-slate-200/80 hover:border-sky-300'
+                }`}
+              >
+                <span
+                  className={`block text-[10px] font-bold truncate ${
+                    active ? 'text-sky-100' : 'text-slate-500'
+                  }`}
+                >
+                  {d.weekday}
+                </span>
+                <span className="block text-xs sm:text-sm font-black tabular-nums mt-0.5">
+                  {toPersianDigits(d.dayNum)} {active ? d.monthName : ''}
+                </span>
+                <span
+                  className={`inline-block mt-0.5 text-[9.5px] font-extrabold tabular-nums px-1.5 rounded-md ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : d.count > 0
+                      ? 'bg-sky-50 text-sky-700'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {d.count > 0 ? `${toPersianDigits(d.count)} نوبت` : 'آزاد'}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 

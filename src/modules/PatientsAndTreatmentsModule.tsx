@@ -7,6 +7,7 @@ import {
   MessageSquareText,
   Phone,
   Plus,
+  Printer,
   Share2,
   Trash2,
   UserPlus,
@@ -16,6 +17,7 @@ import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
 import { PalmerChart } from '../components/PalmerChart';
+import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { UnifiedRecordCard } from '../components/UnifiedRecordCard';
@@ -91,6 +93,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [selectedPatientId, setSelectedPatientId] = useState<string>(patients[0]?.id ?? '');
   const [selectedTooth, setSelectedTooth] = useState<string>('UR 1');
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
+  const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
 
   // Quick In-File Tooth Procedure Registration State
   const [quickFileTooth, setQuickFileTooth] = useState<string>('UL 6');
@@ -524,11 +527,18 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           loadingMoreCloud={loadingMorePatients}
           renderItem={(p) => {
             const pTreatments = treatments.filter((t) => t.patientId === p.id);
+            const pAppointments = appointments.filter((a) => a.patientId === p.id && a.status !== 'cancelled');
             const pLabs = labOrders.filter((l) => l.patientId === p.id);
             const pImplants = implants.filter((i) => i.patientId === p.id);
             const pFinancials = financials.filter((f) => f.patientId === p.id);
+            const pInstallments = pFinancials.filter((f) => f.kind === 'installment');
+            const pChecks = pFinancials.filter((f) => f.kind === 'check' || f.kind === 'guarantee_check');
+            const nextPendingInstallment = pInstallments
+              .filter((f) => f.status === 'pending')
+              .sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey))[0];
             const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
             const totalFee = pTreatments.reduce((s, t) => s + t.finalPrice, 0);
+            const totalPaid = pTreatments.reduce((s, t) => s + t.paidAmount, 0);
             const balance = debtInfo.totalDebt;
             const isExpanded = expandedPatients[p.id] ?? false;
 
@@ -633,11 +643,94 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       </p>
                     </div>
                     <div className="rounded-2xl bg-rose-50/70 p-2.5 col-span-2">
-                      <span className="text-rose-600 font-extrabold">هشدار و سابقه پزشکی در پرونده:</span>
+                      <span className="text-rose-600 font-extrabold">هشدار و سابقه پزشکی:</span>
                       <p className="font-black text-slate-900 mt-0.5">
                         {p.medicalAlerts || 'ندارد'}
                         {p.notes ? ` — ${p.notes}` : ''}
                       </p>
+                    </div>
+                  </div>
+
+                  {/* 1B. Quick Access 6-Cell Grid + Financial & Installment Summary */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black text-slate-900">دسترسی سریع</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrintSlip({
+                            kind: 'receipt',
+                            title: 'صورت‌حساب بیمار',
+                            slipNumber: p.fileNumber,
+                            patientName: p.fullName,
+                            patientPhone: p.phone,
+                            fileNumber: p.fileNumber,
+                            doctorName: primaryDoctor,
+                            rows:
+                              pTreatments.length > 0
+                                ? pTreatments.slice(0, 8).map((t) => ({
+                                    label: `${t.title} (${formatPalmerUnicode(t.toothPalmer)})`,
+                                    value: formatToman(t.finalPrice),
+                                  }))
+                                : [{ label: 'شرح', value: 'پرونده بدون درمان ثبت‌شده' }],
+                            totalAmount: totalFee,
+                            paidAmount: totalPaid,
+                            balanceAmount: balance,
+                            notes: p.medicalAlerts || undefined,
+                          })
+                        }
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>چاپ صورت‌حساب</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {[
+                        { label: 'نوبت', count: pAppointments.length, target: 'appointments' as ModuleId, cls: 'bg-sky-50 text-sky-800 border-sky-200/80' },
+                        { label: 'ایمپلنت', count: pImplants.length, target: 'implant' as ModuleId, cls: 'bg-teal-50 text-teal-800 border-teal-200/80' },
+                        { label: 'لابراتوار', count: pLabs.length, target: 'lab' as ModuleId, cls: 'bg-amber-50 text-amber-800 border-amber-200/80' },
+                        { label: 'درمان', count: pTreatments.length, target: 'treatments' as ModuleId, cls: 'bg-emerald-50 text-emerald-800 border-emerald-200/80' },
+                        { label: 'قسط', count: pInstallments.length, target: 'finance' as ModuleId, cls: 'bg-indigo-50 text-indigo-800 border-indigo-200/80' },
+                        { label: 'چک', count: pChecks.length, target: 'finance' as ModuleId, cls: 'bg-rose-50 text-rose-800 border-rose-200/80' },
+                      ].map((cell) => (
+                        <button
+                          key={cell.label}
+                          type="button"
+                          onClick={() => onNavigate(cell.target)}
+                          className={`rounded-2xl border p-2 text-center transition active:scale-95 ${cell.cls}`}
+                        >
+                          <span className="block text-sm font-black tabular-nums">
+                            {toPersianDigits(cell.count)}
+                          </span>
+                          <span className="block text-[10.5px] font-extrabold mt-0.5">{cell.label}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3">
+                      <span className="text-[11px] font-black text-slate-700 block mb-2">
+                        وضعیت مالی و اقساط
+                      </span>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-xl bg-white border border-slate-200/80 p-2.5">
+                          <span className="text-[10.5px] text-slate-500 font-bold block">کل</span>
+                          <span className="font-black text-slate-900 tabular-nums mt-0.5 block">
+                            {formatToman(totalFee)}
+                          </span>
+                        </div>
+                        <div className="rounded-xl bg-white border border-slate-200/80 p-2.5">
+                          <span className="text-[10.5px] text-slate-500 font-bold block">قسط بعدی</span>
+                          <span className="font-black text-indigo-700 tabular-nums mt-0.5 block">
+                            {nextPendingInstallment
+                              ? `${formatToman(nextPendingInstallment.amount)} · ${formatJalaliDisplay(nextPendingInstallment.dueDateKey)}`
+                              : balance > 0
+                              ? formatToman(balance)
+                              : 'تسویه'}
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -1482,6 +1575,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       )}
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
+      <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
     </ModulePageShell>
   );
 };
