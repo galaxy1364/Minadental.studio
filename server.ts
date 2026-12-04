@@ -21,11 +21,13 @@ import {
   getClinicSecurityConfigSql,
   getOrCreateUser,
   getPatientAuditLogsSql,
+  getPatientDossierSql,
   getPublicConsentByTokenSql,
   getPublicIntakeByTokenSql,
   isClinicAdmin,
   listPatientAttachmentsSql,
   listPatientConsentsSql,
+  listPatientsPageSql,
   restoreArchivedPatientSql,
   restoreSnapshotSql,
   saveBackupSql,
@@ -281,6 +283,42 @@ async function startServer() {
       res.json({ patients });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Search error' });
+    }
+  });
+
+  app.get('/api/sql/patients/page', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const limit = Number(req.query.limit || 200);
+      const cursorUpdatedAt =
+        typeof req.query.cursorUpdatedAt === 'string' ? req.query.cursorUpdatedAt : undefined;
+      const cursorId = typeof req.query.cursorId === 'string' ? req.query.cursorId : undefined;
+      const page = await listPatientsPageSql({ limit, cursorUpdatedAt, cursorId });
+      res.json(page);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Page error' });
+    }
+  });
+
+  app.get('/api/sql/patients/:id/dossier', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const patientId = String(req.params.id || '').trim();
+    if (!patientId || patientId.length > 100) {
+      res.status(400).json({ error: 'شناسه بیمار نامعتبر است.' });
+      return;
+    }
+    try {
+      const dossier = await getPatientDossierSql(patientId);
+      if (!dossier) {
+        res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(dossier);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Dossier error' });
     }
   });
 

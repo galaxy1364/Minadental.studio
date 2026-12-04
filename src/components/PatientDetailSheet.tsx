@@ -213,6 +213,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     appointments,
     treatments,
     financials,
+    hydratePatientDossier,
     labOrders,
     implants,
     messages,
@@ -378,6 +379,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   // Reset tab, open drawers, and drafts cleanly whenever a different patient or initialTab opens
   useEffect(() => {
     if (!patient) return;
+    void hydratePatientDossier(patient.id);
     setActiveTab(initialTab);
     setShowAddTrt(false);
     setEditingTrtId(undefined);

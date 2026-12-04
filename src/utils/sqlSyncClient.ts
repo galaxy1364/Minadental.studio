@@ -1,13 +1,19 @@
 import { getFirebaseIdToken } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
 import type {
+  Appointment,
   ClinicBackup,
+  ClinicMessage,
   ClinicSnapshotPayload,
+  FinancialItem,
+  ImplantCase,
+  LabOrder,
   Patient,
   PatientIntakeLink,
   PatientInsuranceDetail,
   PatientMedicalChecklist,
   StaffMember,
+  Treatment,
 } from '../types/clinic';
 
 export class SqlForbiddenError extends Error {
@@ -61,8 +67,9 @@ export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
   revision: string;
   serverTime: string;
   delta: boolean;
-  totalPatients: number;
-  totalOpenFinancials: number;
+  totalPatients?: number;
+  totalOpenFinancials?: number;
+  nextPatientsCursor?: { updatedAtIso: string; id: string } | null;
   backups: ClinicBackup[];
   activeStaff?: StaffMember;
   isOwner?: boolean;
@@ -102,6 +109,39 @@ export async function searchPatientsSqlApi(term: string): Promise<Patient[]> {
     { cache: 'no-store' }
   );
   return res.patients ?? [];
+}
+
+export async function fetchPatientsPageSql(opts?: {
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+}): Promise<{
+  patients: Patient[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  if (opts?.cursorUpdatedAt) params.set('cursorUpdatedAt', opts.cursorUpdatedAt);
+  if (opts?.cursorId) params.set('cursorId', opts.cursorId);
+  const qs = params.toString();
+  return sqlFetch(`/api/sql/patients/page${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+}
+
+export interface PatientDossierResponse {
+  patient: Patient;
+  appointments: Appointment[];
+  treatments: Treatment[];
+  financials: FinancialItem[];
+  labOrders: LabOrder[];
+  implants: ImplantCase[];
+  messages: ClinicMessage[];
+}
+
+export async function fetchPatientDossierSql(patientId: string): Promise<PatientDossierResponse> {
+  return sqlFetch(`/api/sql/patients/${encodeURIComponent(patientId)}/dossier`, {
+    cache: 'no-store',
+  });
 }
 
 export async function fetchArchivedPatientsSql(): Promise<Patient[]> {

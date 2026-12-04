@@ -13,8 +13,10 @@ export const createPool = () => {
       user: process.env.SQL_USER,
       password: process.env.SQL_PASSWORD,
       database: process.env.SQL_DB_NAME,
-      max: 10,
+      max: 25,
+      idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
+      statement_timeout: 15000,
     });
 
     global._postgresPool.on('error', (err) => {

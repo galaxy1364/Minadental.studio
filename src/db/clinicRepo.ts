@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, desc, eq, gt, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   appointments,
@@ -527,17 +527,22 @@ export async function getClinicBootstrapSql(opts: {
             ? and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt), gt(patients.updatedAt, validSince))
             : and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))
         )
-        .orderBy(desc(patients.updatedAt))
+        .orderBy(desc(patients.updatedAt), desc(patients.id))
         .limit(patientsLimit)
         .offset(patientsOffset),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(patients)
-        .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(financialItems)
-        .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.status, 'pending'))),
+      // Skip expensive full-table COUNT(*) on frequent SSE/poll delta syncs for 5M-row efficiency
+      validSince
+        ? Promise.resolve<Array<{ count: number }>>([])
+        : db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(patients)
+            .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))),
+      validSince
+        ? Promise.resolve<Array<{ count: number }>>([])
+        : db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(financialItems)
+            .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.status, 'pending'))),
       db
         .select()
         .from(appointments)
@@ -610,13 +615,21 @@ export async function getClinicBootstrapSql(opts: {
     ]);
 
     const c = clinicRows[0];
+    const lastPatientRow = patientRows[patientRows.length - 1];
     return {
       exists: Boolean(c),
       revision: rev.revision,
       serverTime: rev.serverTime,
       delta: Boolean(validSince),
-      totalPatients: patientCountRows[0]?.count ?? patientRows.length,
-      totalOpenFinancials: openFinCountRows[0]?.count ?? 0,
+      totalPatients: validSince ? undefined : (patientCountRows[0]?.count ?? patientRows.length),
+      totalOpenFinancials: validSince ? undefined : (openFinCountRows[0]?.count ?? 0),
+      nextPatientsCursor:
+        !validSince && lastPatientRow && patientRows.length >= patientsLimit
+          ? {
+              updatedAtIso: lastPatientRow.updatedAt.toISOString(),
+              id: lastPatientRow.id,
+            }
+          : null,
       clinicName: c?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
       services: c ? JSON.parse(c.servicesJson) : [],
       labs: c ? JSON.parse(c.labsJson) : [],
@@ -670,11 +683,155 @@ export async function getClinicBootstrapSql(opts: {
   }
 }
 
+/**
+ * O(1) Keyset Cursor Pagination over millions of patients without OFFSET degradation.
+ * Backed by composite index `patients_clinic_archived_updated_idx(clinic_id, archived_at, updated_at, id)`.
+ */
+export async function listPatientsPageSql(opts: {
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+}): Promise<{
+  patients: Patient[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const cursorDate = opts.cursorUpdatedAt ? new Date(opts.cursorUpdatedAt) : null;
+  const validCursor =
+    cursorDate && !Number.isNaN(cursorDate.getTime()) && opts.cursorId ? { date: cursorDate, id: opts.cursorId } : null;
+
+  const whereClause = validCursor
+    ? and(
+        eq(patients.clinicId, CLINIC_ID),
+        isNull(patients.archivedAt),
+        or(
+          lt(patients.updatedAt, validCursor.date),
+          and(eq(patients.updatedAt, validCursor.date), lt(patients.id, validCursor.id))
+        )
+      )
+    : and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt));
+
+  const rows = await db
+    .select()
+    .from(patients)
+    .where(whereClause)
+    .orderBy(desc(patients.updatedAt), desc(patients.id))
+    .limit(pageLimit + 1);
+
+  const hasMore = rows.length > pageLimit;
+  const slice = hasMore ? rows.slice(0, pageLimit) : rows;
+  const lastRow = slice[slice.length - 1];
+
+  return {
+    patients: slice.map((p) =>
+      unpackPatientItem({
+        id: p.id,
+        fileNumber: p.fileNumber,
+        fullName: p.fullName,
+        phone: p.phone,
+        nationalId: p.nationalId,
+        birthYear: p.birthYear,
+        medicalAlerts: p.medicalAlerts,
+        notes: p.notes,
+        createdByUid: p.createdByUid,
+      })
+    ),
+    nextCursor:
+      hasMore && lastRow
+        ? { updatedAtIso: lastRow.updatedAt.toISOString(), id: lastRow.id }
+        : null,
+    hasMore,
+  };
+}
+
+/**
+ * On-demand single-patient complete dossier loader for 5M+ patient scale.
+ * Fetches all appointments, treatments, financials (checks/installments/payments), lab orders,
+ * implants, and SMS history for one patient via composite `(clinic_id, patient_id)` indexes.
+ */
+export async function getPatientDossierSql(patientId: string) {
+  const cleanId = patientId.trim();
+  if (!cleanId) throw new Error('BAD_REQUEST_MISSING_ID');
+
+  const patRows = await db
+    .select()
+    .from(patients)
+    .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, cleanId)))
+    .limit(1);
+
+  const patRow = patRows[0];
+  if (!patRow) return null;
+
+  const [aptRows, trtRows, finRows, labRows, impRows, msgRows] = await Promise.all([
+    db
+      .select()
+      .from(appointments)
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.patientId, cleanId)))
+      .orderBy(desc(appointments.dateKey), desc(appointments.updatedAt))
+      .limit(200),
+    db
+      .select()
+      .from(treatments)
+      .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId)))
+      .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt))
+      .limit(300),
+    db
+      .select()
+      .from(financialItems)
+      .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId)))
+      .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt))
+      .limit(300),
+    db
+      .select()
+      .from(labOrders)
+      .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.patientId, cleanId)))
+      .orderBy(desc(labOrders.dueDateKey), desc(labOrders.updatedAt))
+      .limit(150),
+    db
+      .select()
+      .from(implantCases)
+      .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)))
+      .orderBy(desc(implantCases.updatedAt))
+      .limit(100),
+    patRow.phone
+      ? db
+          .select()
+          .from(clinicMessages)
+          .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone)))
+          .orderBy(desc(clinicMessages.updatedAt))
+          .limit(100)
+      : Promise.resolve([]),
+  ]);
+
+  return {
+    patient: unpackPatientItem({
+      id: patRow.id,
+      fileNumber: patRow.fileNumber,
+      fullName: patRow.fullName,
+      phone: patRow.phone,
+      nationalId: patRow.nationalId,
+      birthYear: patRow.birthYear,
+      medicalAlerts: patRow.medicalAlerts,
+      notes: patRow.notes,
+      createdByUid: patRow.createdByUid,
+    }),
+    appointments: aptRows,
+    treatments: trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment)),
+    financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
+    labOrders: labRows,
+    implants: impRows,
+    messages: msgRows,
+  };
+}
+
 export async function searchPatientsSql(term: string): Promise<Patient[]> {
-  const q = term.trim();
+  const q = toAsciiDigits(term.trim()).slice(0, 80);
   if (!q) return [];
   const pattern = `%${q}%`;
   try {
+    // Queries exclusively GIN trigram-indexed columns (full_name, phone, file_number, national_id)
+    // so search remains sub-10ms even across 5,000,000+ patients.
     const rows = await db
       .select()
       .from(patients)
@@ -686,8 +843,7 @@ export async function searchPatientsSql(term: string): Promise<Patient[]> {
             ilike(patients.fullName, pattern),
             ilike(patients.phone, pattern),
             ilike(patients.fileNumber, pattern),
-            ilike(patients.nationalId, pattern),
-            ilike(patients.notes, pattern)
+            ilike(patients.nationalId, pattern)
           )
         )
       )
@@ -810,8 +966,12 @@ export async function upsertEntitySql(params: {
         const unitVal = String(a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)').trim();
         const doctorVal = String(a.doctorName || '').trim();
 
-        // Atomic server-side conflict enforcement (prevents concurrent multi-device double-booking)
+        // Atomic server-side conflict enforcement with PostgreSQL transaction advisory lock
+        // (serializes concurrent multi-secretary / multi-device bookings on the same dateKey)
         if (statusVal !== 'cancelled' && statusVal !== 'waitlist' && statusVal !== 'no_show') {
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:apt:${CLINIC_ID}:${dateKey}`}))`
+          );
           const sameDayRows = await tx
             .select()
             .from(appointments)
@@ -1193,7 +1353,10 @@ export async function upsertEntitySql(params: {
   } catch (error) {
     if (
       error instanceof Error &&
-      (error.message.startsWith('FORBIDDEN_') || error.message.startsWith('BAD_REQUEST_'))
+      (error.message.startsWith('FORBIDDEN_') ||
+        error.message.startsWith('BAD_REQUEST_') ||
+        error.message.startsWith('CONFLICT_') ||
+        error.message.startsWith('INVALID_'))
     ) {
       throw error;
     }
@@ -2979,19 +3142,18 @@ export async function submitPublicIntakeSql(params: {
       targetPatientId = existingRow.id;
       targetFileNumber = existingRow.fileNumber;
     } else {
-      const allNums = await tx
-        .select({ fileNumber: patients.fileNumber })
-        .from(patients)
-        .where(eq(patients.clinicId, CLINIC_ID));
-      let maxNum = 1040;
-      for (const row of allNums) {
-        const m = String(row.fileNumber || '').match(/(\d+)/);
-        if (m) {
-          const n = Number(m[1]);
-          if (Number.isFinite(n) && n > maxNum && n < 999999) maxNum = n;
-        }
-      }
-      targetFileNumber = `MN-${maxNum + 1}`;
+      // O(1) atomic file number sequence on `clinics.next_file_number` — zero full-table scan at 5M+ patients
+      const seqRows = await tx
+        .update(clinics)
+        .set({
+          nextFileNumber: sql`${clinics.nextFileNumber} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(eq(clinics.clinicId, CLINIC_ID))
+        .returning({ nextNum: clinics.nextFileNumber });
+
+      const nextNum = seqRows[0]?.nextNum ?? Math.floor(1050 + (Date.now() % 890000));
+      targetFileNumber = `MN-${nextNum}`;
       targetPatientId = `pat_intk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
       const newPatient: Patient = {

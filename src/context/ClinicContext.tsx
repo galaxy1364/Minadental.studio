@@ -90,6 +90,8 @@ import {
 import {
   deleteSqlEntity,
   fetchArchivedPatientsSql,
+  fetchPatientDossierSql,
+  fetchPatientsPageSql,
   fetchSqlBootstrap,
   fetchSqlRevision,
   lockSqlDelete,
@@ -227,6 +229,7 @@ interface ClinicContextValue {
   deleteFromGoogleDriveFile: (fileId: string) => Promise<void>;
   loadMorePatientsCloud: () => Promise<void>;
   searchPatientsCloud: (term: string) => Promise<Patient[]>;
+  hydratePatientDossier: (patientId: string) => Promise<void>;
   upsertPatient: (p: Omit<Patient, 'id' | 'createdByUid'> & { id?: string }) => Promise<Patient>;
   deletePatient: (id: string) => Promise<void>;
   upsertAppointment: (
@@ -348,6 +351,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [driveFiles, setDriveFiles] = useState<GoogleDriveBackupFile[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
   const lastPatientDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const sqlPatientsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
+  const hydratedDossierAtRef = useRef<Map<string, number>>(new Map());
   const lastSqlRevisionRef = useRef<string>('');
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
@@ -1287,8 +1292,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       lastSqlRevisionRef.current = boot.revision;
       lastSqlSyncTimeRef.current = boot.serverTime;
       if (boot.activeStaff) setSqlActiveStaff(boot.activeStaff);
-      setTotalCloudPatients(boot.totalPatients);
-      setTotalOpenFinancials(boot.totalOpenFinancials);
+      if (typeof boot.totalPatients === 'number') setTotalCloudPatients(boot.totalPatients);
+      if (typeof boot.totalOpenFinancials === 'number') setTotalOpenFinancials(boot.totalOpenFinancials);
+      if (!boot.delta && boot.nextPatientsCursor !== undefined) {
+        sqlPatientsCursorRef.current = boot.nextPatientsCursor;
+      }
       if (boot.clinicName) setClinicName(boot.clinicName);
       if (boot.services?.length) setServices(boot.services);
       if (boot.labs?.length) setLabs(boot.labs);
@@ -1579,14 +1587,36 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setLoadingMorePatients(true);
     try {
       try {
-        const boot = await fetchSqlBootstrap({
-          patientsLimit: 200,
-          patientsOffset: patients.length,
-        });
-        if (boot.patients.length > 0) {
-          setPatients((prev) => mergeById(prev, boot.patients));
-          setTotalCloudPatients(boot.totalPatients);
-          return;
+        const cursor = sqlPatientsCursorRef.current;
+        if (cursor) {
+          const page = await fetchPatientsPageSql({
+            limit: 200,
+            cursorUpdatedAt: cursor.updatedAtIso,
+            cursorId: cursor.id,
+          });
+          sqlPatientsCursorRef.current = page.nextCursor;
+          if (page.patients.length > 0) {
+            setPatients((prev) =>
+              mergeById(
+                prev,
+                page.patients.map((p) => unpackPatientItem(p))
+              )
+            );
+            return;
+          }
+        } else {
+          const boot = await fetchSqlBootstrap({
+            patientsLimit: 200,
+            patientsOffset: patients.length,
+          });
+          if (boot.nextPatientsCursor !== undefined) {
+            sqlPatientsCursorRef.current = boot.nextPatientsCursor;
+          }
+          if (boot.patients.length > 0) {
+            setPatients((prev) => mergeById(prev, boot.patients));
+            if (typeof boot.totalPatients === 'number') setTotalCloudPatients(boot.totalPatients);
+            return;
+          }
         }
       } catch {
         // fallback to Firestore cursor if SQL unavailable
@@ -1656,6 +1686,50 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return results;
       } catch {
         return [];
+      }
+    },
+    [firebaseUser]
+  );
+
+  // On-demand full patient dossier hydration for 5M+ patient scale (loads all checks/installments/treatments/labs/implants for an opened patient)
+  const hydratePatientDossier = useCallback(
+    async (patientId: string): Promise<void> => {
+      const cleanId = patientId.trim();
+      if (!cleanId || !firebaseUser || !firebaseUser.emailVerified) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const lastFetched = hydratedDossierAtRef.current.get(cleanId) || 0;
+      if (Date.now() - lastFetched < 12000) return;
+      hydratedDossierAtRef.current.set(cleanId, Date.now());
+      try {
+        const dossier = await fetchPatientDossierSql(cleanId);
+        if (dossier.patient) {
+          setPatients((prev) => mergeById(prev, [unpackPatientItem(dossier.patient)]));
+        }
+        if (dossier.appointments.length) {
+          setAppointments((prev) => mergeById(prev, dossier.appointments));
+        }
+        if (dossier.treatments.length) {
+          setTreatments((prev) => mergeById(prev, dossier.treatments));
+        }
+        if (dossier.financials.length) {
+          setFinancials((prev) =>
+            mergeById(
+              prev,
+              dossier.financials.map((f) => unpackFinancialItem(f))
+            )
+          );
+        }
+        if (dossier.labOrders.length) {
+          setLabOrders((prev) => mergeById(prev, dossier.labOrders));
+        }
+        if (dossier.implants.length) {
+          setImplants((prev) => mergeById(prev, dossier.implants));
+        }
+        if (dossier.messages.length) {
+          setMessages((prev) => mergeById(prev, dossier.messages));
+        }
+      } catch {
+        // silently ignore offline/unavailable dossier hydration
       }
     },
     [firebaseUser]
@@ -4097,6 +4171,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteFromGoogleDriveFile,
     loadMorePatientsCloud,
     searchPatientsCloud,
+    hydratePatientDossier,
     upsertPatient,
     deletePatient,
     upsertAppointment,
