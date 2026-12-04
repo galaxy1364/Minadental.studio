@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 
 export interface StepPopupAction {
@@ -70,7 +71,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
 
   const isDestructive = tone === 'destructive';
 
-  return (
+  const popupNode = (
     <div
       className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-3 sm:p-4"
       role="dialog"
@@ -179,4 +180,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return popupNode;
+  return createPortal(popupNode, document.body);
 };

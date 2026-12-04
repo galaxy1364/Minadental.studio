@@ -5,6 +5,7 @@ import { ModuleTheme } from '../theme/moduleThemes';
 import { triggerHaptic } from '../utils/haptics';
 import { toPersianDigits } from '../utils/jalali';
 import { ClinicModuleIcon } from './ClinicModuleIcons';
+import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 
 export interface ModuleChip {
   id: string;
@@ -47,30 +48,43 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const chipGroupId = useId();
+  const { isKeyboardOpen } = useMobileKeyboard();
 
   return (
-    <div className="relative min-h-[calc(100dvh-64px)] pb-24 px-1.5 sm:px-3 pt-1.5">
+    <div
+      className={`relative px-1.5 sm:px-3 pt-1.5 ${
+        isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[calc(100dvh-64px)] pb-24'
+      }`}
+    >
       <div className="max-w-6xl mx-auto space-y-2.5">
         {/* Clean Edge-to-Edge Frosted Module Header Card */}
-        <section className="glass-surface rounded-[22px] p-3 sm:p-3.5 space-y-2.5">
+        <section
+          className={`glass-surface rounded-[22px] ${
+            isKeyboardOpen ? 'p-2.5 space-y-2' : 'p-3 sm:p-3.5 space-y-2.5'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-11 h-11 rounded-[16px] text-white flex items-center justify-center shrink-0"
+                className={`${
+                  isKeyboardOpen ? 'w-9 h-9 rounded-[13px]' : 'w-11 h-11 rounded-[16px]'
+                } text-white flex items-center justify-center shrink-0 transition-all`}
                 style={{
                   backgroundColor: theme.primaryHex,
                   boxShadow: `0 6px 18px ${theme.primaryHex}44`,
                 }}
               >
-                <ClinicModuleIcon moduleId={theme.id} className="w-5.5 h-5.5" />
+                <ClinicModuleIcon moduleId={theme.id} className={isKeyboardOpen ? 'w-4.5 h-4.5' : 'w-5.5 h-5.5'} />
               </div>
               <div className="min-w-0">
                 <h1 className="text-base sm:text-lg font-black text-slate-900 truncate leading-tight">
                   {theme.title}
                 </h1>
-                <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
-                  {theme.subtitle}
-                </p>
+                {!isKeyboardOpen && (
+                  <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
+                    {theme.subtitle}
+                  </p>
+                )}
               </div>
             </div>
 

@@ -1232,12 +1232,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <img
-                src={`${import.meta.env.BASE_URL}src/assets/images/minadental_logo_1796206019340.jpg`}
+                src={`${import.meta.env.BASE_URL}pwa-192x192.png?v=3`}
                 alt="مینادنتال"
                 referrerPolicy="no-referrer"
-                className="w-12 h-12 rounded-2xl object-cover border border-indigo-200"
+                className="w-13 h-13 object-contain shrink-0 drop-shadow-sm"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg`;
+                  (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg?v=3`;
                 }}
               />
               <div>

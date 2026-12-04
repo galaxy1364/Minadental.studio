@@ -14,7 +14,7 @@
   "maskableIconUrl": "/pwa-maskable-512x512.png?v=3",
   "splashScreenFadeOutDuration": 250,
   "appVersion": "1.2.0",
-  "appVersionCode": 10236,
+  "appVersionCode": 10238,
   "orientation": "portrait",
   "fallbackType": "customtabs",
   "enableSiteSettingsShortcut": true,

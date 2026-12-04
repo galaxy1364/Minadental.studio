@@ -232,11 +232,17 @@ interface ClinicContextValue {
   deleteLabOrder: (id: string) => Promise<void>;
   upsertImplant: (i: Omit<ImplantCase, 'id'> & { id?: string }) => Promise<ImplantCase>;
   deleteImplant: (id: string) => Promise<void>;
-  upsertFinancial: (f: Omit<FinancialItem, 'id'> & { id?: string }) => Promise<FinancialItem>;
+  upsertFinancial: (
+    f: Omit<FinancialItem, 'id'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<FinancialItem>;
   deleteFinancial: (id: string) => Promise<void>;
   upsertInventory: (i: Omit<InventoryItem, 'id'> & { id?: string }) => Promise<InventoryItem>;
   deleteInventory: (id: string) => Promise<void>;
-  upsertMessage: (m: Omit<ClinicMessage, 'id'> & { id?: string }) => Promise<ClinicMessage>;
+  upsertMessage: (
+    m: Omit<ClinicMessage, 'id'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<ClinicMessage>;
   deleteMessage: (id: string) => Promise<void>;
   upsertStaff: (s: Omit<StaffMember, 'id'> & { id?: string }) => Promise<StaffMember>;
   deleteStaff: (id: string) => Promise<void>;
@@ -2524,7 +2530,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertFinancial = useCallback(
-    async (input: Omit<FinancialItem, 'id'> & { id?: string }) => {
+    async (
+      input: Omit<FinancialItem, 'id'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش سند مالی / چک / قسط')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
@@ -2546,7 +2555,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         returned: 'عودت‌شده',
       };
 
-      await requestTwoStepConfirmation({
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
         kind: isNew ? 'create' : 'update',
         moduleLabel: 'مالی، چک و اقساط',
         actionTitle: isNew
@@ -2591,7 +2601,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             isChanged: Boolean(existing && existing.status !== record.status),
           },
         ],
-      });
+        });
+      }
 
       setFinancials((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
@@ -2711,25 +2722,30 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertMessage = useCallback(
-    async (input: Omit<ClinicMessage, 'id'> & { id?: string }) => {
+    async (
+      input: Omit<ClinicMessage, 'id'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش پیام')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const record: ClinicMessage = { ...input, id: input.id ?? genId('msg') };
 
-      await requestTwoStepConfirmation({
-        kind: isNew ? 'create' : 'update',
-        moduleLabel: 'پیام‌ها و اطلاع‌رسانی',
-        actionTitle: `ارسال و ثبت پیامک برای ${record.targetName}`,
-        summaryText: record.title,
-        fields: [
-          { label: 'گیرنده پیام', afterValue: record.targetName },
-          { label: 'شماره تماس', afterValue: toPersianDigits(record.targetPhone || '—') },
-          { label: 'عنوان پیام', afterValue: record.title },
-          { label: 'متن پیامک', afterValue: record.body.slice(0, 80) + (record.body.length > 80 ? '...' : '') },
-        ],
-      });
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
+          kind: isNew ? 'create' : 'update',
+          moduleLabel: 'پیام‌ها و اطلاع‌رسانی',
+          actionTitle: `ارسال و ثبت پیامک برای ${record.targetName}`,
+          summaryText: record.title,
+          fields: [
+            { label: 'گیرنده پیام', afterValue: record.targetName },
+            { label: 'شماره تماس', afterValue: toPersianDigits(record.targetPhone || '—') },
+            { label: 'عنوان پیام', afterValue: record.title },
+            { label: 'متن پیامک', afterValue: record.body.slice(0, 80) + (record.body.length > 80 ? '...' : '') },
+          ],
+        });
+      }
 
       setMessages((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))

@@ -82,9 +82,9 @@ const MinaDentalShell: React.FC = () => {
       <main>
         <motion.div
           key={activeModule}
-          initial={{ opacity: 0, y: 10, scale: 0.992 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.8 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16 }}
         >
             {(activeModule === 'dashboard' || activeModule === 'more') && (
               <DashboardAndMoreView

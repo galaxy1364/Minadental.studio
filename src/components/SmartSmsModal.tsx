@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -345,9 +346,9 @@ export const SmartSmsModal: React.FC<{
     window.location.href = buildSmsHref(phone, messageBody);
   };
 
-  return (
+  const modalNode = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4">
+      <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -482,4 +483,7 @@ export const SmartSmsModal: React.FC<{
       </div>
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 };

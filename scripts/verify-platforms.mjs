@@ -490,13 +490,18 @@ function runRealUserDataClinicalE2ETests() {
     'InventoryMessagesMarketingAI must include near-expiry filter and inventory item editing'
   );
 
-  // Test 1M: Larger Header Tooth Logo, Elongated MinaDental, No Main Module Back Arrow, Fullscreen PWA & Cache-Busted OS Icons/Badges
+  // Test 1M: Restored Compact Header Tooth Logo & MinaDental, Tap-to-Select Booking Modals, No Main Module Back Arrow, Fullscreen PWA & Cache-Busted OS Icons/Badges
   const indexHtmlSrc = fs.readFileSync(path.resolve(root, 'index.html'), 'utf-8');
   const iconGenSrc = fs.readFileSync(path.resolve(root, 'scripts/generate-tooth-icons.mjs'), 'utf-8');
   const publicManifest = readJson('public/manifest.webmanifest');
   assert.ok(
-    dockSrc.includes('size={54}') && dockSrc.includes('scaleX(1.18)'),
-    'TopAndBottomDock must render enlarged 54px tooth mascot and elongated مینادنتال branding'
+    dockSrc.includes('size={36}') && !dockSrc.includes('scaleX(1.18)') && dockSrc.includes('مینادنتال'),
+    'TopAndBottomDock must render restored compact 36px tooth mascot and non-stretched مینادنتال branding'
+  );
+  assert.ok(
+    fs.existsSync(path.resolve(root, 'src/components/ClockTimePickerModal.tsx')) &&
+      fs.existsSync(path.resolve(root, 'src/components/RadioListPickerModal.tsx')),
+    'Appointments module must include ClockTimePickerModal and RadioListPickerModal for tap-to-select booking'
   );
   assert.ok(
     shellSrc.includes('showBack = false') && shellSrc.includes('showBack && onBack'),

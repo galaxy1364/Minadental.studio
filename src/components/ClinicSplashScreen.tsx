@@ -74,7 +74,10 @@ export const ClinicSplashScreen: React.FC = () => {
             <ExpressiveToothMascot mood={clinicMood.mood} size={136} />
 
             <div className="space-y-1">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
+              <h1
+                className="inline-block text-2xl sm:text-3xl font-black tracking-[0.04em] text-slate-900"
+                style={{ transform: 'scaleX(1.16)' }}
+              >
                 مینادنتال
               </h1>
               <p className="text-xs sm:text-sm font-bold text-slate-600">

@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   ArrowRight,
+  BellRing,
   CalendarDays,
   CalendarPlus,
   CheckCircle2,
@@ -12,14 +13,19 @@ import {
   ChevronRight,
   Clock,
   Edit3,
+  Filter,
   FlaskConical,
   HeartPulse,
+  LayoutGrid,
+  List,
   Lock,
   MessageSquareText,
   MoreHorizontal,
   Phone,
   Plus,
+  Repeat,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -29,11 +35,13 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { ClockTimePickerModal, formatPersianTime12 } from '../components/ClockTimePickerModal';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
+import { RadioListPickerModal, RadioPickerOption } from '../components/RadioListPickerModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import {
   StepConfirmPopup,
@@ -51,6 +59,7 @@ import {
   inferClinicalProcedureTag,
 } from '../utils/clinicalProcedures';
 import { triggerHaptic } from '../utils/haptics';
+import { buildSmsHref, downloadAppointmentIcs } from '../utils/iosCapabilities';
 import {
   addJalaliDays,
   formatGregorianDisplay,
@@ -144,16 +153,41 @@ function normalizeIranPhoneDigits(raw: string): string {
     .replace(/\D/g, '');
 }
 
-function formatAppointmentTimeRange(startTime: string, durationMin: number): string {
-  const [h = 0, m = 0] = String(startTime || '09:00')
+function computeAppointmentEndTime24(startTime: string, durationMin: number): string {
+  if (!startTime || !durationMin || durationMin <= 0) return '';
+  const [h = 0, m = 0] = String(startTime)
     .split(':')
     .map((x) => parseInt(x, 10) || 0);
-  const totalEnd = h * 60 + m + (durationMin || 45);
+  const totalEnd = h * 60 + m + durationMin;
   const endH = Math.floor(totalEnd / 60) % 24;
   const endM = totalEnd % 60;
-  const endStr = `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
+  return `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
+}
+
+function formatAppointmentTimeRange(startTime: string, durationMin: number): string {
+  const endStr = computeAppointmentEndTime24(startTime || '09:00', durationMin || 45);
   return `${toPersianDigits(startTime)} – ${toPersianDigits(endStr)}`;
 }
+
+const QUICK_BOOKING_PROCEDURE_OPTIONS: {
+  label: string;
+  presetShortLabel?: string;
+  durationMin: number;
+  estimatedPrice: number;
+  sessionStep: string;
+}[] = [
+  { label: 'معاینه', presetShortLabel: 'معاینه و مشاوره', durationMin: 15, estimatedPrice: 500000, sessionStep: 'معاینه و طرح درمان' },
+  { label: 'جرم‌گیری', presetShortLabel: 'جرم‌گیری و بروساژ', durationMin: 30, estimatedPrice: 1600000, sessionStep: 'جرم‌گیری و بروساژ' },
+  { label: 'پرکردگی', presetShortLabel: 'ترمیم', durationMin: 45, estimatedPrice: 2400000, sessionStep: 'ترمیم تاج دندان' },
+  { label: 'کشیدن دندان', presetShortLabel: 'کشیدن / جراحی نهفته', durationMin: 45, estimatedPrice: 2800000, sessionStep: 'کشیدن / جراحی' },
+  { label: 'عصب‌کشی', presetShortLabel: 'عصب‌کشی', durationMin: 60, estimatedPrice: 4800000, sessionStep: 'جلسه ۱ درمان ریشه' },
+  { label: 'ایمپلنت', presetShortLabel: 'جراحی ایمپلنت', durationMin: 90, estimatedPrice: 16500000, sessionStep: 'جراحی کاشت فیکسچر' },
+  { label: 'ارتودنسی', durationMin: 30, estimatedPrice: 2500000, sessionStep: 'ویزیت و تنظیم ارتودنسی' },
+  { label: 'زیبایی', presetShortLabel: 'ونیر کامپوزیت', durationMin: 60, estimatedPrice: 4200000, sessionStep: 'درمان زیبایی' },
+  { label: 'اورژانس', durationMin: 30, estimatedPrice: 1200000, sessionStep: 'رسیدگی اورژانسی' },
+  { label: 'ویزیت مجدد', durationMin: 15, estimatedPrice: 0, sessionStep: 'ویزیت و کنترل مجدد' },
+  { label: 'سایر', durationMin: 30, estimatedPrice: 0, sessionStep: '' },
+];
 
 export const CLINIC_DENTAL_UNITS = [
   'یونیت ۱ (جراحی و ایمپلنت)',
@@ -376,6 +410,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   prefillAppointment,
 }) => {
   const {
+    clinicName,
     appointments,
     patients,
     treatments,
@@ -384,6 +419,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     financials,
     labOrders,
     implants,
+    messages,
     reminderPrefs,
     getPatientDebtInfo,
     updateClinicCatalogs,
@@ -391,20 +427,34 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     upsertAppointment,
     deleteAppointment,
     upsertFinancial,
+    upsertMessage,
     hasPermission,
     isAdminUser,
     strictAdminOnlyEdit,
   } = useClinic();
 
   const canWriteAppointments = hasPermission('appointments_write');
+  const canManageFinance = hasPermission('finance_manage');
   const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalali();
   const todayKey = getTodayJalaliKey();
+  const tomorrowKey = addJalaliDays(todayKey, 1);
 
   const [activeChip, setActiveChip] = useState<string>(
     mode === 'appointments' ? 'today' : 'month'
   );
+  const [scheduleLayout, setScheduleLayout] = useState<'timeline' | 'units'>('timeline');
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [filterDoctor, setFilterDoctor] = useState('');
+  const [filterUnit, setFilterUnit] = useState('');
+  const [filterStatus, setFilterStatus] = useState<Appointment['status'] | ''>('');
+  const [tomorrowSmsOpen, setTomorrowSmsOpen] = useState(false);
+  const [tomorrowSmsTemplate, setTomorrowSmsTemplate] = useState(
+    'سلام {نام} عزیز، یادآوری نوبت فردا {تاریخ} ساعت {ساعت} نزد {پزشک} در کلینیک مینادنتال. لطفاً ۱۵ دقیقه زودتر تشریف بیاورید.'
+  );
+  const [tomorrowSentIds, setTomorrowSentIds] = useState<Record<string, boolean>>({});
+  const [lastBookedApt, setLastBookedApt] = useState<Appointment | null>(null);
   const [bookingSheetOpen, setBookingSheetOpen] = useState<boolean>(Boolean(prefillAppointment));
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -536,6 +586,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [aptStatus, setAptStatus] = useState<Appointment['status'] | ''>('');
   const [aptReminderDays, setAptReminderDays] = useState(reminderPrefs.appointmentDaysBefore);
   const [allowHolidayOverride, setAllowHolidayOverride] = useState(false);
+  const [recurringEnabled, setRecurringEnabled] = useState(false);
+  const [recurringCount, setRecurringCount] = useState(3);
+  const [recurringIntervalDays, setRecurringIntervalDays] = useState(7);
+  const [depositEnabled, setDepositEnabled] = useState(false);
+  const [depositAmount, setDepositAmount] = useState(0);
+  const [depositMethod, setDepositMethod] = useState<'pos' | 'transfer' | 'cash'>('pos');
+  const [bookingPicker, setBookingPicker] = useState<
+    null | 'patient' | 'duration' | 'type' | 'status' | 'doctor' | 'unit'
+  >(null);
+  const [bookingTimePickerOpen, setBookingTimePickerOpen] = useState(false);
+  const [bookingTypeTab, setBookingTypeTab] = useState<'quick' | 'specialist'>('quick');
+  const [bookingAdvancedOpen, setBookingAdvancedOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
 
   // Auto-focus refs for New Patient entry flow: نام -> نام خانوادگی -> موبایل -> توضیحات
@@ -987,6 +1049,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     if (shortLabel === 'سایر') {
       setAptIsOtherReason(true);
       setAptReason('سایر');
+      if (!aptDurationMin) setAptDurationMin(30);
+      return;
+    }
+    const quickMatch = QUICK_BOOKING_PROCEDURE_OPTIONS.find((q) => q.label === shortLabel);
+    if (quickMatch) {
+      setAptIsOtherReason(false);
+      setAptCustomReason('');
+      setAptReason(quickMatch.label);
+      setAptSessionStep(quickMatch.sessionStep);
+      const matchedCatalog = services.find((s) => s.title.includes(quickMatch.label));
+      setAptEstimatedCost(matchedCatalog ? matchedCatalog.price : quickMatch.estimatedPrice);
+      if (!aptDurationMin) setAptDurationMin(quickMatch.durationMin);
       return;
     }
     const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === shortLabel);
@@ -999,6 +1073,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         s.title.includes(preset.shortLabel.replace('روکش Z', 'زیرکونیا').replace('روکش P', 'PFM'))
       );
       setAptEstimatedCost(matchedCatalog ? matchedCatalog.price : preset.defaultPrice);
+      if (!aptDurationMin) setAptDurationMin(preset.defaultDurationMin);
     }
   };
 
@@ -1039,6 +1114,70 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     if (free) setAptTime(free);
   };
 
+  const recurringPlanDates = useMemo(() => {
+    if (!recurringEnabled || aptStatus === 'waitlist' || !isValidJalaliKey(aptDateKey)) {
+      return [];
+    }
+    const baseTime = aptTime || firstFreeSlot;
+    const dur = effectiveDurationMin;
+    const plan: { sessionIndex: number; dateKey: string; time: string; shiftedTime: boolean }[] = [];
+    for (let i = 0; i < recurringCount; i += 1) {
+      let candidateDate = i === 0 ? aptDateKey : addJalaliDays(aptDateKey, i * recurringIntervalDays);
+      if (i > 0 && !allowHolidayOverride && getJalaliCalendarDayStatus(candidateDate).isClosed) {
+        candidateDate = getNextWorkingJalaliDateKey(candidateDate);
+      }
+      if (i === 0) {
+        plan.push({ sessionIndex: 1, dateKey: candidateDate, time: baseTime, shiftedTime: false });
+        continue;
+      }
+      const dayApts = appointments.filter(
+        (a) =>
+          a.dateKey === candidateDate &&
+          a.status !== 'cancelled' &&
+          a.status !== 'waitlist' &&
+          a.status !== 'no_show'
+      );
+      const isBusyAt = (slot: string) => {
+        const sStart = timeToMinutes(slot);
+        const sEnd = sStart + dur;
+        return dayApts.some((a) => {
+          const sameResource =
+            (aptDoctor && a.doctorName === aptDoctor) ||
+            (aptUnit && resolveAppointmentUnit(a) === aptUnit);
+          if (!sameResource) return false;
+          const aStart = timeToMinutes(a.time);
+          const aEnd = aStart + (a.durationMin || 45);
+          return sStart < aEnd && sEnd > aStart;
+        });
+      };
+      if (!isBusyAt(baseTime)) {
+        plan.push({ sessionIndex: i + 1, dateKey: candidateDate, time: baseTime, shiftedTime: false });
+      } else {
+        const altSlot = STANDARD_CLINIC_SLOTS.find((s) => !isBusyAt(s)) || baseTime;
+        plan.push({
+          sessionIndex: i + 1,
+          dateKey: candidateDate,
+          time: altSlot,
+          shiftedTime: altSlot !== baseTime,
+        });
+      }
+    }
+    return plan;
+  }, [
+    recurringEnabled,
+    aptStatus,
+    aptDateKey,
+    aptTime,
+    firstFreeSlot,
+    effectiveDurationMin,
+    recurringCount,
+    recurringIntervalDays,
+    allowHolidayOverride,
+    appointments,
+    aptDoctor,
+    aptUnit,
+  ]);
+
   const resetBookingForm = () => {
     setAptPatientId('');
     setAptPatientName('');
@@ -1059,12 +1198,22 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     setAptEstimatedCost(0);
     setAptNotes('');
     setAptStatus('');
+    setRecurringEnabled(false);
+    setRecurringCount(3);
+    setRecurringIntervalDays(7);
+    setDepositEnabled(false);
+    setDepositAmount(0);
+    setDepositMethod('pos');
+    setBookingPicker(null);
+    setBookingTimePickerOpen(false);
+    setBookingAdvancedOpen(false);
   };
 
-  const openBookingModal = (prefillDate?: string, prefillSlot?: string) => {
+  const openBookingModal = (prefillDate?: string, prefillSlot?: string, prefillUnit?: string) => {
     triggerHaptic('selection');
     setAptDateKey(prefillDate || ribbonDateKey || todayKey);
     if (prefillSlot) setAptTime(prefillSlot);
+    if (prefillUnit) setAptUnit(prefillUnit);
     setBookingSheetOpen(true);
   };
 
@@ -1100,52 +1249,127 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       }
     }
 
-    let resolvedPatientId = bookingPatientMode === 'existing' ? aptPatientId : '';
-    if (!resolvedPatientId) {
-      const existingByPhoneOrName = patients.find(
-        (p) =>
-          (finalPhone && normalizeIranPhoneDigits(p.phone) === finalPhone) ||
-          p.fullName.trim() === finalFullName
-      );
-      if (existingByPhoneOrName) {
-        resolvedPatientId = existingByPhoneOrName.id;
-      } else {
-        const createdPatient = await upsertPatient({
-          fileNumber: `MN-${1044 + patients.length}`,
-          fullName: finalFullName,
-          phone: finalPhone,
-          nationalId: '',
-          birthYear: '',
-          medicalAlerts: 'ندارد',
-          notes: aptNotes.trim() || 'ثبت از نوبت‌دهی',
-        });
-        resolvedPatientId = createdPatient.id;
+    try {
+      let resolvedPatientId = bookingPatientMode === 'existing' ? aptPatientId : '';
+      if (!resolvedPatientId) {
+        const existingByPhoneOrName = patients.find(
+          (p) =>
+            (finalPhone && normalizeIranPhoneDigits(p.phone) === finalPhone) ||
+            p.fullName.trim() === finalFullName
+        );
+        if (existingByPhoneOrName) {
+          resolvedPatientId = existingByPhoneOrName.id;
+        } else {
+          const createdPatient = await upsertPatient({
+            fileNumber: `MN-${1044 + patients.length}`,
+            fullName: finalFullName,
+            phone: finalPhone,
+            nationalId: '',
+            birthYear: '',
+            medicalAlerts: 'ندارد',
+            notes: aptNotes.trim() || 'ثبت از نوبت‌دهی',
+          });
+          resolvedPatientId = createdPatient.id;
+        }
       }
-    }
 
-    await upsertAppointment({
-      patientId: resolvedPatientId,
-      patientName: finalFullName,
-      patientPhone: finalPhone,
-      doctorName: aptDoctor,
-      unitName: aptUnit,
-      dateKey: aptDateKey,
-      time: finalTime,
-      durationMin: finalDuration,
-      reason: resolvedBookingReason,
-      toothPalmer: aptToothPalmer || undefined,
-      sessionStep: aptSessionStep.trim() || undefined,
-      estimatedCost: aptEstimatedCost,
-      status: finalStatus,
-      reminderDaysBefore: aptReminderDays,
-      notes: aptNotes.trim(),
-    });
-    setFeedback(`نوبت ${finalFullName} (${toPersianDigits(finalTime)}) ثبت شد.`);
-    setRibbonDateKey(aptDateKey);
-    resetBookingForm();
-    setBookingSheetOpen(false);
-    if (mode === 'appointments') {
-      setActiveChip('today');
+      const sessionsToBook =
+        recurringEnabled && finalStatus !== 'waitlist' && recurringPlanDates.length > 1
+          ? recurringPlanDates
+          : [{ sessionIndex: 1, dateKey: aptDateKey, time: finalTime, shiftedTime: false }];
+
+      const createdFirst = await upsertAppointment({
+        patientId: resolvedPatientId,
+        patientName: finalFullName,
+        patientPhone: finalPhone,
+        doctorName: aptDoctor,
+        unitName: aptUnit,
+        dateKey: sessionsToBook[0].dateKey,
+        time: sessionsToBook[0].time,
+        durationMin: finalDuration,
+        reason: resolvedBookingReason,
+        toothPalmer: aptToothPalmer || undefined,
+        sessionStep:
+          sessionsToBook.length > 1
+            ? `${aptSessionStep.trim() ? `${aptSessionStep.trim()} · ` : ''}جلسه ۱ از ${toPersianDigits(sessionsToBook.length)}`
+            : aptSessionStep.trim() || undefined,
+        estimatedCost: aptEstimatedCost,
+        status: finalStatus,
+        reminderDaysBefore: aptReminderDays,
+        notes: aptNotes.trim(),
+      });
+
+      for (let i = 1; i < sessionsToBook.length; i += 1) {
+        const s = sessionsToBook[i];
+        await upsertAppointment(
+          {
+            patientId: resolvedPatientId,
+            patientName: finalFullName,
+            patientPhone: finalPhone,
+            doctorName: aptDoctor,
+            unitName: aptUnit,
+            dateKey: s.dateKey,
+            time: s.time,
+            durationMin: finalDuration,
+            reason: resolvedBookingReason,
+            toothPalmer: aptToothPalmer || undefined,
+            sessionStep: `${aptSessionStep.trim() ? `${aptSessionStep.trim()} · ` : ''}جلسه ${toPersianDigits(i + 1)} از ${toPersianDigits(sessionsToBook.length)}`,
+            estimatedCost: aptEstimatedCost,
+            status: 'scheduled',
+            reminderDaysBefore: aptReminderDays,
+            notes: aptNotes.trim(),
+          },
+          { skipConfirmation: true }
+        );
+      }
+
+      if (canManageFinance && depositEnabled && depositAmount > 0) {
+        const methodLabel =
+          depositMethod === 'pos'
+            ? 'کارتخوان'
+            : depositMethod === 'transfer'
+            ? 'کارت به کارت'
+            : 'نقد';
+        await upsertFinancial(
+          {
+            patientId: resolvedPatientId,
+            patientName: finalFullName,
+            doctorName: aptDoctor,
+            toothPalmer: aptToothPalmer || '',
+            kind: 'payment',
+            title: `بیعانه نوبت: ${resolvedBookingReason}`,
+            amount: depositAmount,
+            issueDateKey: todayKey,
+            dueDateKey: sessionsToBook[0].dateKey,
+            status: 'paid',
+            paymentMethod: depositMethod,
+            bankName: '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            notes: `بیعانه رزرو نوبت (${methodLabel}) · ${formatJalaliDisplay(sessionsToBook[0].dateKey)} ساعت ${toPersianDigits(sessionsToBook[0].time)}`,
+          },
+          { skipConfirmation: true }
+        );
+      }
+
+      setLastBookedApt(createdFirst);
+      const extraParts: string[] = [];
+      if (sessionsToBook.length > 1) extraParts.push(`${toPersianDigits(sessionsToBook.length)} جلسه`);
+      if (canManageFinance && depositEnabled && depositAmount > 0) {
+        extraParts.push(`بیعانه ${formatToman(depositAmount)}`);
+      }
+      setFeedback(
+        `نوبت ${finalFullName} (${toPersianDigits(finalTime)})${extraParts.length ? ` · ${extraParts.join(' · ')}` : ''} ثبت شد.`
+      );
+      setRibbonDateKey(aptDateKey);
+      resetBookingForm();
+      setBookingSheetOpen(false);
+      if (mode === 'appointments') {
+        setActiveChip('today');
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      setFeedback('عملیات ثبت نوبت تکمیل نشد.');
     }
   };
 
@@ -1340,6 +1564,23 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         },
       });
     }
+
+    actions.push({
+      label: 'افزودن به تقویم گوشی (.ics)',
+      tone: 'neutral',
+      icon: <CalendarPlus className="w-4 h-4" />,
+      onClick: () => {
+        downloadAppointmentIcs({
+          patientName: a.patientName,
+          doctorName: a.doctorName,
+          reason: a.reason,
+          dateKey: a.dateKey,
+          time: a.time,
+          durationMin: a.durationMin || 45,
+        });
+        setFeedback(`فایل تقویم نوبت ${a.patientName} دانلود شد.`);
+      },
+    });
 
     if (isAdminUser) {
       actions.push({
@@ -1540,6 +1781,66 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       im.deliveryDateKey === selectedDayKey
   );
 
+  const activeFilterCount = (filterDoctor ? 1 : 0) + (filterUnit ? 1 : 0) + (filterStatus ? 1 : 0);
+
+  const tomorrowAppointments = useMemo(
+    () =>
+      appointments
+        .filter(
+          (a) =>
+            a.dateKey === tomorrowKey &&
+            a.status !== 'cancelled' &&
+            a.status !== 'no_show' &&
+            a.status !== 'waitlist'
+        )
+        .sort((a, b) => a.time.localeCompare(b.time)),
+    [appointments, tomorrowKey]
+  );
+
+  const isAptRemindedToday = (a: Appointment) => {
+    if (tomorrowSentIds[a.id]) return true;
+    return messages.some(
+      (m) =>
+        m.sentDateKey === todayKey &&
+        m.category === 'reminder' &&
+        ((a.patientPhone && m.targetPhone === a.patientPhone) || m.targetName === a.patientName) &&
+        m.body.includes(toPersianDigits(a.time))
+    );
+  };
+
+  const formatTomorrowSmsBody = (a: Appointment) =>
+    tomorrowSmsTemplate
+      .replace(/\{نام\}/g, a.patientName)
+      .replace(/\{تاریخ\}/g, formatJalaliDisplay(a.dateKey, true))
+      .replace(/\{ساعت\}/g, toPersianDigits(a.time))
+      .replace(/\{پزشک\}/g, a.doctorName)
+      .replace(/\{درمان\}/g, a.reason)
+      .replace(/\{کلینیک\}/g, clinicName || 'کلینیک مینادنتال');
+
+  const sendTomorrowReminderSms = async (a: Appointment) => {
+    triggerHaptic('success');
+    const body = formatTomorrowSmsBody(a);
+    const phone = a.patientPhone || patients.find((p) => p.id === a.patientId)?.phone || '';
+    await upsertMessage(
+      {
+        targetName: a.patientName,
+        targetPhone: phone || '09120000000',
+        category: 'reminder',
+        title: `یادآور نوبت فردا (${toPersianDigits(a.time)})`,
+        body,
+        sentDateKey: todayKey,
+        status: 'sent',
+      },
+      { skipConfirmation: true }
+    );
+    setTomorrowSentIds((prev) => ({ ...prev, [a.id]: true }));
+    if (phone.trim()) {
+      window.location.href = buildSmsHref(phone, body);
+    } else {
+      setFeedback(`یادآور برای ${a.patientName} در سوابق ثبت شد (شماره موبایل ثبت نشده).`);
+    }
+  };
+
   const filteredAppointments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return appointments
@@ -1547,6 +1848,19 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         if (mode === 'appointments') {
           if (activeChip === 'today' && a.dateKey !== ribbonDateKey) return false;
           if (activeChip === 'waitlist' && a.status !== 'waitlist') return false;
+          if ((activeChip === 'today' || activeChip === 'all') && filterDoctor && a.doctorName !== filterDoctor) {
+            return false;
+          }
+          if (
+            (activeChip === 'today' || activeChip === 'all') &&
+            filterUnit &&
+            resolveAppointmentUnit(a) !== filterUnit
+          ) {
+            return false;
+          }
+          if ((activeChip === 'today' || activeChip === 'all') && filterStatus && a.status !== filterStatus) {
+            return false;
+          }
         }
         if (!q) return true;
         return (
@@ -1558,9 +1872,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         );
       })
       .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time));
-  }, [appointments, mode, activeChip, ribbonDateKey, searchQuery]);
+  }, [appointments, mode, activeChip, ribbonDateKey, searchQuery, filterDoctor, filterUnit, filterStatus]);
 
-  // Dynamic merged slots for vertical timeline (always shows 08:00..20:00 plus exact custom times like 10:30, 11:15)
+  // Dynamic merged slots for vertical timeline (always shows 08:00..20:00 plus exact custom times sorted chronologically)
   const timelineRows = useMemo(() => {
     const dayItems = filteredAppointments;
     const hourGroups: {
@@ -1568,6 +1882,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       items: Appointment[];
     }[] = [];
     const placedIds = new Set<string>();
+
+    const earlyItems = dayItems.filter((a) => timeToMinutes(a.time) < timeToMinutes(TIMELINE_BASE_HOURS[0]));
+    if (earlyItems.length > 0) {
+      earlyItems.forEach((it) => placedIds.add(it.id));
+      hourGroups.push({ hour: earlyItems[0].time, items: earlyItems });
+    }
 
     for (const hour of TIMELINE_BASE_HOURS) {
       const hStart = timeToMinutes(hour);
@@ -1581,9 +1901,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       hourGroups.push({ hour, items });
     }
 
-    const extraItems = dayItems.filter((a) => !placedIds.has(a.id));
-    if (extraItems.length > 0) {
-      hourGroups.push({ hour: extraItems[0].time, items: extraItems });
+    const lateItems = dayItems.filter((a) => !placedIds.has(a.id));
+    if (lateItems.length > 0) {
+      hourGroups.push({ hour: lateItems[0].time, items: lateItems });
     }
 
     return hourGroups;
@@ -1827,20 +2147,39 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               className="overflow-hidden border-t border-slate-900/8 bg-white/92"
             >
               <div className="p-3 space-y-2.5">
-                {/* Concise Metadata Line */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
-                  <span>
-                    {a.doctorName} · {unitShort}
-                  </span>
-                  <span className="tabular-nums text-slate-800 font-black">
-                    {formatAppointmentTimeRange(a.time, a.durationMin || 45)}
-                  </span>
-                  {a.estimatedCost && a.estimatedCost > 0 ? (
-                    <span className="tabular-nums font-black text-slate-900">
-                      {formatToman(a.estimatedCost)}
-                    </span>
-                  ) : null}
-                </div>
+                {/* Concise Metadata Line + Deposit indicator if recorded */}
+                {(() => {
+                  const paidDeposit = financials
+                    .filter(
+                      (f) =>
+                        f.kind === 'payment' &&
+                        f.status === 'paid' &&
+                        f.dueDateKey === a.dateKey &&
+                        ((a.patientId && f.patientId === a.patientId) ||
+                          f.patientName.trim() === a.patientName.trim())
+                    )
+                    .reduce((sum, f) => sum + f.amount, 0);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
+                      <span>
+                        {a.doctorName} · {unitShort}
+                      </span>
+                      <span className="tabular-nums text-slate-800 font-black">
+                        {formatAppointmentTimeRange(a.time, a.durationMin || 45)}
+                      </span>
+                      {paidDeposit > 0 && (
+                        <span className="tabular-nums font-black text-emerald-700">
+                          بیعانه: {formatToman(paidDeposit)}
+                        </span>
+                      )}
+                      {a.estimatedCost && a.estimatedCost > 0 ? (
+                        <span className="tabular-nums font-black text-slate-900">
+                          {formatToman(a.estimatedCost)}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })()}
 
                 {/* Primary Step Progression + Call + SMS + More */}
                 <div className="grid grid-cols-[minmax(0,1fr)_42px_42px_42px] gap-1.5 items-center">
@@ -1987,9 +2326,82 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   };
 
   // Shared Modals (Booking Sheet, Edit Sheet, Reschedule Sheet, Quick Profile Sheet, SMS, StepConfirmPopup)
+  const bookingEndTime24 =
+    aptStatus !== 'waitlist' && aptTime && effectiveDurationMin > 0
+      ? computeAppointmentEndTime24(aptTime, effectiveDurationMin)
+      : '';
+
+  const patientRadioOptions: RadioPickerOption[] = patients.map((p) => {
+    const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+    return {
+      value: p.id,
+      label: p.fullName,
+      subtitle: `${toPersianDigits(p.fileNumber)} · ${toPersianDigits(p.phone)}`,
+      badge: dInfo.totalDebt > 0 ? formatToman(dInfo.totalDebt) : undefined,
+      badgeTone: dInfo.totalDebt > 0 ? 'rose' : 'slate',
+    };
+  });
+
+  const typeRadioOptions: RadioPickerOption[] =
+    bookingTypeTab === 'quick'
+      ? QUICK_BOOKING_PROCEDURE_OPTIONS.map((item) => ({
+          value: item.label,
+          label: item.label,
+          badge: `${toPersianDigits(item.durationMin)} دق`,
+          badgeTone: 'slate',
+        }))
+      : CLINICAL_PROCEDURE_PRESETS.map((p) => ({
+          value: p.shortLabel,
+          label: p.shortLabel,
+          subtitle: p.fullTitle,
+          badge: `${toPersianDigits(p.defaultDurationMin)} دق`,
+          badgeTone: 'blue',
+        }));
+
+  const durationRadioOptions: RadioPickerOption[] = DURATION_OPTIONS.map((min) => ({
+    value: String(min),
+    label: `${toPersianDigits(min)} دقیقه`,
+  }));
+
+  const statusRadioOptions: RadioPickerOption[] = [
+    { value: 'scheduled', label: 'در انتظار (رزرو)' },
+    { value: 'confirmed', label: 'تأیید شده' },
+    { value: 'waitlist', label: 'لیست انتظار' },
+  ];
+
+  const doctorRadioOptions: RadioPickerOption[] = doctors.map((d) => {
+    const busyAtSlot =
+      aptTime &&
+      doctorDayAppointments.some((a) => {
+        if (a.doctorName !== d.name) return false;
+        const sA = timeToMinutes(a.time);
+        const eA = sA + (a.durationMin || 45);
+        const sB = timeToMinutes(aptTime);
+        const eB = sB + effectiveDurationMin;
+        return sA < eB && sB < eA;
+      });
+    return {
+      value: d.name,
+      label: d.name,
+      badge: aptTime ? (busyAtSlot ? 'مشغول' : 'آزاد') : undefined,
+      badgeTone: busyAtSlot ? 'rose' : 'emerald',
+    };
+  });
+
+  const unitRadioOptions: RadioPickerOption[] = CLINIC_DENTAL_UNITS.map((u) => {
+    const isFree = freeUnitsAtSelectedTime.includes(u);
+    return {
+      value: u,
+      label: u.split(' (')[0],
+      subtitle: u.includes('(') ? u.slice(u.indexOf('(') + 1, -1) : undefined,
+      badge: aptTime ? (isFree ? 'آزاد' : 'تداخل') : undefined,
+      badgeTone: isFree ? 'emerald' : 'rose',
+    };
+  });
+
   const renderSharedModals = () => (
     <>
-      {/* NEW APPOINTMENT FROSTED GLASS BOTTOM SHEET */}
+      {/* NEW APPOINTMENT — CLEAN TAP-TO-SELECT GLASS BOTTOM SHEET */}
       <GlassBottomSheet
         open={bookingSheetOpen}
         onClose={() => setBookingSheetOpen(false)}
@@ -1998,6 +2410,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         accentHex="#0066FF"
         icon={<CalendarPlus className="w-5 h-5" />}
         maxWidthClass="max-w-xl"
+        fullHeightMobile
         footer={
           <button
             type="submit"
@@ -2012,21 +2425,147 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     (activeHolidayConflict.isClosed && !allowHolidayOverride)
                 ))
             }
-            className="w-full py-3 rounded-2xl bg-[#0066FF] disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm hover:bg-blue-700 shadow-sm transition"
+            className="w-full py-3.5 rounded-2xl bg-[#0066FF] disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm hover:bg-blue-700 shadow-sm transition active:scale-[0.99]"
           >
-            ثبت نوبت
+            {recurringEnabled && aptStatus !== 'waitlist' && recurringPlanDates.length > 1
+              ? `ذخیره ${toPersianDigits(recurringPlanDates.length)} جلسه`
+              : 'ذخیره نوبت'}
           </button>
         }
       >
         <form id="new-appointment-sheet-form" onSubmit={handleBookAppointment} className="space-y-2.5">
-          {/* Debtor Alert */}
-          {selectedBookingDebt.totalDebt > 0 && (
-            <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-black text-rose-700 tabular-nums">
-                  بدهی بیمار: {formatToman(selectedBookingDebt.totalDebt)}
-                </p>
+          {/* Patient Tap Selector OR Inline Quick New Patient */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] font-bold text-slate-600">
+                بیمار <span className="text-rose-500">*</span>
+              </label>
+              {bookingPatientMode === 'new' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setBookingPatientMode('existing');
+                  }}
+                  className="text-[11px] font-black text-[#0066FF] hover:underline"
+                >
+                  انتخاب از لیست بیماران
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setBookingPatientMode('new');
+                    setAptPatientId('');
+                    setAptPatientName('');
+                    setTimeout(() => newFirstNameRef.current?.focus(), 40);
+                  }}
+                  className="text-[11px] font-black text-violet-700 hover:underline flex items-center gap-1"
+                >
+                  <UserPlus className="w-3 h-3" />
+                  <span>بیمار جدید</span>
+                </button>
+              )}
+            </div>
+
+            {bookingPatientMode === 'existing' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingPicker('patient');
+                }}
+                className={`w-full rounded-2xl bg-white px-3.5 py-3 text-right flex items-center justify-between gap-2 border-2 transition ${
+                  aptPatientId
+                    ? 'border-slate-200 hover:border-[#0066FF]'
+                    : 'border-[#0066FF]/75 ring-2 ring-[#0066FF]/15'
+                }`}
+              >
+                <div className="min-w-0">
+                  <span
+                    className={`block text-sm truncate ${
+                      aptPatientId ? 'font-black text-slate-900' : 'font-extrabold text-slate-500'
+                    }`}
+                  >
+                    {aptPatientId ? aptPatientName : 'انتخاب بیمار...'}
+                  </span>
+                  {aptPatientId && aptPhone && (
+                    <span className="block text-[11px] font-bold text-slate-500 tabular-nums mt-0.5">
+                      {toPersianDigits(aptPhone)}
+                    </span>
+                  )}
+                </div>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            ) : (
+              <div className="rounded-2xl bg-white p-3 border border-slate-200 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    ref={newFirstNameRef}
+                    type="text"
+                    enterKeyHint="next"
+                    value={newPatientFirstName}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw.endsWith(' ') && raw.trim().length >= 2) {
+                        setNewPatientFirstName(raw.trim());
+                        newLastNameRef.current?.focus();
+                        return;
+                      }
+                      setNewPatientFirstName(raw);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newPatientFirstName.trim().length >= 2) {
+                        e.preventDefault();
+                        newLastNameRef.current?.focus();
+                      }
+                    }}
+                    placeholder="نام *"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold focus:bg-white focus:border-[#0066FF] focus:outline-none"
+                  />
+                  <input
+                    ref={newLastNameRef}
+                    type="text"
+                    enterKeyHint="next"
+                    value={newPatientLastName}
+                    onChange={(e) => setNewPatientLastName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newPatientLastName.trim().length >= 2) {
+                        e.preventDefault();
+                        newPhoneRef.current?.focus();
+                      }
+                    }}
+                    placeholder="نام خانوادگی *"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold focus:bg-white focus:border-[#0066FF] focus:outline-none"
+                  />
+                </div>
+                <input
+                  ref={newPhoneRef}
+                  type="tel"
+                  inputMode="tel"
+                  dir="ltr"
+                  value={aptPhone}
+                  onChange={(e) => {
+                    const digits = normalizeIranPhoneDigits(e.target.value).slice(0, 11);
+                    setAptPhone(digits);
+                    if (/^09\d{9}$/.test(digits)) {
+                      newNotesRef.current?.focus();
+                    }
+                  }}
+                  placeholder="09123456789 (موبایل *)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold tabular-nums text-left focus:bg-white focus:border-[#0066FF] focus:outline-none"
+                />
               </div>
+            )}
+          </div>
+
+          {/* Debtor & Medical Alerts (shown only if active) */}
+          {selectedBookingDebt.totalDebt > 0 && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 flex items-center justify-between gap-2">
+              <p className="text-xs font-black text-rose-700 tabular-nums">
+                بدهی بیمار: {formatToman(selectedBookingDebt.totalDebt)}
+              </p>
               <button
                 type="button"
                 onClick={() =>
@@ -2037,14 +2576,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     preferredContext: 'debt',
                   })
                 }
-                className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black shrink-0"
+                className="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-[11px] font-black shrink-0"
               >
                 پیامک بدهی
               </button>
             </div>
           )}
 
-          {/* Medical Alert */}
           {selectedPatientProfile?.medicalAlerts && selectedPatientProfile.medicalAlerts !== 'ندارد' && (
             <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center gap-2 text-xs font-extrabold text-amber-900">
               <HeartPulse className="w-4 h-4 text-amber-600 shrink-0" />
@@ -2052,594 +2590,556 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {/* Next-Session Suggestions */}
+          {/* Smart Next-Session Suggestions (shown only if patient has pending follow-ups) */}
           {smartPatientSuggestions.length > 0 && (
-            <div className="rounded-2xl bg-white p-2.5 border border-slate-200/80 space-y-2">
-              <span className="text-[11px] font-black text-slate-600 block">پیشنهاد جلسه بعدی</span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {smartPatientSuggestions.map((sug) => (
-                  <button
-                    key={sug.id}
-                    type="button"
-                    onClick={() => applySmartSuggestion(sug)}
-                    className="text-right rounded-xl bg-blue-50/70 hover:bg-blue-100/70 p-2 border border-blue-200/70 transition space-y-0.5"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10px] font-black text-blue-700">{sug.badge}</span>
-                      <PalmerBadge code={sug.toothPalmer} accentHex="#0066FF" size="xs" />
-                    </div>
-                    <p className="text-xs font-black text-slate-900 truncate">{sug.title}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Patient Selection Card */}
-          <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-2.5">
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setBookingPatientMode('existing')}
-                className={`py-2 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition ${
-                  bookingPatientMode === 'existing'
-                    ? 'bg-white text-[#0066FF] shadow-2xs'
-                    : 'text-slate-600'
-                }`}
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>بیمار پرونده‌دار</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setBookingPatientMode('new');
-                  setAptPatientId('');
-                  setAptPatientName('');
-                  setTimeout(() => newFirstNameRef.current?.focus(), 40);
-                }}
-                className={`py-2 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition ${
-                  bookingPatientMode === 'new'
-                    ? 'bg-white text-violet-700 shadow-2xs'
-                    : 'text-slate-600'
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>بیمار جدید</span>
-              </button>
-            </div>
-
-            {bookingPatientMode === 'existing' ? (
-              aptPatientId ? (
-                <div className="rounded-xl bg-blue-50/80 border border-blue-200 px-3 py-2 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-slate-900 truncate">{aptPatientName}</p>
-                    <p className="text-[11px] font-bold text-slate-600 tabular-nums">
-                      {toPersianDigits(aptPhone || '—')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAptPatientId('');
-                      setAptPatientName('');
-                      setAptPhone('');
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-white text-[#0066FF] text-[11px] font-black border border-blue-200"
-                  >
-                    تغییر
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={patientSearchTerm}
-                      onChange={(e) => setPatientSearchTerm(e.target.value)}
-                      placeholder="نام، پرونده یا موبایل..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 py-2 text-xs font-bold focus:outline-none focus:border-[#0066FF] focus:bg-white"
-                    />
-                  </div>
-                  <div className="max-h-36 overflow-y-auto space-y-1">
-                    {searchedExistingPatients.length === 0 ? (
-                      <div className="rounded-xl bg-slate-50 p-2 flex items-center justify-between text-xs">
-                        <span className="text-slate-500 font-bold">یافت نشد</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBookingPatientMode('new');
-                            const parts = patientSearchTerm.trim().split(/\s+/);
-                            if (parts[0] && !/^\d+$/.test(parts[0])) {
-                              setNewPatientFirstName(parts[0]);
-                              if (parts.length > 1) setNewPatientLastName(parts.slice(1).join(' '));
-                            }
-                            setTimeout(() => newFirstNameRef.current?.focus(), 40);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-extrabold"
-                        >
-                          بیمار جدید
-                        </button>
-                      </div>
-                    ) : (
-                      searchedExistingPatients.map((p) => {
-                        const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => selectPatientForBooking(p.id)}
-                            className="w-full text-right rounded-xl bg-slate-50 hover:bg-blue-50 px-2.5 py-2 flex items-center justify-between gap-2 transition"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs font-black text-slate-900 truncate">{p.fullName}</p>
-                              <p className="text-[10.5px] font-bold text-slate-500 tabular-nums">
-                                {toPersianDigits(p.fileNumber)} · {toPersianDigits(p.phone)}
-                              </p>
-                            </div>
-                            {dInfo.totalDebt > 0 ? (
-                              <span className="text-[10px] font-black text-rose-700 tabular-nums shrink-0">
-                                {formatToman(dInfo.totalDebt)}
-                              </span>
-                            ) : (
-                              <span className="text-[10.5px] font-black text-[#0066FF] shrink-0">
-                                انتخاب
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )
-            ) : (
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      نام <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      ref={newFirstNameRef}
-                      type="text"
-                      enterKeyHint="next"
-                      value={newPatientFirstName}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        if (raw.endsWith(' ') && raw.trim().length >= 2) {
-                          setNewPatientFirstName(raw.trim());
-                          newLastNameRef.current?.focus();
-                          return;
-                        }
-                        setNewPatientFirstName(raw);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && newPatientFirstName.trim().length >= 2) {
-                          e.preventDefault();
-                          newLastNameRef.current?.focus();
-                        }
-                      }}
-                      placeholder="نام"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold focus:bg-white focus:border-[#0066FF] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      نام خانوادگی <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      ref={newLastNameRef}
-                      type="text"
-                      enterKeyHint="next"
-                      value={newPatientLastName}
-                      onChange={(e) => setNewPatientLastName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && newPatientLastName.trim().length >= 2) {
-                          e.preventDefault();
-                          newPhoneRef.current?.focus();
-                        }
-                      }}
-                      placeholder="نام خانوادگی"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold focus:bg-white focus:border-[#0066FF] focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      موبایل <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      ref={newPhoneRef}
-                      type="tel"
-                      inputMode="tel"
-                      dir="ltr"
-                      enterKeyHint="next"
-                      value={aptPhone}
-                      onChange={(e) => {
-                        const digits = normalizeIranPhoneDigits(e.target.value).slice(0, 11);
-                        setAptPhone(digits);
-                        if (/^09\d{9}$/.test(digits)) {
-                          newNotesRef.current?.focus();
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          newNotesRef.current?.focus();
-                        }
-                      }}
-                      placeholder="09123456789"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold tabular-nums text-left focus:bg-white focus:border-[#0066FF] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">توضیحات</label>
-                    <input
-                      ref={newNotesRef}
-                      type="text"
-                      value={aptNotes}
-                      onChange={(e) => setAptNotes(e.target.value)}
-                      placeholder="یادداشت..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold focus:bg-white focus:border-[#0066FF] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Doctor & Unit */}
-            <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-100">
-              <div className="min-w-0">
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  پزشک <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={aptDoctor}
-                  onChange={(e) => setAptDoctor(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-900"
-                >
-                  <option value="">انتخاب پزشک...</option>
-                  {doctors.map((d) => (
-                    <option key={d.id} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="min-w-0">
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  یونیت <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={aptUnit}
-                  onChange={(e) => setAptUnit(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-900"
-                >
-                  <option value="">انتخاب یونیت...</option>
-                  {CLINIC_DENTAL_UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Clinical Work & Tooth Card */}
-          <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-2.5">
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-slate-600">
-                کار جلسه <span className="text-rose-500">*</span>
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
-                  <button
-                    key={grp.id}
-                    type="button"
-                    onClick={() => {
-                      setBookingProcGroup(grp.id);
-                      if (grp.id === 'other') {
-                        setAptIsOtherReason(true);
-                        setAptReason('سایر');
-                      } else {
-                        setAptIsOtherReason(false);
-                      }
-                    }}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${
-                      bookingProcGroup === grp.id
-                        ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                        : 'bg-slate-50 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {grp.label}
-                  </button>
-                ))}
-              </div>
-
-              {bookingProcGroup !== '' && bookingProcGroup !== 'other' && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === bookingProcGroup).map(
-                    (preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyProcedurePreset(preset.shortLabel)}
-                        className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${
-                          !aptIsOtherReason && aptReason === preset.shortLabel
-                            ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                            : preset.badgeClass
-                        }`}
-                      >
-                        {preset.shortLabel}
-                      </button>
-                    )
-                  )}
-                </div>
-              )}
-
-              {bookingProcGroup === 'other' && (
-                <input
-                  type="text"
-                  value={aptCustomReason}
-                  onChange={(e) => {
-                    setAptIsOtherReason(true);
-                    setAptReason('سایر');
-                    setAptCustomReason(e.target.value);
-                  }}
-                  placeholder="عنوان کار جلسه..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold"
-                />
-              )}
-            </div>
-
-            <PalmerToothPicker
-              value={aptToothPalmer}
-              onChange={setAptToothPalmer}
-              accentHex="#0066FF"
-            />
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">تعرفه (تومان)</label>
-                <TomanAmountInput value={aptEstimatedCost} onChange={setAptEstimatedCost} />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">مرحله</label>
-                <input
-                  type="text"
-                  value={aptSessionStep}
-                  onChange={(e) => setAptSessionStep(e.target.value)}
-                  placeholder="مثلاً جلسه دوم..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Date, Time, Duration & Conflict Card */}
-          <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-2.5">
-            <div className="grid grid-cols-2 gap-2">
-              <JalaliDatePicker
-                label={`تاریخ (${activeHolidayConflict.weekdayName})`}
-                value={aptDateKey}
-                onChange={setAptDateKey}
-              />
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  ساعت <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="time"
-                  value={aptTime}
-                  onChange={(e) => setAptTime(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold tabular-nums"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  وضعیت <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={aptStatus}
-                  onChange={(e) => setAptStatus(e.target.value as Appointment['status'] | '')}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                >
-                  <option value="">انتخاب وضعیت...</option>
-                  <option value="scheduled">رزرو شده</option>
-                  <option value="confirmed">تأیید شده</option>
-                  <option value="waitlist">لیست انتظار</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  یادآوری (روز قبل)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={aptReminderDays}
-                  onChange={(e) => setAptReminderDays(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold tabular-nums text-center"
-                />
-              </div>
-            </div>
-
-            {/* Duration Grid */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                مدت جلسه <span className="text-rose-500">*</span>
-              </label>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                {DURATION_OPTIONS.map((min) => (
-                  <button
-                    key={min}
-                    type="button"
-                    onClick={() => setAptDurationMin(min)}
-                    className={`py-2 rounded-xl text-[11px] font-extrabold border transition whitespace-nowrap ${
-                      aptDurationMin === min
-                        ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                        : 'bg-slate-50 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {toPersianDigits(min)} دقیقه
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Free Slots Quick Strip */}
-            <div className="flex flex-wrap gap-1.5">
-              {slotAvailability.map(({ slot, isFree }) => (
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {smartPatientSuggestions.map((sug) => (
                 <button
-                  key={slot}
+                  key={sug.id}
                   type="button"
-                  onClick={() => setAptTime(slot)}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border tabular-nums transition ${
-                    aptTime === slot
-                      ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                      : isFree
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200 opacity-75'
-                  }`}
+                  onClick={() => applySmartSuggestion(sug)}
+                  className="shrink-0 text-right rounded-2xl bg-white hover:bg-blue-50/70 px-3 py-2 border border-blue-200 transition flex items-center gap-2"
                 >
-                  {toPersianDigits(slot)}
+                  <PalmerBadge code={sug.toothPalmer} accentHex="#0066FF" size="xs" />
+                  <div>
+                    <span className="text-[10px] font-black text-blue-700 block">{sug.badge}</span>
+                    <span className="text-xs font-black text-slate-900">{sug.title}</span>
+                  </div>
                 </button>
               ))}
             </div>
+          )}
 
-            {/* Holiday Conflict */}
-            {activeHolidayConflict.isClosed && (
-              <div className="rounded-xl bg-amber-50 border border-amber-300 p-2.5 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-amber-900">
-                    تعطیل: {activeHolidayConflict.holidayTitle}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setAptDateKey(getNextWorkingJalaliDateKey(aptDateKey))}
-                    className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold"
-                  >
-                    روز کاری بعد
-                  </button>
-                </div>
-                <label className="flex items-center gap-2 text-[11px] font-bold text-amber-900 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={allowHolidayOverride}
-                    onChange={(e) => setAllowHolidayOverride(e.target.checked)}
-                    className="rounded accent-amber-600"
-                  />
-                  <span>ثبت در روز تعطیل</span>
-                </label>
+          {/* Clean 2-Column Tap Grid */}
+          <div className="grid grid-cols-2 gap-2.5">
+            {/* 1. Date */}
+            <JalaliDatePicker
+              label={`تاریخ (${activeHolidayConflict.weekdayName})`}
+              value={aptDateKey}
+              onChange={setAptDateKey}
+              modal
+            />
+
+            {/* 2. Start Time (Clock Dial Picker) */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                ساعت شروع <span className="text-rose-500">*</span>
+              </label>
+              <button
+                type="button"
+                disabled={aptStatus === 'waitlist'}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingTimePickerOpen(true);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF] disabled:opacity-50"
+              >
+                <span
+                  className={`text-xs sm:text-sm font-extrabold truncate tabular-nums ${
+                    aptTime ? 'text-slate-900' : 'text-slate-400'
+                  }`}
+                >
+                  {aptStatus === 'waitlist'
+                    ? 'لیست انتظار'
+                    : aptTime
+                    ? formatPersianTime12(aptTime)
+                    : 'انتخاب ساعت...'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
+
+            {/* 3. Duration */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                مدت (دقیقه) <span className="text-rose-500">*</span>
+              </label>
+              <button
+                type="button"
+                disabled={aptStatus === 'waitlist'}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingPicker('duration');
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF] disabled:opacity-50"
+              >
+                <span
+                  className={`text-xs sm:text-sm font-extrabold tabular-nums ${
+                    aptDurationMin > 0 ? 'text-slate-900' : 'text-slate-400'
+                  }`}
+                >
+                  {aptDurationMin > 0 ? `${toPersianDigits(aptDurationMin)} دقیقه` : 'انتخاب...'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
+
+            {/* 4. Estimated End Time (Auto-calculated) */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                پایان تقریبی
+              </label>
+              <div className="w-full rounded-2xl border border-slate-200/80 bg-white/70 px-3 py-2.5 text-right flex items-center justify-between">
+                <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums">
+                  {bookingEndTime24 ? formatPersianTime12(bookingEndTime24) : '—'}
+                </span>
+                <Clock className="w-4 h-4 text-slate-400 shrink-0" />
               </div>
-            )}
+            </div>
 
-            {/* Shift Guard */}
-            {!activeShiftStatus.inShift && activeShiftStatus.message && (
-              <div className="rounded-xl bg-violet-50 border border-violet-200 p-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="font-extrabold text-violet-900">{activeShiftStatus.message}</span>
-                {activeShiftStatus.shift && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAptTime(activeShiftStatus.shift!.startTime);
-                      if (activeShiftStatus.shift!.preferredUnit) {
-                        setAptUnit(activeShiftStatus.shift!.preferredUnit);
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-extrabold shrink-0"
-                  >
-                    شروع شیفت
-                  </button>
-                )}
-              </div>
-            )}
+            {/* 5. Procedure / Visit Type */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                نوع نوبت <span className="text-rose-500">*</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingPicker('type');
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
+              >
+                <span
+                  className={`text-xs sm:text-sm font-extrabold truncate ${
+                    resolvedBookingReason ? 'text-slate-900' : 'text-slate-400'
+                  }`}
+                >
+                  {aptIsOtherReason
+                    ? aptCustomReason || 'سایر'
+                    : aptReason || 'انتخاب نوع...'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
 
-            {/* Lab Readiness Warning */}
-            {labReadinessWarning && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="font-extrabold text-amber-900">
-                  لابراتوار تا {formatJalaliDisplay(labReadinessWarning.dueDateKey)} آماده نمی‌شود
+            {/* 6. Status */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                وضعیت <span className="text-rose-500">*</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingPicker('status');
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
+              >
+                <span
+                  className={`text-xs sm:text-sm font-extrabold truncate ${
+                    aptStatus ? 'text-slate-900' : 'text-slate-400'
+                  }`}
+                >
+                  {aptStatus ? APT_STATUS_LABELS[aptStatus] : 'انتخاب وضعیت...'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
+
+            {/* 7. Doctor */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                پزشک <span className="text-rose-500">*</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingPicker('doctor');
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
+              >
+                <span
+                  className={`text-xs sm:text-sm font-extrabold truncate ${
+                    aptDoctor ? 'text-slate-900' : 'text-slate-400'
+                  }`}
+                >
+                  {aptDoctor || 'انتخاب پزشک...'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
+
+            {/* 8. Dental Unit */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                اتاق / واحد <span className="text-rose-500">*</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingPicker('unit');
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
+              >
+                <span
+                  className={`text-xs sm:text-sm font-extrabold truncate ${
+                    aptUnit ? 'text-slate-900' : 'text-slate-400'
+                  }`}
+                >
+                  {aptUnit ? aptUnit.split(' (')[0] : 'مثلاً واحد ۱'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
+          </div>
+
+          {/* Custom reason box only when 'سایر' is selected */}
+          {aptIsOtherReason && (
+            <input
+              type="text"
+              value={aptCustomReason}
+              onChange={(e) => setAptCustomReason(e.target.value)}
+              placeholder="عنوان دلخواه نوبت..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-extrabold focus:outline-none focus:border-[#0066FF]"
+            />
+          )}
+
+          {/* Contextual Guard Warnings (only rendered when triggered) */}
+          {activeHolidayConflict.isClosed && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-300 p-2.5 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-amber-900">
+                  تعطیل: {activeHolidayConflict.holidayTitle}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setAptDateKey(labReadinessWarning.dueDateKey)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold shrink-0"
+                  onClick={() => setAptDateKey(getNextWorkingJalaliDateKey(aptDateKey))}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold"
                 >
-                  تنظیم تاریخ
+                  روز کاری بعد
                 </button>
               </div>
-            )}
+              <label className="flex items-center gap-2 text-[11px] font-bold text-amber-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowHolidayOverride}
+                  onChange={(e) => setAllowHolidayOverride(e.target.checked)}
+                  className="rounded accent-amber-600"
+                />
+                <span>ثبت در روز تعطیل</span>
+              </label>
+            </div>
+          )}
 
-            {/* Doctor / Unit / Patient Overlap Warnings */}
-            {(activeTimeConflict || activeUnitConflict || activePatientConflict) && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-black text-rose-800">
-                  {activeTimeConflict
-                    ? `تداخل پزشک (${activeTimeConflict.patientName})`
-                    : activeUnitConflict
-                    ? `تداخل یونیت (${activeUnitConflict.doctorName})`
-                    : `تداخل نوبت بیمار`}
-                </span>
-                <div className="flex items-center gap-1.5">
+          {!activeShiftStatus.inShift && activeShiftStatus.message && (
+            <div className="rounded-2xl bg-violet-50 border border-violet-200 p-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-violet-900">{activeShiftStatus.message}</span>
+              {activeShiftStatus.shift && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAptTime(activeShiftStatus.shift!.startTime);
+                    if (activeShiftStatus.shift!.preferredUnit) {
+                      setAptUnit(activeShiftStatus.shift!.preferredUnit);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-extrabold shrink-0"
+                >
+                  شروع شیفت
+                </button>
+              )}
+            </div>
+          )}
+
+          {labReadinessWarning && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-amber-900">
+                لابراتوار تا {formatJalaliDisplay(labReadinessWarning.dueDateKey)} آماده نمی‌شود
+              </span>
+              <button
+                type="button"
+                onClick={() => setAptDateKey(labReadinessWarning.dueDateKey)}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold shrink-0"
+              >
+                تنظیم تاریخ
+              </button>
+            </div>
+          )}
+
+          {(activeTimeConflict || activeUnitConflict || activePatientConflict) && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-black text-rose-800">
+                {activeTimeConflict
+                  ? `تداخل پزشک (${activeTimeConflict.patientName})`
+                  : activeUnitConflict
+                  ? `تداخل یونیت (${activeUnitConflict.doctorName})`
+                  : `تداخل نوبت بیمار`}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAptTime(firstFreeSlot)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold"
+                >
+                  ساعت آزاد ({toPersianDigits(firstFreeSlot)})
+                </button>
+                {activeUnitConflict && freeUnitsAtSelectedTime[0] && (
                   <button
                     type="button"
-                    onClick={() => setAptTime(firstFreeSlot)}
-                    className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold"
+                    onClick={() => setAptUnit(freeUnitsAtSelectedTime[0])}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
                   >
-                    ساعت آزاد ({toPersianDigits(firstFreeSlot)})
+                    {freeUnitsAtSelectedTime[0].split(' (')[0]}
                   </button>
-                  {activeUnitConflict && freeUnitsAtSelectedTime[0] && (
-                    <button
-                      type="button"
-                      onClick={() => setAptUnit(freeUnitsAtSelectedTime[0])}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
-                    >
-                      {freeUnitsAtSelectedTime[0].split(' (')[0]}
-                    </button>
-                  )}
-                  {activeTimeConflict && freeDoctorsAtSelectedTime[0] && (
-                    <button
-                      type="button"
-                      onClick={() => setAptDoctor(freeDoctorsAtSelectedTime[0].name)}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
-                    >
-                      {freeDoctorsAtSelectedTime[0].name}
-                    </button>
-                  )}
+                )}
+                {activeTimeConflict && freeDoctorsAtSelectedTime[0] && (
+                  <button
+                    type="button"
+                    onClick={() => setAptDoctor(freeDoctorsAtSelectedTime[0].name)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
+                  >
+                    {freeDoctorsAtSelectedTime[0].name}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Notes */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">یادداشت</label>
+            <textarea
+              rows={2}
+              value={aptNotes}
+              onChange={(e) => setAptNotes(e.target.value)}
+              placeholder="یادداشت..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#0066FF] resize-none"
+            />
+          </div>
+
+          {/* Collapsible Advanced Options (Palmer, Tariff, Multi-Session, Deposit) */}
+          <div className="rounded-2xl bg-white/85 border border-slate-200/80 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setBookingAdvancedOpen((p) => !p);
+              }}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-black text-slate-700 hover:bg-slate-50 transition"
+            >
+              <span>دندان پالمر، تعرفه، چندجلسه‌ای و بیعانه</span>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 transition-transform ${
+                  bookingAdvancedOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {bookingAdvancedOpen && (
+              <div className="p-3 pt-2 border-t border-slate-100 space-y-2.5">
+                <PalmerToothPicker
+                  value={aptToothPalmer}
+                  onChange={setAptToothPalmer}
+                  accentHex="#0066FF"
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      تعرفه (تومان)
+                    </label>
+                    <TomanAmountInput value={aptEstimatedCost} onChange={setAptEstimatedCost} />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      یادآوری (روز قبل)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={aptReminderDays}
+                      onChange={(e) => setAptReminderDays(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold tabular-nums text-center"
+                    />
+                  </div>
                 </div>
+
+                {aptStatus !== 'waitlist' && (
+                  <div className="space-y-2 pt-1">
+                    <div className={`grid ${canManageFinance ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setRecurringEnabled((p) => !p);
+                        }}
+                        className={`py-2 px-2.5 rounded-xl text-[11px] font-black border flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                          recurringEnabled
+                            ? 'bg-[#0066FF] text-white border-[#0066FF]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        <Repeat className="w-3.5 h-3.5 shrink-0" />
+                        <span>چندجلسه‌ای</span>
+                      </button>
+                      {canManageFinance && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setDepositEnabled((p) => !p);
+                          }}
+                          className={`py-2 px-2.5 rounded-xl text-[11px] font-black border flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                            depositEnabled
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                          <span>ثبت بیعانه</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {recurringEnabled && (
+                      <div className="space-y-2 pt-1">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-4 gap-1">
+                            {[2, 3, 4, 6].map((cnt) => (
+                              <button
+                                key={cnt}
+                                type="button"
+                                onClick={() => setRecurringCount(cnt)}
+                                className={`py-1.5 rounded-lg text-[11px] font-black border tabular-nums ${
+                                  recurringCount === cnt
+                                    ? 'bg-[#0066FF] text-white border-[#0066FF]'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {toPersianDigits(cnt)}
+                              </button>
+                            ))}
+                          </div>
+                          <select
+                            value={recurringIntervalDays}
+                            onChange={(e) => setRecurringIntervalDays(Number(e.target.value))}
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold"
+                          >
+                            <option value={7}>هر هفته</option>
+                            <option value={14}>هر ۲ هفته</option>
+                            <option value={21}>هر ۳ هفته</option>
+                            <option value={30}>ماهانه</option>
+                          </select>
+                        </div>
+                        {recurringPlanDates.length > 0 && (
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] font-bold text-slate-600 bg-slate-50 rounded-xl px-2.5 py-2 tabular-nums">
+                            {recurringPlanDates.map((p) => (
+                              <span key={p.sessionIndex}>
+                                جلسه {toPersianDigits(p.sessionIndex)}: {formatJalaliDisplay(p.dateKey)} ·{' '}
+                                {toPersianDigits(p.time)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {depositEnabled && (
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <TomanAmountInput value={depositAmount} onChange={setDepositAmount} />
+                        <select
+                          value={depositMethod}
+                          onChange={(e) =>
+                            setDepositMethod(e.target.value as 'pos' | 'transfer' | 'cash')
+                          }
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
+                        >
+                          <option value="pos">کارتخوان</option>
+                          <option value="transfer">کارت به کارت</option>
+                          <option value="cash">نقد</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
-
-          {bookingPatientMode === 'existing' && (
-            <div className="rounded-2xl bg-white p-3 border border-slate-200/80">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">یادداشت</label>
-              <input
-                type="text"
-                value={aptNotes}
-                onChange={(e) => setAptNotes(e.target.value)}
-                placeholder="یادداشت..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              />
-            </div>
-          )}
-
-          {bookingMissingFields.length > 0 && (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-extrabold text-amber-900">
-              الزامی: {bookingMissingFields.join(' · ')}
-            </div>
-          )}
         </form>
       </GlassBottomSheet>
+
+      {/* TAP-TO-SELECT RADIO & CLOCK PICKER MODALS */}
+      <RadioListPickerModal
+        open={bookingPicker === 'patient'}
+        onClose={() => setBookingPicker(null)}
+        title="انتخاب بیمار"
+        value={aptPatientId}
+        options={patientRadioOptions}
+        searchable
+        searchPlaceholder="نام، پرونده یا شماره موبایل..."
+        actionLabel="بیمار جدید"
+        onActionClick={() => {
+          setBookingPicker(null);
+          setBookingPatientMode('new');
+          setAptPatientId('');
+          setAptPatientName('');
+          setTimeout(() => newFirstNameRef.current?.focus(), 60);
+        }}
+        onSelect={(val) => selectPatientForBooking(val)}
+      />
+
+      <RadioListPickerModal
+        open={bookingPicker === 'type'}
+        onClose={() => setBookingPicker(null)}
+        title="نوع نوبت"
+        value={aptReason}
+        options={typeRadioOptions}
+        tabs={[
+          { id: 'quick', label: 'فهرست سریع' },
+          { id: 'specialist', label: 'تخصصی و پروتز' },
+        ]}
+        activeTab={bookingTypeTab}
+        onTabChange={(t) => setBookingTypeTab(t as 'quick' | 'specialist')}
+        onSelect={(val) => applyProcedurePreset(val)}
+      />
+
+      <RadioListPickerModal
+        open={bookingPicker === 'duration'}
+        onClose={() => setBookingPicker(null)}
+        title="مدت (دقیقه)"
+        value={aptDurationMin > 0 ? String(aptDurationMin) : ''}
+        options={durationRadioOptions}
+        onSelect={(val) => setAptDurationMin(Number(val))}
+      />
+
+      <RadioListPickerModal
+        open={bookingPicker === 'status'}
+        onClose={() => setBookingPicker(null)}
+        title="وضعیت نوبت"
+        value={aptStatus}
+        options={statusRadioOptions}
+        onSelect={(val) => setAptStatus(val as Appointment['status'])}
+      />
+
+      <RadioListPickerModal
+        open={bookingPicker === 'doctor'}
+        onClose={() => setBookingPicker(null)}
+        title="پزشک معالج"
+        value={aptDoctor}
+        options={doctorRadioOptions}
+        onSelect={(val) => setAptDoctor(val)}
+      />
+
+      <RadioListPickerModal
+        open={bookingPicker === 'unit'}
+        onClose={() => setBookingPicker(null)}
+        title="اتاق / واحد"
+        value={aptUnit}
+        options={unitRadioOptions}
+        onSelect={(val) => setAptUnit(val)}
+      />
+
+      <ClockTimePickerModal
+        open={bookingTimePickerOpen}
+        onClose={() => setBookingTimePickerOpen(false)}
+        value={aptTime || '09:00'}
+        onChange={(t) => setAptTime(t)}
+        quickSlots={slotAvailability}
+      />
 
       {/* EDIT APPOINTMENT FROSTED GLASS BOTTOM SHEET */}
       <GlassBottomSheet
@@ -2650,6 +3150,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         accentHex="#0284C7"
         icon={<Edit3 className="w-5 h-5" />}
         maxWidthClass="max-w-xl"
+        fullHeightMobile
         footer={
           editingApt && (
             <button
@@ -2918,6 +3419,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         accentHex="#4F46E5"
         icon={<ArrowLeftRight className="w-5 h-5" />}
         maxWidthClass="max-w-lg"
+        fullHeightMobile
         footer={
           reschedulingApt && (
             <button
@@ -3357,6 +3859,105 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         );
       })()}
 
+      <GlassBottomSheet
+        open={tomorrowSmsOpen}
+        onClose={() => setTomorrowSmsOpen(false)}
+        title="یادآور نوبت‌های فردا"
+        subtitle={formatJalaliDisplay(tomorrowKey, true)}
+        accentHex="#0066FF"
+        icon={<BellRing className="w-5 h-5" />}
+        maxWidthClass="max-w-lg"
+        fullHeightMobile
+        footer={(() => {
+          const nextUnsent = tomorrowAppointments.find((a) => !isAptRemindedToday(a));
+          const remaining = tomorrowAppointments.filter((a) => !isAptRemindedToday(a)).length;
+          return nextUnsent ? (
+            <button
+              type="button"
+              onClick={() => void sendTomorrowReminderSms(nextUnsent)}
+              className="w-full py-3 rounded-2xl bg-[#0066FF] hover:bg-blue-700 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition"
+            >
+              <Send className="w-4 h-4" />
+              <span>
+                ارسال به نفر بعدی: {nextUnsent.patientName} ({toPersianDigits(remaining)} باقیمانده)
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setTomorrowSmsOpen(false)}
+              className="w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-1.5"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>همه یادآورهای فردا انجام شد</span>
+            </button>
+          );
+        })()}
+      >
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+              <span>متن الگوی پیامک فردا</span>
+              <span className="text-slate-400">{'{نام}'} · {'{تاریخ}'} · {'{ساعت}'} · {'{پزشک}'}</span>
+            </div>
+            <textarea
+              rows={2}
+              value={tomorrowSmsTemplate}
+              onChange={(e) => setTomorrowSmsTemplate(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#0066FF]"
+            />
+          </div>
+
+          {tomorrowAppointments.length === 0 ? (
+            <div className="rounded-2xl bg-white p-6 text-center border border-slate-200/80 text-xs font-bold text-slate-500">
+              نوبتی برای فردا ثبت نشده است.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {tomorrowAppointments.map((apt) => {
+                const reminded = isAptRemindedToday(apt);
+                return (
+                  <div
+                    key={apt.id}
+                    className="rounded-2xl bg-white px-3 py-2.5 border border-slate-200/80 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-slate-900 truncate">
+                        {apt.patientName} · <span className="tabular-nums text-[#0066FF]">{toPersianDigits(apt.time)}</span>
+                      </p>
+                      <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
+                        {apt.doctorName} · {toPersianDigits(apt.patientPhone || 'بدون شماره')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void sendTomorrowReminderSms(apt)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 flex items-center gap-1 transition ${
+                        reminded
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-[#0066FF] text-white'
+                      }`}
+                    >
+                      {reminded ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>ارسال شد</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>ارسال</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </GlassBottomSheet>
+
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <StepConfirmPopup
         open={Boolean(stepPopup)}
@@ -3574,13 +4175,174 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             })}
           </div>
 
-          {/* Feedback Toast */}
+          {/* Compact Single-Line Utility Row (View Switch · Filter · Tomorrow SMS) — Uncluttered */}
+          {(activeChip === 'today' || activeChip === 'all') && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {activeChip === 'today' && (
+                    <div className="rounded-xl bg-white/90 p-0.5 border border-slate-200/80 flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setScheduleLayout('timeline');
+                        }}
+                        className={`px-2.5 py-1.5 rounded-[10px] text-[11px] font-black flex items-center gap-1 transition whitespace-nowrap ${
+                          scheduleLayout === 'timeline'
+                            ? 'bg-[#0066FF] text-white'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        <List className="w-3.5 h-3.5" />
+                        <span>تایم‌لاین</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setScheduleLayout('units');
+                        }}
+                        className={`px-2.5 py-1.5 rounded-[10px] text-[11px] font-black flex items-center gap-1 transition whitespace-nowrap ${
+                          scheduleLayout === 'units'
+                            ? 'bg-[#0066FF] text-white'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                        <span>۴ یونیت</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setFilterPanelOpen((p) => !p);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border flex items-center gap-1 transition whitespace-nowrap ${
+                      filterPanelOpen || activeFilterCount > 0
+                        ? 'bg-[#0066FF] text-white border-[#0066FF]'
+                        : 'bg-white/90 text-slate-700 border-slate-200/80'
+                    }`}
+                  >
+                    <Filter className="w-3.5 h-3.5" />
+                    <span>
+                      فیلتر{activeFilterCount > 0 ? ` (${toPersianDigits(activeFilterCount)})` : ''}
+                    </span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setTomorrowSmsOpen(true);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/90 border border-slate-200/80 text-slate-800 hover:border-[#0066FF]/40 text-[11px] font-black flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <BellRing className="w-3.5 h-3.5 text-[#0066FF]" />
+                  <span>
+                    یادآور فردا
+                    {tomorrowAppointments.length > 0
+                      ? ` (${toPersianDigits(tomorrowAppointments.length)})`
+                      : ''}
+                  </span>
+                </button>
+              </div>
+
+              {filterPanelOpen && (
+                <div className="rounded-2xl bg-white p-2 border border-slate-200/80 grid grid-cols-3 sm:grid-cols-[1fr_1fr_1fr_auto] gap-1.5">
+                  <select
+                    value={filterDoctor}
+                    onChange={(e) => setFilterDoctor(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800"
+                  >
+                    <option value="">همه پزشکان</option>
+                    {doctors.map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={filterUnit}
+                    onChange={(e) => setFilterUnit(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800"
+                  >
+                    <option value="">همه یونیت‌ها</option>
+                    {CLINIC_DENTAL_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u.split(' (')[0]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={filterStatus}
+                    onChange={(e) => setFilterStatus(e.target.value as Appointment['status'] | '')}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800"
+                  >
+                    <option value="">همه وضعیت‌ها</option>
+                    {(Object.keys(APT_STATUS_LABELS) as Appointment['status'][]).map((st) => (
+                      <option key={st} value={st}>
+                        {APT_STATUS_LABELS[st]}
+                      </option>
+                    ))}
+                  </select>
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterDoctor('');
+                        setFilterUnit('');
+                        setFilterStatus('');
+                      }}
+                      className="col-span-3 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black"
+                    >
+                      پاک کردن
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Feedback Toast (+ Quick .ics Export when freshly booked) */}
           {feedback && (
             <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-extrabold text-emerald-800 flex items-center justify-between gap-2">
-              <span>{feedback}</span>
-              <button type="button" onClick={() => setFeedback('')} className="underline shrink-0">
-                بستن
-              </button>
+              <span className="truncate">{feedback}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {lastBookedApt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadAppointmentIcs({
+                        patientName: lastBookedApt.patientName,
+                        doctorName: lastBookedApt.doctorName,
+                        reason: lastBookedApt.reason,
+                        dateKey: lastBookedApt.dateKey,
+                        time: lastBookedApt.time,
+                        durationMin: lastBookedApt.durationMin || 45,
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>افزودن به تقویم</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeedback('');
+                    setLastBookedApt(null);
+                  }}
+                  className="underline"
+                >
+                  بستن
+                </button>
+              </div>
             </div>
           )}
 
@@ -3614,8 +4376,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {/* 4. VERTICAL TIMELINE VIEW (EXACT MATCH TO Screenshot_20261203_235019_Chrome_18cf1864.jpg) */}
-          {activeChip === 'today' && (
+          {/* 4. VERTICAL TIMELINE VIEW OR 4-UNIT SPLIT VIEW */}
+          {activeChip === 'today' && scheduleLayout === 'timeline' && (
             <div className="rounded-[24px] bg-white/85 border border-slate-200/75 px-2.5 sm:px-4 py-3 shadow-xs">
               <div className="space-y-0">
                 {timelineRows.map(({ hour, items }, idx) => {
@@ -3665,6 +4427,61 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {activeChip === 'today' && scheduleLayout === 'units' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {CLINIC_DENTAL_UNITS.map((unitFull) => {
+                const [unitShort, unitRole] = unitFull.split(' (');
+                const unitRoleClean = unitRole ? unitRole.replace(')', '') : '';
+                const unitItems = filteredAppointments.filter(
+                  (a) => resolveAppointmentUnit(a) === unitFull
+                );
+                return (
+                  <div
+                    key={unitFull}
+                    className="rounded-[22px] bg-white/90 border border-slate-200/80 p-2.5 flex flex-col gap-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-slate-900 truncate">
+                          {unitShort} · <span className="text-[#0066FF] tabular-nums">{toPersianDigits(unitItems.length)}</span>
+                        </p>
+                        {unitRoleClean && (
+                          <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                            {unitRoleClean}
+                          </p>
+                        )}
+                      </div>
+                      {canWriteAppointments && (
+                        <button
+                          type="button"
+                          onClick={() => openBookingModal(ribbonDateKey, undefined, unitFull)}
+                          aria-label={`نوبت جدید در ${unitShort}`}
+                          className="w-8 h-8 rounded-xl bg-blue-50 text-[#0066FF] hover:bg-[#0066FF] hover:text-white flex items-center justify-center transition shrink-0"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {unitItems.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => canWriteAppointments && openBookingModal(ribbonDateKey, undefined, unitFull)}
+                        className="py-5 rounded-2xl border border-dashed border-slate-200 text-[11px] font-bold text-slate-400 hover:border-[#0066FF]/50 hover:text-[#0066FF] transition"
+                      >
+                        آزاد · ثبت نوبت
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        {unitItems.map((apt) => renderPastelAppointmentCard(apt, false))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -3827,7 +4644,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             whileTap={{ scale: 0.9 }}
             onClick={() => openBookingModal(ribbonDateKey)}
             aria-label="ثبت نوبت جدید"
-            className="fixed bottom-24 left-4 z-25 w-14 h-14 rounded-full bg-[#0066FF] hover:bg-blue-700 text-white shadow-[0_10px_28px_rgba(0,102,255,0.42)] flex items-center justify-center transition"
+            className="fixed bottom-24 left-4 z-25 w-14 h-14 rounded-full bg-[#0066FF] hover:bg-blue-700 text-white shadow-[0_10px_28px_rgba(0,102,255,0.42)] flex items-center justify-center transition hide-on-keyboard"
           >
             <Plus className="w-7 h-7 stroke-[2.5]" />
           </motion.button>

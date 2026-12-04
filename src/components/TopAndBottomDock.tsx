@@ -31,6 +31,7 @@ import { computeClinicMood } from '../utils/clinicMood';
 import { syncIOSThemeColor } from '../utils/iosCapabilities';
 import { ClinicModuleIcon } from './ClinicModuleIcons';
 import { ExpressiveToothMascot } from './ExpressiveToothMascot';
+import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { PWAInstallButton } from './PWAInstall';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
@@ -72,6 +73,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
   const [syncingManual, setSyncingManual] = useState(false);
+  const { isKeyboardOpen } = useMobileKeyboard();
 
   const clinicMood = computeClinicMood({
     appointments,
@@ -138,10 +140,16 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
   return (
     <>
-      {/* Edge-to-Edge Clean Frosted Top Header Bar */}
-      <div className="sticky top-0 z-30 px-1.5 sm:px-3 pt-1.5 pb-1">
+      {/* Edge-to-Edge Clean Frosted Top Header Bar (auto-hides on mobile keyboard open for full search visibility) */}
+      <div
+        className={
+          isKeyboardOpen
+            ? 'hidden'
+            : 'sticky top-0 z-30 px-1.5 sm:px-3 pt-1.5 pb-1'
+        }
+      >
         <header className="max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
-          {/* Right (RTL Start): Larger Borderless 3D Tooth Mascot + Elongated MinaDental + Jalali Date */}
+          {/* Right (RTL Start): Compact Borderless 3D Tooth Mascot + MinaDental + Jalali Date */}
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
@@ -149,23 +157,20 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               triggerHaptic('light');
               onNavigate('dashboard');
             }}
-            className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none"
+            className="flex items-center gap-2 min-w-0 focus-visible:outline-none"
           >
             <ExpressiveToothMascot
               mood={clinicMood.mood}
-              size={54}
+              size={36}
               showSparkles={false}
-              className="shrink-0 drop-shadow-sm"
+              className="shrink-0 drop-shadow-xs"
               label="مینادنتال"
             />
-            <div className="text-right min-w-0 pl-3">
-              <span
-                className="inline-block text-[17px] sm:text-[21px] font-black tracking-[0.04em] text-slate-900 leading-tight whitespace-nowrap origin-right"
-                style={{ transform: 'scaleX(1.18)' }}
-              >
+            <div className="text-right min-w-0">
+              <span className="block text-[15px] sm:text-[17px] font-black text-slate-900 leading-tight truncate">
                 مینادنتال
               </span>
-              <span className="block text-[10.5px] font-bold text-slate-500 leading-tight truncate mt-0.5 tabular-nums">
+              <span className="block text-[10px] font-bold text-slate-500 leading-tight truncate mt-0.5 tabular-nums">
                 {formatJalaliDisplay(getTodayJalaliKey())}
               </span>
             </div>
@@ -275,10 +280,14 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Classic 5-Item Floating QBank Bottom Dock Pill with Unified Section Icons & Theme Colors */}
+      {/* Classic 5-Item Floating QBank Bottom Dock Pill (hidden while mobile keyboard is open) */}
       <nav
         aria-label="منوی اصلی"
-        className="fixed bottom-2 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none"
+        className={
+          isKeyboardOpen
+            ? 'hidden'
+            : 'fixed bottom-2 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
+        }
       >
         <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-full px-2 py-1.5">
           <div className="grid grid-cols-5 items-center gap-1">
