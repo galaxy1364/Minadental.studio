@@ -1,29 +1,15 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import {
-  Activity,
-  AlarmClock,
   AlertTriangle,
-  BadgeDollarSign,
-  Bot,
-  CalendarDays,
   CalendarPlus,
   ChevronLeft,
   CreditCard,
-  FileText,
-  FlaskConical,
-  Megaphone,
-  MessageSquare,
-  Package,
   PhoneIncoming,
-  Settings,
-  Sparkles,
-  Stethoscope,
   UserPlus,
-  Users,
 } from 'lucide-react';
+import { ClinicModuleIcon } from '../components/ClinicModuleIcons';
 import { CurvedModuleTile } from '../components/CurvedModuleTile';
-import { ExpressiveClinicWidgets } from '../components/ExpressiveClinicWidgets';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ModuleId } from '../types/clinic';
@@ -56,6 +42,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     financials,
     inventory,
     messages,
+    staff,
     notifications,
   } = useClinic();
 
@@ -102,24 +89,6 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     in_progress: { label: 'در حال درمان', cls: 'bg-violet-50 text-violet-700' },
   };
 
-  const moduleIcons: Record<ModuleId, React.ReactNode> = {
-    dashboard: <Activity className="w-4.5 h-4.5" />,
-    appointments: <Stethoscope className="w-4.5 h-4.5" />,
-    patients: <Users className="w-4.5 h-4.5" />,
-    treatments: <FileText className="w-4.5 h-4.5" />,
-    lab: <FlaskConical className="w-4.5 h-4.5" />,
-    implant: <Sparkles className="w-4.5 h-4.5" />,
-    finance: <BadgeDollarSign className="w-4.5 h-4.5" />,
-    calendar: <CalendarDays className="w-4.5 h-4.5" />,
-    reminders: <AlarmClock className="w-4.5 h-4.5" />,
-    inventory: <Package className="w-4.5 h-4.5" />,
-    messages: <MessageSquare className="w-4.5 h-4.5" />,
-    marketing: <Megaphone className="w-4.5 h-4.5" />,
-    ai: <Bot className="w-4.5 h-4.5" />,
-    settings: <Settings className="w-4.5 h-4.5" />,
-    more: <Activity className="w-4.5 h-4.5" />,
-  };
-
   if (mode === 'more') {
     const allModules: { id: ModuleId; count?: number }[] = [
       { id: 'appointments', count: todayAppointments.length },
@@ -132,9 +101,9 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       { id: 'reminders', count: notifications.length },
       { id: 'inventory', count: lowInventory.length },
       { id: 'messages', count: messages.length },
-      { id: 'marketing' },
+      { id: 'marketing', count: messages.filter((m) => m.category === 'campaign').length },
       { id: 'ai' },
-      { id: 'settings' },
+      { id: 'settings', count: staff.filter((s) => s.active).length },
     ];
 
     return (
@@ -152,7 +121,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               key={item.id}
               index={idx}
               theme={MODULE_THEMES[item.id]}
-              icon={moduleIcons[item.id]}
+              icon={<ClinicModuleIcon moduleId={item.id} className="w-5 h-5" />}
               badgeCount={item.count}
               onClick={() => onNavigate(item.id)}
             />
@@ -241,9 +210,6 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto px-1.5 sm:px-3 pt-2 pb-28 space-y-3">
-      {/* 2x2 & Companion Expressive Interactive Clinic Widgets */}
-      <ExpressiveClinicWidgets onNavigate={onNavigate} />
-
       {/* Clean At-a-Glance Clinic Summary Card */}
       <motion.section
         initial={{ opacity: 0, y: 5 }}
@@ -427,7 +393,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               key={item.id}
               index={idx}
               theme={MODULE_THEMES[item.id]}
-              icon={moduleIcons[item.id]}
+              icon={<ClinicModuleIcon moduleId={item.id} className="w-5 h-5" />}
               badgeCount={item.count}
               onClick={() => onNavigate(item.id)}
             />

@@ -1,24 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  BarChart3,
   Bell,
-  CalendarDays,
   Cloud,
   CloudOff,
-  Home,
   LogOut,
   MessageSquareText,
-  MoreHorizontal,
   Phone,
   Plus,
+  RefreshCw,
   ShieldAlert,
   Sparkles,
   UserRound,
-  Users,
   X,
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
+import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ModuleId } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import {
@@ -30,8 +27,9 @@ import {
   getTodayJalaliKey,
   toPersianDigits,
 } from '../utils/jalali';
-import { computeClinicMood, getSavedMoodPreference } from '../utils/clinicMood';
+import { computeClinicMood } from '../utils/clinicMood';
 import { syncIOSThemeColor } from '../utils/iosCapabilities';
+import { ClinicModuleIcon } from './ClinicModuleIcons';
 import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 import { PWAInstallButton } from './PWAInstall';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
@@ -54,6 +52,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     clearAuthDenied,
     cloudSynced,
     hasPendingCloudWrites,
+    pendingSyncCount,
+    syncNow,
     signInGoogle,
     signOut,
     notifications,
@@ -71,13 +71,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   const [notifFilter, setNotifFilter] = useState<'all' | 'finance' | 'clinical'>('all');
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
-  const [moodPref, setMoodPref] = useState(() => getSavedMoodPreference());
-
-  useEffect(() => {
-    const onMoodChange = () => setMoodPref(getSavedMoodPreference());
-    window.addEventListener('minadental:mood-change', onMoodChange);
-    return () => window.removeEventListener('minadental:mood-change', onMoodChange);
-  }, []);
+  const [syncingManual, setSyncingManual] = useState(false);
 
   const clinicMood = computeClinicMood({
     appointments,
@@ -88,12 +82,13 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     inventory,
     notifications,
     reminderPrefs,
-    preference: moodPref,
   });
 
+  const activeTheme = MODULE_THEMES[activeModule] ?? MODULE_THEMES.dashboard;
+
   useEffect(() => {
-    syncIOSThemeColor(clinicMood.themeColorHex);
-  }, [clinicMood.themeColorHex]);
+    syncIOSThemeColor(activeModule === 'dashboard' ? clinicMood.themeColorHex : activeTheme.primaryHex);
+  }, [activeModule, activeTheme.primaryHex, clinicMood.themeColorHex]);
 
   const filteredNotifs = notifications.filter((n) => {
     if (notifFilter === 'finance') return n.category === 'check' || n.category === 'installment';
@@ -108,41 +103,35 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     assistant: 'دستیار',
   };
 
-  // Classic 5-item QBank bottom dock (داشبورد · نوبت‌ها · بیماران · مالی · بیشتر)
+  // Classic 5-item QBank bottom dock with unified section icons & active section colors
   const dockItems: {
     id: ModuleId;
     label: string;
-    icon: React.ReactNode;
     activeModules: ModuleId[];
   }[] = [
     {
       id: 'dashboard',
       label: 'داشبورد',
-      icon: <Home className="w-5 h-5" />,
       activeModules: ['dashboard'],
     },
     {
       id: 'appointments',
       label: 'نوبت‌ها',
-      icon: <CalendarDays className="w-5 h-5" />,
       activeModules: ['appointments', 'calendar'],
     },
     {
       id: 'patients',
       label: 'بیماران',
-      icon: <Users className="w-5 h-5" />,
       activeModules: ['patients', 'treatments'],
     },
     {
       id: 'finance',
       label: 'مالی',
-      icon: <BarChart3 className="w-5 h-5" />,
       activeModules: ['finance', 'reminders'],
     },
     {
       id: 'more',
       label: 'بیشتر',
-      icon: <MoreHorizontal className="w-5 h-5" />,
       activeModules: ['more', 'lab', 'implant', 'inventory', 'messages', 'marketing', 'ai', 'settings'],
     },
   ];
@@ -210,13 +199,17 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               }}
               className="relative w-9.5 h-9.5 rounded-2xl bg-sky-50 hover:bg-sky-100 text-sky-700 flex items-center justify-center transition"
               aria-label="حساب کاربری"
-              title={activeStaff.name}
+              title={
+                pendingSyncCount > 0
+                  ? `${activeStaff.name} · ${toPersianDigits(pendingSyncCount)} تغییر در صف همگام‌سازی`
+                  : activeStaff.name
+              }
             >
               <UserRound className="w-4.5 h-4.5" />
-              {firebaseUser && (
+              {(firebaseUser || pendingSyncCount > 0) && (
                 <span
                   className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ring-2 ring-white ${
-                    hasPendingCloudWrites
+                    hasPendingCloudWrites || pendingSyncCount > 0
                       ? 'bg-amber-400'
                       : cloudSynced
                       ? 'bg-emerald-500'
@@ -279,7 +272,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Beloved Classic 5-Item Floating QBank Bottom Dock Pill (داشبورد · نوبت‌ها · بیماران · مالی · بیشتر) */}
+      {/* Classic 5-Item Floating QBank Bottom Dock Pill with Unified Section Icons & Theme Colors */}
       <nav
         aria-label="منوی اصلی"
         className="fixed bottom-2 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none"
@@ -288,6 +281,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
           <div className="grid grid-cols-5 items-center gap-1">
             {dockItems.map((item) => {
               const isActive = item.activeModules.includes(activeModule);
+              const pillTheme = isActive ? activeTheme : MODULE_THEMES[item.id];
               return (
                 <motion.button
                   key={item.id}
@@ -298,16 +292,29 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     onNavigate(item.id);
                   }}
                   aria-label={item.label}
-                  className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors min-h-[48px] focus-visible:outline-none ${
+                  style={
                     isActive
-                      ? 'bg-blue-50/90 text-[#0066FF]'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? {
+                          backgroundColor: pillTheme.lightHex,
+                          color: pillTheme.primaryHex,
+                        }
+                      : undefined
+                  }
+                  className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors min-h-[48px] focus-visible:outline-none ${
+                    isActive ? 'shadow-xs' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
-                  <span className="flex items-center justify-center">{item.icon}</span>
+                  <span className="flex items-center justify-center">
+                    <ClinicModuleIcon
+                      moduleId={item.id}
+                      className="w-5 h-5"
+                      strokeWidth={isActive ? 2.2 : 1.9}
+                    />
+                  </span>
                   <span
+                    style={isActive ? { color: pillTheme.textDarkHex } : undefined}
                     className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
-                      isActive ? 'font-black text-[#0066FF]' : 'font-bold text-slate-500'
+                      isActive ? 'font-black' : 'font-bold text-slate-500'
                     }`}
                   >
                     {item.label}
@@ -576,15 +583,19 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   ) : (
                     <CloudOff className="w-5 h-5 text-sky-600 shrink-0" />
                   )}
-                  <p className="text-xs font-extrabold">
-                    {firebaseUser
-                      ? hasPendingCloudWrites
-                        ? 'در صف همگام‌سازی'
-                        : cloudSynced
-                        ? 'همگام‌سازی فعال'
-                        : 'متصل به گوگل'
-                      : 'حالت محلی'}
-                  </p>
+                  <div>
+                    <p className="text-xs font-extrabold">
+                      {firebaseUser
+                        ? pendingSyncCount > 0 || hasPendingCloudWrites
+                          ? `در صف همگام‌سازی${pendingSyncCount > 0 ? ` (${toPersianDigits(pendingSyncCount)})` : ''}`
+                          : cloudSynced
+                          ? 'همگام‌سازی لحظه‌ای فعال'
+                          : 'متصل به گوگل'
+                        : pendingSyncCount > 0
+                        ? `ذخیره محلی (${toPersianDigits(pendingSyncCount)} در انتظار اینترنت)`
+                        : 'حالت محلی'}
+                    </p>
+                  </div>
                 </div>
 
                 {firebaseUser ? (
@@ -654,6 +665,25 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               )}
 
               <div className="flex items-center gap-2 pt-1">
+                {firebaseUser && (
+                  <button
+                    type="button"
+                    disabled={syncingManual}
+                    onClick={async () => {
+                      triggerHaptic('selection');
+                      setSyncingManual(true);
+                      try {
+                        await syncNow();
+                      } finally {
+                        setSyncingManual(false);
+                      }
+                    }}
+                    className="py-2.5 px-3.5 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black flex items-center justify-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60 shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingManual ? 'animate-spin' : ''}`} />
+                    همگام‌سازی فوری
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

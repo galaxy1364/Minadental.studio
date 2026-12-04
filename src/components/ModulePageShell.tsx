@@ -1,28 +1,10 @@
 import React, { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  Activity,
-  AlarmClock,
-  ArrowRight,
-  BadgeDollarSign,
-  Bot,
-  CalendarDays,
-  FileText,
-  FlaskConical,
-  Megaphone,
-  MessageSquare,
-  Package,
-  Search,
-  Settings,
-  Sparkles,
-  Stethoscope,
-  Users,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Search, X } from 'lucide-react';
 import { ModuleTheme } from '../theme/moduleThemes';
-import { ModuleId } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import { toPersianDigits } from '../utils/jalali';
+import { ClinicModuleIcon } from './ClinicModuleIcons';
 
 export interface ModuleChip {
   id: string;
@@ -43,27 +25,9 @@ interface ModulePageShellProps {
   children: React.ReactNode;
 }
 
-const MODULE_ICONS: Record<ModuleId, React.ReactNode> = {
-  dashboard: <Activity className="w-5 h-5" />,
-  appointments: <CalendarDays className="w-5 h-5" />,
-  patients: <Users className="w-5 h-5" />,
-  treatments: <Stethoscope className="w-5 h-5" />,
-  lab: <FlaskConical className="w-5 h-5" />,
-  implant: <Sparkles className="w-5 h-5" />,
-  finance: <BadgeDollarSign className="w-5 h-5" />,
-  calendar: <CalendarDays className="w-5 h-5" />,
-  reminders: <AlarmClock className="w-5 h-5" />,
-  inventory: <Package className="w-5 h-5" />,
-  messages: <MessageSquare className="w-5 h-5" />,
-  marketing: <Megaphone className="w-5 h-5" />,
-  ai: <Bot className="w-5 h-5" />,
-  settings: <Settings className="w-5 h-5" />,
-  more: <FileText className="w-5 h-5" />,
-};
-
 /**
- * Frosted-glass module header card over the deep ocean-navy canvas:
- * - Colored square module icon + crisp title/subtitle on right
+ * Frosted-glass module header card:
+ * - Unified module icon + crisp title/subtitle on right
  * - Action button + expandable search on left
  * - Clean segmented tab switcher pill track inside the header card
  */
@@ -96,7 +60,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                   boxShadow: `0 6px 18px ${theme.primaryHex}44`,
                 }}
               >
-                {MODULE_ICONS[theme.id]}
+                <ClinicModuleIcon moduleId={theme.id} className="w-5.5 h-5.5" />
               </div>
               <div className="min-w-0">
                 <h1 className="text-base sm:text-lg font-black text-slate-900 truncate leading-tight">

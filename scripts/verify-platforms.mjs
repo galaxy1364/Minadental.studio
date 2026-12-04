@@ -352,21 +352,44 @@ function runRealUserDataClinicalE2ETests() {
     );
   }
 
-  // Test 1K: Borderless 3D Expressive Tooth Mascot, 2x2 Mood Widgets, Splash Screen & Status Bar Badge
+  // Test 1K: OS Home-Screen Auto-Reactive Widgets (Zero In-App Widgets/Options), Unified Icons, RTL Curved Tiles & Instant Cloud Sync
   const mascotPath = path.resolve(root, 'src/components/ExpressiveToothMascot.tsx');
-  const widgetsPath = path.resolve(root, 'src/components/ExpressiveClinicWidgets.tsx');
+  const removedInAppWidgetsPath = path.resolve(root, 'src/components/ExpressiveClinicWidgets.tsx');
   const splashPath = path.resolve(root, 'src/components/ClinicSplashScreen.tsx');
   const moodUtilPath = path.resolve(root, 'src/utils/clinicMood.ts');
+  const moduleIconsPath = path.resolve(root, 'src/components/ClinicModuleIcons.tsx');
+  const curvedTilePath = path.resolve(root, 'src/components/CurvedModuleTile.tsx');
+  const dockPath = path.resolve(root, 'src/components/TopAndBottomDock.tsx');
+  const shellPath = path.resolve(root, 'src/components/ModulePageShell.tsx');
+  const swNotifPath = path.resolve(root, 'public/sw-notifications.js');
+  const widget2x2Path = path.resolve(root, 'public/widgets/minadental-mood-2x2.json');
+  const widget2x1Path = path.resolve(root, 'public/widgets/minadental-clinic-2x1.json');
+  const widgetDataPath = path.resolve(root, 'public/widgets/widget-data.json');
+
+  assert.ok(
+    !fs.existsSync(removedInAppWidgetsPath) && !dashSource.includes('ExpressiveClinicWidgets'),
+    'In-app widget card must NOT exist inside dashboard; widgets belong strictly on OS home screen'
+  );
   assert.ok(
     fs.existsSync(mascotPath) &&
-      fs.existsSync(widgetsPath) &&
       fs.existsSync(splashPath) &&
-      fs.existsSync(moodUtilPath),
-    'ExpressiveToothMascot, ExpressiveClinicWidgets, ClinicSplashScreen, and clinicMood must exist'
+      fs.existsSync(moodUtilPath) &&
+      fs.existsSync(moduleIconsPath) &&
+      fs.existsSync(curvedTilePath) &&
+      fs.existsSync(widget2x2Path) &&
+      fs.existsSync(widget2x1Path) &&
+      fs.existsSync(widgetDataPath),
+    'Mascot, Splash, clinicMood, ClinicModuleIcons, CurvedModuleTile, and OS Widget manifests/data must exist'
   );
   const mascotSrc = fs.readFileSync(mascotPath, 'utf-8');
-  const widgetsSrc = fs.readFileSync(widgetsPath, 'utf-8');
+  const moodUtilSrc = fs.readFileSync(moodUtilPath, 'utf-8');
   const splashSrc = fs.readFileSync(splashPath, 'utf-8');
+  const curvedTileSrc = fs.readFileSync(curvedTilePath, 'utf-8');
+  const dockSrc = fs.readFileSync(dockPath, 'utf-8');
+  const shellSrc = fs.readFileSync(shellPath, 'utf-8');
+  const moduleIconsSrc = fs.readFileSync(moduleIconsPath, 'utf-8');
+  const swNotifSrc = fs.readFileSync(swNotifPath, 'utf-8');
+
   assert.ok(
     mascotSrc.includes("mood === 'crying'") &&
       mascotSrc.includes("mood === 'surprised'") &&
@@ -374,8 +397,38 @@ function runRealUserDataClinicalE2ETests() {
     'ExpressiveToothMascot must implement crying, surprised, and happy 3D states'
   );
   assert.ok(
-    widgetsSrc.includes('ویجت ۲×۲') && dashSource.includes('ExpressiveClinicWidgets'),
-    'Dashboard must mount 2x2 expressive clinic widgets'
+    !moodUtilSrc.includes('getSavedMoodPreference') &&
+      !moodUtilSrc.includes('saveMoodPreference') &&
+      moodUtilSrc.includes('buildLivePhoneWidgetPayload') &&
+      moodUtilSrc.includes('syncPhoneHomeWidgets'),
+    'OS home-screen widget state must be 100% automatic with zero manual mood preferences'
+  );
+  assert.ok(
+    swNotifSrc.includes('widgetinstall') &&
+      swNotifSrc.includes('MINADENTAL_WIDGET_UPDATE') &&
+      swNotifSrc.includes('updateByTag'),
+    'Service worker must update OS home-screen widgets automatically online and offline'
+  );
+  assert.ok(
+    dockSrc.includes('ClinicModuleIcon') &&
+      shellSrc.includes('ClinicModuleIcon') &&
+      dashSource.includes('ClinicModuleIcon') &&
+      dockSrc.includes('MODULE_THEMES[activeModule]'),
+    'Bottom dock, curved tiles, and opened module headers must share unified ClinicModuleIcon and section theme colors'
+  );
+  assert.ok(
+    curvedTileSrc.includes('Top Row: Right = Title + Subtitle') &&
+      curvedTileSrc.includes('Bottom Area: Right = Dedicated Module Logo'),
+    'CurvedModuleTile must render RTL Title+Subtitle top-right, counts top-left, and icon bottom-right'
+  );
+  assert.ok(
+    serverSource.includes('/api/sql/events') &&
+      serverSource.includes('/api/widget/live') &&
+      ctxSource.includes('/api/sql/events') &&
+      ctxSource.includes('syncPhoneHomeWidgets') &&
+      ctxSource.includes('pendingSyncCount') &&
+      ctxSource.includes("method: 'CATALOGS'"),
+    'Real-time SSE multi-device sync, offline CATALOGS outbox, and OS widget sync must be wired'
   );
   assert.ok(
     globalRemSource.includes('getNotificationToothAssets') &&
@@ -384,8 +437,11 @@ function runRealUserDataClinicalE2ETests() {
   );
   for (const phrase of bannedHype) {
     assert.ok(
-      !widgetsSrc.includes(phrase) && !splashSrc.includes(phrase),
-      `UI copy lock violated in widget/splash components: "${phrase}"`
+      !splashSrc.includes(phrase) &&
+        !dockSrc.includes(phrase) &&
+        !curvedTileSrc.includes(phrase) &&
+        !moduleIconsSrc.includes(phrase),
+      `UI copy lock violated in shell/icon/splash components: "${phrase}"`
     );
   }
 
@@ -599,6 +655,9 @@ async function runGitHubPagesSubpathLiveTest() {
       'tooth-surprised-192x192.png',
       'tooth-crying-192x192.png',
       'tooth-badge-96x96.png',
+      'widgets/minadental-mood-2x2.json',
+      'widgets/minadental-clinic-2x1.json',
+      'widgets/widget-data.json',
       'icon.svg',
       'src/assets/images/minadental_logo_1796206019340.jpg',
       'MinaDental-iOS-Signed.mobileconfig',
@@ -738,11 +797,15 @@ async function run() {
     assert.ok(mobileconfigXml.includes('<key>FullScreen</key>'));
     assert.ok(mobileconfigXml.includes('<string>ir.minadental.ios.webclip</string>'));
 
-    // Verify Cloud SQL endpoints enforce Firebase ID Token (HTTP 401 unauthenticated)
+    // Verify Cloud SQL & Widget live endpoints enforce Firebase ID Token (HTTP 401 unauthenticated)
     const revUnauth = await fetch(`http://127.0.0.1:${port}/api/sql/revision`);
     assert.equal(revUnauth.status, 401, '/api/sql/revision must reject unauthenticated callers with 401');
     const bootUnauth = await fetch(`http://127.0.0.1:${port}/api/sql/bootstrap`);
     assert.equal(bootUnauth.status, 401, '/api/sql/bootstrap must reject unauthenticated callers with 401');
+    const sseUnauth = await fetch(`http://127.0.0.1:${port}/api/sql/events`);
+    assert.equal(sseUnauth.status, 401, '/api/sql/events must reject unauthenticated callers with 401');
+    const widgetUnauth = await fetch(`http://127.0.0.1:${port}/api/widget/live`);
+    assert.equal(widgetUnauth.status, 401, '/api/widget/live must reject unauthenticated callers with 401');
 
     // Execute Stage 4: Live GitHub Pages Subpath (/MinaDental/) Static Host Simulation
     await runGitHubPagesSubpathLiveTest();

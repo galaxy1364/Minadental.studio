@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useClinic } from '../context/ClinicContext';
-import { computeClinicMood, getSavedMoodPreference } from '../utils/clinicMood';
+import { computeClinicMood } from '../utils/clinicMood';
 import { toPersianDigits } from '../utils/jalali';
 import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 
@@ -33,7 +33,6 @@ export const ClinicSplashScreen: React.FC = () => {
     inventory,
     notifications,
     reminderPrefs,
-    preference: getSavedMoodPreference(),
   });
 
   useEffect(() => {

@@ -14,7 +14,7 @@
   "maskableIconUrl": "/pwa-maskable-512x512.png",
   "splashScreenFadeOutDuration": 250,
   "appVersion": "1.2.0",
-  "appVersionCode": 10232,
+  "appVersionCode": 10234,
   "orientation": "portrait",
   "fallbackType": "customtabs",
   "enableSiteSettingsShortcut": true,
@@ -47,6 +47,13 @@
       "chosenIconUrl": "/pwa-192x192.png"
     }
   ],
+  "androidWidgetProvider": {
+    "className": "ir.minadental.app.widget.MinaDentalHomeWidgetProvider",
+    "autoReactive": true,
+    "userConfigurable": false,
+    "updatePeriodMillis": 900000,
+    "dataSourceUrl": "/api/widget/live"
+  },
   "generatorApp": "MinaDental-PWA-APK-IPA-Sync",
   "webManifestUrl": "/manifest.webmanifest",
   "signingKey": {

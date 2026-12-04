@@ -105,6 +105,9 @@ export default defineConfig(({ command }) => {
           'tooth-crying-192x192.png',
           'tooth-badge-96x96.png',
           'sw-notifications.js',
+          'widgets/minadental-mood-2x2.json',
+          'widgets/minadental-clinic-2x1.json',
+          'widgets/widget-data.json',
         ],
         manifest: {
           id: './',
@@ -149,18 +152,19 @@ export default defineConfig(({ command }) => {
           ],
           widgets: [
             {
-              name: 'ویجت ۲×۲ حسی مینادنتال',
+              name: 'وضعیت زنده مطب مینادنتال',
               short_name: 'مینادنتال ۲×۲',
-              description: 'نمایش زنده وضعیت کارهای مطب با دندان حسی و یادآوری‌های فوری',
+              description: 'نمایش خودکار وضعیت مطب روی صفحه گوشی بدون تنظیم دستی',
               tag: 'minadental-mood-2x2',
-              ms_ac_template: 'minadental-mood-2x2',
-              data: './version.json',
+              template: 'minadental-mood-2x2',
+              ms_ac_template: 'widgets/minadental-mood-2x2.json',
+              data: 'widgets/widget-data.json',
               type: 'application/json',
               screenshots: [
                 {
                   src: 'tooth-happy-192x192.png',
                   sizes: '192x192',
-                  label: 'ویجت ۲×۲ حسی مینادنتال',
+                  label: 'ویجت خودکار ۲×۲ مینادنتال',
                 },
               ],
               icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }],
@@ -168,16 +172,17 @@ export default defineConfig(({ command }) => {
               update: 900,
             },
             {
-              name: 'ویجت ۲×۱ نوبت و مالی مطب',
+              name: 'نوبت و مالی روزانه مطب',
               short_name: 'نوبت و مالی',
-              description: 'نمایش نوبت بعدی، چک‌ها و اقساط روزانه کلینیک',
+              description: 'نمایش خودکار نوبت بعدی، چک‌ها و اقساط روزانه روی صفحه گوشی',
               tag: 'minadental-clinic-2x1',
-              ms_ac_template: 'minadental-clinic-2x1',
-              data: './version.json',
+              template: 'minadental-clinic-2x1',
+              ms_ac_template: 'widgets/minadental-clinic-2x1.json',
+              data: 'widgets/widget-data.json',
               type: 'application/json',
               screenshots: [
                 {
-                  src: 'pwa-192x192.png',
+                  src: 'tooth-surprised-192x192.png',
                   sizes: '192x192',
                   label: 'ویجت ۲×۱ نوبت و مالی',
                 },
@@ -195,7 +200,7 @@ export default defineConfig(({ command }) => {
           importScripts: ['sw-notifications.js'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2,json}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -306,6 +311,13 @@ export default defineConfig(({ command }) => {
               url: s.url,
               chosenIconUrl: '/pwa-192x192.png',
             })),
+            androidWidgetProvider: {
+              className: 'ir.minadental.app.widget.MinaDentalHomeWidgetProvider',
+              autoReactive: true,
+              userConfigurable: false,
+              updatePeriodMillis: 900000,
+              dataSourceUrl: '/api/widget/live',
+            },
             generatorApp: 'MinaDental-PWA-APK-IPA-Sync',
             webManifestUrl: '/manifest.webmanifest',
           };
@@ -329,6 +341,8 @@ export default defineConfig(({ command }) => {
               hardwareTapticEngine: true,
               interactiveSplashScreen: true,
               widgetKitSizes: ['systemSmall-2x2', 'systemMedium-4x2'],
+              widgetKitAutoReactive: true,
+              widgetKitUserConfigurable: false,
               dynamicAppIconBadge: true,
               universalLinks: true,
               appleCalendarICS: true,

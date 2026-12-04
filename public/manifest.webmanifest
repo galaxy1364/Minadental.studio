@@ -59,5 +59,47 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "widgets": [
+    {
+      "name": "وضعیت زنده مطب مینادنتال",
+      "short_name": "مینادنتال ۲×۲",
+      "description": "نمایش خودکار وضعیت مطب و یادآوری‌ها روی صفحه اصلی گوشی",
+      "tag": "minadental-mood-2x2",
+      "template": "minadental-mood-2x2",
+      "ms_ac_template": "./widgets/minadental-mood-2x2.json",
+      "data": "./widgets/widget-data.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "/tooth-happy-192x192.png",
+          "sizes": "192x192",
+          "label": "ویجت خودکار مینادنتال"
+        }
+      ],
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }],
+      "auth": false,
+      "update": 900
+    },
+    {
+      "name": "نوبت و مالی روزانه مطب",
+      "short_name": "نوبت و مالی",
+      "description": "نمایش خودکار نوبت بعدی و سررسید مالی روی صفحه گوشی",
+      "tag": "minadental-clinic-2x1",
+      "template": "minadental-clinic-2x1",
+      "ms_ac_template": "./widgets/minadental-clinic-2x1.json",
+      "data": "./widgets/widget-data.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "/tooth-surprised-192x192.png",
+          "sizes": "192x192",
+          "label": "ویجت نوبت و مالی"
+        }
+      ],
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }],
+      "auth": false,
+      "update": 900
+    }
   ]
 }

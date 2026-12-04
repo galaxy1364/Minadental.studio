@@ -8,17 +8,12 @@ import {
   ReminderPrefs,
   Treatment,
 } from '../types/clinic';
-import { getTodayJalaliKey } from './jalali';
+import { formatToman, getTodayJalaliKey, toPersianDigits } from './jalali';
 
 export type ToothMood = 'happy' | 'surprised' | 'crying';
-export type ToothMoodPreference = 'auto' | ToothMood;
-
-const MOOD_PREF_STORAGE_KEY = 'minadental_tooth_mood_pref_v1';
 
 export interface ClinicMoodSummary {
   mood: ToothMood;
-  autoMood: ToothMood;
-  preference: ToothMoodPreference;
   overdueCount: number;
   inProgressCount: number;
   completedCount: number;
@@ -30,26 +25,36 @@ export interface ClinicMoodSummary {
   themeColorHex: string;
 }
 
-export function getSavedMoodPreference(): ToothMoodPreference {
-  try {
-    const val = localStorage.getItem(MOOD_PREF_STORAGE_KEY);
-    if (val === 'happy' || val === 'surprised' || val === 'crying' || val === 'auto') {
-      return val;
-    }
-  } catch {
-    // ignore
-  }
-  return 'auto';
+export interface LivePhoneWidgetPayload {
+  appName: string;
+  mood: ToothMood;
+  iconUrl: string;
+  badgeUrl: string;
+  themeColorHex: string;
+  headline: string;
+  subtitle: string;
+  overdueCount: number;
+  overdueCountFa: string;
+  inProgressCount: number;
+  inProgressCountFa: string;
+  completedCount: number;
+  completedCountFa: string;
+  todayAppointmentsCount: number;
+  todayAppointmentsCountFa: string;
+  nextAppointmentText: string;
+  openFinancialsCount: number;
+  openFinancialsTotalText: string;
+  activeLabsCount: number;
+  activeImplantsCount: number;
+  progressPercent: number;
+  updatedAtIso: string;
 }
 
-export function saveMoodPreference(pref: ToothMoodPreference): void {
-  try {
-    localStorage.setItem(MOOD_PREF_STORAGE_KEY, pref);
-  } catch {
-    // ignore
-  }
-}
-
+/**
+ * Pure automatic clinic mood engine — zero manual mood options.
+ * Reacts automatically to real overdue tasks, in-progress treatments/labs/appointments,
+ * or completed clean clinic status.
+ */
 export function computeClinicMood(params: {
   appointments: Appointment[];
   treatments: Treatment[];
@@ -59,12 +64,10 @@ export function computeClinicMood(params: {
   inventory: InventoryItem[];
   notifications: ClinicNotification[];
   reminderPrefs: ReminderPrefs;
-  preference?: ToothMoodPreference;
 }): ClinicMoodSummary {
   const today = getTodayJalaliKey();
-  const pref = params.preference ?? getSavedMoodPreference();
 
-  // 1. Overdue / unfinished / urgent items -> triggers 'crying'
+  // 1. Overdue / unfinished / urgent items -> 'crying'
   const overdueNotifications = params.notifications.filter((n) => n.daysLeft < 0).length;
   const bouncedChecks = params.financials.filter((f) => f.status === 'bounced').length;
   const missedAppointments = params.appointments.filter(
@@ -80,7 +83,7 @@ export function computeClinicMood(params: {
   const overdueCount =
     overdueNotifications + bouncedChecks + missedAppointments + lowInventory + overdueCustom;
 
-  // 2. Active / currently working items -> triggers 'surprised'
+  // 2. Active / currently working items -> 'surprised'
   const todayAppointmentsActive = params.appointments.filter(
     (a) =>
       a.dateKey === today &&
@@ -115,35 +118,26 @@ export function computeClinicMood(params: {
   const todayTotalCount = Math.max(1, completedCount + inProgressCount + overdueCount);
   const progressPercent = Math.min(
     100,
-    Math.round((completedCount / Math.max(1, completedCount + inProgressCount + overdueCount)) * 100)
+    Math.round((completedCount / todayTotalCount) * 100)
   );
 
-  let autoMood: ToothMood = 'happy';
+  let mood: ToothMood = 'happy';
   if (overdueCount > 0) {
-    autoMood = 'crying';
+    mood = 'crying';
   } else if (inProgressCount > 0) {
-    autoMood = 'surprised';
-  } else {
-    autoMood = 'happy';
+    mood = 'surprised';
   }
-
-  const mood: ToothMood = pref === 'auto' ? autoMood : pref;
 
   if (mood === 'crying') {
     return {
       mood,
-      autoMood,
-      preference: pref,
       overdueCount,
       inProgressCount,
       completedCount,
       todayTotalCount,
       progressPercent,
       headline: 'کارهای معوقه منتظرند',
-      subtitle:
-        overdueCount > 0
-          ? `${overdueCount} مورد سررسید گذشته یا فوری`
-          : 'حالت نمایش: ناراحت و پیگیری کارها',
+      subtitle: `${toPersianDigits(overdueCount)} مورد سررسید گذشته یا فوری`,
       accentColor: 'rose',
       themeColorHex: '#F43F5E',
     };
@@ -152,18 +146,13 @@ export function computeClinicMood(params: {
   if (mood === 'surprised') {
     return {
       mood,
-      autoMood,
-      preference: pref,
       overdueCount,
       inProgressCount,
       completedCount,
       todayTotalCount,
       progressPercent,
       headline: 'مطب در حال کار است',
-      subtitle:
-        inProgressCount > 0
-          ? `${inProgressCount} مورد فعال و در جریان`
-          : 'حالت نمایش: در حال انجام کار',
+      subtitle: `${toPersianDigits(inProgressCount)} مورد فعال و در جریان`,
       accentColor: 'violet',
       themeColorHex: '#8B5CF6',
     };
@@ -171,8 +160,6 @@ export function computeClinicMood(params: {
 
   return {
     mood,
-    autoMood,
-    preference: pref,
     overdueCount,
     inProgressCount,
     completedCount,
@@ -181,7 +168,7 @@ export function computeClinicMood(params: {
     headline: 'همه کارها منظم و انجام شد',
     subtitle:
       completedCount > 0
-        ? `${completedCount} کار تکمیل‌شده بدون تاخیر`
+        ? `${toPersianDigits(completedCount)} کار تکمیل‌شده بدون تاخیر`
         : 'برنامه کلینیک مرتب و بدون معوقه',
     accentColor: 'emerald',
     themeColorHex: '#10B981',
@@ -202,4 +189,113 @@ export function getNotificationToothAssets(mood: ToothMood): {
     iconFile,
     badgeFile: 'tooth-badge-96x96.png',
   };
+}
+
+export function buildLivePhoneWidgetPayload(params: {
+  appointments: Appointment[];
+  treatments: Treatment[];
+  labOrders: LabOrder[];
+  implants: ImplantCase[];
+  financials: FinancialItem[];
+  inventory: InventoryItem[];
+  notifications: ClinicNotification[];
+  reminderPrefs: ReminderPrefs;
+}): LivePhoneWidgetPayload {
+  const summary = computeClinicMood(params);
+  const { iconFile, badgeFile } = getNotificationToothAssets(summary.mood);
+  const today = getTodayJalaliKey();
+
+  const todayApts = params.appointments
+    .filter((a) => a.dateKey === today && a.status !== 'cancelled' && a.status !== 'waitlist')
+    .sort((a, b) => a.time.localeCompare(b.time));
+  const nextApt =
+    todayApts.find((a) => a.status === 'in_progress' || a.status === 'arrived') ??
+    todayApts.find((a) => a.status === 'confirmed' || a.status === 'scheduled');
+
+  const openFinancials = params.financials.filter(
+    (f) => f.kind !== 'payment' && f.kind !== 'expense' && (f.status === 'pending' || f.status === 'bounced')
+  );
+  const openTotal = openFinancials.reduce((s, f) => s + f.amount, 0);
+  const activeLabs = params.labOrders.filter((l) => l.stage !== 'delivered').length;
+  const activeImplants = params.implants.filter((im) => im.stage !== 'delivered').length;
+
+  return {
+    appName: 'مینادنتال',
+    mood: summary.mood,
+    iconUrl: iconFile,
+    badgeUrl: badgeFile,
+    themeColorHex: summary.themeColorHex,
+    headline: summary.headline,
+    subtitle: summary.subtitle,
+    overdueCount: summary.overdueCount,
+    overdueCountFa: toPersianDigits(summary.overdueCount),
+    inProgressCount: summary.inProgressCount,
+    inProgressCountFa: toPersianDigits(summary.inProgressCount),
+    completedCount: summary.completedCount,
+    completedCountFa: toPersianDigits(summary.completedCount),
+    todayAppointmentsCount: todayApts.length,
+    todayAppointmentsCountFa: toPersianDigits(todayApts.length),
+    nextAppointmentText: nextApt
+      ? `${nextApt.patientName} · ساعت ${toPersianDigits(nextApt.time)}`
+      : 'یونیت‌ها آماده پذیرش',
+    openFinancialsCount: openFinancials.length,
+    openFinancialsTotalText: openTotal > 0 ? formatToman(openTotal) : '۰ تومان',
+    activeLabsCount: activeLabs,
+    activeImplantsCount: activeImplants,
+    progressPercent: summary.progressPercent,
+    updatedAtIso: new Date().toISOString(),
+  };
+}
+
+/**
+ * Syncs live automatic status directly to OS-level Home Screen Widgets
+ * (PWA Adaptive Widgets via Service Worker, Android AppWidget Bridge, and iOS WidgetKit AppGroup).
+ * Zero manual widget options exist.
+ */
+export async function syncPhoneHomeWidgets(payload: LivePhoneWidgetPayload): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  try {
+    localStorage.setItem('minadental_os_widget_state_v1', JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+
+  // 1. Update PWA Widget Service Worker & Widget Cache
+  try {
+    if ('caches' in window) {
+      const cache = await caches.open('minadental-widget-v1');
+      const res = new Response(JSON.stringify(payload), {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      });
+      await cache.put('./widgets/widget-data.json', res.clone());
+      await cache.put('widgets/widget-data.json', res);
+    }
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      reg?.active?.postMessage({ type: 'MINADENTAL_WIDGET_UPDATE', payload });
+      navigator.serviceWorker.controller?.postMessage({
+        type: 'MINADENTAL_WIDGET_UPDATE',
+        payload,
+      });
+    }
+  } catch {
+    // ignore SW unavailability in preview
+  }
+
+  // 2. Native Android TWA/Capacitor AppWidget Bridge (if running in APK shell)
+  try {
+    const win = window as unknown as {
+      AndroidWidgetBridge?: { updateWidget?: (json: string) => void };
+      webkit?: {
+        messageHandlers?: {
+          minaDentalWidget?: { postMessage?: (msg: unknown) => void };
+        };
+      };
+    };
+    win.AndroidWidgetBridge?.updateWidget?.(JSON.stringify(payload));
+    win.webkit?.messageHandlers?.minaDentalWidget?.postMessage?.(payload);
+  } catch {
+    // ignore web runtime without native bridge
+  }
 }

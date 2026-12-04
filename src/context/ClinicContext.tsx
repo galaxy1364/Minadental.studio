@@ -35,6 +35,7 @@ import {
   CLINIC_ID,
   db,
   getDriveAccessToken,
+  getFirebaseIdToken,
   handleFirestoreError,
   OperationType,
   OWNER_EMAIL,
@@ -70,6 +71,7 @@ import {
   idbRemoveOutboxItem,
   idbWriteBackups,
   idbWriteSnapshot,
+  OutboxMutation,
 } from '../utils/clinicIndexedDb';
 import {
   deleteGoogleDriveBackup,
@@ -104,6 +106,7 @@ import {
   upsertSqlEntity,
 } from '../utils/sqlSyncClient';
 import { dispatchGlobalReminders } from '../utils/globalReminders';
+import { buildLivePhoneWidgetPayload, syncPhoneHomeWidgets } from '../utils/clinicMood';
 import {
   addDaysToJalaliKey,
   diffJalaliDays,
@@ -151,6 +154,8 @@ interface ClinicContextValue {
   clearAuthDenied: () => void;
   cloudSynced: boolean;
   hasPendingCloudWrites: boolean;
+  pendingSyncCount: number;
+  syncNow: () => Promise<void>;
   activeStaff: StaffMember;
   setLocalStaffId: (staffId: string) => void;
   hasPermission: (perm: StaffPermission) => boolean;
@@ -314,6 +319,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [authDeniedMessage, setAuthDeniedMessage] = useState<string | null>(null);
   const [cloudSynced, setCloudSynced] = useState(false);
   const [hasPendingCloudWrites, setHasPendingCloudWrites] = useState(false);
+  const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
   const [localStaffId, setLocalStaffId] = useState<string>('st-admin');
   const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(null);
   const [totalCloudPatients, setTotalCloudPatients] = useState<number | null>(null);
@@ -345,6 +351,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const noticeTimerRef = useRef<number | null>(null);
   const secAlertTimerRef = useRef<number | null>(null);
   const createBackupRef = useRef<((label?: string) => Promise<ClinicBackup>) | null>(null);
+  const pollSyncRef = useRef<(() => Promise<void>) | null>(null);
+  const autoDriveTriggerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     try {
@@ -589,12 +597,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     cloudSyncedRef.current = cloudSynced;
   }, [cloudSynced]);
 
+  const refreshOutboxCount = useCallback(async () => {
+    const queued = await idbReadOutbox();
+    setPendingOutboxCount(queued.length);
+    return queued.length;
+  }, []);
+
   // Hydrate from high-capacity async IndexedDB once on mount + listen for instant cross-tab local sync
   useEffect(() => {
     let mounted = true;
     void (async () => {
-      const [idbSnap, idbBkps] = await Promise.all([idbReadSnapshot(), idbReadBackups()]);
+      const [idbSnap, idbBkps, idbQueue] = await Promise.all([
+        idbReadSnapshot(),
+        idbReadBackups(),
+        idbReadOutbox(),
+      ]);
       if (!mounted) return;
+      setPendingOutboxCount(idbQueue.length);
       if (idbSnap && !cloudSyncedRef.current) {
         setClinicName(idbSnap.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال');
         if (idbSnap.services?.length) setServices(idbSnap.services);
@@ -620,6 +639,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const ch = new BroadcastChannel('minadental_local_sync_v1');
       syncChannelRef.current = ch;
       ch.onmessage = (ev) => {
+        if (ev.data?.type === 'outbox_flushed') {
+          void idbReadOutbox().then((q) => {
+            if (mounted) setPendingOutboxCount(q.length);
+          });
+          if (pollSyncRef.current) void pollSyncRef.current();
+          return;
+        }
         if (ev.data?.type === 'idb_updated' && !cloudSyncedRef.current) {
           void idbReadSnapshot().then((snap) => {
             if (!mounted || !snap || cloudSyncedRef.current) return;
@@ -1214,87 +1240,151 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [authReady, firebaseUser, seedCloudIfEmpty]);
 
-  // Cloud SQL hydration, outbox flush, and instant multi-device delta sync (Secretary/Doctor/Assistant/Admin)
-  const applySqlBootstrap = useCallback((boot: Awaited<ReturnType<typeof fetchSqlBootstrap>>) => {
-    if (!boot.exists) return;
-    lastSqlRevisionRef.current = boot.revision;
-    lastSqlSyncTimeRef.current = boot.serverTime;
-    if (boot.activeStaff) setSqlActiveStaff(boot.activeStaff);
-    setTotalCloudPatients(boot.totalPatients);
-    setTotalOpenFinancials(boot.totalOpenFinancials);
-    if (boot.clinicName) setClinicName(boot.clinicName);
-    if (boot.services?.length) setServices(boot.services);
-    if (boot.labs?.length) setLabs(boot.labs);
-    if (boot.reminderPrefs) {
-      setReminderPrefs((prev) => ({
-        ...boot.reminderPrefs,
-        securityLock: {
-          ...boot.reminderPrefs.securityLock,
-          deletePasswordHash: prev.securityLock?.deletePasswordHash,
-          deletePasswordSalt: prev.securityLock?.deletePasswordSalt,
-        },
-      }));
-    }
-    if (boot.staff?.length) setStaff(boot.staff);
+  // Cloud SQL hydration, outbox flush, and instant multi-device SSE + delta sync (Secretary/Doctor/Assistant/Admin)
+  const applySqlBootstrap = useCallback(
+    (boot: Awaited<ReturnType<typeof fetchSqlBootstrap>>, pendingOutbox: OutboxMutation[] = []) => {
+      if (!boot.exists) return;
+      lastSqlRevisionRef.current = boot.revision;
+      lastSqlSyncTimeRef.current = boot.serverTime;
+      if (boot.activeStaff) setSqlActiveStaff(boot.activeStaff);
+      setTotalCloudPatients(boot.totalPatients);
+      setTotalOpenFinancials(boot.totalOpenFinancials);
+      if (boot.clinicName) setClinicName(boot.clinicName);
+      if (boot.services?.length) setServices(boot.services);
+      if (boot.labs?.length) setLabs(boot.labs);
+      if (boot.reminderPrefs) {
+        setReminderPrefs((prev) => ({
+          ...boot.reminderPrefs,
+          securityLock: {
+            ...boot.reminderPrefs.securityLock,
+            deletePasswordHash: prev.securityLock?.deletePasswordHash,
+            deletePasswordSalt: prev.securityLock?.deletePasswordSalt,
+          },
+        }));
+      }
+      if (boot.staff?.length) setStaff(boot.staff);
 
-    if (boot.delta) {
-      if (boot.patients.length) setPatients((prev) => mergeById(prev, boot.patients));
-      if (boot.appointments.length) setAppointments((prev) => mergeById(prev, boot.appointments));
-      if (boot.treatments.length) setTreatments((prev) => mergeById(prev, boot.treatments));
-      if (boot.labOrders.length) setLabOrders((prev) => mergeById(prev, boot.labOrders));
-      if (boot.implants.length) setImplants((prev) => mergeById(prev, boot.implants));
-      if (boot.financials.length) setFinancials((prev) => mergeById(prev, boot.financials));
-      if (boot.inventory.length) setInventory((prev) => mergeById(prev, boot.inventory));
-      if (boot.messages.length) setMessages((prev) => mergeById(prev, boot.messages));
-    } else {
-      setPatients(boot.patients);
-      setAppointments(boot.appointments);
-      setTreatments(boot.treatments);
-      setLabOrders(boot.labOrders);
-      setImplants(boot.implants);
-      setFinancials(boot.financials);
-      setInventory(boot.inventory);
-      setMessages(boot.messages);
-    }
-    if (boot.backups?.length) setBackups(boot.backups);
-    setCloudSynced(true);
-  }, []);
+      const pendingUpserts = (type: string) =>
+        pendingOutbox
+          .filter((m) => m.method === 'UPSERT' && m.entityType === type && m.payload)
+          .map((m) => m.payload);
+
+      if (boot.delta) {
+        if (boot.patients.length) setPatients((prev) => mergeById(prev, boot.patients));
+        if (boot.appointments.length) setAppointments((prev) => mergeById(prev, boot.appointments));
+        if (boot.treatments.length) setTreatments((prev) => mergeById(prev, boot.treatments));
+        if (boot.labOrders.length) setLabOrders((prev) => mergeById(prev, boot.labOrders));
+        if (boot.implants.length) setImplants((prev) => mergeById(prev, boot.implants));
+        if (boot.financials.length) setFinancials((prev) => mergeById(prev, boot.financials));
+        if (boot.inventory.length) setInventory((prev) => mergeById(prev, boot.inventory));
+        if (boot.messages.length) setMessages((prev) => mergeById(prev, boot.messages));
+      } else {
+        // Merge any remaining offline unsynced upserts so local offline work is never overwritten
+        setPatients(mergeById(boot.patients, pendingUpserts('patient') as Patient[]));
+        setAppointments(mergeById(boot.appointments, pendingUpserts('appointment') as Appointment[]));
+        setTreatments(mergeById(boot.treatments, pendingUpserts('treatment') as Treatment[]));
+        setLabOrders(mergeById(boot.labOrders, pendingUpserts('labOrder') as LabOrder[]));
+        setImplants(mergeById(boot.implants, pendingUpserts('implant') as ImplantCase[]));
+        setFinancials(mergeById(boot.financials, pendingUpserts('financial') as FinancialItem[]));
+        setInventory(mergeById(boot.inventory, pendingUpserts('inventory') as InventoryItem[]));
+        setMessages(mergeById(boot.messages, pendingUpserts('message') as ClinicMessage[]));
+      }
+      if (boot.backups?.length) setBackups(boot.backups);
+      setCloudSynced(true);
+    },
+    []
+  );
 
   const flushOfflineOutboxToSql = useCallback(async () => {
     const queued = await idbReadOutbox();
+    setPendingOutboxCount(queued.length);
     if (!queued.length) return;
-    for (const item of queued) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    // Always process UPSERT and CATALOGS before DELETE so a locked deletion never stalls offline saves
+    const ordered = [...queued].sort((a, b) => {
+      const aDel = a.method === 'DELETE' ? 1 : 0;
+      const bDel = b.method === 'DELETE' ? 1 : 0;
+      if (aDel !== bDel) return aDel - bDel;
+      return a.createdAt - b.createdAt;
+    });
+
+    let flushedAny = false;
+    for (const item of ordered) {
       try {
         if (item.method === 'UPSERT' && item.entityType) {
           await upsertSqlEntity(
             item.entityType as Parameters<typeof upsertSqlEntity>[0],
             item.payload
           );
-        } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
-          await deleteSqlEntity(item.entityType, item.entityId);
         } else if (item.method === 'CATALOGS') {
           await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
+        } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
+          await deleteSqlEntity(item.entityType, item.entityId);
         }
         await idbRemoveOutboxItem(item.id);
+        flushedAny = true;
       } catch (err) {
-        if (err instanceof SqlForbiddenError) {
+        if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
           await idbRemoveOutboxItem(item.id);
+          flushedAny = true;
+          showSecurityAlert(err.message);
         } else {
           break;
         }
       }
     }
-  }, []);
+    const remaining = await idbReadOutbox();
+    setPendingOutboxCount(remaining.length);
+    if (flushedAny) {
+      syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
+    }
+  }, [showSecurityAlert]);
+
+  const syncNow = useCallback(async () => {
+    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    setHasPendingCloudWrites(true);
+    try {
+      await flushOfflineOutboxToSql();
+      const rev = await fetchSqlRevision();
+      if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
+      const pending = await idbReadOutbox();
+      if (!lastSqlRevisionRef.current || (rev.revision && rev.revision !== lastSqlRevisionRef.current)) {
+        const boot = await fetchSqlBootstrap({
+          patientsLimit: LIVE_WINDOW_LIMIT,
+          since: lastSqlSyncTimeRef.current || undefined,
+        });
+        applySqlBootstrap(boot, pending);
+      }
+      if (db) {
+        await waitForPendingWrites(db).catch(() => {});
+      }
+    } catch (err) {
+      if (err instanceof SqlForbiddenError) {
+        setAuthDeniedMessage(err.message);
+        await signOutClinic();
+      }
+    } finally {
+      setHasPendingCloudWrites(false);
+    }
+  }, [firebaseUser, flushOfflineOutboxToSql, applySqlBootstrap]);
 
   useEffect(() => {
     if (!authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
+      pollSyncRef.current = null;
       return;
     }
 
     let cancelled = false;
+    let sseAbort: AbortController | null = null;
+    let sseRetryTimer: number | null = null;
+    let sseBackoffMs = 1500;
+
     const initSqlSync = async () => {
       try {
         await flushOfflineOutboxToSql();
+        const pending = await idbReadOutbox();
         let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
         if (cancelled) return;
         if (!boot.exists && firebaseUser.email?.toLowerCase() === OWNER_EMAIL) {
@@ -1303,7 +1393,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
           if (cancelled) return;
         }
-        applySqlBootstrap(boot);
+        applySqlBootstrap(boot, pending);
       } catch (err) {
         if (err instanceof SqlForbiddenError) {
           setAuthDeniedMessage(err.message);
@@ -1322,11 +1412,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (cancelled) return;
         if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
         if (rev.revision && rev.revision !== lastSqlRevisionRef.current) {
+          const pending = await idbReadOutbox();
           const boot = await fetchSqlBootstrap({
             patientsLimit: LIVE_WINDOW_LIMIT,
             since: lastSqlSyncTimeRef.current || undefined,
           });
-          if (!cancelled) applySqlBootstrap(boot);
+          if (!cancelled) applySqlBootstrap(boot, pending);
         }
       } catch (err) {
         if (err instanceof SqlForbiddenError) {
@@ -1336,20 +1427,96 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     };
 
+    pollSyncRef.current = pollSync;
+
+    // Real-time Server-Sent Events stream across Manager, Secretary, and Doctor devices
+    const connectSseStream = async () => {
+      if (cancelled) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        sseRetryTimer = window.setTimeout(connectSseStream, 2500);
+        return;
+      }
+      try {
+        const token = await getFirebaseIdToken();
+        if (!token || cancelled) return;
+        sseAbort?.abort();
+        sseAbort = new AbortController();
+        const res = await fetch('/api/sql/events', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: sseAbort.signal,
+          cache: 'no-store',
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`SSE status ${res.status}`);
+        }
+        sseBackoffMs = 1500;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!cancelled) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+          for (const frame of frames) {
+            const dataLine = frame
+              .split('\n')
+              .find((l) => l.startsWith('data:'));
+            if (!dataLine) continue;
+            try {
+              const evt = JSON.parse(dataLine.slice(5).trim()) as {
+                type?: string;
+                revision?: string;
+              };
+              if (evt.revision && evt.revision !== lastSqlRevisionRef.current) {
+                void pollSync();
+              }
+            } catch {
+              // ignore malformed keepalive frame
+            }
+          }
+        }
+      } catch {
+        // reconnect smoothly on transient network drops
+      }
+      if (!cancelled) {
+        const delay = sseBackoffMs;
+        sseBackoffMs = Math.min(8000, Math.round(sseBackoffMs * 1.5));
+        sseRetryTimer = window.setTimeout(connectSseStream, delay);
+      }
+    };
+
+    void connectSseStream();
+
     const intervalId = window.setInterval(() => {
       void pollSync();
-    }, 5000);
-    const onFocusOrOnline = () => {
+    }, 4000);
+    const onOnline = () => {
       void pollSync();
+      autoDriveTriggerRef.current?.();
+      if (!sseRetryTimer) {
+        void connectSseStream();
+      }
     };
-    window.addEventListener('online', onFocusOrOnline);
-    window.addEventListener('focus', onFocusOrOnline);
+    const onFocusOrVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void pollSync();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('focus', onFocusOrVisibility);
+    document.addEventListener('visibilitychange', onFocusOrVisibility);
 
     return () => {
       cancelled = true;
+      pollSyncRef.current = null;
+      sseAbort?.abort();
+      if (sseRetryTimer) window.clearTimeout(sseRetryTimer);
       window.clearInterval(intervalId);
-      window.removeEventListener('online', onFocusOrOnline);
-      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('focus', onFocusOrVisibility);
+      document.removeEventListener('visibilitychange', onFocusOrVisibility);
     };
   }, [authReady, firebaseUser, applySqlBootstrap, flushOfflineOutboxToSql]);
 
@@ -1625,6 +1792,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             payload: { ...data, id },
             createdAt: Date.now(),
           });
+          void refreshOutboxCount();
         }
         return;
       }
@@ -1642,6 +1810,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             payload: { ...data, id },
             createdAt: Date.now(),
           });
+          void refreshOutboxCount();
         } else {
           try {
             const rev = await upsertSqlEntity(sqlType, { ...data, id });
@@ -1657,6 +1826,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 payload: { ...data, id },
                 createdAt: Date.now(),
               });
+              void refreshOutboxCount();
             }
           }
         }
@@ -1695,7 +1865,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setHasPendingCloudWrites(false);
     },
-    [firebaseUser, getStaffEmails, ENTITY_TYPE_MAP]
+    [firebaseUser, getStaffEmails, ENTITY_TYPE_MAP, refreshOutboxCount]
   );
 
   const deleteDocCloud = useCallback(
@@ -1715,6 +1885,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             payload: { id },
             createdAt: Date.now(),
           });
+          void refreshOutboxCount();
         }
         return true;
       }
@@ -1730,6 +1901,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             payload: { id },
             createdAt: Date.now(),
           });
+          void refreshOutboxCount();
         } else {
           try {
             const rev = await deleteSqlEntity(sqlType, id);
@@ -1761,7 +1933,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setHasPendingCloudWrites(false);
       return true;
     },
-    [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert]
+    [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert, refreshOutboxCount]
   );
 
   const upsertPatient = useCallback(
@@ -2648,13 +2820,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? [...staff, record]
         : staff.map((x) => (x.id === record.id ? record : x));
       setStaff(nextStaff);
-      if (
-        firebaseUser &&
-        firebaseUser.emailVerified &&
-        firebaseUser.email?.toLowerCase() === OWNER_EMAIL
-      ) {
+      if (isAdminUser) {
         await writeDocCloud('staff', record.id, record as unknown as Record<string, unknown>, isNew);
-        if (db) {
+        if (db && firebaseUser && firebaseUser.emailVerified) {
           await setDoc(doc(db, 'staffLookup', record.email), {
             clinicId: CLINIC_ID,
             email: record.email,
@@ -2789,31 +2957,54 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (patch.labs !== undefined) setLabs(nextLabs);
       if (patch.reminderPrefs !== undefined) setReminderPrefs(nextPrefs);
 
-      if (firebaseUser && firebaseUser.emailVerified && isAdminUser) {
-        try {
-          const rev = await updateSqlCatalogs({
-            clinicName: patch.clinicName,
-            services: patch.services,
-            labs: patch.labs,
-            reminderPrefs: patch.reminderPrefs ? nextPrefs : undefined,
+      if (isAdminUser) {
+        const catalogPayload = {
+          clinicName: patch.clinicName,
+          services: patch.services,
+          labs: patch.labs,
+          reminderPrefs: patch.reminderPrefs ? nextPrefs : undefined,
+        };
+        if (
+          !firebaseUser ||
+          !firebaseUser.emailVerified ||
+          (typeof navigator !== 'undefined' && !navigator.onLine)
+        ) {
+          await idbEnqueueOutbox({
+            id: 'catalogs:main',
+            method: 'CATALOGS',
+            payload: catalogPayload,
+            createdAt: Date.now(),
           });
-          lastSqlRevisionRef.current = rev.revision;
-          lastSqlSyncTimeRef.current = rev.serverTime;
-        } catch {
-          // fallback queued if offline
-        }
-        if (db) {
+          void refreshOutboxCount();
+        } else {
           try {
-            await updateDoc(doc(db, 'clinics', CLINIC_ID), {
-              clinicName: nextName,
-              staffEmails: getStaffEmails(),
-              servicesJson: JSON.stringify(nextServices),
-              labsJson: JSON.stringify(nextLabs),
-              reminderPrefsJson: JSON.stringify(nextPrefs),
-              updatedAt: serverTimestamp(),
-            });
+            const rev = await updateSqlCatalogs(catalogPayload);
+            lastSqlRevisionRef.current = rev.revision;
+            lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
-            console.warn('Catalog mirror notice:', err instanceof Error ? err.message : err);
+            if (!(err instanceof SqlForbiddenError)) {
+              await idbEnqueueOutbox({
+                id: 'catalogs:main',
+                method: 'CATALOGS',
+                payload: catalogPayload,
+                createdAt: Date.now(),
+              });
+              void refreshOutboxCount();
+            }
+          }
+          if (db) {
+            try {
+              await updateDoc(doc(db, 'clinics', CLINIC_ID), {
+                clinicName: nextName,
+                staffEmails: getStaffEmails(),
+                servicesJson: JSON.stringify(nextServices),
+                labsJson: JSON.stringify(nextLabs),
+                reminderPrefsJson: JSON.stringify(nextPrefs),
+                updatedAt: serverTimestamp(),
+              });
+            } catch (err) {
+              console.warn('Catalog mirror notice:', err instanceof Error ? err.message : err);
+            }
           }
         }
       }
@@ -2833,6 +3024,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       assertCanEditExisting,
       assertCanDelete,
       lockDeleteNow,
+      refreshOutboxCount,
     ]
   );
 
@@ -3201,6 +3393,42 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [patients, treatments, financials]
   );
 
+  const syncReminderPrefsWithOutbox = useCallback(
+    async (nextPrefs: ReminderPrefs) => {
+      if (!(isAdminUser || !strictAdminOnlyEdit)) return;
+      if (
+        !firebaseUser ||
+        !firebaseUser.emailVerified ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        await idbEnqueueOutbox({
+          id: 'catalogs:main',
+          method: 'CATALOGS',
+          payload: { reminderPrefs: nextPrefs },
+          createdAt: Date.now(),
+        });
+        void refreshOutboxCount();
+        return;
+      }
+      try {
+        const rev = await updateSqlCatalogs({ reminderPrefs: nextPrefs });
+        lastSqlRevisionRef.current = rev.revision;
+        lastSqlSyncTimeRef.current = rev.serverTime;
+      } catch (err) {
+        if (!(err instanceof SqlForbiddenError)) {
+          await idbEnqueueOutbox({
+            id: 'catalogs:main',
+            method: 'CATALOGS',
+            payload: { reminderPrefs: nextPrefs },
+            createdAt: Date.now(),
+          });
+          void refreshOutboxCount();
+        }
+      }
+    },
+    [firebaseUser, isAdminUser, strictAdminOnlyEdit, refreshOutboxCount]
+  );
+
   const dismissReminder = useCallback(
     async (notificationId: string) => {
       const currentDismissed = reminderPrefs.dismissedReminderIds ?? [];
@@ -3210,11 +3438,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         dismissedReminderIds: [...currentDismissed, notificationId].slice(-300),
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
-      }
+      void syncReminderPrefsWithOutbox(nextPrefs);
     },
-    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit]
+    [reminderPrefs, syncReminderPrefsWithOutbox]
   );
 
   const snoozeReminder = useCallback(
@@ -3228,11 +3454,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         },
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
-      }
+      void syncReminderPrefsWithOutbox(nextPrefs);
     },
-    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit]
+    [reminderPrefs, syncReminderPrefsWithOutbox]
   );
 
   const restoreDismissedReminders = useCallback(async () => {
@@ -3242,10 +3466,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       snoozedReminders: {},
     };
     setReminderPrefs(nextPrefs);
-    if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
-      void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
-    }
-  }, [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit]);
+    void syncReminderPrefsWithOutbox(nextPrefs);
+  }, [reminderPrefs, syncReminderPrefsWithOutbox]);
 
   const customReminders = useMemo(
     () => reminderPrefs.customReminders ?? [],
@@ -3265,12 +3487,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : current.map((r) => (r.id === record.id ? record : r));
       const nextPrefs: ReminderPrefs = { ...reminderPrefs, customReminders: nextList };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
-      }
+      void syncReminderPrefsWithOutbox(nextPrefs);
       return record;
     },
-    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit, assertCanEditExisting]
+    [reminderPrefs, assertCanEditExisting, syncReminderPrefsWithOutbox]
   );
 
   const deleteCustomReminder = useCallback(
@@ -3291,12 +3511,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         customReminders: current.filter((r) => r.id !== id),
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified && isAdminUser) {
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      if (isAdminUser) {
+        void syncReminderPrefsWithOutbox(nextPrefs);
       }
       await lockDeleteNow();
     },
-    [reminderPrefs, firebaseUser, isAdminUser, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow]
+    [reminderPrefs, isAdminUser, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow, syncReminderPrefsWithOutbox]
   );
 
   const toggleCustomReminderDone = useCallback(
@@ -3308,11 +3528,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         customReminders: current.map((r) => (r.id === id ? { ...r, done: !r.done } : r)),
       };
       setReminderPrefs(nextPrefs);
-      if (firebaseUser && firebaseUser.emailVerified && (isAdminUser || !strictAdminOnlyEdit)) {
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
-      }
+      void syncReminderPrefsWithOutbox(nextPrefs);
     },
-    [reminderPrefs, firebaseUser, isAdminUser, strictAdminOnlyEdit, assertCanEditExisting]
+    [reminderPrefs, assertCanEditExisting, syncReminderPrefsWithOutbox]
   );
 
   // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory
@@ -3636,16 +3854,49 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.clearTimeout(timer);
   }, [notifications]);
 
-  // Automatic daily Google Drive backup when connected and enabled
+  // Sync OS Home-Screen Widgets automatically (zero manual options)
   useEffect(() => {
+    const payload = buildLivePhoneWidgetPayload({
+      appointments,
+      treatments,
+      labOrders,
+      implants,
+      financials,
+      inventory,
+      notifications,
+      reminderPrefs,
+    });
+    void syncPhoneHomeWidgets(payload);
+  }, [
+    appointments,
+    treatments,
+    labOrders,
+    implants,
+    financials,
+    inventory,
+    notifications,
+    reminderPrefs,
+  ]);
+
+  // Automatic daily Google Drive backup when connected and enabled (also fires when back online)
+  useEffect(() => {
+    const tryAutoDriveBackup = () => {
+      if (!reminderPrefs.autoBackupDaily || !driveConnected || !firebaseUser) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const todayKey = getTodayJalaliKey();
+      if (autoDriveBackupDateRef.current === todayKey) return;
+      autoDriveBackupDateRef.current = todayKey;
+      void backupToGoogleDrive('پشتیبان خودکار روزانه').catch(() => {
+        autoDriveBackupDateRef.current = '';
+      });
+    };
+
+    autoDriveTriggerRef.current = tryAutoDriveBackup;
     if (!reminderPrefs.autoBackupDaily || !driveConnected || !firebaseUser) return;
-    const todayKey = getTodayJalaliKey();
-    if (autoDriveBackupDateRef.current === todayKey) return;
-    autoDriveBackupDateRef.current = todayKey;
-    const timer = window.setTimeout(() => {
-      void backupToGoogleDrive('پشتیبان خودکار روزانه').catch(() => {});
-    }, 3000);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(tryAutoDriveBackup, 2500);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [reminderPrefs.autoBackupDaily, driveConnected, firebaseUser, backupToGoogleDrive]);
 
   const value: ClinicContextValue = {
@@ -3654,7 +3905,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     authDeniedMessage,
     clearAuthDenied: () => setAuthDeniedMessage(null),
     cloudSynced,
-    hasPendingCloudWrites,
+    hasPendingCloudWrites: hasPendingCloudWrites || pendingOutboxCount > 0,
+    pendingSyncCount: pendingOutboxCount,
+    syncNow,
     activeStaff,
     setLocalStaffId: handleSwitchLocalStaffId,
     hasPermission,

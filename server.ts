@@ -100,6 +100,33 @@ function verifyDeleteUnlockToken(token: string, expectedUid: string): boolean {
   }
 }
 
+interface ClinicSseClient {
+  res: express.Response;
+  uid: string;
+}
+
+const sseClients = new Set<ClinicSseClient>();
+
+function broadcastClinicRevision(
+  revision: string,
+  serverTime = new Date().toISOString(),
+  actorEmail?: string
+) {
+  const frame = `data: ${JSON.stringify({
+    type: 'revision',
+    revision,
+    serverTime,
+    actorEmail,
+  })}\n\n`;
+  for (const client of sseClients) {
+    try {
+      client.res.write(frame);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '12mb' }));
@@ -142,6 +169,75 @@ async function startServer() {
     }
   });
 
+  app.get('/api/sql/events', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const client: ClinicSseClient = { res, uid: req.user.uid };
+    sseClients.add(client);
+
+    try {
+      const rev = await getClinicRevision();
+      res.write(`data: ${JSON.stringify({ type: 'connected', ...rev })}\n\n`);
+    } catch {
+      res.write('data: {"type":"connected"}\n\n');
+    }
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        sseClients.delete(client);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      sseClients.delete(client);
+    });
+  });
+
+  app.get('/api/widget/live', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const boot = await getClinicBootstrapSql({ patientsLimit: 50 });
+      const activeApts = (boot.appointments || []).filter(
+        (a) => a.status !== 'cancelled' && a.status !== 'completed' && a.status !== 'waitlist'
+      );
+      const pendingFins = (boot.financials || []).filter(
+        (f) => f.kind !== 'payment' && f.kind !== 'expense' && (f.status === 'pending' || f.status === 'bounced')
+      );
+      const bouncedCount = pendingFins.filter((f) => f.status === 'bounced').length;
+      const activeLabs = (boot.labOrders || []).filter((l) => l.stage !== 'delivered').length;
+      const activeImplants = (boot.implants || []).filter((im) => im.stage !== 'delivered').length;
+      const mood =
+        bouncedCount > 0 ? 'crying' : activeApts.length + activeLabs + activeImplants > 0 ? 'surprised' : 'happy';
+      res.json({
+        appName: 'مینادنتال',
+        mood,
+        iconUrl:
+          mood === 'crying'
+            ? 'tooth-crying-192x192.png'
+            : mood === 'surprised'
+            ? 'tooth-surprised-192x192.png'
+            : 'tooth-happy-192x192.png',
+        badgeUrl: 'tooth-badge-96x96.png',
+        activeAppointmentsCount: activeApts.length,
+        openFinancialsCount: pendingFins.length,
+        activeLabsCount: activeLabs,
+        activeImplantsCount: activeImplants,
+        updatedAtIso: new Date().toISOString(),
+      });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Widget error' });
+    }
+  });
+
   app.get('/api/sql/bootstrap', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
@@ -174,6 +270,10 @@ async function startServer() {
     try {
       const payload = req.body as ClinicSnapshotPayload;
       const out = await seedClinicIfEmpty(payload, req.user.uid, req.user.email.toLowerCase());
+      if (out.seeded) {
+        const rev = await getClinicRevision();
+        broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      }
       res.json(out);
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Seed error' });
@@ -199,6 +299,7 @@ async function startServer() {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Save error';
@@ -389,6 +490,7 @@ async function startServer() {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
       res.json({ ok: true, ...rev });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Restore error' });
@@ -432,6 +534,7 @@ async function startServer() {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Delete error';
@@ -462,6 +565,7 @@ async function startServer() {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Catalog update error';
@@ -494,6 +598,7 @@ async function startServer() {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
+      broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase());
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Backup error';
@@ -524,6 +629,7 @@ async function startServer() {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
+      broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase());
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Restore error';
