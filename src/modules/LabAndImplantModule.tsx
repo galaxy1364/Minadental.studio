@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Trash2,
   Truck,
+  UserCheck,
   Wallet,
 } from 'lucide-react';
 import { ImplantStage3DIcon } from '../components/Clinical3DIcons';
@@ -40,6 +41,15 @@ import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
+import {
+  computeImplantTimelineDates,
+  IMPLANT_ABUTMENT_OPTIONS,
+  IMPLANT_ADJUNCT_PRESETS,
+  IMPLANT_BRAND_PRESETS,
+  IMPLANT_CROWN_MATERIALS,
+  ImplantAdjunctPreset,
+  OSSEOINTEGRATION_PROTOCOLS,
+} from '../data/implantCatalog';
 import {
   CUSTOM_OTHER_VALUE,
   FIXED_MATERIAL_OPTIONS,
@@ -59,7 +69,9 @@ import {
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ImplantCase,
+  ImplantSessionPayment,
   ImplantStage,
+  ImplantSurgeryItem,
   LabCatalogItem,
   LabOrder,
   LabStage,
@@ -72,6 +84,11 @@ import {
   getCurrentJalaliTimeStr,
 } from '../utils/courierSms';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  computeImplantCaseEconomics,
+  computePerDoctorLabLedger,
+  ensureImplantSurgeryItems,
+} from '../utils/implantShareCalc';
 import {
   addDaysToJalaliKey,
   diffJalaliDays,
@@ -106,14 +123,14 @@ const REMAKE_REASONS = [
   'سایر (توضیح در یادداشت)',
 ];
 
-const IMPLANT_STEPS: { id: ImplantStage; label: string; badgeCls: string }[] = [
-  { id: 'planned', label: 'برنامه‌ریزی', badgeCls: 'bg-sky-100 text-sky-700' },
-  { id: 'surgery', label: 'جراحی کاشت', badgeCls: 'bg-cyan-100 text-cyan-800' },
-  { id: 'osseointegration', label: 'استئواینتگریشن', badgeCls: 'bg-violet-100 text-violet-700' },
-  { id: 'healing', label: 'بستن هیلینگ', badgeCls: 'bg-indigo-100 text-indigo-700' },
-  { id: 'impression', label: 'قالب‌گیری', badgeCls: 'bg-amber-100 text-amber-800' },
-  { id: 'lab', label: 'سفارش لابراتوار', badgeCls: 'bg-pink-100 text-pink-700' },
-  { id: 'delivered', label: 'تحویل روکش', badgeCls: 'bg-emerald-100 text-emerald-700' },
+const IMPLANT_STEPS: { id: ImplantStage; label: string; shortLabel: string; badgeCls: string }[] = [
+  { id: 'planned', label: 'برنامه‌ریزی', shortLabel: 'طرح', badgeCls: 'bg-sky-100 text-sky-700' },
+  { id: 'surgery', label: 'جراحی کاشت', shortLabel: 'جراحی', badgeCls: 'bg-cyan-100 text-cyan-800' },
+  { id: 'osseointegration', label: 'استئواینتگریشن', shortLabel: 'جوش‌خوردن', badgeCls: 'bg-violet-100 text-violet-700' },
+  { id: 'healing', label: 'بستن هیلینگ', shortLabel: 'هیلینگ', badgeCls: 'bg-indigo-100 text-indigo-700' },
+  { id: 'impression', label: 'قالب‌گیری', shortLabel: 'قالب', badgeCls: 'bg-amber-100 text-amber-800' },
+  { id: 'lab', label: 'سفارش لابراتوار', shortLabel: 'لب', badgeCls: 'bg-pink-100 text-pink-700' },
+  { id: 'delivered', label: 'تحویل روکش', shortLabel: 'روکش', badgeCls: 'bg-emerald-100 text-emerald-700' },
 ];
 
 function shortToman(val: number): string {
@@ -168,6 +185,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [expandedLabLedger, setExpandedLabLedger] = useState<Record<string, boolean>>({});
+  const [expandedDoctorLab, setExpandedDoctorLab] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState('');
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
@@ -175,6 +193,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [editingLabOrderId, setEditingLabOrderId] = useState<string | undefined>(undefined);
   const [implantSheetOpen, setImplantSheetOpen] = useState(false);
   const [editingImplantId, setEditingImplantId] = useState<string | undefined>(undefined);
+
+  // Per-Session Patient Payment Modal for Implant Cases
+  const [sessionPayModalCase, setSessionPayModalCase] = useState<ImplantCase | null>(null);
+  const [sessionPayStage, setSessionPayStage] = useState<ImplantStage>('surgery');
+  const [sessionPayTitle, setSessionPayTitle] = useState('دریافتی جلسه جراحی ایمپلنت');
+  const [sessionPayAmount, setSessionPayAmount] = useState(0);
+  const [sessionPayDate, setSessionPayDate] = useState(today);
+  const [sessionPayMethod, setSessionPayMethod] = useState<'pos' | 'card' | 'cash' | 'transfer'>('pos');
+  const [sessionPayDoctor, setSessionPayDoctor] = useState(defaultDoctorNameForStaff);
+  const [sessionPayNote, setSessionPayNote] = useState('');
 
   // Courier SMS Live Dispatch Banner (appears right after sending/dispatching to courier)
   const [courierSmsBanner, setCourierSmsBanner] = useState<{
@@ -208,10 +236,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [remakeSendCourierSms, setRemakeSendCourierSms] = useState(true);
   const [remakeStep1Done, setRemakeStep1Done] = useState(false);
 
-  // 5M-scale Live Patient Search inside Lab Sheet
+  // 5M-scale Live Patient Search inside Lab Sheet & Implant Sheet
   const [labPatientSearch, setLabPatientSearch] = useState('');
   const [labRemotePatients, setLabRemotePatients] = useState<Patient[]>([]);
   const [labPatientLookupBusy, setLabPatientLookupBusy] = useState(false);
+
+  const [impPatientSearch, setImpPatientSearch] = useState('');
+  const [impRemotePatients, setImpRemotePatients] = useState<Patient[]>([]);
+  const [impPatientLookupBusy, setImpPatientLookupBusy] = useState(false);
+  const [impPatientSnapshot, setImpPatientSnapshot] = useState<Patient | null>(patients[0] ?? null);
 
   // New / Edit Lab Order state (2-step verified form)
   const [labFormStep, setLabFormStep] = useState<1 | 2>(1);
@@ -240,7 +273,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [labInitialStage, setLabInitialStage] = useState<LabStage>('sent');
   const [sendDate, setSendDate] = useState(today);
   const [dueDate, setDueDate] = useState(addDaysToJalaliKey(today, 5));
-  const [labCost, setLabCost] = useState(1950000);
+  /** هزینه ساخت لابراتوار (تسویه مطب با لب و کسر در فرمول پزشک) */
+  const [labCost, setLabCost] = useState(FIXED_WORK_OPTIONS[0].defaultUnitCost);
+  /** تعرفه پروتز برای بیمار (دریافتی از بیمار — کاملاً مجزا از هزینه تسویه با لب) */
+  const [labPatientCharge, setLabPatientCharge] = useState(
+    FIXED_WORK_OPTIONS[0].defaultPatientUnitCharge
+  );
   const [labRemDays, setLabRemDays] = useState(reminderPrefs.labDaysBefore);
   const [labCourierName, setLabCourierName] = useState('');
   const [labCourierPhone, setLabCourierPhone] = useState('');
@@ -269,22 +307,38 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const showGumShadePicker = labType === 'mobile' || Boolean(activeWorkMeta?.needsGumShade);
   const formPipeline = LAB_PIPELINES[labPipelineId] ?? LAB_PIPELINES.fixed_standard;
 
-  // New / Edit Implant state
+  // New / Edit Implant state (Full Multi-Doctor + Owner Fixture Cost + Adjunct Surgeries + 3/4-Month Timeline)
   const [impPatientId, setImpPatientId] = useState(patients[0]?.id ?? '');
   const [impTooth, setImpTooth] = useState('UR 4');
   const [impDoctor, setImpDoctor] = useState(defaultDoctorNameForStaff);
-  const [impBrand, setImpBrand] = useState('Straumann');
-  const [impSize, setImpSize] = useState('4.3 × 10 mm');
-  const [impStage, setImpStage] = useState<ImplantStage>('planned');
-  const [impTotalCost, setImpTotalCost] = useState(12000000);
+  const [impAllowMultiDoctorStages, setImpAllowMultiDoctorStages] = useState(false);
+  const [impBrandChoice, setImpBrandChoice] = useState(IMPLANT_BRAND_PRESETS[5].brand);
+  const [impCustomBrand, setImpCustomBrand] = useState('');
+  const [impSize, setImpSize] = useState('4.0 × 10 mm');
+  const [impAbutmentType, setImpAbutmentType] = useState(IMPLANT_ABUTMENT_OPTIONS[0]);
+  const [impCrownMaterial, setImpCrownMaterial] = useState(IMPLANT_CROWN_MATERIALS[0]);
+  const [impCrownShade, setImpCrownShade] = useState('A2');
+  const [impLabName, setImpLabName] = useState(labs[0]?.name ?? 'لابراتوار تخصصی ایمپلنت نوین');
+  const [impProtocolId, setImpProtocolId] = useState('osseo-3m-mandible');
+  const [impOsseoMonths, setImpOsseoMonths] = useState(3);
+  const [impStage, setImpStage] = useState<ImplantStage>('surgery');
+  const [impFixtureOwnerCost, setImpFixtureOwnerCost] = useState(3500000);
+  const [impLabCost, setImpLabCost] = useState(3200000);
+  const [impTotalCost, setImpTotalCost] = useState(23000000);
   const [impPaidAmount, setImpPaidAmount] = useState(0);
   const [surgeryDate, setSurgeryDate] = useState(today);
-  const [healingDate, setHealingDate] = useState(addDaysToJalaliKey(today, 60));
-  const [impressionDate, setImpressionDate] = useState(addDaysToJalaliKey(today, 75));
-  const [labOrderDate, setLabOrderDate] = useState(addDaysToJalaliKey(today, 77));
-  const [deliveryDate, setDeliveryDate] = useState(addDaysToJalaliKey(today, 84));
+  const [healingDate, setHealingDate] = useState(addDaysToJalaliKey(today, 90));
+  const [impressionDate, setImpressionDate] = useState(addDaysToJalaliKey(today, 104));
+  const [labOrderDate, setLabOrderDate] = useState(addDaysToJalaliKey(today, 106));
+  const [deliveryDate, setDeliveryDate] = useState(addDaysToJalaliKey(today, 114));
   const [impRemDays, setImpRemDays] = useState(reminderPrefs.implantDaysBefore);
+  const [impStageDoctors, setImpStageDoctors] = useState<Partial<Record<ImplantStage, string>>>({});
+  const [impSurgeryItems, setImpSurgeryItems] = useState<ImplantSurgeryItem[]>([]);
+  const [impSessionPayments, setImpSessionPayments] = useState<ImplantSessionPayment[]>([]);
   const [impNotes, setImpNotes] = useState('');
+
+  const resolvedImpBrand =
+    impBrandChoice === CUSTOM_OTHER_VALUE ? impCustomBrand.trim() : impBrandChoice.trim();
 
   React.useEffect(() => {
     const raw = sessionStorage.getItem('minadental_focus_patient_module');
@@ -329,6 +383,32 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     };
   }, [labPatientSearch, labSheetOpen, searchPatientsCloud]);
 
+  // Debounced server-backed patient search inside Implant sheet (5M-patient ready)
+  React.useEffect(() => {
+    const q = impPatientSearch.trim();
+    if (!implantSheetOpen || q.length < 2) {
+      setImpRemotePatients([]);
+      setImpPatientLookupBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setImpPatientLookupBusy(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await searchPatientsCloud(q);
+        if (!cancelled) setImpRemotePatients(res);
+      } catch {
+        if (!cancelled) setImpRemotePatients([]);
+      } finally {
+        if (!cancelled) setImpPatientLookupBusy(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [impPatientSearch, implantSheetOpen, searchPatientsCloud]);
+
   const isLabOrderOverdue = (l: LabOrder) =>
     l.stage !== 'delivered' && l.stage !== 'received' && Boolean(l.dueDateKey) && diffJalaliDays(today, l.dueDateKey) < 0;
 
@@ -342,6 +422,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     [labOrders]
   );
 
+  const perDoctorLabLedger = useMemo(
+    () => computePerDoctorLabLedger(labOrders, implants, treatments, staff),
+    [labOrders, implants, treatments, staff]
+  );
+
   const labAccountingSummary = useMemo(() => {
     const byLab = new Map<
       string,
@@ -353,6 +438,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         overdueCount: number;
         remakeCount: number;
         totalCost: number;
+        totalPatientCharge: number;
         paidCost: number;
         unpaidCost: number;
         unpaidOrders: LabOrder[];
@@ -369,6 +455,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         overdueCount: 0,
         remakeCount: 0,
         totalCost: 0,
+        totalPatientCharge: 0,
         paidCost: 0,
         unpaidCost: 0,
         unpaidOrders: [],
@@ -386,6 +473,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           overdueCount: 0,
           remakeCount: 0,
           totalCost: 0,
+          totalPatientCharge: 0,
           paidCost: 0,
           unpaidCost: 0,
           unpaidOrders: [],
@@ -397,6 +485,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       if (isLabOrderOverdue(o)) entry.overdueCount += 1;
       if (o.remakeCount && o.remakeCount > 0) entry.remakeCount += o.remakeCount;
       entry.totalCost += o.cost;
+      entry.totalPatientCharge += o.patientCharge ?? 0;
       if (o.paymentStatus === 'paid') {
         entry.paidCost += o.cost;
       } else if (o.cost > 0) {
@@ -409,10 +498,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       (a, b) => b.unpaidCost - a.unpaidCost || b.activeCount - a.activeCount
     );
     const totalAll = partners.reduce((s, p) => s + p.totalCost, 0);
+    const totalPatientChargeAll = partners.reduce((s, p) => s + p.totalPatientCharge, 0);
     const totalPaid = partners.reduce((s, p) => s + p.paidCost, 0);
     const totalUnpaid = partners.reduce((s, p) => s + p.unpaidCost, 0);
-    return { partners, totalAll, totalPaid, totalUnpaid };
+    return { partners, totalAll, totalPatientChargeAll, totalPaid, totalUnpaid };
   }, [labOrders, labs, today]);
+
+  const totalImplantSessionPaymentsCount = useMemo(
+    () => implants.reduce((s, im) => s + (im.sessionPayments?.length || 0), 0),
+    [implants]
+  );
 
   const chips: ModuleChip[] =
     mode === 'lab'
@@ -439,6 +534,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             label: 'تحویل بیمار',
             count: labOrders.filter((l) => l.stage === 'delivered').length,
           },
+          { id: 'doctor_lab', label: 'لب به تفکیک پزشک', count: perDoctorLabLedger.length },
           { id: 'accounting', label: 'حساب لابراتوار', count: unpaidLabsCount },
           { id: 'labs_dir', label: 'لابراتوارها', count: labs.length },
           { id: 'settings', label: 'تنظیمات' },
@@ -447,8 +543,18 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           { id: 'cases', label: 'پرونده‌ها', count: implants.length },
           {
             id: 'schedule',
-            label: 'زمان‌بندی',
+            label: 'زمان‌بندی ۳ و ۴ ماهه',
             count: implants.filter((i) => i.stage !== 'delivered').length,
+          },
+          {
+            id: 'payments',
+            label: 'دریافتی جلسات',
+            count: totalImplantSessionPaymentsCount,
+          },
+          {
+            id: 'shares',
+            label: 'کارکرد و سهم ایمپلنت',
+            count: implants.length,
           },
           { id: 'settings', label: 'تنظیمات' },
         ];
@@ -479,7 +585,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       (i) =>
         i.patientName.toLowerCase().includes(q) ||
         i.brand.toLowerCase().includes(q) ||
-        i.toothPalmer.toLowerCase().includes(q)
+        i.toothPalmer.toLowerCase().includes(q) ||
+        i.doctorName.toLowerCase().includes(q)
     );
   }, [implants, searchQuery]);
 
@@ -578,6 +685,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setCustomMaterial('');
     setLabPipelineId(first.pipelineId);
     setLabCost(first.defaultUnitCost * Math.max(1, labUnitCount));
+    setLabPatientCharge(first.defaultPatientUnitCharge * Math.max(1, labUnitCount));
     const days = matchingLab?.defaultTurnaroundDays || first.defaultDays;
     setDueDate(addDaysToJalaliKey(sendDate, days));
     if (nextType === 'mobile' && !gumShade) {
@@ -600,6 +708,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       setCustomMaterial('');
       setLabPipelineId(matched.pipelineId);
       setLabCost(matched.defaultUnitCost * Math.max(1, labUnitCount));
+      setLabPatientCharge(matched.defaultPatientUnitCharge * Math.max(1, labUnitCount));
       setDueDate(addDaysToJalaliKey(sendDate, matched.defaultDays));
       if (matched.needsGumShade && !gumShade) {
         setGumShade('لثه رگه‌دار');
@@ -643,6 +752,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setSendDate(today);
     setDueDate(addDaysToJalaliKey(today, defaultDays));
     setLabCost(firstWork.defaultUnitCost);
+    setLabPatientCharge(firstWork.defaultPatientUnitCharge);
     setLabRemDays(reminderPrefs.labDaysBefore);
     setLabCourierName(firstLab?.defaultCourierName ?? '');
     setLabCourierPhone(firstLab?.defaultCourierPhone ?? firstLab?.phone ?? '');
@@ -656,7 +766,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     const foundPat = patients.find((p) => p.id === l.patientId) ?? null;
     const workOpts = l.labType === 'fixed' ? FIXED_WORK_OPTIONS : MOBILE_WORK_OPTIONS;
     const matOpts = l.labType === 'fixed' ? FIXED_MATERIAL_OPTIONS : MOBILE_MATERIAL_OPTIONS;
-    const isPresetWork = workOpts.some((w) => w.label === l.workType);
+    const matchedWork = workOpts.find((w) => w.label === l.workType);
+    const isPresetWork = Boolean(matchedWork);
     const isPresetMat = matOpts.some((m) => m.label === l.material);
 
     setEditingLabOrderId(l.id);
@@ -688,6 +799,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setSendDate(l.sendDateKey);
     setDueDate(l.dueDateKey);
     setLabCost(l.cost);
+    setLabPatientCharge(
+      l.patientCharge ??
+        (matchedWork ? matchedWork.defaultPatientUnitCharge * (l.unitCount ?? 1) : 0)
+    );
     setLabRemDays(l.reminderDaysBefore);
     setLabCourierName(l.courierName ?? '');
     setLabCourierPhone(l.courierPhone ?? '');
@@ -697,44 +812,367 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setLabSheetOpen(true);
   };
 
+  const buildDefaultSurgeryItemsForBrand = (
+    brandName: string,
+    sizeStr: string,
+    docName: string,
+    sDate: string,
+    hDate: string,
+    iDate: string,
+    fixtureOwnerCost: number,
+    surgeryFee: number,
+    crownFee: number,
+    crownLabCost: number
+  ): ImplantSurgeryItem[] => [
+    {
+      id: `srg-${Date.now()}-1`,
+      presetId: 'adj-fixture-surgery',
+      category: 'fixture_surgery',
+      title: `جراحی کاشت فیکسچر (${brandName})`,
+      brandOrSpec: `${sizeStr} — هزینه فیکسچر با مالک`,
+      quantity: 1,
+      unit: 'واحد',
+      patientFee: surgeryFee,
+      materialOwnerCost: fixtureOwnerCost,
+      labCost: 0,
+      doctorName: docName,
+      dateKey: sDate,
+      stageTag: 'surgery',
+      done: true,
+    },
+    {
+      id: `srg-${Date.now()}-2`,
+      presetId: 'adj-healing-stage2',
+      category: 'healing_stage',
+      title: 'مرحله دوم جراحی و بستن هیلینگ اباتمنت (Healing)',
+      brandOrSpec: 'Healing Abutment',
+      quantity: 1,
+      unit: 'واحد',
+      patientFee: 1500000,
+      materialOwnerCost: 450000,
+      labCost: 0,
+      doctorName: docName,
+      dateKey: hDate,
+      stageTag: 'healing',
+      done: false,
+    },
+    {
+      id: `srg-${Date.now()}-3`,
+      presetId: 'adj-prosthetic-crown',
+      category: 'prosthetic_stage',
+      title: 'قالب‌گیری، اباتمنت و روکش ایمپلنت',
+      brandOrSpec: 'روکش زیرکونیا ایمپلنت',
+      quantity: 1,
+      unit: 'واحد',
+      patientFee: crownFee,
+      materialOwnerCost: 850000,
+      labCost: crownLabCost,
+      doctorName: docName,
+      dateKey: iDate,
+      stageTag: 'impression',
+      done: false,
+    },
+  ];
+
+  const recalcImplantFormTotals = (items: ImplantSurgeryItem[]) => {
+    const totalFee = items.reduce((s, it) => s + Math.max(0, Number(it.patientFee || 0)), 0);
+    const fixtureItem = items.find((it) => it.category === 'fixture_surgery');
+    const labSum = items.reduce((s, it) => s + Math.max(0, Number(it.labCost || 0)), 0);
+    setImpTotalCost(totalFee);
+    if (fixtureItem) setImpFixtureOwnerCost(fixtureItem.materialOwnerCost);
+    setImpLabCost(labSum);
+  };
+
   const openNewImplantSheet = () => {
+    const defaultBrand = IMPLANT_BRAND_PRESETS[5]; // Osstem TS III
+    const isUpperJaw = impTooth.startsWith('UR') || impTooth.startsWith('UL');
+    const defaultProto = isUpperJaw
+      ? OSSEOINTEGRATION_PROTOCOLS[1] // ۴ ماهه فک بالا
+      : OSSEOINTEGRATION_PROTOCOLS[0]; // ۳ ماهه فک پایین
+    const dates = computeImplantTimelineDates(today, defaultProto.id, addDaysToJalaliKey);
+    const defaultItems = buildDefaultSurgeryItemsForBrand(
+      defaultBrand.brand,
+      defaultBrand.defaultSize,
+      defaultDoctorNameForStaff,
+      today,
+      dates.healingDateKey,
+      dates.impressionDateKey,
+      defaultBrand.defaultFixtureOwnerCost,
+      defaultBrand.defaultSurgeryPatientFee,
+      defaultBrand.defaultCrownPatientFee,
+      defaultBrand.defaultLabCost
+    );
+
     setEditingImplantId(undefined);
     setImpPatientId(patients[0]?.id ?? '');
+    setImpPatientSnapshot(patients[0] ?? null);
+    setImpPatientSearch('');
     setImpTooth('UR 4');
     setImpDoctor(defaultDoctorNameForStaff);
-    setImpBrand('Straumann');
-    setImpSize('4.3 × 10 mm');
-    setImpStage('planned');
-    setImpTotalCost(12000000);
-    setImpPaidAmount(0);
+    setImpAllowMultiDoctorStages(false);
+    setImpBrandChoice(defaultBrand.brand);
+    setImpCustomBrand('');
+    setImpSize(defaultBrand.defaultSize);
+    setImpAbutmentType(IMPLANT_ABUTMENT_OPTIONS[0]);
+    setImpCrownMaterial(IMPLANT_CROWN_MATERIALS[0]);
+    setImpCrownShade('A2');
+    setImpLabName(activeLabs[0]?.name ?? 'لابراتوار تخصصی ایمپلنت نوین');
+    setImpProtocolId(defaultProto.id);
+    setImpOsseoMonths(defaultProto.months);
+    setImpStage('surgery');
     setSurgeryDate(today);
-    setHealingDate(addDaysToJalaliKey(today, 60));
-    setImpressionDate(addDaysToJalaliKey(today, 75));
-    setLabOrderDate(addDaysToJalaliKey(today, 77));
-    setDeliveryDate(addDaysToJalaliKey(today, 84));
+    setHealingDate(dates.healingDateKey);
+    setImpressionDate(dates.impressionDateKey);
+    setLabOrderDate(dates.labOrderDateKey);
+    setDeliveryDate(dates.deliveryDateKey);
     setImpRemDays(reminderPrefs.implantDaysBefore);
+    setImpStageDoctors({
+      planned: defaultDoctorNameForStaff,
+      surgery: defaultDoctorNameForStaff,
+      osseointegration: defaultDoctorNameForStaff,
+      healing: defaultDoctorNameForStaff,
+      impression: defaultDoctorNameForStaff,
+      lab: defaultDoctorNameForStaff,
+      delivered: defaultDoctorNameForStaff,
+    });
+    setImpSurgeryItems(defaultItems);
+    recalcImplantFormTotals(defaultItems);
+    setImpPaidAmount(0);
+    setImpSessionPayments([]);
     setImpNotes('');
     setImplantSheetOpen(true);
   };
 
   const openEditImplantSheet = (im: ImplantCase) => {
+    const foundPat = patients.find((p) => p.id === im.patientId) ?? null;
+    const isPresetBrand = IMPLANT_BRAND_PRESETS.some((b) => b.brand === im.brand);
+    const items = ensureImplantSurgeryItems(im);
+    const hasDiffDoctors =
+      items.some((it) => it.doctorName !== im.doctorName) ||
+      Object.values(im.stageDoctors || {}).some((d) => d && d !== im.doctorName);
+
     setEditingImplantId(im.id);
     setImpPatientId(im.patientId);
+    setImpPatientSnapshot(foundPat);
+    setImpPatientSearch('');
     setImpTooth(im.toothPalmer);
     setImpDoctor(im.doctorName);
-    setImpBrand(im.brand);
-    setImpSize(im.implantSize || '');
+    setImpAllowMultiDoctorStages(hasDiffDoctors);
+    setImpBrandChoice(isPresetBrand ? im.brand : CUSTOM_OTHER_VALUE);
+    setImpCustomBrand(isPresetBrand ? '' : im.brand);
+    setImpSize(im.implantSize || '4.0 × 10 mm');
+    setImpAbutmentType(im.abutmentType || IMPLANT_ABUTMENT_OPTIONS[0]);
+    setImpCrownMaterial(im.crownMaterial || IMPLANT_CROWN_MATERIALS[0]);
+    setImpCrownShade(im.crownShade || 'A2');
+    setImpLabName(im.labName || activeLabs[0]?.name || 'لابراتوار تخصصی ایمپلنت نوین');
+    setImpProtocolId(im.protocolId || (im.osseoMonths === 4 ? 'osseo-4m-maxilla' : 'osseo-3m-mandible'));
+    setImpOsseoMonths(im.osseoMonths || 3);
     setImpStage(im.stage);
-    setImpTotalCost(im.totalCost ?? 0);
-    setImpPaidAmount(im.paidAmount ?? 0);
     setSurgeryDate(im.surgeryDateKey);
     setHealingDate(im.healingDateKey);
     setImpressionDate(im.impressionDateKey);
     setLabOrderDate(im.labOrderDateKey);
     setDeliveryDate(im.deliveryDateKey);
     setImpRemDays(im.reminderDaysBefore);
+    setImpStageDoctors(
+      im.stageDoctors || {
+        planned: im.doctorName,
+        surgery: im.doctorName,
+        osseointegration: im.doctorName,
+        healing: im.doctorName,
+        impression: im.doctorName,
+        lab: im.doctorName,
+        delivered: im.doctorName,
+      }
+    );
+    setImpSurgeryItems(items);
+    setImpFixtureOwnerCost(im.fixtureCost ?? 3500000);
+    setImpLabCost(im.labCost ?? 3200000);
+    setImpTotalCost(im.totalCost ?? items.reduce((s, x) => s + x.patientFee, 0));
+    setImpPaidAmount(im.paidAmount ?? 0);
+    setImpSessionPayments(im.sessionPayments ?? []);
     setImpNotes(im.notes);
     setImplantSheetOpen(true);
+  };
+
+  const handleSelectImplantBrandPreset = (presetBrand: string) => {
+    setImpBrandChoice(presetBrand);
+    if (presetBrand === CUSTOM_OTHER_VALUE) return;
+    const found = IMPLANT_BRAND_PRESETS.find((b) => b.brand === presetBrand);
+    if (!found) return;
+    setImpSize(found.defaultSize);
+    setImpFixtureOwnerCost(found.defaultFixtureOwnerCost);
+    setImpLabCost(found.defaultLabCost);
+
+    const nextItems = impSurgeryItems.map((it) => {
+      if (it.category === 'fixture_surgery') {
+        return {
+          ...it,
+          title: `جراحی کاشت فیکسچر (${found.brand})`,
+          brandOrSpec: `${found.defaultSize} — هزینه فیکسچر با مالک`,
+          patientFee: found.defaultSurgeryPatientFee,
+          materialOwnerCost: found.defaultFixtureOwnerCost,
+        };
+      }
+      if (it.category === 'prosthetic_stage') {
+        return {
+          ...it,
+          patientFee: found.defaultCrownPatientFee,
+          labCost: found.defaultLabCost,
+        };
+      }
+      return it;
+    });
+    setImpSurgeryItems(nextItems);
+    recalcImplantFormTotals(nextItems);
+  };
+
+  const handleSelectOsseoProtocol = (protoId: string, baseSurgeryDate = surgeryDate) => {
+    const proto =
+      OSSEOINTEGRATION_PROTOCOLS.find((p) => p.id === protoId) ?? OSSEOINTEGRATION_PROTOCOLS[0];
+    setImpProtocolId(proto.id);
+    setImpOsseoMonths(proto.months);
+    const dates = computeImplantTimelineDates(baseSurgeryDate, proto.id, addDaysToJalaliKey);
+    setHealingDate(dates.healingDateKey);
+    setImpressionDate(dates.impressionDateKey);
+    setLabOrderDate(dates.labOrderDateKey);
+    setDeliveryDate(dates.deliveryDateKey);
+  };
+
+  const handleAddAdjunctSurgeryItem = (preset: ImplantAdjunctPreset) => {
+    triggerHaptic('selection');
+    const stageDoctor = impStageDoctors[preset.stageTag] || impDoctor || defaultDoctorNameForStaff;
+    const stageDate =
+      preset.stageTag === 'healing'
+        ? healingDate
+        : preset.stageTag === 'impression' || preset.stageTag === 'lab'
+        ? impressionDate
+        : surgeryDate;
+
+    const newItem: ImplantSurgeryItem = {
+      id: `srg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      presetId: preset.id,
+      category: preset.category,
+      title: preset.title,
+      brandOrSpec: preset.defaultSpec,
+      quantity: 1,
+      unit: preset.unit,
+      patientFee: preset.defaultPatientFee,
+      materialOwnerCost: preset.defaultMaterialOwnerCost,
+      labCost: preset.category === 'prosthetic_stage' ? impLabCost || 3200000 : 0,
+      doctorName: stageDoctor,
+      dateKey: stageDate,
+      stageTag: preset.stageTag,
+      done: preset.stageTag === 'surgery',
+    };
+    const next = [...impSurgeryItems, newItem];
+    setImpSurgeryItems(next);
+    recalcImplantFormTotals(next);
+
+    // If Sinus Lift or Block Graft added, suggest 6-month osseointegration protocol automatically
+    if (
+      (preset.category === 'sinus_lift' || preset.category === 'block_graft') &&
+      impOsseoMonths < 4
+    ) {
+      handleSelectOsseoProtocol('osseo-6m-sinus-graft', surgeryDate);
+    }
+  };
+
+  const handleUpdateSurgeryItem = (id: string, patch: Partial<ImplantSurgeryItem>) => {
+    const next = impSurgeryItems.map((it) => (it.id === id ? { ...it, ...patch } : it));
+    setImpSurgeryItems(next);
+    recalcImplantFormTotals(next);
+  };
+
+  const handleRemoveSurgeryItem = (id: string) => {
+    const next = impSurgeryItems.filter((it) => it.id !== id);
+    setImpSurgeryItems(next);
+    recalcImplantFormTotals(next);
+  };
+
+  const openSessionPaymentModal = (im: ImplantCase, defaultStage?: ImplantStage) => {
+    const stageToUse = defaultStage || im.stage;
+    const stageLabel =
+      IMPLANT_STEPS.find((s) => s.id === stageToUse)?.label || 'جراحی ایمپلنت';
+    const stageDoc = im.stageDoctors?.[stageToUse] || im.doctorName;
+    const econ = computeImplantCaseEconomics(im, staff);
+    const stageItemsFee = econ.itemRows
+      .filter((r) => r.stageTag === stageToUse)
+      .reduce((s, r) => s + r.patientFee, 0);
+    const suggestedAmount =
+      stageItemsFee > 0 && stageItemsFee <= econ.remainingPatientBalance
+        ? stageItemsFee
+        : econ.remainingPatientBalance;
+
+    setSessionPayModalCase(im);
+    setSessionPayStage(stageToUse);
+    setSessionPayTitle(`دریافتی جلسه ${stageLabel} (${im.brand})`);
+    setSessionPayAmount(suggestedAmount);
+    setSessionPayDate(today);
+    setSessionPayMethod('pos');
+    setSessionPayDoctor(stageDoc);
+    setSessionPayNote('');
+  };
+
+  const handleSaveImplantSessionPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sessionPayModalCase || sessionPayAmount <= 0) return;
+
+    let linkedFinId: string | undefined;
+    if (canManageFinance) {
+      try {
+        const fin = await upsertFinancial(
+          {
+            patientId: sessionPayModalCase.patientId,
+            patientName: sessionPayModalCase.patientName,
+            doctorName: sessionPayDoctor || sessionPayModalCase.doctorName,
+            toothPalmer: sessionPayModalCase.toothPalmer,
+            kind: 'payment',
+            title: `${sessionPayTitle} · دندان ${formatPalmerUnicode(sessionPayModalCase.toothPalmer)}`,
+            amount: sessionPayAmount,
+            dueDateKey: sessionPayDate,
+            status: 'paid',
+            paymentMethod: sessionPayMethod,
+            bankName: '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            notes: sessionPayNote.trim() || `دریافتی مرحله‌ای پرونده ایمپلنت ${sessionPayModalCase.brand}`,
+          },
+          { skipConfirmation: true }
+        );
+        linkedFinId = fin.id;
+      } catch {
+        // non-blocking finance sync
+      }
+    }
+
+    const newPayment: ImplantSessionPayment = {
+      id: `pay-imp-${Date.now().toString(36)}`,
+      stageTag: sessionPayStage,
+      sessionTitle: sessionPayTitle.trim() || 'دریافتی جلسه ایمپلنت',
+      amount: sessionPayAmount,
+      dateKey: sessionPayDate,
+      paymentMethod: sessionPayMethod,
+      doctorName: sessionPayDoctor || sessionPayModalCase.doctorName,
+      linkedFinancialId: linkedFinId,
+      note: sessionPayNote.trim() || undefined,
+    };
+
+    const nextPayments = [...(sessionPayModalCase.sessionPayments || []), newPayment];
+    const sumSessions = nextPayments.reduce((s, p) => s + p.amount, 0);
+    const nextPaid = Math.max((sessionPayModalCase.paidAmount || 0) + sessionPayAmount, sumSessions);
+
+    await upsertImplant({
+      ...sessionPayModalCase,
+      paidAmount: nextPaid,
+      sessionPayments: nextPayments,
+    });
+
+    triggerHaptic('success');
+    setFeedback(
+      `دریافتی جلسه (${formatToman(sessionPayAmount)}) برای ${sessionPayModalCase.patientName} ثبت و در مالی همگام‌سازی شد.`
+    );
+    setSessionPayModalCase(null);
   };
 
   const handleLabFormNextStep = (e: React.FormEvent) => {
@@ -828,6 +1266,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             ? prevOrder?.receivedDateKey || today
             : '',
         cost: labCost,
+        patientCharge: labPatientCharge > 0 ? labPatientCharge : undefined,
         stage: labInitialStage,
         reminderDaysBefore: labRemDays,
         paymentStatus: prevOrder?.paymentStatus ?? 'unpaid',

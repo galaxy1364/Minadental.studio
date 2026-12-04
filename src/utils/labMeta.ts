@@ -11,6 +11,8 @@ interface LabPackedMeta {
   pipelineId?: string;
   subStepIndex?: number;
   trackingCode?: string;
+  patientCharge?: number;
+  patientPaidAmount?: number;
   paymentStatus?: 'unpaid' | 'paid';
   paidDateKey?: string;
   linkedFinancialId?: string;
@@ -42,6 +44,12 @@ export function packLabNotesForSql(l: Partial<LabOrder>): string {
   if (l.pipelineId) meta.pipelineId = l.pipelineId;
   if (typeof l.subStepIndex === 'number') meta.subStepIndex = l.subStepIndex;
   if (l.trackingCode) meta.trackingCode = l.trackingCode;
+  if (typeof l.patientCharge === 'number' && l.patientCharge > 0) {
+    meta.patientCharge = l.patientCharge;
+  }
+  if (typeof l.patientPaidAmount === 'number' && l.patientPaidAmount > 0) {
+    meta.patientPaidAmount = l.patientPaidAmount;
+  }
   if (l.paymentStatus) meta.paymentStatus = l.paymentStatus;
   if (l.paidDateKey) meta.paidDateKey = l.paidDateKey;
   if (l.linkedFinancialId) meta.linkedFinancialId = l.linkedFinancialId;
@@ -85,6 +93,8 @@ export function unpackLabOrderItem<T extends Partial<LabOrder> & { notes?: strin
     pipelineId: row.pipelineId ?? parsed.pipelineId,
     subStepIndex: row.subStepIndex ?? parsed.subStepIndex,
     trackingCode: row.trackingCode ?? parsed.trackingCode,
+    patientCharge: row.patientCharge ?? parsed.patientCharge,
+    patientPaidAmount: row.patientPaidAmount ?? parsed.patientPaidAmount,
     paymentStatus: row.paymentStatus ?? parsed.paymentStatus,
     paidDateKey: row.paidDateKey ?? parsed.paidDateKey,
     linkedFinancialId: row.linkedFinancialId ?? parsed.linkedFinancialId,

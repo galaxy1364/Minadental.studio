@@ -40,6 +40,7 @@ import type {
   Treatment,
 } from '../types/clinic.ts';
 import { packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
+import { packImplantNotesForSql, unpackImplantCaseItem } from '../utils/implantMeta.ts';
 import { packLabNotesForSql, unpackLabOrderItem } from '../utils/labMeta.ts';
 import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
@@ -449,7 +450,12 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
       for (const im of payload.implants || []) {
         await tx
           .insert(implantCases)
-          .values({ ...im, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .values({
+            ...im,
+            notes: packImplantNotesForSql(im),
+            clinicId: CLINIC_ID,
+            updatedAt: new Date(),
+          })
           .onConflictDoNothing();
       }
 
@@ -697,7 +703,7 @@ export async function getClinicBootstrapSql(opts: {
       appointments: aptRows,
       treatments: trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment)),
       labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
-      implants: impRows,
+      implants: impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
       financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
       inventory: invRows,
       messages: msgRows,
@@ -863,7 +869,7 @@ export async function getPatientDossierSql(patientId: string) {
     treatments: trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment)),
     financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
     labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
-    implants: impRows,
+    implants: impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
     messages: msgRows,
     attachmentsCount: attCountRows[0]?.count ?? 0,
     consentsCount: conCountRows[0]?.count ?? 0,
@@ -1340,7 +1346,7 @@ export async function upsertEntitySql(params: {
           deliveryDateKey: String(im.deliveryDateKey || ''),
           stage: String(im.stage || 'surgery'),
           reminderDaysBefore: Number(im.reminderDaysBefore ?? 2),
-          notes: String(im.notes || ''),
+          notes: packImplantNotesForSql(im),
           updatedAt: new Date(),
         };
         await tx
@@ -2064,7 +2070,7 @@ export async function restoreSnapshotSql(params: {
           deliveryDateKey: String(im.deliveryDateKey || ''),
           stage: String(im.stage || 'surgery'),
           reminderDaysBefore: Number(im.reminderDaysBefore ?? 2),
-          notes: String(im.notes || ''),
+          notes: packImplantNotesForSql(im),
           updatedAt: new Date(),
         };
         await tx

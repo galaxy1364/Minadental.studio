@@ -1176,6 +1176,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         dueDateKey: String(d.dueDateKey ?? ''),
         receivedDateKey: String(d.receivedDateKey ?? ''),
         cost: Number(d.cost ?? 0),
+        patientCharge: typeof d.patientCharge === 'number' ? d.patientCharge : undefined,
+        patientPaidAmount:
+          typeof d.patientPaidAmount === 'number' ? d.patientPaidAmount : undefined,
         stage: (d.stage as LabOrder['stage']) ?? 'sent',
         reminderDaysBefore: Number(d.reminderDaysBefore ?? 1),
         paymentStatus: d.paymentStatus === 'paid' ? 'paid' : d.paymentStatus === 'unpaid' ? 'unpaid' : undefined,
@@ -1201,11 +1204,35 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toothPalmer: String(d.toothPalmer ?? ''),
         doctorName: String(d.doctorName ?? ''),
         brand: String(d.brand ?? ''),
+        implantSize: d.implantSize ? String(d.implantSize) : undefined,
         surgeryDateKey: String(d.surgeryDateKey ?? ''),
         healingDateKey: String(d.healingDateKey ?? ''),
         impressionDateKey: String(d.impressionDateKey ?? ''),
         labOrderDateKey: String(d.labOrderDateKey ?? ''),
         deliveryDateKey: String(d.deliveryDateKey ?? ''),
+        totalCost: typeof d.totalCost === 'number' ? d.totalCost : undefined,
+        paidAmount: typeof d.paidAmount === 'number' ? d.paidAmount : undefined,
+        fixtureCost: typeof d.fixtureCost === 'number' ? d.fixtureCost : undefined,
+        labCost: typeof d.labCost === 'number' ? d.labCost : undefined,
+        labName: d.labName ? String(d.labName) : undefined,
+        osseoMonths: typeof d.osseoMonths === 'number' ? d.osseoMonths : undefined,
+        protocolId: d.protocolId ? String(d.protocolId) : undefined,
+        abutmentType: d.abutmentType ? String(d.abutmentType) : undefined,
+        crownMaterial: d.crownMaterial ? String(d.crownMaterial) : undefined,
+        crownShade: d.crownShade ? String(d.crownShade) : undefined,
+        stageDoctors:
+          d.stageDoctors && typeof d.stageDoctors === 'object'
+            ? (d.stageDoctors as ImplantCase['stageDoctors'])
+            : undefined,
+        surgeryItems: Array.isArray(d.surgeryItems)
+          ? (d.surgeryItems as ImplantCase['surgeryItems'])
+          : undefined,
+        sessionPayments: Array.isArray(d.sessionPayments)
+          ? (d.sessionPayments as ImplantCase['sessionPayments'])
+          : undefined,
+        stageHistory: Array.isArray(d.stageHistory)
+          ? (d.stageHistory as ImplantCase['stageHistory'])
+          : undefined,
         stage: (d.stage as ImplantCase['stage']) ?? 'surgery',
         reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
         notes: String(d.notes ?? ''),
@@ -4183,11 +4210,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!targetDate) return;
       const daysLeft = diffJalaliDays(today, targetDate);
       const lead = im.reminderDaysBefore ?? reminderPrefs.implantDaysBefore;
+      const stageDoc = im.stageDoctors?.[im.stage] || im.doctorName;
+      const osseoTag = im.osseoMonths ? ` · پروتکل ${toPersianDigits(im.osseoMonths)} ماهه` : '';
+      const remBalance = Math.max(0, (im.totalCost || 0) - (im.paidAmount || 0));
       list.push({
         id: `not-imp-${im.id}`,
         category: 'implant',
         title: `ایمپلنت ${im.patientName} (${implantStageShortTags[im.stage]})`,
-        subtitle: `${implantNextStageLabels[im.stage]} · دندان ${formatPalmerUnicode(im.toothPalmer)} · ${im.brand}`,
+        subtitle: `${implantNextStageLabels[im.stage]} · دندان ${formatPalmerUnicode(im.toothPalmer)} · ${im.brand}${osseoTag} · ${stageDoc}`,
         dueDateKey: targetDate,
         triggerDateKey: addDaysToJalaliKey(targetDate, -lead),
         reminderDaysBefore: lead,
@@ -4197,9 +4227,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         patientId: im.patientId,
         patientName: im.patientName,
         patientPhone: findPatientPhone(im.patientId, im.patientName),
-        doctorName: im.doctorName,
+        doctorName: stageDoc,
         toothPalmer: im.toothPalmer,
         procedureTag: implantStageShortTags[im.stage],
+        amount: remBalance > 0 ? remBalance : undefined,
       });
     });
 

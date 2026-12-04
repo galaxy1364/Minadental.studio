@@ -388,7 +388,12 @@ export interface LabOrder {
   sendDateKey: string;
   dueDateKey: string;
   receivedDateKey: string;
+  /** هزینه ساخت لابراتوار (تسویه مطب با لب و کسر در فرمول پزشک) */
   cost: number;
+  /** تعرفه پروتز برای بیمار (دریافتی از بیمار — کاملاً مجزا از هزینه لب) */
+  patientCharge?: number;
+  /** مبلغ دریافتی از بیمار بابت پروتز */
+  patientPaidAmount?: number;
   stage: LabStage;
   reminderDaysBefore: number;
   paymentStatus?: 'unpaid' | 'paid';
@@ -414,6 +419,58 @@ export type ImplantStage =
   | 'lab'
   | 'delivered';
 
+export interface ImplantSurgeryItem {
+  id: string;
+  presetId: string;
+  category:
+    | 'fixture_surgery'
+    | 'sinus_lift'
+    | 'bone_graft'
+    | 'membrane'
+    | 'block_graft'
+    | 'soft_tissue'
+    | 'healing_stage'
+    | 'prosthetic_stage'
+    | 'custom';
+  title: string;
+  brandOrSpec?: string;
+  quantity: number;
+  unit: string;
+  /** تعرفه بیمار بابت این جراحی/آیتم (دستی قابل تغییر) */
+  patientFee: number;
+  /** هزینه ماده/فیکسچر/مواد مصرفی (در جراحی کاشت، هزینه فیکسچر با مالک است) */
+  materialOwnerCost: number;
+  /** هزینه لابراتوار مرتبط با این مرحله (مثلاً روکش ایمپلنت) */
+  labCost?: number;
+  /** پزشک انجام‌دهنده این جراحی/مرحله (ممکن است با پزشک مراحل دیگر متفاوت باشد) */
+  doctorName: string;
+  /** دستمزد ثابت اختیاری پزشک برای این جراحی (اگر مدل پزشک ثابت یا توافقی باشد) */
+  fixedDoctorFeeOverride?: number;
+  dateKey: string;
+  stageTag: ImplantStage;
+  done: boolean;
+  note?: string;
+}
+
+export interface ImplantSessionPayment {
+  id: string;
+  stageTag: ImplantStage;
+  sessionTitle: string;
+  amount: number;
+  dateKey: string;
+  paymentMethod: 'card' | 'cash' | 'transfer' | 'pos';
+  doctorName: string;
+  linkedFinancialId?: string;
+  note?: string;
+}
+
+export interface ImplantStageHistoryEntry {
+  stage: ImplantStage;
+  dateKey: string;
+  doctorName: string;
+  note?: string;
+}
+
 export interface ImplantCase {
   id: string;
   patientId: string;
@@ -427,8 +484,29 @@ export interface ImplantCase {
   impressionDateKey: string;
   labOrderDateKey: string;
   deliveryDateKey: string;
+  /** جمع کل هزینه بیمار (جراحی کاشت + سینوس‌لیفت/پودر/ممبران/گرفت + هیلینگ + روکش) */
   totalCost?: number;
+  /** مجموع دریافتی‌های جلسات از بیمار */
   paidAmount?: number;
+  /** هزینه خرید فیکسچر که ۱۰۰٪ بر عهده مالک (مهدی امیری) است و از کارکرد پزشک کسر نمی‌شود */
+  fixtureCost?: number;
+  /** هزینه لابراتوار روکش ایمپلنت (در مرحله قالب‌گیری/روکش در فرمول پزشک مرحله پروتز لحاظ می‌شود) */
+  labCost?: number;
+  labName?: string;
+  /** پروتکل جوش‌خوردن (مثلاً ۳ ماهه فک پایین یا ۴ ماهه فک بالا یا ۶ ماهه سینوس‌لیفت) */
+  osseoMonths?: number;
+  protocolId?: string;
+  abutmentType?: string;
+  crownMaterial?: string;
+  crownShade?: string;
+  /** پزشک اختصاصی هر مرحله (جراحی، سینوس‌لیفت/جوش‌خوردن، هیلینگ، قالب‌گیری، روکش) */
+  stageDoctors?: Partial<Record<ImplantStage, string>>;
+  /** ریز جراحی‌ها و بیومواد (فیکسچر، سینوس‌لیفت، پودر استخوان، ممبران، گرفت، هیلینگ، روکش) با مبلغ دستی و پزشک مجزا */
+  surgeryItems?: ImplantSurgeryItem[];
+  /** لیست دریافتی‌های هر جلسه از بیمار */
+  sessionPayments?: ImplantSessionPayment[];
+  /** تاریخچه تغییر مراحل */
+  stageHistory?: ImplantStageHistoryEntry[];
   stage: ImplantStage;
   reminderDaysBefore: number;
   notes: string;
