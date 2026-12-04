@@ -108,6 +108,7 @@ import {
 import { dispatchGlobalReminders } from '../utils/globalReminders';
 import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } from '../utils/clinicMood';
 import { unpackFinancialItem } from '../utils/financialMeta';
+import { unpackPatientItem } from '../utils/patientMeta';
 import {
   addDaysToJalaliKey,
   diffJalaliDays,
@@ -139,6 +140,9 @@ function mergeById<T extends { id: string }>(existing: T[], incoming: T[]): T[] 
 
 export interface PatientDebtSummary {
   patient?: Patient;
+  totalCost: number;
+  totalPaid: number;
+  creditBalance: number;
   treatmentDebt: number;
   financialDebt: number;
   guaranteeCheckTotal: number;
@@ -287,11 +291,12 @@ function loadLegacyLocalBackups(): ClinicBackup[] {
 }
 
 function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
-  return {
+  return unpackPatientItem({
     id,
     fileNumber: String(d.fileNumber ?? ''),
     fullName: String(d.fullName ?? ''),
     phone: String(d.phone ?? ''),
+    secondaryPhone: d.secondaryPhone ? String(d.secondaryPhone) : undefined,
     nationalId: String(d.nationalId ?? ''),
     birthYear: String(d.birthYear ?? ''),
     bloodGroup: d.bloodGroup ? String(d.bloodGroup) : undefined,
@@ -299,9 +304,13 @@ function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
     medicalAlerts: String(d.medicalAlerts ?? ''),
     medications: d.medications ? String(d.medications) : undefined,
     address: d.address ? String(d.address) : undefined,
+    toothStatuses:
+      d.toothStatuses && typeof d.toothStatuses === 'object'
+        ? (d.toothStatuses as Record<string, string>)
+        : undefined,
     notes: String(d.notes ?? ''),
     createdByUid: String(d.createdByUid ?? ''),
-  };
+  });
 }
 
 export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -1297,8 +1306,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           .filter((m) => m.method === 'UPSERT' && m.entityType === type && m.payload)
           .map((m) => m.payload);
 
+      const unpackedBootPatients = (boot.patients || []).map((p) => unpackPatientItem(p));
+
       if (boot.delta) {
-        if (boot.patients.length) setPatients((prev) => mergeById(prev, boot.patients));
+        if (unpackedBootPatients.length) setPatients((prev) => mergeById(prev, unpackedBootPatients));
         if (boot.appointments.length) setAppointments((prev) => mergeById(prev, boot.appointments));
         if (boot.treatments.length) setTreatments((prev) => mergeById(prev, boot.treatments));
         if (boot.labOrders.length) setLabOrders((prev) => mergeById(prev, boot.labOrders));
@@ -1312,7 +1323,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (boot.messages.length) setMessages((prev) => mergeById(prev, boot.messages));
       } else {
         // Merge any remaining offline unsynced upserts so local offline work is never overwritten
-        setPatients(mergeById(boot.patients, pendingUpserts('patient') as Patient[]));
+        setPatients(mergeById(unpackedBootPatients, (pendingUpserts('patient') as Patient[]).map((p) => unpackPatientItem(p))));
         setAppointments(mergeById(boot.appointments, pendingUpserts('appointment') as Appointment[]));
         setTreatments(mergeById(boot.treatments, pendingUpserts('treatment') as Treatment[]));
         setLabOrders(mergeById(boot.labOrders, pendingUpserts('labOrder') as LabOrder[]));
@@ -3395,17 +3406,29 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       };
 
-      const unpaidTreatments = treatments.filter(
-        (t) => matchesPatient(t) && Math.max(0, t.finalPrice - t.paidAmount) > 0
-      );
-      const treatmentDebt = unpaidTreatments.reduce(
-        (sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount),
+      const patientTreatments = treatments.filter((t) => matchesPatient(t));
+      const totalCost = patientTreatments.reduce((sum, t) => sum + Math.max(0, t.finalPrice), 0);
+      const paidFromTreatments = patientTreatments.reduce(
+        (sum, t) => sum + Math.max(0, t.paidAmount),
         0
       );
+      const patientFinancials = financials.filter((f) => matchesPatient(f));
+      const paidFromReceipts = patientFinancials
+        .filter((f) => f.kind === 'payment' && f.status === 'paid')
+        .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+      const paidFromClearedChecks = patientFinancials
+        .filter((f) => f.kind === 'check' && f.status === 'paid')
+        .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+      const totalPaid = paidFromTreatments + paidFromReceipts + paidFromClearedChecks;
+      const creditBalance = Math.max(0, totalPaid - totalCost);
 
-      const pendingFinancials = financials.filter(
+      const unpaidTreatments = patientTreatments.filter(
+        (t) => Math.max(0, t.finalPrice - t.paidAmount) > 0
+      );
+      const treatmentDebt = Math.max(0, totalCost - totalPaid);
+
+      const pendingFinancials = patientFinancials.filter(
         (f) =>
-          matchesPatient(f) &&
           f.kind !== 'expense' &&
           f.kind !== 'payment' &&
           (f.status === 'pending' || f.status === 'bounced')
@@ -3428,6 +3451,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return {
         patient: matchedPatient,
+        totalCost,
+        totalPaid,
+        creditBalance,
         treatmentDebt,
         financialDebt,
         guaranteeCheckTotal,

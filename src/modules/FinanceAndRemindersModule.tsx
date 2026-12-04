@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -202,6 +202,25 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [remTime, setRemTime] = useState('09:00');
   const [remCategory, setRemCategory] = useState<CustomReminder['category']>('appointment');
   const [remPriority, setRemPriority] = useState<CustomReminder['priority']>('medium');
+
+  useEffect(() => {
+    const raw = sessionStorage.getItem('minadental_focus_patient_module');
+    if (!raw) return;
+    try {
+      const payload = JSON.parse(raw) as {
+        patientName?: string;
+        targetModule?: string;
+        chip?: string;
+      };
+      if (!payload.targetModule || payload.targetModule === mode) {
+        sessionStorage.removeItem('minadental_focus_patient_module');
+        if (payload.patientName) setSearchQuery(payload.patientName);
+        if (payload.chip && mode === 'finance') setActiveChip(payload.chip);
+      }
+    } catch {
+      sessionStorage.removeItem('minadental_focus_patient_module');
+    }
+  }, [mode]);
 
   const todayRemCount = notifications.filter((n) => n.daysLeft === 0).length;
   const overdueRemCount = notifications.filter((n) => n.daysLeft < 0).length;

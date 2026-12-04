@@ -601,6 +601,28 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [bookingAdvancedOpen, setBookingAdvancedOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
 
+  useEffect(() => {
+    const raw = sessionStorage.getItem('minadental_focus_patient_module');
+    if (!raw) return;
+    try {
+      const payload = JSON.parse(raw) as {
+        patientId?: string;
+        patientName?: string;
+        targetModule?: string;
+      };
+      if (!payload.targetModule || payload.targetModule === mode) {
+        sessionStorage.removeItem('minadental_focus_patient_module');
+        if (payload.patientName) {
+          setSearchQuery(payload.patientName);
+          setSearchOpen(true);
+          if (mode === 'appointments') setActiveChip('all');
+        }
+      }
+    } catch {
+      sessionStorage.removeItem('minadental_focus_patient_module');
+    }
+  }, [mode]);
+
   // Auto-focus refs for New Patient entry flow: نام -> نام خانوادگی -> موبایل -> توضیحات
   const newFirstNameRef = useRef<HTMLInputElement | null>(null);
   const newLastNameRef = useRef<HTMLInputElement | null>(null);

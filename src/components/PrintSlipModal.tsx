@@ -1,11 +1,24 @@
 import React from 'react';
 import { Printer, X } from 'lucide-react';
+import { useClinic } from '../context/ClinicContext';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { formatPalmerUnicode } from './PalmerBadge';
 
 export interface PrintSlipRow {
   label: string;
   value: string;
   highlight?: 'primary' | 'danger' | 'success';
+}
+
+export interface PrintSlipLedgerRow {
+  rowNum: number;
+  dateLabel: string;
+  toothPalmer?: string;
+  title: string;
+  doctorName?: string;
+  debit: number;
+  credit: number;
+  runningBalance: number;
 }
 
 export interface PrintSlipData {
@@ -15,9 +28,12 @@ export interface PrintSlipData {
   dateKey?: string;
   patientName: string;
   patientPhone?: string;
+  secondaryPhone?: string;
+  patientNationalId?: string;
   fileNumber?: string;
   doctorName?: string;
   rows: PrintSlipRow[];
+  ledgerRows?: PrintSlipLedgerRow[];
   totalAmount?: number;
   paidAmount?: number;
   balanceAmount?: number;
@@ -30,18 +46,35 @@ interface PrintSlipModalProps {
   onClose: () => void;
 }
 
+function formatNumToman(val: number): string {
+  return toPersianDigits(Math.round(Math.abs(val)).toLocaleString('en-US'));
+}
+
 /**
- * iFrame-safe Official Clinic Printable Slip (Receipt / Lab Work Order):
- * Renders an in-DOM print sheet using native window.print() with crisp Persian RTL layout and 3-digit Toman formatting.
+ * iFrame-safe Official Clinic Printable Slip on Clinic Letterhead:
+ * Renders an in-DOM print sheet using native window.print() with crisp Persian RTL layout,
+ * multi-column running-balance ledger table, clinic letterhead, official stamp, and doctor signature.
  */
 export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
   slip,
-  clinicName = 'کلینیک دندانپزشکی مینادنتال',
+  clinicName,
   onClose,
 }) => {
+  const { clinicName: ctxClinicName, reminderPrefs } = useClinic();
+
   if (!slip) return null;
 
+  const lh = reminderPrefs?.letterhead;
+  const officialTitle =
+    lh?.clinicTitle?.trim() || clinicName?.trim() || ctxClinicName?.trim() || 'کلینیک دندانپزشکی مینادنتال';
+  const officialSubtitle =
+    lh?.subtitle?.trim() ||
+    (slip.kind === 'lab_order'
+      ? 'حواله رسمی سفارش لابراتوار دندانسازی'
+      : 'مرکز تخصصی دندانپزشکی، ایمپلنت و زیبایی');
   const dateLabel = formatJalaliDisplay(slip.dateKey || getTodayJalaliKey());
+  const hasLedger = Boolean(slip.ledgerRows && slip.ledgerRows.length > 0);
+  const netBalance = slip.balanceAmount ?? 0;
 
   return (
     <div
@@ -53,18 +86,22 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:max-h-none print:shadow-none print:border-0 print:rounded-none">
+      <div
+        className={`w-full ${
+          hasLedger ? 'max-w-[720px]' : 'max-w-[450px]'
+        } max-h-[92dvh] overflow-y-auto rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:max-h-none print:shadow-none print:border-0 print:rounded-none`}
+      >
         {/* Top Control Bar (hidden on print) */}
-        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 print:hidden">
-          <span className="text-xs font-black text-slate-800">{slip.title}</span>
+        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
+          <span className="text-xs font-black text-slate-800">{slip.title} — پیش‌نمایش چاپ روی سربرگ</span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black flex items-center gap-1.5 transition"
+              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black flex items-center gap-1.5 transition"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>چاپ / PDF</span>
+              <span>چاپ روی سربرگ / PDF</span>
             </button>
             <button
               type="button"
@@ -77,82 +114,193 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
           </div>
         </div>
 
-        {/* Printable Document Sheet */}
-        <div className="p-5 space-y-4">
-          {/* Clinic Letterhead */}
-          <div className="border-b-2 border-slate-900 pb-3 flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-base font-black text-slate-950">{clinicName}</h2>
-              <p className="text-[11px] font-bold text-slate-600 mt-0.5">{slip.title}</p>
+        {/* Printable Official Letterhead Sheet */}
+        <div className="p-5 sm:p-6 space-y-4">
+          {/* Clinic Official Letterhead Header */}
+          <div className="border-b-2 border-slate-900 pb-3.5 flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {lh?.logoDataUrl ? (
+                <img
+                  src={lh.logoDataUrl}
+                  alt="لوگوی مطب"
+                  className="w-12 h-12 rounded-2xl object-contain border border-slate-200 bg-white p-1 shrink-0"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0 text-sm font-black">
+                  MD
+                </div>
+              )}
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-black text-slate-950 truncate">
+                  {officialTitle}
+                </h2>
+                <p className="text-[11px] font-bold text-slate-600 mt-0.5">{officialSubtitle}</p>
+                {(lh?.medicalCouncilCode || lh?.phone) && (
+                  <p className="text-[10.5px] font-bold text-slate-500 mt-1 tabular-nums flex flex-wrap gap-x-3">
+                    {lh?.medicalCouncilCode && (
+                      <span>نظام پزشکی: {toPersianDigits(lh.medicalCouncilCode)}</span>
+                    )}
+                    {lh?.phone && <span className="dir-ltr">تلفن مطب: {toPersianDigits(lh.phone)}</span>}
+                  </p>
+                )}
+              </div>
             </div>
-            <div className="text-left text-[11px] font-bold text-slate-600 tabular-nums space-y-0.5">
-              <p>شماره: {toPersianDigits(slip.slipNumber)}</p>
-              <p>تاریخ: {dateLabel}</p>
+
+            <div className="text-left text-[11px] font-bold text-slate-700 tabular-nums space-y-1 shrink-0 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+              <p className="font-black text-slate-950">{slip.title}</p>
+              <p>شماره برگه: {toPersianDigits(slip.slipNumber)}</p>
+              <p>تاریخ صدور: {dateLabel}</p>
             </div>
           </div>
 
-          {/* Patient & Doctor Block */}
-          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 grid grid-cols-2 gap-2 text-xs">
+          {lh?.address && (
+            <p className="text-[10.5px] font-bold text-slate-600 bg-slate-50 rounded-xl px-3 py-1.5 border border-slate-200/80">
+              نشانی مطب: {lh.address}
+            </p>
+          )}
+
+          {/* Patient & Attending Doctor Block (Corrected Formal Wording) */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
             <div>
-              <span className="text-[10.5px] text-slate-500 font-bold block">نام بیمار</span>
-              <span className="font-black text-slate-900">{slip.patientName}</span>
+              <span className="text-[10px] text-slate-500 font-bold block">نام و نام خانوادگی بیمار</span>
+              <span className="font-black text-slate-950">{slip.patientName}</span>
             </div>
             {slip.fileNumber && (
               <div>
-                <span className="text-[10.5px] text-slate-500 font-bold block">شماره پرونده</span>
-                <span className="font-black text-slate-900 tabular-nums">
+                <span className="text-[10px] text-slate-500 font-bold block">شماره پرونده</span>
+                <span className="font-black text-slate-950 tabular-nums dir-ltr inline-block">
                   {toPersianDigits(slip.fileNumber)}
+                </span>
+              </div>
+            )}
+            {slip.patientNationalId && (
+              <div>
+                <span className="text-[10px] text-slate-500 font-bold block">کد ملی</span>
+                <span className="font-black text-slate-950 tabular-nums dir-ltr inline-block">
+                  {toPersianDigits(slip.patientNationalId)}
+                </span>
+              </div>
+            )}
+            {slip.patientPhone && (
+              <div>
+                <span className="text-[10px] text-slate-500 font-bold block">تلفن همراه</span>
+                <span className="font-bold text-slate-900 tabular-nums dir-ltr inline-block">
+                  {toPersianDigits(slip.patientPhone)}
+                </span>
+              </div>
+            )}
+            {slip.secondaryPhone && (
+              <div>
+                <span className="text-[10px] text-slate-500 font-bold block">تلفن دوم / منزل</span>
+                <span className="font-bold text-slate-900 tabular-nums dir-ltr inline-block">
+                  {toPersianDigits(slip.secondaryPhone)}
                 </span>
               </div>
             )}
             {slip.doctorName && (
               <div>
-                <span className="text-[10.5px] text-slate-500 font-bold block">پزشک معالج</span>
-                <span className="font-black text-slate-900">{slip.doctorName}</span>
-              </div>
-            )}
-            {slip.patientPhone && (
-              <div>
-                <span className="text-[10.5px] text-slate-500 font-bold block">تماس</span>
-                <span className="font-bold text-slate-800 tabular-nums dir-ltr inline-block">
-                  {toPersianDigits(slip.patientPhone)}
-                </span>
+                <span className="text-[10px] text-slate-500 font-bold block">پزشک معالج</span>
+                <span className="font-black text-slate-950">{slip.doctorName}</span>
               </div>
             )}
           </div>
 
-          {/* Structured Line Items */}
-          <div className="rounded-2xl border border-slate-200 divide-y divide-slate-200/80 text-xs">
-            {slip.rows.map((r, idx) => (
-              <div key={`${r.label}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-2">
-                <span className="text-slate-500 font-bold">{r.label}</span>
-                <span
-                  className={`font-black tabular-nums text-left ${
-                    r.highlight === 'danger'
-                      ? 'text-rose-700'
-                      : r.highlight === 'success'
-                      ? 'text-emerald-700'
-                      : r.highlight === 'primary'
-                      ? 'text-teal-800'
-                      : 'text-slate-900'
-                  }`}
-                >
-                  {r.value}
-                </span>
-              </div>
-            ))}
-          </div>
+          {/* Complete Chronological Ledger Table (when ledgerRows provided) */}
+          {hasLedger && slip.ledgerRows ? (
+            <div className="rounded-2xl border border-slate-300 overflow-x-auto">
+              <table className="w-full text-[11px] border-collapse">
+                <thead>
+                  <tr className="bg-slate-900 text-white text-right">
+                    <th className="py-2 px-2 font-black whitespace-nowrap">ردیف</th>
+                    <th className="py-2 px-2 font-black whitespace-nowrap">تاریخ</th>
+                    <th className="py-2 px-2 font-black whitespace-nowrap">دندان</th>
+                    <th className="py-2 px-2 font-black">شرح خدمت / پرداخت</th>
+                    <th className="py-2 px-2 font-black whitespace-nowrap">پزشک</th>
+                    <th className="py-2 px-2 font-black whitespace-nowrap text-left">هزینه (تومان)</th>
+                    <th className="py-2 px-2 font-black whitespace-nowrap text-left">پرداختی (تومان)</th>
+                    <th className="py-2 px-2 font-black whitespace-nowrap text-left">مانده لحظه‌ای</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 tabular-nums">
+                  {slip.ledgerRows.map((row) => {
+                    const balState =
+                      row.runningBalance > 0
+                        ? `${formatNumToman(row.runningBalance)} بدهکار`
+                        : row.runningBalance < 0
+                        ? `${formatNumToman(row.runningBalance)} بستانکار`
+                        : 'تسویه';
+                    return (
+                      <tr key={row.rowNum} className="odd:bg-white even:bg-slate-50/70">
+                        <td className="py-2 px-2 font-black text-slate-600">
+                          {toPersianDigits(row.rowNum)}
+                        </td>
+                        <td className="py-2 px-2 font-bold text-slate-700 whitespace-nowrap">
+                          {row.dateLabel}
+                        </td>
+                        <td className="py-2 px-2 font-black text-slate-800 whitespace-nowrap dir-ltr text-center">
+                          {row.toothPalmer ? formatPalmerUnicode(row.toothPalmer) : '—'}
+                        </td>
+                        <td className="py-2 px-2 font-bold text-slate-900">{row.title}</td>
+                        <td className="py-2 px-2 font-bold text-slate-600 whitespace-nowrap">
+                          {row.doctorName || '—'}
+                        </td>
+                        <td className="py-2 px-2 font-black text-slate-900 text-left whitespace-nowrap">
+                          {row.debit > 0 ? formatNumToman(row.debit) : '—'}
+                        </td>
+                        <td className="py-2 px-2 font-black text-emerald-700 text-left whitespace-nowrap">
+                          {row.credit > 0 ? formatNumToman(row.credit) : '—'}
+                        </td>
+                        <td
+                          className={`py-2 px-2 font-black text-left whitespace-nowrap ${
+                            row.runningBalance > 0
+                              ? 'text-rose-700'
+                              : row.runningBalance < 0
+                              ? 'text-sky-700'
+                              : 'text-emerald-700'
+                          }`}
+                        >
+                          {balState}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            /* Structured Key-Value Rows (single receipt or lab work order) */
+            <div className="rounded-2xl border border-slate-200 divide-y divide-slate-200/80 text-xs">
+              {slip.rows.map((r, idx) => (
+                <div key={`${r.label}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-slate-600 font-bold">{r.label}</span>
+                  <span
+                    className={`font-black tabular-nums text-left ${
+                      r.highlight === 'danger'
+                        ? 'text-rose-700'
+                        : r.highlight === 'success'
+                        ? 'text-emerald-700'
+                        : r.highlight === 'primary'
+                        ? 'text-teal-800'
+                        : 'text-slate-900'
+                    }`}
+                  >
+                    {r.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
-          {/* Financial Totals Box (if present) */}
+          {/* Financial Summary Box */}
           {typeof slip.totalAmount === 'number' && (
             <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-1.5 text-xs tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-300 font-bold">مبلغ کل</span>
+                <span className="text-slate-300 font-bold">جمع کل هزینه خدمات درمانی</span>
                 <span className="font-black">{formatToman(slip.totalAmount)}</span>
               </div>
               {typeof slip.paidAmount === 'number' && (
                 <div className="flex items-center justify-between">
-                  <span className="text-emerald-300 font-bold">پرداخت‌شده</span>
+                  <span className="text-emerald-300 font-bold">جمع کل مبالغ پرداخت‌شده و چک‌های وصولی</span>
                   <span className="font-black text-emerald-300">
                     {formatToman(slip.paidAmount)}
                   </span>
@@ -160,13 +308,23 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
               )}
               {typeof slip.balanceAmount === 'number' && (
                 <div className="flex items-center justify-between pt-1.5 border-t border-white/15">
-                  <span className="font-black">مانده</span>
+                  <span className="font-black">
+                    {netBalance < 0 ? 'مانده بستانکاری بیمار' : 'مانده بدهی قابل پرداخت'}
+                  </span>
                   <span
                     className={`font-black ${
-                      slip.balanceAmount > 0 ? 'text-rose-300' : 'text-emerald-300'
+                      netBalance > 0
+                        ? 'text-rose-300'
+                        : netBalance < 0
+                        ? 'text-sky-300'
+                        : 'text-emerald-300'
                     }`}
                   >
-                    {slip.balanceAmount > 0 ? formatToman(slip.balanceAmount) : 'تسویه شده'}
+                    {netBalance > 0
+                      ? formatToman(netBalance)
+                      : netBalance < 0
+                      ? `${formatToman(Math.abs(netBalance))} (بستانکار)`
+                      : 'تسویه کامل'}
                   </span>
                 </div>
               )}
@@ -175,15 +333,57 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
 
           {slip.notes && (
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700">
-              توضیحات: {slip.notes}
+              ملاحظات بالینی و مالی: {slip.notes}
             </div>
           )}
 
-          {/* Stamp / Signature Footer */}
-          <div className="pt-4 mt-2 border-t border-dashed border-slate-300 flex items-center justify-between text-[11px] font-bold text-slate-500">
-            <span>مهر و امضای مطب</span>
-            <span>امضای {slip.kind === 'lab_order' ? 'مسئول لابراتوار' : 'بیمار'}</span>
+          {/* Official Clinic Stamp & Doctor Signature Footer */}
+          <div className="pt-4 mt-2 border-t border-dashed border-slate-300 grid grid-cols-3 gap-3 items-end text-center text-[10.5px] font-bold text-slate-600">
+            <div className="space-y-1.5">
+              <div className="h-16 flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-1">
+                {lh?.stampDataUrl ? (
+                  <img
+                    src={lh.stampDataUrl}
+                    alt="مهر رسمی مطب"
+                    className="max-h-14 max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[10px] text-slate-400">محل مهر رسمی مطب</span>
+                )}
+              </div>
+              <span className="block">مهر مطب</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="h-16 flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-1">
+                {lh?.signatureDataUrl ? (
+                  <img
+                    src={lh.signatureDataUrl}
+                    alt="امضای پزشک معالج"
+                    className="max-h-14 max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[10px] text-slate-400">محل امضای پزشک</span>
+                )}
+              </div>
+              <span className="block">امضای پزشک معالج</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="h-16 flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-1">
+                <span className="text-[10px] text-slate-400">محل امضاء</span>
+              </div>
+              <span className="block">
+                امضای {slip.kind === 'lab_order' ? 'مسئول لابراتوار' : 'بیمار / ولی قانونی'}
+              </span>
+            </div>
           </div>
+
+          {lh?.footerText && (
+            <p className="text-center text-[10px] font-bold text-slate-500 pt-1">
+              {lh.footerText}
+            </p>
+          )}
         </div>
       </div>
     </div>

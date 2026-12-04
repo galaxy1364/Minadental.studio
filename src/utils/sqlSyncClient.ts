@@ -116,6 +116,25 @@ export async function restoreArchivedPatientSql(
   });
 }
 
+export interface PatientAuditLogEntry {
+  id: number;
+  actorEmail: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  createdAtIso: string;
+}
+
+export async function fetchPatientAuditLogsSql(patientId: string): Promise<PatientAuditLogEntry[]> {
+  const res = await sqlFetch<{ logs: PatientAuditLogEntry[] }>(
+    `/api/sql/patients/${encodeURIComponent(patientId)}/history`,
+    { cache: 'no-store' }
+  );
+  return res.logs ?? [];
+}
+
 export async function upsertSqlEntity(
   entityType:
     | 'patient'

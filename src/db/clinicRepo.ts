@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, desc, eq, gt, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   appointments,
@@ -31,6 +31,7 @@ import type {
   Treatment,
 } from '../types/clinic.ts';
 import { packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
+import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
 
 export const CLINIC_ID = 'minadental_main';
 export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
@@ -394,7 +395,7 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
             nationalId: p.nationalId || '',
             birthYear: p.birthYear || '',
             medicalAlerts: p.medicalAlerts || 'ندارد',
-            notes: p.notes || '',
+            notes: packPatientNotesForSql(p),
             createdByUid: p.createdByUid || actorUid,
             isLocked: true,
             updatedAt: new Date(),
@@ -616,17 +617,19 @@ export async function getClinicBootstrapSql(opts: {
         permissions: JSON.parse(r.permissionsJson || '[]'),
         active: r.active,
       })),
-      patients: patientRows.map((p) => ({
-        id: p.id,
-        fileNumber: p.fileNumber,
-        fullName: p.fullName,
-        phone: p.phone,
-        nationalId: p.nationalId,
-        birthYear: p.birthYear,
-        medicalAlerts: p.medicalAlerts,
-        notes: p.notes,
-        createdByUid: p.createdByUid,
-      })),
+      patients: patientRows.map((p) =>
+        unpackPatientItem({
+          id: p.id,
+          fileNumber: p.fileNumber,
+          fullName: p.fullName,
+          phone: p.phone,
+          nationalId: p.nationalId,
+          birthYear: p.birthYear,
+          medicalAlerts: p.medicalAlerts,
+          notes: p.notes,
+          createdByUid: p.createdByUid,
+        })
+      ),
       appointments: aptRows,
       treatments: trtRows,
       labOrders: labRows,
@@ -667,24 +670,27 @@ export async function searchPatientsSql(term: string): Promise<Patient[]> {
             ilike(patients.fullName, pattern),
             ilike(patients.phone, pattern),
             ilike(patients.fileNumber, pattern),
-            ilike(patients.nationalId, pattern)
+            ilike(patients.nationalId, pattern),
+            ilike(patients.notes, pattern)
           )
         )
       )
       .orderBy(desc(patients.updatedAt))
       .limit(50);
 
-    return rows.map((p) => ({
-      id: p.id,
-      fileNumber: p.fileNumber,
-      fullName: p.fullName,
-      phone: p.phone,
-      nationalId: p.nationalId,
-      birthYear: p.birthYear,
-      medicalAlerts: p.medicalAlerts,
-      notes: p.notes,
-      createdByUid: p.createdByUid,
-    }));
+    return rows.map((p) =>
+      unpackPatientItem({
+        id: p.id,
+        fileNumber: p.fileNumber,
+        fullName: p.fullName,
+        phone: p.phone,
+        nationalId: p.nationalId,
+        birthYear: p.birthYear,
+        medicalAlerts: p.medicalAlerts,
+        notes: p.notes,
+        createdByUid: p.createdByUid,
+      })
+    );
   } catch (error) {
     console.error('Database searchPatients failed:', error);
     throw new Error('خطا در جستجوی پرونده بیماران', { cause: error });
@@ -744,6 +750,7 @@ export async function upsertEntitySql(params: {
       if (entityType === 'patient') {
         if (!hasStaffPermission(ctx, 'patients_write')) throw new Error('FORBIDDEN_PERMISSION');
         const p = record as unknown as Patient;
+        const packedNotes = packPatientNotesForSql(p);
         await tx
           .insert(patients)
           .values({
@@ -755,7 +762,7 @@ export async function upsertEntitySql(params: {
             nationalId: p.nationalId || '',
             birthYear: p.birthYear || '',
             medicalAlerts: p.medicalAlerts || 'ندارد',
-            notes: p.notes || '',
+            notes: packedNotes,
             createdByUid: p.createdByUid || actorUid,
             isLocked: true,
             updatedAt: new Date(),
@@ -769,7 +776,7 @@ export async function upsertEntitySql(params: {
               nationalId: p.nationalId || '',
               birthYear: p.birthYear || '',
               medicalAlerts: p.medicalAlerts || 'ندارد',
-              notes: p.notes || '',
+              notes: packedNotes,
               archivedAt: null,
               updatedAt: new Date(),
             },
@@ -1241,18 +1248,20 @@ export async function getArchivedPatientsSql(): Promise<Patient[]> {
       .where(and(eq(patients.clinicId, CLINIC_ID), isNotNull(patients.archivedAt)))
       .orderBy(desc(patients.archivedAt))
       .limit(200);
-    return rows.map((p) => ({
-      id: p.id,
-      fileNumber: p.fileNumber,
-      fullName: p.fullName,
-      phone: p.phone,
-      nationalId: p.nationalId,
-      birthYear: p.birthYear,
-      medicalAlerts: p.medicalAlerts,
-      notes: p.notes,
-      createdByUid: p.createdByUid,
-      archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
-    }));
+    return rows.map((p) =>
+      unpackPatientItem({
+        id: p.id,
+        fileNumber: p.fileNumber,
+        fullName: p.fullName,
+        phone: p.phone,
+        nationalId: p.nationalId,
+        birthYear: p.birthYear,
+        medicalAlerts: p.medicalAlerts,
+        notes: p.notes,
+        createdByUid: p.createdByUid,
+        archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
+      })
+    );
   } catch (error) {
     console.error('Database getArchivedPatients failed:', error);
     throw new Error('خطا در دریافت لیست بایگانی بیماران', { cause: error });
@@ -1283,6 +1292,105 @@ export async function restoreArchivedPatientSql(params: {
     });
   });
   return await getClinicRevision();
+}
+
+export interface PatientAuditLogEntry {
+  id: number;
+  actorEmail: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  createdAtIso: string;
+}
+
+export async function getPatientAuditLogsSql(patientId: string): Promise<PatientAuditLogEntry[]> {
+  const cleanId = String(patientId || '').trim();
+  if (!cleanId) return [];
+  try {
+    const [patRows, trtRows, aptRows, labRows, impRows, finRows, staffRows] = await Promise.all([
+      db
+        .select({ id: patients.id, fullName: patients.fullName, fileNumber: patients.fileNumber })
+        .from(patients)
+        .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, cleanId)))
+        .limit(1),
+      db
+        .select({ id: treatments.id, title: treatments.title, toothPalmer: treatments.toothPalmer })
+        .from(treatments)
+        .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId))),
+      db
+        .select({ id: appointments.id, reason: appointments.reason, dateKey: appointments.dateKey, time: appointments.time })
+        .from(appointments)
+        .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.patientId, cleanId))),
+      db
+        .select({ id: labOrders.id, workType: labOrders.workType, labName: labOrders.labName })
+        .from(labOrders)
+        .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.patientId, cleanId))),
+      db
+        .select({ id: implantCases.id, brand: implantCases.brand, toothPalmer: implantCases.toothPalmer })
+        .from(implantCases)
+        .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId))),
+      db
+        .select({ id: financialItems.id, title: financialItems.title, kind: financialItems.kind })
+        .from(financialItems)
+        .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId))),
+      db
+        .select({ email: staffMembers.email, name: staffMembers.name })
+        .from(staffMembers)
+        .where(eq(staffMembers.clinicId, CLINIC_ID)),
+    ]);
+
+    const summaryByKey = new Map<string, string>();
+    if (patRows[0]) {
+      summaryByKey.set(`patient:${patRows[0].id}`, `پرونده ${patRows[0].fullName} (${patRows[0].fileNumber})`);
+    }
+    trtRows.forEach((t) => summaryByKey.set(`treatment:${t.id}`, `درمان ${t.title}${t.toothPalmer ? ` (${t.toothPalmer})` : ''}`));
+    aptRows.forEach((a) => summaryByKey.set(`appointment:${a.id}`, `نوبت ${a.reason} (${a.dateKey})`));
+    labRows.forEach((l) => summaryByKey.set(`labOrder:${l.id}`, `لابراتوار ${l.workType} (${l.labName})`));
+    impRows.forEach((im) => summaryByKey.set(`implant:${im.id}`, `ایمپلنت ${im.brand} (${im.toothPalmer})`));
+    finRows.forEach((f) => summaryByKey.set(`financial:${f.id}`, `مالی: ${f.title}`));
+
+    const relatedIds = Array.from(
+      new Set([
+        cleanId,
+        ...trtRows.map((x) => x.id),
+        ...aptRows.map((x) => x.id),
+        ...labRows.map((x) => x.id),
+        ...impRows.map((x) => x.id),
+        ...finRows.map((x) => x.id),
+      ])
+    );
+
+    const rows = await db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.clinicId, CLINIC_ID), inArray(auditLogs.entityId, relatedIds)))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(120);
+
+    const staffNameByEmail = new Map<string, string>();
+    staffRows.forEach((s) => {
+      if (s.email) staffNameByEmail.set(s.email.toLowerCase(), s.name);
+    });
+
+    return rows.map((r) => {
+      const email = (r.actorEmail || '').toLowerCase();
+      return {
+        id: r.id,
+        actorEmail: email,
+        actorName: staffNameByEmail.get(email) || email || 'سیستم',
+        action: r.action,
+        entityType: r.entityType,
+        entityId: r.entityId,
+        summary: summaryByKey.get(`${r.entityType}:${r.entityId}`) || r.entityType,
+        createdAtIso: r.createdAt ? r.createdAt.toISOString() : new Date().toISOString(),
+      };
+    });
+  } catch (error) {
+    console.error('Database getPatientAuditLogsSql failed:', error);
+    return [];
+  }
 }
 
 export async function updateClinicCatalogsSql(params: {
@@ -1477,6 +1585,7 @@ export async function restoreSnapshotSql(params: {
         });
 
       for (const p of payload.patients || []) {
+        const packedNotes = packPatientNotesForSql(p);
         await tx
           .insert(patients)
           .values({
@@ -1488,7 +1597,7 @@ export async function restoreSnapshotSql(params: {
             nationalId: String(p.nationalId || ''),
             birthYear: String(p.birthYear || ''),
             medicalAlerts: String(p.medicalAlerts || 'ندارد'),
-            notes: String(p.notes || ''),
+            notes: packedNotes,
             createdByUid: String(p.createdByUid || actorUid),
             isLocked: true,
             archivedAt: null,
@@ -1503,7 +1612,7 @@ export async function restoreSnapshotSql(params: {
               nationalId: String(p.nationalId || ''),
               birthYear: String(p.birthYear || ''),
               medicalAlerts: String(p.medicalAlerts || 'ندارد'),
-              notes: String(p.notes || ''),
+              notes: packedNotes,
               archivedAt: null,
               updatedAt: new Date(),
             },

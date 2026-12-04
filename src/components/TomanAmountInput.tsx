@@ -9,6 +9,7 @@ export interface TomanAmountInputProps {
   value: number;
   onChange: (amount: number) => void;
   onBlur?: (amount: number) => void;
+  label?: string;
   placeholder?: string;
   className?: string;
   inputClassName?: string;
@@ -30,6 +31,7 @@ export const TomanAmountInput: React.FC<TomanAmountInputProps> = ({
   value,
   onChange,
   onBlur,
+  label,
   placeholder = '۰',
   className = '',
   inputClassName = '',
@@ -45,6 +47,9 @@ export const TomanAmountInput: React.FC<TomanAmountInputProps> = ({
 
   return (
     <div className={className}>
+      {label && (
+        <span className="block text-[10.5px] font-bold text-slate-500 mb-1">{label}</span>
+      )}
       <div className="relative flex items-center">
         <input
           id={id}
@@ -54,7 +59,7 @@ export const TomanAmountInput: React.FC<TomanAmountInputProps> = ({
           dir="ltr"
           disabled={disabled}
           required={required}
-          aria-label={ariaLabel}
+          aria-label={ariaLabel || label}
           value={displayValue}
           onChange={(e) => {
             const parsed = parseTomanInput(e.target.value);

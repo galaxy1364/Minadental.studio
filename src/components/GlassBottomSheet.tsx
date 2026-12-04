@@ -103,9 +103,9 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
             } bg-[#E8EDF2] shadow-[0_24px_60px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden`}
             style={{ borderTop: `4px solid ${accentHex}` }}
           >
-            {/* Adaptive Header: ultra-slim while typing on mobile, standard otherwise */}
+            {/* Adaptive Header: ultra-slim while typing on mobile, opaque crisp white so scrolled content never bleeds through */}
             <div
-              className={`shrink-0 bg-white/98 backdrop-blur-xl px-3 sm:px-4 border-b border-slate-200/80 ${
+              className={`relative z-20 shrink-0 bg-white px-3 sm:px-4 border-b border-slate-200/90 ${
                 compactTyping
                   ? 'py-1.5 pt-[max(6px,env(safe-area-inset-top))]'
                   : fullHeightMobile && isMobile
@@ -169,16 +169,16 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
             </div>
 
             {/* Spacious Scrollable Body (includes footer inside scroll when keyboard is open on mobile) */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 py-2.5 space-y-2.5">
+            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-6 space-y-2.5">
               {children}
               {footer && compactTyping && (
-                <div className="pt-1 pb-3">{footer}</div>
+                <div className="pt-2 pb-4">{footer}</div>
               )}
             </div>
 
-            {/* Pinned Bottom Footer (shown pinned whenever keyboard is closed or on desktop) */}
+            {/* Pinned Bottom Footer (opaque crisp white with clean z-index) */}
             {footer && !compactTyping && (
-              <div className="shrink-0 bg-white/95 backdrop-blur-xl px-3 sm:px-4 py-2.5 border-t border-slate-200/80 pb-[max(12px,env(safe-area-inset-bottom))]">
+              <div className="relative z-20 shrink-0 bg-white px-3 sm:px-4 py-2.5 border-t border-slate-200/90 pb-[max(12px,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}

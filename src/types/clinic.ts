@@ -96,6 +96,18 @@ export interface ClinicSecurityPrefs {
   autoBackupBeforeDelete?: boolean;
 }
 
+export interface ClinicLetterhead {
+  clinicTitle?: string;
+  subtitle?: string;
+  phone?: string;
+  address?: string;
+  medicalCouncilCode?: string;
+  footerText?: string;
+  logoDataUrl?: string;
+  stampDataUrl?: string;
+  signatureDataUrl?: string;
+}
+
 export interface ReminderPrefs {
   checkDaysBefore: number;
   installmentDaysBefore: number;
@@ -108,6 +120,7 @@ export interface ReminderPrefs {
   snoozedReminders?: Record<string, string>;
   customReminders?: CustomReminder[];
   securityLock?: ClinicSecurityPrefs;
+  letterhead?: ClinicLetterhead;
 }
 
 export interface Patient {
@@ -115,6 +128,7 @@ export interface Patient {
   fileNumber: string;
   fullName: string;
   phone: string;
+  secondaryPhone?: string;
   nationalId: string;
   birthYear: string;
   bloodGroup?: string;
@@ -122,6 +136,7 @@ export interface Patient {
   medicalAlerts: string;
   medications?: string;
   address?: string;
+  toothStatuses?: Record<string, string>;
   notes: string;
   createdByUid: string;
   archivedAt?: string;

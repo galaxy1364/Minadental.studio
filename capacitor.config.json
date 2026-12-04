@@ -10,24 +10,14 @@
   "android": {
     "packageId": "ir.minadental.app",
     "versionName": "1.2.0",
-    "versionCode": 10238,
-    "minWebViewVersion": 90,
-    "signing": {
-      "keystoreAlias": "minadental-release-key",
-      "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF",
-      "signatureScheme": "v2+v3"
-    }
+    "versionCode": 10240,
+    "minWebViewVersion": 90
   },
   "ios": {
     "bundleId": "ir.minadental.ios",
     "version": "1.2.0",
-    "buildNumber": "10238",
+    "buildNumber": "10240",
     "contentInset": "always",
-    "limitsNavigationsToAppBoundDomains": false,
-    "signing": {
-      "teamId": "MINADENTAL",
-      "provisioningProfileUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
-      "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
-    }
+    "limitsNavigationsToAppBoundDomains": false
   }
 }

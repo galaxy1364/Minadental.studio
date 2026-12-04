@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
@@ -105,7 +105,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     assistant: 'دستیار',
   };
 
-  // Classic 5-item QBank bottom dock with unified section icons & active section colors
+  // Classic 5-item QBank bottom dock with unified section icons & active section colors + Liquid Glass water-droplet glide
   const dockItems: {
     id: ModuleId;
     label: string;
@@ -137,6 +137,205 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       activeModules: ['more', 'lab', 'implant', 'inventory', 'messages', 'marketing', 'ai', 'settings'],
     },
   ];
+
+  const activeSlotIdx = Math.max(
+    0,
+    dockItems.findIndex((item) => item.activeModules.includes(activeModule))
+  );
+
+  const dockInnerRef = useRef<HTMLDivElement | null>(null);
+  const slotRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [slotMetrics, setSlotMetrics] = useState<{ left: number; width: number }[]>([]);
+  const [dragState, setDragState] = useState<{
+    active: boolean;
+    hasMoved: boolean;
+    dropletLeft: number;
+    dropletWidth: number;
+    hoverIdx: number;
+    stretchX: number;
+  }>({
+    active: false,
+    hasMoved: false,
+    dropletLeft: 0,
+    dropletWidth: 0,
+    hoverIdx: activeSlotIdx,
+    stretchX: 1,
+  });
+  const pointerTrackerRef = useRef<{
+    pointerId: number | null;
+    startX: number;
+    lastX: number;
+    lastTime: number;
+    hasMoved: boolean;
+    lastHoverIdx: number;
+    suppressClickUntil: number;
+  }>({
+    pointerId: null,
+    startX: 0,
+    lastX: 0,
+    lastTime: 0,
+    hasMoved: false,
+    lastHoverIdx: activeSlotIdx,
+    suppressClickUntil: 0,
+  });
+
+  const measureDockSlots = useCallback(() => {
+    const container = dockInnerRef.current;
+    if (!container) return;
+    const cRect = container.getBoundingClientRect();
+    const metrics = dockItems.map((_, i) => {
+      const btn = slotRefs.current[i];
+      if (!btn) return { left: 0, width: cRect.width / 5 };
+      const r = btn.getBoundingClientRect();
+      return {
+        left: r.left - cRect.left,
+        width: r.width,
+      };
+    });
+    setSlotMetrics(metrics);
+  }, []);
+
+  useLayoutEffect(() => {
+    measureDockSlots();
+  }, [measureDockSlots, activeModule, isKeyboardOpen]);
+
+  useEffect(() => {
+    window.addEventListener('resize', measureDockSlots);
+    return () => window.removeEventListener('resize', measureDockSlots);
+  }, [measureDockSlots]);
+
+  const resolveSlotIdxAtClientX = useCallback(
+    (clientX: number): { idx: number; relX: number; containerWidth: number; slotWidth: number } => {
+      const container = dockInnerRef.current;
+      if (!container) {
+        return { idx: activeSlotIdx, relX: 0, containerWidth: 320, slotWidth: 64 };
+      }
+      const cRect = container.getBoundingClientRect();
+      const relX = Math.max(0, Math.min(cRect.width, clientX - cRect.left));
+      let bestIdx = activeSlotIdx;
+      let bestDist = Infinity;
+      let bestWidth = cRect.width / 5;
+      dockItems.forEach((_, idx) => {
+        const m = slotMetrics[idx];
+        const btn = slotRefs.current[idx];
+        let left = m?.left ?? 0;
+        let width = m?.width ?? bestWidth;
+        if (btn) {
+          const r = btn.getBoundingClientRect();
+          left = r.left - cRect.left;
+          width = r.width;
+        }
+        const center = left + width / 2;
+        const dist = Math.abs(relX - center);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+          bestWidth = width;
+        }
+      });
+      return { idx: bestIdx, relX, containerWidth: cRect.width, slotWidth: bestWidth };
+    },
+    [activeSlotIdx, slotMetrics]
+  );
+
+  const handleDockPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const hit = resolveSlotIdxAtClientX(e.clientX);
+    pointerTrackerRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      lastX: e.clientX,
+      lastTime: performance.now(),
+      hasMoved: false,
+      lastHoverIdx: hit.idx,
+      suppressClickUntil: 0,
+    };
+  };
+
+  const handleDockPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const tr = pointerTrackerRef.current;
+    if (tr.pointerId !== e.pointerId) return;
+
+    const dxFromStart = Math.abs(e.clientX - tr.startX);
+    if (!tr.hasMoved && dxFromStart < 6) return;
+
+    if (!tr.hasMoved) {
+      tr.hasMoved = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore pointer capture error
+      }
+    }
+
+    const now = performance.now();
+    const dt = Math.max(8, now - tr.lastTime);
+    const vx = (e.clientX - tr.lastX) / dt;
+    tr.lastX = e.clientX;
+    tr.lastTime = now;
+
+    const hit = resolveSlotIdxAtClientX(e.clientX);
+    if (hit.idx !== tr.lastHoverIdx) {
+      tr.lastHoverIdx = hit.idx;
+      triggerHaptic('selection');
+    }
+
+    const dropletWidth = hit.slotWidth;
+    const clampedLeft = Math.max(0, Math.min(hit.containerWidth - dropletWidth, hit.relX - dropletWidth / 2));
+    const stretchX = Math.min(1.24, Math.max(1, 1 + Math.abs(vx) * 0.14));
+
+    setDragState({
+      active: true,
+      hasMoved: true,
+      dropletLeft: clampedLeft,
+      dropletWidth,
+      hoverIdx: hit.idx,
+      stretchX,
+    });
+  };
+
+  const finishDockDrag = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const tr = pointerTrackerRef.current;
+    if (tr.pointerId !== e.pointerId) return;
+
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+
+    const moved = tr.hasMoved;
+    const targetIdx = tr.lastHoverIdx;
+    tr.pointerId = null;
+    tr.hasMoved = false;
+
+    if (moved) {
+      tr.suppressClickUntil = Date.now() + 140;
+      if (!cancelled) {
+        triggerHaptic('medium');
+        const item = dockItems[targetIdx];
+        if (item) onNavigate(item.id);
+      }
+    }
+
+    setDragState((prev) => ({
+      ...prev,
+      active: false,
+      hasMoved: false,
+      stretchX: 1,
+    }));
+  };
+
+  const displayIdx = dragState.active ? dragState.hoverIdx : activeSlotIdx;
+  const displayItem = dockItems[displayIdx] ?? dockItems[0];
+  const displayTheme = displayItem.activeModules.includes(activeModule)
+    ? activeTheme
+    : MODULE_THEMES[displayItem.id];
+  const restMetric = slotMetrics[activeSlotIdx];
+  const dropletLeftPx = dragState.active ? dragState.dropletLeft : restMetric?.left ?? 0;
+  const dropletWidthPx = dragState.active ? dragState.dropletWidth : restMetric?.width ?? 0;
 
   return (
     <>
@@ -280,7 +479,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Classic 5-Item Floating QBank Bottom Dock Pill (hidden while mobile keyboard is open) */}
+      {/* iOS 27 Liquid Glass 5-Item Floating Bottom Dock Pill (finger-slide water droplet + hidden on keyboard) */}
       <nav
         aria-label="منوی اصلی"
         className={
@@ -289,44 +488,83 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             : 'fixed bottom-1.5 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
         }
       >
-        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-full px-1.5 py-1">
-          <div className="grid grid-cols-5 items-center gap-1">
-            {dockItems.map((item) => {
-              const isActive = item.activeModules.includes(activeModule);
-              const pillTheme = isActive ? activeTheme : MODULE_THEMES[item.id];
+        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-full px-1.5 py-1 select-none">
+          <div
+            ref={dockInnerRef}
+            onPointerDown={handleDockPointerDown}
+            onPointerMove={handleDockPointerMove}
+            onPointerUp={(e) => finishDockDrag(e, false)}
+            onPointerCancel={(e) => finishDockDrag(e, true)}
+            style={{ touchAction: 'none' }}
+            className="relative grid grid-cols-5 items-center gap-1"
+          >
+            {/* Gliding Liquid Water-Droplet Pill */}
+            {dropletWidthPx > 0 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 rounded-full z-0"
+                style={{
+                  left: 0,
+                  width: `${dropletWidthPx}px`,
+                  transform: `translate3d(${dropletLeftPx}px, 0, 0) scaleX(${dragState.stretchX}) scaleY(${
+                    dragState.active ? 1 / Math.sqrt(dragState.stretchX) : 1
+                  })`,
+                  transition: dragState.active
+                    ? 'transform 60ms linear, background-color 140ms ease, box-shadow 140ms ease'
+                    : 'transform 360ms cubic-bezier(0.22, 1.28, 0.36, 1), width 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease',
+                  background: `linear-gradient(155deg, rgba(255,255,255,0.88) 0%, ${displayTheme.lightHex}F2 55%, ${displayTheme.primaryHex}24 100%)`,
+                  backdropFilter: 'blur(14px) saturate(180%)',
+                  WebkitBackdropFilter: 'blur(14px) saturate(180%)',
+                  boxShadow: dragState.active
+                    ? `inset 0 1.5px 2px rgba(255,255,255,0.98), inset 0 -1px 2px ${displayTheme.primaryHex}30, 0 8px 20px ${displayTheme.primaryHex}33`
+                    : `inset 0 1.5px 1.5px rgba(255,255,255,0.96), 0 3px 10px ${displayTheme.primaryHex}22`,
+                  border: `1px solid ${displayTheme.primaryHex}33`,
+                }}
+              />
+            )}
+
+            {dockItems.map((item, idx) => {
+              const isHighlighted = dragState.active
+                ? dragState.hoverIdx === idx
+                : item.activeModules.includes(activeModule);
+              const pillTheme = isHighlighted ? displayTheme : MODULE_THEMES[item.id];
               return (
                 <motion.button
                   key={item.id}
+                  ref={(el) => {
+                    slotRefs.current[idx] = el;
+                  }}
                   type="button"
                   whileTap={{ scale: 0.92, y: 2 }}
                   onClick={() => {
+                    if (Date.now() < pointerTrackerRef.current.suppressClickUntil) return;
                     triggerHaptic('selection');
                     onNavigate(item.id);
                   }}
                   aria-label={item.label}
                   style={
-                    isActive
+                    isHighlighted
                       ? {
-                          backgroundColor: pillTheme.lightHex,
                           color: pillTheme.primaryHex,
+                          transform: dragState.active ? 'translateY(-1.5px) scale(1.06)' : undefined,
                         }
                       : undefined
                   }
-                  className={`relative flex flex-col items-center justify-center py-1 px-1 rounded-full transition-colors min-h-[40px] focus-visible:outline-none ${
-                    isActive ? 'shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                  className={`relative z-10 flex flex-col items-center justify-center py-1 px-1 rounded-full transition-all min-h-[42px] focus-visible:outline-none ${
+                    isHighlighted ? '' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
                   <span className="flex items-center justify-center">
                     <ClinicModuleIcon
                       moduleId={item.id}
                       className="w-4.5 h-4.5"
-                      strokeWidth={isActive ? 2.2 : 1.9}
+                      strokeWidth={isHighlighted ? 2.25 : 1.9}
                     />
                   </span>
                   <span
-                    style={isActive ? { color: pillTheme.textDarkHex } : undefined}
+                    style={isHighlighted ? { color: pillTheme.textDarkHex } : undefined}
                     className={`text-[10px] leading-none mt-0.5 whitespace-nowrap ${
-                      isActive ? 'font-black' : 'font-bold text-slate-500'
+                      isHighlighted ? 'font-black' : 'font-bold text-slate-500'
                     }`}
                   >
                     {item.label}

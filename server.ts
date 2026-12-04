@@ -16,6 +16,7 @@ import {
   getClinicRevision,
   getClinicSecurityConfigSql,
   getOrCreateUser,
+  getPatientAuditLogsSql,
   isClinicAdmin,
   restoreArchivedPatientSql,
   restoreSnapshotSql,
@@ -494,6 +495,22 @@ async function startServer() {
       res.json({ ok: true, ...rev });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Restore error' });
+    }
+  });
+
+  app.get('/api/sql/patients/:id/history', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const patientId = String(req.params.id || '').trim();
+    if (!patientId) {
+      res.status(400).json({ error: 'شناسه بیمار نامعتبر است.' });
+      return;
+    }
+    try {
+      const logs = await getPatientAuditLogsSql(patientId);
+      res.json({ logs });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Audit history error' });
     }
   });
 

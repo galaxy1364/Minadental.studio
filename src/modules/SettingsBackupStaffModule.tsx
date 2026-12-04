@@ -6,17 +6,21 @@ import {
   Download,
   Edit3,
   FolderSync,
+  ImagePlus,
   KeyRound,
   Lock,
+  PenTool,
   Percent,
   Phone,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Share2,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Stamp,
   Stethoscope,
   Trash2,
   Type,
@@ -31,11 +35,13 @@ import { ClinicModuleIcon } from '../components/ClinicModuleIcons';
 import { ExpressiveToothMascot } from '../components/ExpressiveToothMascot';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
+import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
+  ClinicLetterhead,
   ClinicSnapshotPayload,
   ShareModel,
   StaffMember,
@@ -81,6 +87,354 @@ const ROLE_LABELS_FA: Record<StaffRole, { label: string; badge: string; avatar: 
 };
 
 const AVATAR_PALETTE = ['bg-sky-500', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500', 'bg-indigo-600'];
+
+async function resizeImageFileToDataUrl(file: File, maxDim = 360): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('خطا در خواندن تصویر'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('فرمت تصویر معتبر نیست'));
+      img.onload = () => {
+        const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result || ''));
+          return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const ClinicLetterheadEditor: React.FC<{
+  clinicName: string;
+  letterhead?: ClinicLetterhead;
+  canEdit: boolean;
+  onSaveLetterhead: (next: ClinicLetterhead) => Promise<void>;
+  onPreviewPrint: () => void;
+}> = ({ clinicName, letterhead, canEdit, onSaveLetterhead, onPreviewPrint }) => {
+  const [draft, setDraft] = React.useState<ClinicLetterhead>(() => ({
+    clinicTitle: letterhead?.clinicTitle || clinicName || 'کلینیک دندانپزشکی مینادنتال',
+    subtitle: letterhead?.subtitle || 'مرکز تخصصی دندانپزشکی، ایمپلنت و زیبایی',
+    medicalCouncilCode: letterhead?.medicalCouncilCode || '',
+    phone: letterhead?.phone || '',
+    address: letterhead?.address || '',
+    footerText: letterhead?.footerText || 'این برگه به صورت رسمی از سامانه کلینیک صادر گردیده است.',
+    logoDataUrl: letterhead?.logoDataUrl,
+    stampDataUrl: letterhead?.stampDataUrl,
+    signatureDataUrl: letterhead?.signatureDataUrl,
+  }));
+  const [saving, setSaving] = React.useState(false);
+  const [savedNote, setSavedNote] = React.useState('');
+  const sigCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = React.useRef(false);
+  const [hasDrawnStroke, setHasDrawnStroke] = React.useState(false);
+
+  React.useEffect(() => {
+    setDraft((prev) => ({
+      ...prev,
+      clinicTitle: letterhead?.clinicTitle || clinicName || prev.clinicTitle,
+      subtitle: letterhead?.subtitle ?? prev.subtitle,
+      medicalCouncilCode: letterhead?.medicalCouncilCode ?? prev.medicalCouncilCode,
+      phone: letterhead?.phone ?? prev.phone,
+      address: letterhead?.address ?? prev.address,
+      footerText: letterhead?.footerText ?? prev.footerText,
+      logoDataUrl: letterhead?.logoDataUrl,
+      stampDataUrl: letterhead?.stampDataUrl,
+      signatureDataUrl: letterhead?.signatureDataUrl,
+    }));
+  }, [letterhead, clinicName]);
+
+  const handleImagePick = async (
+    field: 'logoDataUrl' | 'stampDataUrl' | 'signatureDataUrl',
+    file?: File
+  ) => {
+    if (!file || !canEdit) return;
+    const dataUrl = await resizeImageFileToDataUrl(file, 360);
+    const next = { ...draft, [field]: dataUrl };
+    setDraft(next);
+    await onSaveLetterhead(next);
+    setSavedNote('تصویر در سربرگ ذخیره شد.');
+    window.setTimeout(() => setSavedNote(''), 2500);
+  };
+
+  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+
+  const handleSigPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!canEdit) return;
+    const canvas = sigCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawingRef.current = true;
+    const pt = getCanvasPoint(e);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+  };
+
+  const handleSigPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current) return;
+    const ctx = sigCanvasRef.current?.getContext('2d');
+    if (!ctx) return;
+    const pt = getCanvasPoint(e);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+    setHasDrawnStroke(true);
+  };
+
+  const handleSigPointerUp = () => {
+    drawingRef.current = false;
+  };
+
+  const clearDrawnSignature = () => {
+    const canvas = sigCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setHasDrawnStroke(false);
+  };
+
+  const commitDrawnSignature = async () => {
+    if (!canEdit || !sigCanvasRef.current || !hasDrawnStroke) return;
+    const dataUrl = sigCanvasRef.current.toDataURL('image/png');
+    const next = { ...draft, signatureDataUrl: dataUrl };
+    setDraft(next);
+    await onSaveLetterhead(next);
+    setHasDrawnStroke(false);
+    setSavedNote('امضای پزشک ثبت و ذخیره شد.');
+    window.setTimeout(() => setSavedNote(''), 2500);
+  };
+
+  return (
+    <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Stamp className="w-4 h-4 text-indigo-600" />
+          <h3 className="text-sm font-black text-slate-900">سربرگ رسمی چاپ، مهر و امضای پزشک</h3>
+        </div>
+        <button
+          type="button"
+          onClick={onPreviewPrint}
+          className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-black flex items-center gap-1"
+        >
+          <Printer className="w-3.5 h-3.5" />
+          پیش‌نمایش چاپ سربرگ
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">عنوان اصلی سربرگ</label>
+          <input
+            type="text"
+            disabled={!canEdit}
+            value={draft.clinicTitle}
+            onChange={(e) => setDraft({ ...draft, clinicTitle: e.target.value })}
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">زیرتیتر تخصصی</label>
+          <input
+            type="text"
+            disabled={!canEdit}
+            value={draft.subtitle || ''}
+            onChange={(e) => setDraft({ ...draft, subtitle: e.target.value })}
+            placeholder="مرکز تخصصی دندانپزشکی و ایمپلنت"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">کد نظام پزشکی</label>
+          <input
+            type="text"
+            disabled={!canEdit}
+            value={draft.medicalCouncilCode || ''}
+            onChange={(e) => setDraft({ ...draft, medicalCouncilCode: e.target.value })}
+            placeholder="مثلاً ۱۲۳۴۵۶"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">تلفن مطب روی سربرگ</label>
+          <input
+            type="tel"
+            disabled={!canEdit}
+            value={draft.phone || ''}
+            onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+            placeholder="021..."
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">نشانی مطب</label>
+          <input
+            type="text"
+            disabled={!canEdit}
+            value={draft.address || ''}
+            onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+            placeholder="نشانی دقیق کلینیک برای چاپ روی سربرگ..."
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">متن پاورقی برگه</label>
+          <input
+            type="text"
+            disabled={!canEdit}
+            value={draft.footerText || ''}
+            onChange={(e) => setDraft({ ...draft, footerText: e.target.value })}
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+          />
+        </div>
+      </div>
+
+      {/* Logo / Stamp / Signature Image Uploads */}
+      <div className="grid grid-cols-3 gap-2 pt-1">
+        {(
+          [
+            { key: 'logoDataUrl', label: 'لوگوی سربرگ' },
+            { key: 'stampDataUrl', label: 'مهر رسمی مطب' },
+            { key: 'signatureDataUrl', label: 'تصویر امضای پزشک' },
+          ] as const
+        ).map((slot) => {
+          const val = draft[slot.key];
+          return (
+            <div
+              key={slot.key}
+              className="rounded-2xl border border-slate-200 bg-slate-50/70 p-2.5 flex flex-col items-center justify-between gap-2 text-center"
+            >
+              <span className="text-[10.5px] font-black text-slate-700">{slot.label}</span>
+              <div className="w-full h-14 rounded-xl bg-white border border-dashed border-slate-200 flex items-center justify-center overflow-hidden p-1">
+                {val ? (
+                  <img src={val} alt={slot.label} className="max-h-12 max-w-full object-contain" />
+                ) : (
+                  <ImagePlus className="w-4 h-4 text-slate-300" />
+                )}
+              </div>
+              {canEdit && (
+                <div className="flex items-center gap-1 w-full">
+                  <label className="flex-1 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-black cursor-pointer text-center">
+                    آپلود
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleImagePick(slot.key, f);
+                        e.currentTarget.value = '';
+                      }}
+                    />
+                  </label>
+                  {val && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const next = { ...draft, [slot.key]: undefined };
+                        setDraft(next);
+                        await onSaveLetterhead(next);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[10px] font-black"
+                      aria-label={`حذف ${slot.label}`}
+                    >
+                      حذف
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Interactive Touch / Mouse Signature Pad */}
+      {canEdit && (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black text-slate-800 flex items-center gap-1.5">
+              <PenTool className="w-3.5 h-3.5 text-indigo-600" />
+              رسم مستقیم امضای پزشک با انگشت یا قلم
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={clearDrawnSignature}
+                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px] font-bold text-slate-600"
+              >
+                پاک کردن
+              </button>
+              <button
+                type="button"
+                disabled={!hasDrawnStroke}
+                onClick={() => void commitDrawnSignature()}
+                className="px-2.5 py-1 rounded-lg bg-indigo-600 disabled:bg-slate-300 text-white text-[10.5px] font-black"
+              >
+                ثبت امضا
+              </button>
+            </div>
+          </div>
+          <canvas
+            ref={sigCanvasRef}
+            width={440}
+            height={120}
+            onPointerDown={handleSigPointerDown}
+            onPointerMove={handleSigPointerMove}
+            onPointerUp={handleSigPointerUp}
+            onPointerCancel={handleSigPointerUp}
+            className="w-full h-24 rounded-xl bg-white border border-dashed border-indigo-200 cursor-crosshair"
+            style={{ touchAction: 'none' }}
+          />
+        </div>
+      )}
+
+      {savedNote && (
+        <p className="text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
+          {savedNote}
+        </p>
+      )}
+
+      {canEdit && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            await onSaveLetterhead(draft);
+            setSaving(false);
+            setSavedNote('مشخصات سربرگ رسمی ذخیره شد.');
+            window.setTimeout(() => setSavedNote(''), 2500);
+          }}
+          className="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition"
+        >
+          {saving ? 'در حال ذخیره...' : 'ذخیره تنظیمات سربرگ چاپ'}
+        </button>
+      )}
+    </div>
+  );
+};
 
 export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps> = ({
   onBack,
@@ -203,6 +557,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   // Backup Label
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
+  const [samplePrintSlip, setSamplePrintSlip] = useState<PrintSlipData | null>(null);
 
   const chips: ModuleChip[] = [
     ...(canManageSettings ? [{ id: 'staff', label: 'پرسنل', count: staff.length }] : []),
@@ -1567,85 +1922,149 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
       {/* ==================== CLINIC INFO ==================== */}
       {activeChip === 'clinic' && (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3.5">
-          <h3 className="text-sm font-black text-slate-900">مشخصات کلینیک</h3>
-          <input
-            key={clinicName}
-            type="text"
-            defaultValue={clinicName}
-            onBlur={(e) => {
-              const nextVal = e.target.value.trim();
-              if (nextVal && nextVal !== clinicName) {
-                void updateClinicCatalogs({ clinicName: nextVal });
-              }
-            }}
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
-          />
-
-          <label className="flex items-center justify-between text-xs font-bold text-slate-700 pt-1">
-            <span>پشتیبان‌گیری خودکار روزانه</span>
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3.5">
+            <h3 className="text-sm font-black text-slate-900">مشخصات کلینیک</h3>
             <input
-              type="checkbox"
-              checked={reminderPrefs.autoBackupDaily}
-              onChange={(e) =>
-                void updateClinicCatalogs({
-                  reminderPrefs: {
-                    ...reminderPrefs,
-                    autoBackupDaily: e.target.checked,
-                  },
-                })
-              }
-              className="w-4 h-4 rounded"
+              key={clinicName}
+              type="text"
+              defaultValue={clinicName}
+              onBlur={(e) => {
+                const nextVal = e.target.value.trim();
+                if (nextVal && nextVal !== clinicName) {
+                  void updateClinicCatalogs({ clinicName: nextVal });
+                }
+              }}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
             />
-          </label>
 
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <span className="text-xs font-bold text-slate-700">لرزش لمسی (Haptics)</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={hapticsOn}
-              onClick={() => {
-                const next = !hapticsOn;
-                setHapticsOn(next);
-                setHapticsEnabled(next);
-                if (next) triggerHaptic('selection');
-              }}
-              className={`relative w-11 h-6 rounded-full transition-colors ${
-                hapticsOn ? 'bg-indigo-500' : 'bg-slate-300'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  hapticsOn ? 'left-0.5' : 'left-[22px]'
-                }`}
+            <label className="flex items-center justify-between text-xs font-bold text-slate-700 pt-1">
+              <span>پشتیبان‌گیری خودکار روزانه</span>
+              <input
+                type="checkbox"
+                checked={reminderPrefs.autoBackupDaily}
+                onChange={(e) =>
+                  void updateClinicCatalogs({
+                    reminderPrefs: {
+                      ...reminderPrefs,
+                      autoBackupDaily: e.target.checked,
+                    },
+                  })
+                }
+                className="w-4 h-4 rounded"
               />
-            </button>
+            </label>
+
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <span className="text-xs font-bold text-slate-700">لرزش لمسی (Haptics)</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hapticsOn}
+                onClick={() => {
+                  const next = !hapticsOn;
+                  setHapticsOn(next);
+                  setHapticsEnabled(next);
+                  if (next) triggerHaptic('selection');
+                }}
+                className={`relative w-11 h-6 rounded-full transition-colors ${
+                  hapticsOn ? 'bg-indigo-500' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    hapticsOn ? 'left-0.5' : 'left-[22px]'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-bold text-slate-700">صدای کلیک تپتیک</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={tapticSoundOn}
+                onClick={() => {
+                  const next = !tapticSoundOn;
+                  setTapticSoundOn(next);
+                  setTapticSoundEnabled(next);
+                  if (next) triggerHaptic('selection');
+                }}
+                className={`relative w-11 h-6 rounded-full transition-colors ${
+                  tapticSoundOn ? 'bg-indigo-500' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    tapticSoundOn ? 'left-0.5' : 'left-[22px]'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-bold text-slate-700">صدای کلیک تپتیک</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={tapticSoundOn}
-              onClick={() => {
-                const next = !tapticSoundOn;
-                setTapticSoundOn(next);
-                setTapticSoundEnabled(next);
-                if (next) triggerHaptic('selection');
-              }}
-              className={`relative w-11 h-6 rounded-full transition-colors ${
-                tapticSoundOn ? 'bg-indigo-500' : 'bg-slate-300'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  tapticSoundOn ? 'left-0.5' : 'left-[22px]'
-                }`}
-              />
-            </button>
-          </div>
+          <ClinicLetterheadEditor
+            clinicName={clinicName}
+            letterhead={reminderPrefs.letterhead}
+            canEdit={canManageSettings || isAdminUser}
+            onSaveLetterhead={async (nextLh) => {
+              await updateClinicCatalogs({
+                reminderPrefs: {
+                  ...reminderPrefs,
+                  letterhead: nextLh,
+                },
+              });
+            }}
+            onPreviewPrint={() =>
+              setSamplePrintSlip({
+                kind: 'receipt',
+                title: 'نمونه صورت‌حساب و کاردکس بیمار روی سربرگ',
+                slipNumber: 'MN-SAMPLE',
+                patientName: 'نمونه بیمار کلینیک',
+                patientNationalId: '0012345678',
+                patientPhone: '09123456789',
+                fileNumber: 'MN-1041',
+                doctorName: 'دکتر مهدی امیری',
+                rows: [],
+                ledgerRows: [
+                  {
+                    rowNum: 1,
+                    dateLabel: '۱۴۰۵/۰۹/۰۵',
+                    toothPalmer: 'UR 6',
+                    title: 'عصب‌کشی دندان ۶ بالا راست',
+                    doctorName: 'دکتر مهدی امیری',
+                    debit: 5000000,
+                    credit: 2000000,
+                    runningBalance: 3000000,
+                  },
+                  {
+                    rowNum: 2,
+                    dateLabel: '۱۴۰۵/۰۹/۱۰',
+                    title: 'دریافت وجه نقدی / کارت‌خوان',
+                    doctorName: 'دکتر مهدی امیری',
+                    debit: 0,
+                    credit: 1000000,
+                    runningBalance: 2000000,
+                  },
+                  {
+                    rowNum: 3,
+                    dateLabel: '۱۴۰۵/۰۹/۱۳',
+                    toothPalmer: 'UR 6',
+                    title: 'روکش تمام سرامیک زیرکونیا',
+                    doctorName: 'دکتر مهدی امیری',
+                    debit: 4000000,
+                    credit: 0,
+                    runningBalance: 6000000,
+                  },
+                ],
+                totalAmount: 9000000,
+                paidAmount: 3000000,
+                balanceAmount: 6000000,
+                notes: 'نمایش نمونه مانده لحظه‌ای در هر مرحله از درمان و پرداخت.',
+              })
+            }
+          />
         </div>
       )}
 
@@ -1884,6 +2303,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           </div>
         </div>
       )}
+      <PrintSlipModal slip={samplePrintSlip} onClose={() => setSamplePrintSlip(null)} />
     </ModulePageShell>
   );
 };

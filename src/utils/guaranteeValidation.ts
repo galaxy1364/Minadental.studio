@@ -53,9 +53,17 @@ export function evaluatePatientGuaranteeCoverage(params: {
   const heldGuaranteeTotal = heldGuarantees.reduce((s, f) => s + Math.max(0, f.amount), 0);
   const maxCoveredPrincipal = maxWorkCeilingForGuarantee(heldGuaranteeTotal);
 
-  const unpaidTreatmentDebt = pTreatments.reduce(
-    (s, t) => s + Math.max(0, t.finalPrice - t.paidAmount),
-    0
+  const totalTreatmentPrice = pTreatments.reduce((s, t) => s + Math.max(0, t.finalPrice), 0);
+  const paidFromTreatments = pTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0);
+  const paidFromReceipts = pFinancials
+    .filter((f) => f.kind === 'payment' && f.status === 'paid')
+    .reduce((s, f) => s + Math.max(0, f.amount), 0);
+  const paidFromClearedChecks = pFinancials
+    .filter((f) => f.kind === 'check' && f.status === 'paid')
+    .reduce((s, f) => s + Math.max(0, f.amount), 0);
+  const unpaidTreatmentDebt = Math.max(
+    0,
+    totalTreatmentPrice - (paidFromTreatments + paidFromReceipts + paidFromClearedChecks)
   );
   const openInstallmentTotal = pFinancials
     .filter((f) => f.kind === 'installment' && (f.status === 'pending' || f.status === 'bounced'))
