@@ -32,6 +32,7 @@ export function usePWAInstall() {
 
   useEffect(() => {
     const isStandalone =
+      window.matchMedia('(display-mode: fullscreen)').matches ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
@@ -47,6 +48,7 @@ export function usePWAInstall() {
       setDeferredPrompt(ev);
       if (!ev) {
         const nowStandalone =
+          window.matchMedia('(display-mode: fullscreen)').matches ||
           window.matchMedia('(display-mode: standalone)').matches ||
           (window.navigator as unknown as { standalone?: boolean }).standalone === true;
         if (nowStandalone) setIsInstalled(true);
@@ -267,7 +269,7 @@ export const PWAInstallAutoModal: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <img
-                  src={`${import.meta.env.BASE_URL || './'}pwa-192x192.png`}
+                  src={`${import.meta.env.BASE_URL || './'}pwa-192x192.png?v=3`}
                   alt="مینادنتال"
                   className="w-12 h-12 object-contain shrink-0 drop-shadow-sm"
                 />
@@ -389,8 +391,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             : 'bg-violet-600 text-white hover:bg-violet-700 px-4 py-2.5 text-sm shadow-sm min-h-[44px]'
         }`}
       >
-        <Download className="w-4 h-4 shrink-0" />
-        <span>{isInstallable ? 'نصب فوری اپ' : isIOS ? 'نصب روی آیفون' : 'نصب روی گوشی'}</span>
+        <Download className="w-3.5 h-3.5 shrink-0" />
+        <span>{compact ? 'نصب' : isInstallable ? 'نصب فوری اپ' : isIOS ? 'نصب روی آیفون' : 'نصب روی گوشی'}</span>
       </button>
 
       {showGuide && (

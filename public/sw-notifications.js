@@ -1,10 +1,10 @@
 // Notification click, badge handler, and automatic OS Home Screen Widget updater
-const WIDGET_CACHE_NAME = 'minadental-widget-v1';
+const WIDGET_CACHE_NAME = 'minadental-widget-v2';
 const WIDGET_DATA_FALLBACK = {
   appName: 'مینادنتال',
   mood: 'happy',
-  iconUrl: 'tooth-happy-192x192.png',
-  badgeUrl: 'tooth-badge-96x96.png',
+  iconUrl: 'tooth-happy-192x192.png?v=3',
+  badgeUrl: 'tooth-badge-96x96.png?v=3',
   themeColorHex: '#10B981',
   headline: 'برنامه کلینیک مرتب و آماده',
   subtitle: 'همگام‌سازی خودکار وضعیت مطب',
@@ -133,3 +133,37 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      const widgetData = await readCachedWidgetData();
+      let payload = {};
+      try {
+        payload = event.data ? event.data.json() : {};
+      } catch {
+        payload = { body: event.data ? event.data.text() : '' };
+      }
+      const mood = payload.mood || widgetData.mood || 'happy';
+      const iconFile =
+        mood === 'crying'
+          ? './tooth-crying-192x192.png?v=3'
+          : mood === 'surprised'
+          ? './tooth-surprised-192x192.png?v=3'
+          : './tooth-happy-192x192.png?v=3';
+      const title = payload.title || 'مینادنتال';
+      const body = payload.body || widgetData.subtitle || 'یادآوری جدید در مطب مینادنتال';
+      await self.registration.showNotification(title, {
+        body,
+        icon: iconFile,
+        badge: './tooth-badge-96x96.png?v=3',
+        tag: payload.tag || 'minadental-push',
+        renotify: true,
+        dir: 'rtl',
+        lang: 'fa',
+        data: { url: payload.url || './?module=reminders', mood },
+      });
+    })()
+  );
+});
+

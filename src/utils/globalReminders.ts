@@ -50,8 +50,20 @@ export async function requestGlobalNotificationPermission(): Promise<
   }
 }
 
+const ASSET_VERSION = 'v=3';
+
 const getBaseUrl = () =>
   (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+
+const resolveNotificationAssetUrl = (file: string): string => {
+  const rel = `${getBaseUrl()}${file}?${ASSET_VERSION}`;
+  if (typeof window === 'undefined') return rel;
+  try {
+    return new URL(rel, window.location.href).href;
+  } catch {
+    return rel;
+  }
+};
 
 function inferMoodFromNotifications(notifications: ClinicNotification[]): ToothMood {
   if (notifications.some((n) => n.daysLeft < 0 || n.urgency === 'urgent')) {
@@ -74,8 +86,8 @@ async function showSystemNotification(
   if (Notification.permission !== 'granted') return;
 
   const { iconFile, badgeFile } = getNotificationToothAssets(mood);
-  const iconUrl = `${getBaseUrl()}${iconFile}`;
-  const badgeUrl = `${getBaseUrl()}${badgeFile}`;
+  const iconUrl = resolveNotificationAssetUrl(iconFile);
+  const badgeUrl = resolveNotificationAssetUrl(badgeFile);
 
   try {
     if ('serviceWorker' in navigator) {
@@ -86,10 +98,11 @@ async function showSystemNotification(
           icon: iconUrl,
           badge: badgeUrl,
           tag,
+          renotify: true,
           dir: 'rtl',
           lang: 'fa',
           data: { url: targetUrl, mood },
-        });
+        } as NotificationOptions);
         return;
       }
     }

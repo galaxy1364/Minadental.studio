@@ -140,8 +140,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     <>
       {/* Edge-to-Edge Clean Frosted Top Header Bar */}
       <div className="sticky top-0 z-30 px-1.5 sm:px-3 pt-1.5 pb-1">
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-3 py-1.5 flex items-center justify-between gap-2">
-          {/* Right (RTL Start): Borderless 3D Expressive Tooth Mascot + Title + Jalali Date */}
+        <header className="max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
+          {/* Right (RTL Start): Larger Borderless 3D Tooth Mascot + Elongated MinaDental + Jalali Date */}
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
@@ -149,17 +149,20 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               triggerHaptic('light');
               onNavigate('dashboard');
             }}
-            className="flex items-center gap-2 min-w-0 focus-visible:outline-none"
+            className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none"
           >
             <ExpressiveToothMascot
               mood={clinicMood.mood}
-              size={42}
+              size={54}
               showSparkles={false}
-              className="shrink-0"
+              className="shrink-0 drop-shadow-sm"
               label="مینادنتال"
             />
-            <div className="text-right min-w-0">
-              <span className="block text-sm sm:text-base font-black tracking-tight text-slate-900 leading-tight truncate">
+            <div className="text-right min-w-0 pl-3">
+              <span
+                className="inline-block text-[17px] sm:text-[21px] font-black tracking-[0.04em] text-slate-900 leading-tight whitespace-nowrap origin-right"
+                style={{ transform: 'scaleX(1.18)' }}
+              >
                 مینادنتال
               </span>
               <span className="block text-[10.5px] font-bold text-slate-500 leading-tight truncate mt-0.5 tabular-nums">

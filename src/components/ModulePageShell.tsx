@@ -20,7 +20,8 @@ interface ModulePageShellProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   searchPlaceholder?: string;
-  onBack: () => void;
+  onBack?: () => void;
+  showBack?: boolean;
   headerAction?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -40,6 +41,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
   onSearchChange,
   searchPlaceholder = 'جستجو...',
   onBack,
+  showBack = false,
   headerAction,
   children,
 }) => {
@@ -47,7 +49,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
   const chipGroupId = useId();
 
   return (
-    <div className="relative min-h-[calc(100vh-64px)] pb-28 px-1.5 sm:px-3 pt-2">
+    <div className="relative min-h-[calc(100dvh-64px)] pb-24 px-1.5 sm:px-3 pt-1.5">
       <div className="max-w-6xl mx-auto space-y-2.5">
         {/* Clean Edge-to-Edge Frosted Module Header Card */}
         <section className="glass-surface rounded-[22px] p-3 sm:p-3.5 space-y-2.5">
@@ -93,18 +95,20 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
               >
                 {searchOpen ? <X className="w-4.5 h-4.5" /> : <Search className="w-4.5 h-4.5" />}
               </motion.button>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.92 }}
-                onClick={() => {
-                  triggerHaptic('light');
-                  onBack();
-                }}
-                className="w-10 h-10 rounded-full bg-white/90 text-slate-700 border border-slate-200/80 hover:bg-white flex items-center justify-center"
-                aria-label="بازگشت"
-              >
-                <ArrowRight className="w-4.5 h-4.5" />
-              </motion.button>
+              {showBack && onBack && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onBack();
+                  }}
+                  className="w-10 h-10 rounded-full bg-white/90 text-slate-700 border border-slate-200/80 hover:bg-white flex items-center justify-center"
+                  aria-label="بازگشت"
+                >
+                  <ArrowRight className="w-4.5 h-4.5" />
+                </motion.button>
+              )}
             </div>
           </div>
 

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build && node scripts/sign-release-packages.mjs",
+    "build": "node scripts/generate-tooth-icons.mjs && vite build && node scripts/sign-release-packages.mjs",
     "sign:packages": "node scripts/sign-release-packages.mjs",
     "verify:platforms": "node scripts/verify-platforms.mjs",
     "preview": "vite preview",

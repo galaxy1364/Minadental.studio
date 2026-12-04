@@ -6,7 +6,7 @@
     font-family: 'Vazirmatn', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     direction: rtl;
     height: auto;
-    min-height: 100%;
+    min-height: 100dvh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
@@ -16,7 +16,7 @@
   }
 
   body {
-    min-height: 100%;
+    min-height: 100dvh;
     height: auto;
     overflow-x: clip;
     touch-action: pan-y pinch-zoom;

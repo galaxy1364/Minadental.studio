@@ -490,6 +490,31 @@ function runRealUserDataClinicalE2ETests() {
     'InventoryMessagesMarketingAI must include near-expiry filter and inventory item editing'
   );
 
+  // Test 1M: Larger Header Tooth Logo, Elongated MinaDental, No Main Module Back Arrow, Fullscreen PWA & Cache-Busted OS Icons/Badges
+  const indexHtmlSrc = fs.readFileSync(path.resolve(root, 'index.html'), 'utf-8');
+  const iconGenSrc = fs.readFileSync(path.resolve(root, 'scripts/generate-tooth-icons.mjs'), 'utf-8');
+  const publicManifest = readJson('public/manifest.webmanifest');
+  assert.ok(
+    dockSrc.includes('size={54}') && dockSrc.includes('scaleX(1.18)'),
+    'TopAndBottomDock must render enlarged 54px tooth mascot and elongated مینادنتال branding'
+  );
+  assert.ok(
+    shellSrc.includes('showBack = false') && shellSrc.includes('showBack && onBack'),
+    'ModulePageShell must hide back button by default on main modules switched via bottom dock'
+  );
+  assert.ok(
+    Array.isArray(publicManifest.display_override) &&
+      publicManifest.display_override.includes('fullscreen') &&
+      indexHtmlSrc.includes('apple-touch-icon.png?v=3') &&
+      globalRemSource.includes("ASSET_VERSION = 'v=3'") &&
+      globalRemSource.includes('new URL(rel, window.location.href).href'),
+    'PWA manifest must enable fullscreen display_override and cache-busted absolute icon/badge URLs'
+  );
+  assert.ok(
+    iconGenSrc.includes('fill-rule="evenodd"') && !iconGenSrc.includes('<mask id="toothCut">'),
+    'Status bar monochrome badge SVG must use pure evenodd cutout path without mask artifacts'
+  );
+
   // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)
   const faFmt = new Intl.NumberFormat('fa-IR');
   const formattedSample = `${faFmt.format(2400000)} تومان`;

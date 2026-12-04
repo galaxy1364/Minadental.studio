@@ -2,7 +2,7 @@
   "packageId": "ir.minadental.app",
   "name": "مینادنتال",
   "launcherName": "مینادنتال",
-  "display": "standalone",
+  "display": "fullscreen",
   "themeColor": "#8B5CF6",
   "navigationColor": "#F6F5FB",
   "navigationColorDark": "#0F172A",
@@ -10,11 +10,11 @@
   "backgroundColor": "#F6F5FB",
   "enableNotifications": true,
   "startUrl": "/",
-  "iconUrl": "/pwa-512x512.png",
-  "maskableIconUrl": "/pwa-maskable-512x512.png",
+  "iconUrl": "/pwa-512x512.png?v=3",
+  "maskableIconUrl": "/pwa-maskable-512x512.png?v=3",
   "splashScreenFadeOutDuration": 250,
   "appVersion": "1.2.0",
-  "appVersionCode": 10234,
+  "appVersionCode": 10236,
   "orientation": "portrait",
   "fallbackType": "customtabs",
   "enableSiteSettingsShortcut": true,
@@ -26,25 +26,25 @@
       "name": "ثبت نوبت جدید",
       "shortName": "نوبت جدید",
       "url": "./?module=appointments",
-      "chosenIconUrl": "/pwa-192x192.png"
+      "chosenIconUrl": "/pwa-192x192.png?v=3"
     },
     {
       "name": "پرونده بیماران و پالمر",
       "shortName": "بیماران",
       "url": "./?module=patients",
-      "chosenIconUrl": "/pwa-192x192.png"
+      "chosenIconUrl": "/pwa-192x192.png?v=3"
     },
     {
       "name": "چک، اقساط و مالی",
       "shortName": "مالی",
       "url": "./?module=finance",
-      "chosenIconUrl": "/pwa-192x192.png"
+      "chosenIconUrl": "/pwa-192x192.png?v=3"
     },
     {
       "name": "تقویم شمسی مطب",
       "shortName": "تقویم",
       "url": "./?module=calendar",
-      "chosenIconUrl": "/pwa-192x192.png"
+      "chosenIconUrl": "/pwa-192x192.png?v=3"
     }
   ],
   "androidWidgetProvider": {

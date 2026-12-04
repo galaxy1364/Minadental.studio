@@ -163,6 +163,7 @@ export function syncIOSThemeColor(colorHex: string): void {
 export function isStandalonePWA(): boolean {
   if (typeof window === 'undefined') return false;
   return (
+    window.matchMedia('(display-mode: fullscreen)').matches ||
     window.matchMedia('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
   );

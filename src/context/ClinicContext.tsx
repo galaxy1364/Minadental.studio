@@ -106,7 +106,7 @@ import {
   upsertSqlEntity,
 } from '../utils/sqlSyncClient';
 import { dispatchGlobalReminders } from '../utils/globalReminders';
-import { buildLivePhoneWidgetPayload, syncPhoneHomeWidgets } from '../utils/clinicMood';
+import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } from '../utils/clinicMood';
 import {
   addDaysToJalaliKey,
   diffJalaliDays,
@@ -3848,11 +3848,30 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     void syncAppIconBadge(notifications.length);
     if (notifications.length === 0) return;
+    const moodSummary = computeClinicMood({
+      appointments,
+      treatments,
+      labOrders,
+      implants,
+      financials,
+      inventory,
+      notifications,
+      reminderPrefs,
+    });
     const timer = window.setTimeout(() => {
-      void dispatchGlobalReminders(notifications);
+      void dispatchGlobalReminders(notifications, moodSummary.mood);
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [notifications]);
+  }, [
+    appointments,
+    treatments,
+    labOrders,
+    implants,
+    financials,
+    inventory,
+    notifications,
+    reminderPrefs,
+  ]);
 
   // Sync OS Home-Screen Widgets automatically (zero manual options)
   useEffect(() => {

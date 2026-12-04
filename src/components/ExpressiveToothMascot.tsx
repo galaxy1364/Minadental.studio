@@ -64,20 +64,21 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
       ? { duration: 1.8, repeat: Infinity, ease: 'easeInOut' as const }
       : { duration: 2.4, repeat: Infinity, ease: 'easeInOut' as const };
 
-  // Dynamic enamel tint shifts gently by mood while staying pearlescent 3D white-lavender
-  const enamelStart = '#FFFFFF';
+  // Dynamic enamel tint shifts gently by mood while staying modern soft light-purple 3D
+  const enamelStart =
+    mood === 'crying' ? '#F5F3FF' : mood === 'surprised' ? '#FAF5FF' : '#F8F5FF';
   const enamelMid =
-    mood === 'crying' ? '#F3F6FF' : mood === 'surprised' ? '#F8F5FF' : '#FDFCFF';
+    mood === 'crying' ? '#E0E7FF' : mood === 'surprised' ? '#EDE9FE' : '#EAE2FF';
   const enamelEnd =
-    mood === 'crying' ? '#C7D2FE' : mood === 'surprised' ? '#D8B4FE' : '#DDD6FE';
+    mood === 'crying' ? '#A5B4FC' : mood === 'surprised' ? '#C4B5FD' : '#C0A9FD';
   const rimStroke =
-    mood === 'crying' ? '#6366F1' : mood === 'surprised' ? '#8B5CF6' : '#7C3AED';
+    mood === 'crying' ? '#6366F1' : mood === 'surprised' ? '#7C3AED' : '#7C3AED';
   const shadowColor =
     mood === 'crying'
-      ? 'rgba(99, 102, 241, 0.24)'
+      ? 'rgba(99, 102, 241, 0.25)'
       : mood === 'surprised'
-      ? 'rgba(139, 92, 246, 0.28)'
-      : 'rgba(16, 185, 129, 0.24)';
+      ? 'rgba(124, 58, 237, 0.25)'
+      : 'rgba(124, 58, 237, 0.24)';
 
   const svgContent = (
     <svg
@@ -94,28 +95,28 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
         {/* 3D Enamel Volumetric Radial Gradient */}
         <radialGradient
           id={`enamel-${uid}`}
-          cx="36%"
-          cy="24%"
-          r="72%"
-          fx="32%"
-          fy="20%"
+          cx="35%"
+          cy="22%"
+          r="74%"
+          fx="30%"
+          fy="18%"
         >
           <stop offset="0%" stopColor={enamelStart} />
-          <stop offset="56%" stopColor={enamelMid} />
-          <stop offset="86%" stopColor={enamelEnd} />
-          <stop offset="100%" stopColor={rimStroke} stopOpacity="0.48" />
+          <stop offset="48%" stopColor={enamelMid} />
+          <stop offset="84%" stopColor={enamelEnd} />
+          <stop offset="100%" stopColor={rimStroke} stopOpacity="0.62" />
         </radialGradient>
 
         {/* Inner glossy crown shine */}
         <linearGradient id={`gloss-${uid}`} x1="55" y1="26" x2="110" y2="90" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
           <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
         </linearGradient>
 
         {/* Lower 3D bounce light */}
         <linearGradient id={`bounce-${uid}`} x1="100" y1="120" x2="100" y2="178" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-          <stop offset="100%" stopColor="#A78BFA" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#8B5CF6" stopOpacity="0.38" />
         </linearGradient>
 
         {/* Eye iris depth */}
