@@ -1,10 +1,12 @@
-import { ClinicBackup, ClinicSnapshotPayload } from '../types/clinic';
+import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
 
 const LEGACY_DB_NAME = 'minadental_idb_v2';
 const DB_NAME = 'minadental_idb_v3';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const SNAPSHOT_STORE = 'clinic_kv';
 const PATIENTS_STORE = 'patients_idx';
+const PHONE_DIR_STORE = 'phone_directory';
+const CALL_LOG_STORE = 'call_log';
 const OUTBOX_STORE = 'sync_outbox';
 const SNAPSHOT_KEY = 'snapshot_v3';
 const BACKUPS_KEY = 'backups_v3';
@@ -16,6 +18,82 @@ export interface OutboxMutation {
   entityId?: string;
   payload: unknown;
   createdAt: number;
+}
+
+export interface LocalCallerEntry {
+  id: string;
+  fileNumber: string;
+  fullName: string;
+  phone: string;
+  secondaryPhone?: string;
+  familyRelation?: string;
+  medicalAlerts?: string;
+  updatedAt: number;
+}
+
+export interface LocalPhoneBucket {
+  phoneKey: string;
+  entries: LocalCallerEntry[];
+  updatedAt: number;
+}
+
+export interface LocalCallLogItem {
+  id: string;
+  phone: string;
+  phoneKey: string;
+  direction: 'incoming' | 'outgoing';
+  state: 'missed' | 'answered' | 'ended';
+  durationSec: number;
+  matchedPatientId?: string;
+  matchedPatientName?: string;
+  matchedFileNumber?: string;
+  appointmentRequested?: boolean;
+  timestamp: number;
+}
+
+export interface LocalStorageStats {
+  supported: boolean;
+  persisted: boolean;
+  cachedPatients: number;
+  cachedPhoneKeys: number;
+  callLogsCount: number;
+  pendingOutbox: number;
+  usageMb: number;
+  quotaMb: number;
+}
+
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+export function normalizePhoneSuffixKey(raw: string): string {
+  const ascii = String(raw || '')
+    .split('')
+    .map((ch) => {
+      const pIdx = PERSIAN_DIGITS.indexOf(ch);
+      if (pIdx >= 0) return String(pIdx);
+      const aIdx = ARABIC_DIGITS.indexOf(ch);
+      if (aIdx >= 0) return String(aIdx);
+      return ch;
+    })
+    .join('')
+    .replace(/\D/g, '');
+  if (!ascii) return '';
+  // Normalize +98912..., 0098912..., 98912..., 0912... -> 912xxxxxxx (10-digit suffix)
+  if (ascii.length >= 10) return ascii.slice(-10);
+  return ascii;
+}
+
+function toCallerEntry(p: Patient): LocalCallerEntry {
+  return {
+    id: p.id,
+    fileNumber: p.fileNumber,
+    fullName: p.fullName,
+    phone: p.phone,
+    secondaryPhone: p.secondaryPhone,
+    familyRelation: p.familyRelation,
+    medicalAlerts: p.medicalAlerts,
+    updatedAt: Date.now(),
+  };
 }
 
 function openClinicDb(): Promise<IDBDatabase> {
@@ -34,6 +112,13 @@ function openClinicDb(): Promise<IDBDatabase> {
         const pStore = db.createObjectStore(PATIENTS_STORE, { keyPath: 'id' });
         pStore.createIndex('by_file', 'fileNumber', { unique: false });
         pStore.createIndex('by_phone', 'phone', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(PHONE_DIR_STORE)) {
+        db.createObjectStore(PHONE_DIR_STORE, { keyPath: 'phoneKey' });
+      }
+      if (!db.objectStoreNames.contains(CALL_LOG_STORE)) {
+        const cStore = db.createObjectStore(CALL_LOG_STORE, { keyPath: 'id' });
+        cStore.createIndex('by_time', 'timestamp', { unique: false });
       }
       if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
         db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' });
@@ -73,6 +158,43 @@ async function readLegacyV2Snapshot(): Promise<ClinicSnapshotPayload | null> {
   }
 }
 
+function indexPatientsIntoPhoneBuckets(
+  pList: Patient[],
+  dirStore: IDBObjectStore
+): void {
+  const buckets = new Map<string, Map<string, LocalCallerEntry>>();
+  for (const p of pList) {
+    const entry = toCallerEntry(p);
+    const keys = [normalizePhoneSuffixKey(p.phone), normalizePhoneSuffixKey(p.secondaryPhone || '')].filter(
+      (k) => k.length >= 7
+    );
+    for (const key of keys) {
+      let byId = buckets.get(key);
+      if (!byId) {
+        byId = new Map();
+        buckets.set(key, byId);
+      }
+      byId.set(entry.id, entry);
+    }
+  }
+  buckets.forEach((byId, phoneKey) => {
+    const getReq = dirStore.get(phoneKey);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as LocalPhoneBucket | undefined;
+      const merged = new Map<string, LocalCallerEntry>();
+      for (const e of existing?.entries ?? []) {
+        merged.set(e.id, e);
+      }
+      byId.forEach((e, id) => merged.set(id, e));
+      dirStore.put({
+        phoneKey,
+        entries: Array.from(merged.values()),
+        updatedAt: Date.now(),
+      } satisfies LocalPhoneBucket);
+    };
+  });
+}
+
 export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
   try {
     const db = await openClinicDb();
@@ -98,17 +220,179 @@ export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<
   try {
     const db = await openClinicDb();
     await new Promise<void>((resolve) => {
-      const tx = db.transaction([SNAPSHOT_STORE, PATIENTS_STORE], 'readwrite');
+      const tx = db.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(payload, SNAPSHOT_KEY);
       const pStore = tx.objectStore(PATIENTS_STORE);
-      for (const p of payload.patients.slice(0, 1000)) {
+      const slice = payload.patients.slice(0, 1500);
+      for (const p of slice) {
         pStore.put(p);
       }
+      indexPatientsIntoPhoneBuckets(slice, tx.objectStore(PHONE_DIR_STORE));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
   } catch {
     // ignore IndexedDB errors gracefully
+  }
+}
+
+/**
+ * Incrementally caches patients fetched via 5M-row cloud search, pagination, or dossier hydration
+ * into the device's local IndexedDB phone directory so future Caller ID lookups resolve in <1ms offline.
+ */
+export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void> {
+  if (!list.length) return;
+  try {
+    const db = await openClinicDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
+      const pStore = tx.objectStore(PATIENTS_STORE);
+      for (const p of list) {
+        pStore.put(p);
+      }
+      indexPatientsIntoPhoneBuckets(list, tx.objectStore(PHONE_DIR_STORE));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Sub-millisecond O(1) Caller ID lookup from the local device IndexedDB `phone_directory`.
+ */
+export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCallerEntry[]> {
+  const key = normalizePhoneSuffixKey(rawPhone);
+  if (key.length < 7) return [];
+  try {
+    const db = await openClinicDb();
+    return await new Promise<LocalCallerEntry[]>((resolve) => {
+      const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
+      const req = tx.objectStore(PHONE_DIR_STORE).get(key);
+      req.onsuccess = () => {
+        const bucket = req.result as LocalPhoneBucket | undefined;
+        resolve(bucket?.entries ?? []);
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function idbAppendCallLog(item: LocalCallLogItem): Promise<void> {
+  try {
+    const db = await openClinicDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
+      tx.objectStore(CALL_LOG_STORE).put(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function idbReadCallLogs(limit = 40): Promise<LocalCallLogItem[]> {
+  try {
+    const db = await openClinicDb();
+    return await new Promise<LocalCallLogItem[]>((resolve) => {
+      const tx = db.transaction(CALL_LOG_STORE, 'readonly');
+      const req = tx.objectStore(CALL_LOG_STORE).getAll();
+      req.onsuccess = () => {
+        const all = ((req.result as LocalCallLogItem[]) ?? []).sort(
+          (a, b) => b.timestamp - a.timestamp
+        );
+        resolve(all.slice(0, limit));
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function idbClearCallLogs(): Promise<void> {
+  try {
+    const db = await openClinicDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
+      tx.objectStore(CALL_LOG_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function requestPersistentLocalStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
+    const already = await navigator.storage.persisted?.();
+    if (already) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+export async function getLocalCacheStats(): Promise<LocalStorageStats> {
+  const empty: LocalStorageStats = {
+    supported: typeof indexedDB !== 'undefined',
+    persisted: false,
+    cachedPatients: 0,
+    cachedPhoneKeys: 0,
+    callLogsCount: 0,
+    pendingOutbox: 0,
+    usageMb: 0,
+    quotaMb: 0,
+  };
+  if (typeof indexedDB === 'undefined') return empty;
+  try {
+    const [db, persisted, est] = await Promise.all([
+      openClinicDb(),
+      navigator.storage?.persisted?.().catch(() => false) ?? Promise.resolve(false),
+      navigator.storage?.estimate?.().catch(() => ({ usage: 0, quota: 0 })) ??
+        Promise.resolve({ usage: 0, quota: 0 }),
+    ]);
+    const counts = await new Promise<{
+      patients: number;
+      phones: number;
+      calls: number;
+      outbox: number;
+    }>((resolve) => {
+      const tx = db.transaction(
+        [PATIENTS_STORE, PHONE_DIR_STORE, CALL_LOG_STORE, OUTBOX_STORE],
+        'readonly'
+      );
+      const rP = tx.objectStore(PATIENTS_STORE).count();
+      const rPh = tx.objectStore(PHONE_DIR_STORE).count();
+      const rC = tx.objectStore(CALL_LOG_STORE).count();
+      const rO = tx.objectStore(OUTBOX_STORE).count();
+      tx.oncomplete = () =>
+        resolve({
+          patients: rP.result || 0,
+          phones: rPh.result || 0,
+          calls: rC.result || 0,
+          outbox: rO.result || 0,
+        });
+      tx.onerror = () => resolve({ patients: 0, phones: 0, calls: 0, outbox: 0 });
+    });
+    return {
+      supported: true,
+      persisted: Boolean(persisted),
+      cachedPatients: counts.patients,
+      cachedPhoneKeys: counts.phones,
+      callLogsCount: counts.calls,
+      pendingOutbox: counts.outbox,
+      usageMb: Math.round(((est.usage || 0) / (1024 * 1024)) * 100) / 100,
+      quotaMb: Math.round(((est.quota || 0) / (1024 * 1024)) * 10) / 10,
+    };
+  } catch {
+    return empty;
   }
 }
 

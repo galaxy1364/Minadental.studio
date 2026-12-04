@@ -62,6 +62,9 @@ export interface LabCatalogItem {
   phone: string;
   address: string;
   defaultTurnaroundDays: number;
+  active?: boolean;
+  defaultCourierName?: string;
+  defaultCourierPhone?: string;
 }
 
 export interface DoctorShiftSchedule {
@@ -352,6 +355,18 @@ export interface Treatment {
 
 export type LabStage = 'impression' | 'sent' | 'try_in' | 'received' | 'delivered';
 
+export interface LabStageHistoryEntry {
+  stage: LabStage;
+  subStepLabel?: string;
+  dateKey: string;
+  time?: string;
+  verifiedBy?: string;
+  handoverCode?: string;
+  courierSmsSent?: boolean;
+  note?: string;
+  isRemake?: boolean;
+}
+
 export interface LabOrder {
   id: string;
   patientId: string;
@@ -363,12 +378,30 @@ export interface LabOrder {
   workType: string;
   material?: string;
   shade: string;
+  shadeSystem?: string;
+  translucency?: string;
+  gumShade?: string;
+  unitCount?: number;
+  pipelineId?: string;
+  subStepIndex?: number;
+  trackingCode?: string;
   sendDateKey: string;
   dueDateKey: string;
   receivedDateKey: string;
   cost: number;
   stage: LabStage;
   reminderDaysBefore: number;
+  paymentStatus?: 'unpaid' | 'paid';
+  paidDateKey?: string;
+  linkedFinancialId?: string;
+  linkedTreatmentId?: string;
+  remakeCount?: number;
+  remakeReason?: string;
+  courierName?: string;
+  courierPhone?: string;
+  courierSmsSentAt?: string;
+  courierSmsCount?: number;
+  stageHistory?: LabStageHistoryEntry[];
   notes: string;
 }
 

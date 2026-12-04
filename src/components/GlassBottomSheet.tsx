@@ -122,11 +122,11 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
               {!compactTyping && (
                 <div className="w-9 h-1 rounded-full bg-slate-300/80 mx-auto mb-1.5 sm:hidden" />
               )}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
                   {icon && !compactTyping && (
                     <div
-                      className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-[13px] text-white flex items-center justify-center shrink-0"
+                      className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-[13px] text-white flex items-center justify-center shrink-0 mt-0.5"
                       style={{
                         background: `linear-gradient(145deg, ${accentHex}, ${accentHex}dd)`,
                         boxShadow: `0 5px 14px ${accentHex}45, inset 0 1px 0 rgba(255,255,255,0.4)`,
@@ -135,12 +135,12 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                       {icon}
                     </div>
                   )}
-                  <div className="min-w-0">
-                    <h2 className="text-[14px] sm:text-[15.5px] font-black text-slate-900 truncate leading-tight">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-[14.5px] sm:text-[15.5px] font-black text-slate-900 leading-snug break-words">
                       {title}
                     </h2>
                     {subtitle && !compactTyping && (
-                      <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
+                      <p className="text-[11px] font-bold text-slate-500 leading-snug break-words mt-0.5 tabular-nums">
                         {subtitle}
                       </p>
                     )}

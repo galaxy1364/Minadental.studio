@@ -25,6 +25,7 @@ import {
   MessageSquareText,
   Package,
   Percent,
+  PhoneCall,
   ScrollText,
   Search,
   Send,
@@ -174,6 +175,8 @@ function getDefaultChipVisual(chipId: string, fallbackHex: string): ChipVisualPr
       return { icon: <Users className={cls} />, color: '#2563EB' };
     case 'security':
       return { icon: <ShieldCheck className={cls} />, color: '#E11D48' };
+    case 'caller_id':
+      return { icon: <PhoneCall className={cls} />, color: '#10B981' };
     case 'display':
       return { icon: <Type className={cls} />, color: '#7C3AED' };
     case 'backup':

@@ -50,6 +50,7 @@ import {
   StepPopupAction,
   StepPopupDetail,
 } from '../components/StepConfirmPopup';
+import { DoctorLockField } from '../components/DoctorLockField';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -86,7 +87,12 @@ interface AppointmentsAndCalendarModuleProps {
   mode: 'appointments' | 'calendar';
   onBack: () => void;
   onNavigate: (mod: ModuleId) => void;
-  prefillAppointment?: { patientId?: string; patientName?: string; patientPhone?: string } | null;
+  prefillAppointment?: {
+    patientId?: string;
+    patientName?: string;
+    patientPhone?: string;
+    notes?: string;
+  } | null;
 }
 
 const APT_STATUS_LABELS: Record<Appointment['status'], string> = {
@@ -432,6 +438,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     upsertMessage,
     hasPermission,
     isAdminUser,
+    isDoctorLockedAccount,
+    defaultDoctorNameForStaff,
     strictAdminOnlyEdit,
   } = useClinic();
 
@@ -573,7 +581,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [newPatientFirstName, setNewPatientFirstName] = useState('');
   const [newPatientLastName, setNewPatientLastName] = useState('');
   const [aptPhone, setAptPhone] = useState(prefillAppointment?.patientPhone || '');
-  const [aptDoctor, setAptDoctor] = useState('');
+  const [aptDoctor, setAptDoctor] = useState(isDoctorLockedAccount ? defaultDoctorNameForStaff : '');
   const [aptUnit, setAptUnit] = useState<string>('');
   const [aptDateKey, setAptDateKey] = useState(selectedDayKey);
   const [aptTime, setAptTime] = useState('');
@@ -647,6 +655,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       setAptPatientId('');
       setAptPatientName(prefillAppointment.patientName || '');
       setAptPhone(prefillAppointment.patientPhone || '');
+    }
+    if (prefillAppointment.notes) {
+      setAptNotes(prefillAppointment.notes);
     }
     if (mode === 'appointments') {
       setBookingSheetOpen(true);
@@ -1210,7 +1221,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     setNewPatientFirstName('');
     setNewPatientLastName('');
     setAptPhone('');
-    setAptDoctor('');
+    setAptDoctor(isDoctorLockedAccount ? defaultDoctorNameForStaff : '');
     setAptUnit('');
     setAptTime('');
     setAptDurationMin(0);
@@ -1705,7 +1716,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       return;
     }
     const pat = patients.find((p) => p.id === aptPatientId) ?? patients[0];
-    const quickDoctor = aptDoctor || doctors[0]?.name || 'دکتر مهدی امیری';
+    const quickDoctor = aptDoctor || defaultDoctorNameForStaff;
     const quickUnit = aptUnit || CLINIC_DENTAL_UNITS[0];
     const quickTime = aptTime || '10:30';
     const quickDuration = aptDurationMin > 0 ? aptDurationMin : 45;
@@ -2778,28 +2789,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
 
             {/* 7. Doctor */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                پزشک <span className="text-rose-500">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setBookingPicker('doctor');
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
-              >
-                <span
-                  className={`text-xs sm:text-sm font-extrabold truncate ${
-                    aptDoctor ? 'text-slate-900' : 'text-slate-400'
-                  }`}
-                >
-                  {aptDoctor || 'انتخاب پزشک...'}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-            </div>
+            <DoctorLockField
+              mode="name"
+              value={aptDoctor}
+              onChange={setAptDoctor}
+              doctors={doctors}
+              label="پزشک"
+              required
+              onOpenCustomPicker={() => setBookingPicker('doctor')}
+              placeholder="انتخاب پزشک..."
+            />
 
             {/* 8. Dental Unit */}
             <div>
@@ -4041,12 +4040,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     key={apt.id}
                     className="rounded-2xl bg-white px-3 py-2.5 border border-slate-200/80 flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-slate-900 truncate">
-                        {apt.patientName} · <span className="tabular-nums text-[#0066FF]">{toPersianDigits(apt.time)}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-black text-slate-900 leading-snug break-words">
+                        {apt.patientName}
                       </p>
-                      <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
-                        {apt.doctorName} · {toPersianDigits(apt.patientPhone || 'بدون شماره')}
+                      <p className="text-[11px] font-bold text-slate-500 leading-snug break-words mt-0.5 tabular-nums">
+                        <span className="font-black text-[#0066FF]">{toPersianDigits(apt.time)}</span> · {apt.doctorName} · {toPersianDigits(apt.patientPhone || 'بدون شماره')}
                       </p>
                     </div>
                     <button
@@ -5221,35 +5220,34 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           />
 
           {quickKind === 'appointment' ? (
-            <div className="grid grid-cols-3 gap-2">
-              <select
-                value={aptDoctor}
-                onChange={(e) => setAptDoctor(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs font-bold bg-slate-50"
-              >
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={aptUnit}
-                onChange={(e) => setAptUnit(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs font-bold bg-slate-50"
-              >
-                {CLINIC_DENTAL_UNITS.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="time"
-                value={aptTime}
-                onChange={(e) => setAptTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50"
+            <div className="space-y-2">
+              <DoctorLockField
+                mode="name"
+                value={aptDoctor || defaultDoctorNameForStaff}
+                onChange={setAptDoctor}
+                doctors={doctors}
+                label="پزشک"
+                compact
               />
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={aptUnit}
+                  onChange={(e) => setAptUnit(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs font-bold bg-slate-50"
+                >
+                  {CLINIC_DENTAL_UNITS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="time"
+                  value={aptTime}
+                  onChange={(e) => setAptTime(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50"
+                />
+              </div>
             </div>
           ) : (
             <TomanAmountInput value={quickAmount} onChange={setQuickAmount} />
@@ -5276,15 +5274,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 key={f.id}
                 type="button"
                 onClick={() => onNavigate('finance')}
-                className="w-full rounded-[20px] bg-white p-3.5 border border-slate-200/80 flex items-center justify-between gap-2 text-right shadow-2xs"
+                className="w-full rounded-[20px] bg-white p-3.5 border border-slate-200/80 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 text-right shadow-2xs"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-black text-slate-900 truncate">{f.patientName}</p>
-                  <p className="text-xs font-bold text-slate-500 truncate mt-0.5">
+                  <p className="text-[14px] font-black text-slate-900 leading-snug break-words">{f.patientName}</p>
+                  <p className="text-xs font-bold text-slate-500 leading-snug break-words mt-0.5 tabular-nums">
                     {f.title} · {formatJalaliDisplay(f.dueDateKey)}
                   </p>
                 </div>
-                <span className="text-sm font-black text-indigo-700 tabular-nums shrink-0">
+                <span className="text-sm font-black text-indigo-700 tabular-nums whitespace-nowrap shrink-0">
                   {formatToman(f.amount)}
                 </span>
               </button>

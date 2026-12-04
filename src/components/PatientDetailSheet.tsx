@@ -46,6 +46,7 @@ import {
   X,
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
+import { DoctorLockField } from './DoctorLockField';
 import {
   Appointment,
   ImplantStage,
@@ -240,6 +241,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     reminderPrefs,
     canEditLockedPrices,
     isAdminUser,
+    defaultDoctorIdForStaff,
+    defaultDoctorNameForStaff,
     strictAdminOnlyEdit,
     firebaseUser,
   } = useClinic();
@@ -296,7 +299,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   >('none');
   const [trtStatus, setTrtStatus] = useState<Treatment['status']>('completed');
   const [trtDateKey, setTrtDateKey] = useState(today);
-  const [trtDoctorId, setTrtDoctorId] = useState(doctors[0]?.id || 'st-admin');
+  const [trtDoctorId, setTrtDoctorId] = useState(defaultDoctorIdForStaff || doctors[0]?.id || 'st-admin');
+  const [payDoctorName, setPayDoctorName] = useState(defaultDoctorNameForStaff);
+  const [labDoctorName, setLabDoctorName] = useState(defaultDoctorNameForStaff);
   const [trtNotes, setTrtNotes] = useState('');
   const [trtError, setTrtError] = useState('');
   const [trtAuto24hReminder, setTrtAuto24hReminder] = useState(false);
@@ -358,7 +363,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [labReminderDays, setLabReminderDays] = useState(1);
 
   const [impTooth, setImpTooth] = useState('LR 6');
-  const [impDoctorId, setImpDoctorId] = useState(doctors[0]?.id || 'st-admin');
+  const [impDoctorId, setImpDoctorId] = useState(defaultDoctorIdForStaff || doctors[0]?.id || 'st-admin');
   const [impBrand, setImpBrand] = useState('Osstem');
   const [impSize, setImpSize] = useState('4.3×10mm');
   const [impSurgeryDate, setImpSurgeryDate] = useState(today);
@@ -864,7 +869,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setTrtInsuranceClaimStatus('none');
     setTrtStatus('completed');
     setTrtDateKey(today);
-    setTrtDoctorId(doctors[0]?.id || 'st-admin');
+    setTrtDoctorId(defaultDoctorIdForStaff || doctors[0]?.id || 'st-admin');
     setTrtNotes('');
     setTrtError('');
     setShowAddTrt(true);
@@ -900,7 +905,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         {
           patientId: patient.id,
           patientName: patient.fullName,
-          doctorName: item.doctorName || doctors[0]?.name || 'دکتر مهدی امیری',
+          doctorName: item.doctorName || defaultDoctorNameForStaff,
           toothPalmer: item.toothPalmer || '',
           kind: 'payment',
           title: `پرداخت ${item.title}`,
@@ -936,7 +941,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     await upsertFinancial({
       patientId: patient.id,
       patientName: patient.fullName,
-      doctorName: item.doctorName || doctors[0]?.name || 'دکتر مهدی امیری',
+      doctorName: item.doctorName || defaultDoctorNameForStaff,
       toothPalmer: item.toothPalmer || '',
       kind: 'payment',
       title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalSteps)}`,
@@ -2154,18 +2159,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   placeholder="عنوان درمان"
                   className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold focus:outline-none"
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
                   <PalmerToothPicker value={trtTooth} onChange={setTrtTooth} label="" accentHex="#8B5CF6" />
-                  <button
-                    type="button"
-                    onClick={() => setDoctorWheelOpen(true)}
-                    className="rounded-2xl bg-slate-100 hover:bg-slate-200/70 px-3 py-2 text-xs font-bold flex items-center justify-between gap-1 transition"
-                  >
-                    <span className="truncate text-slate-900">
-                      {doctors.find((d) => d.id === trtDoctorId)?.name || 'پزشک'}
-                    </span>
-                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                  </button>
+                  <DoctorLockField
+                    mode="id"
+                    value={trtDoctorId}
+                    onChange={setTrtDoctorId}
+                    doctors={doctors}
+                    label="پزشک معالج"
+                    onOpenCustomPicker={() => setDoctorWheelOpen(true)}
+                    compact
+                  />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <select
@@ -2400,7 +2404,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         patientPhone: patient.phone,
                         patientNationalId: patient.nationalId,
                         fileNumber: patient.fileNumber,
-                        doctorName: plannedTreatments[0]?.doctorName || doctors[0]?.name || 'دکتر مهدی امیری',
+                        doctorName: plannedTreatments[0]?.doctorName || defaultDoctorNameForStaff,
                         rows: plannedTreatments.map((t) => ({
                           label: `${t.title}${t.toothPalmer ? ` (${formatPalmerUnicode(t.toothPalmer)})` : ''}`,
                           value: formatToman(Math.max(0, t.finalPrice - (t.insuranceShare || 0))),
@@ -2706,6 +2710,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   </div>
                 </div>
                 <JalaliDatePicker modal value={payDate} onChange={setPayDate} label="تاریخ دریافت" />
+                <DoctorLockField
+                  mode="name"
+                  value={payDoctorName}
+                  onChange={setPayDoctorName}
+                  doctors={doctors}
+                  label="پزشک مرتبط با پرداخت / بیعانه"
+                  overrideLabel="تغییر پزشک (بیعانه قبل / درمان تکمیل‌شده / تحویل)"
+                  compact
+                />
                 <input
                   type="text"
                   value={payNotes}
@@ -2721,7 +2734,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     await upsertFinancial({
                       patientId: patient.id,
                       patientName: patient.fullName,
-                      doctorName: linked?.doctorName || doctors[0]?.name || 'دکتر مهدی امیری',
+                      doctorName: payDoctorName || linked?.doctorName || defaultDoctorNameForStaff,
                       toothPalmer: linked?.toothPalmer || '',
                       kind: 'payment',
                       title:
@@ -2952,7 +2965,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         {
                           patientId: patient.id,
                           patientName: patient.fullName,
-                          doctorName: doctors[0]?.name || 'دکتر مهدی امیری',
+                          doctorName: defaultDoctorNameForStaff,
                           toothPalmer: '',
                           kind: 'installment',
                           title: `قسط ${toPersianDigits(i + 1)} از ${toPersianDigits(months)} (${toPersianDigits(months)} ماهه)`,
@@ -3313,7 +3326,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     await upsertFinancial({
                       patientId: patient.id,
                       patientName: patient.fullName,
-                      doctorName: doctors[0]?.name || 'دکتر مهدی امیری',
+                      doctorName: defaultDoctorNameForStaff,
                       toothPalmer: '',
                       kind: chkKind,
                       title:
@@ -3548,7 +3561,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     await upsertFinancial({
                       patientId: patient.id,
                       patientName: patient.fullName,
-                      doctorName: doctors[0]?.name || 'دکتر مهدی امیری',
+                      doctorName: defaultDoctorNameForStaff,
                       toothPalmer: '',
                       kind: 'promissory_note',
                       title: promNotes.trim() || `سفته #${promNum || 'جدید'}`,
@@ -3720,6 +3733,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     <option value={3}>۳ روز قبل</option>
                   </select>
                 </div>
+                <DoctorLockField
+                  mode="name"
+                  value={labDoctorName}
+                  onChange={setLabDoctorName}
+                  doctors={doctors}
+                  label="پزشک سفارش‌دهنده"
+                  compact
+                />
                 <button
                   type="button"
                   onClick={async () => {
@@ -3727,7 +3748,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       patientId: patient.id,
                       patientName: patient.fullName,
                       toothPalmer: labTooth,
-                      doctorName: doctors[0]?.name || 'دکتر مهدی امیری',
+                      doctorName: labDoctorName || defaultDoctorNameForStaff,
                       labName: labName.trim() || 'لابراتوار',
                       labType: 'fixed',
                       workType: labWorkType.trim() || 'روکش',
@@ -3861,19 +3882,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             {showAddImp && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
                 <h4 className="text-xs font-black text-cyan-700">ثبت ایمپلنت جدید</h4>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
                   <PalmerToothPicker value={impTooth} onChange={setImpTooth} label="" accentHex="#06B6D4" />
-                  <select
+                  <DoctorLockField
+                    mode="id"
                     value={impDoctorId}
-                    onChange={(e) => setImpDoctorId(e.target.value)}
-                    className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  >
-                    {doctors.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setImpDoctorId}
+                    doctors={doctors}
+                    label="جراح ایمپلنت"
+                    compact
+                  />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <input

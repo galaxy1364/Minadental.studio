@@ -111,6 +111,22 @@ export async function searchPatientsSqlApi(term: string): Promise<Patient[]> {
   return res.patients ?? [];
 }
 
+export interface CallerLookupResponse {
+  patients: Patient[];
+  debtByPatientId: Record<string, { treatmentDebt: number; financialDebt: number; totalDebt: number }>;
+  nextAppointmentByPatientId: Record<
+    string,
+    { dateKey: string; time: string; doctorName: string; reason: string }
+  >;
+}
+
+export async function lookupCallerByPhoneSqlApi(phone: string): Promise<CallerLookupResponse> {
+  return sqlFetch<CallerLookupResponse>(
+    `/api/sql/patients/by-phone?phone=${encodeURIComponent(phone)}`,
+    { cache: 'no-store' }
+  );
+}
+
 export async function fetchPatientsPageSql(opts?: {
   limit?: number;
   cursorUpdatedAt?: string;

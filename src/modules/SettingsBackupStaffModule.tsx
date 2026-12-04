@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Cloud,
+  Copy,
+  Database,
   Download,
   Edit3,
   FolderSync,
+  HardDrive,
   ImagePlus,
   KeyRound,
   Lock,
@@ -48,6 +51,21 @@ import {
   StaffPermission,
   StaffRole,
 } from '../types/clinic';
+import {
+  CallerIdPrefs,
+  downloadPatientsCallerIdVCard,
+  emitCallerLifecycleEvent,
+  getCallerIdPrefs,
+  saveCallerIdPrefs,
+  subscribeCallerIdPrefs,
+} from '../utils/callerIdBridge';
+import {
+  getLocalCacheStats,
+  idbClearCallLogs,
+  idbUpsertPatientsLocalCache,
+  LocalStorageStats,
+  requestPersistentLocalStorage,
+} from '../utils/clinicIndexedDb';
 import { getSavedToothMood, ToothMood } from '../utils/clinicMood';
 import {
   DEFAULT_DISPLAY_PREFS,
@@ -443,6 +461,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     clinicName,
     services,
     staff,
+    patients,
+    totalCloudPatients,
+    pendingOutboxCount,
     backups,
     reminderPrefs,
     firebaseUser,
@@ -518,6 +539,22 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [diagnostics, setDiagnostics] = useState<PlatformCheckItem[] | null>(null);
   const [ghUser, setGhUser] = useState('mehdi-amiri');
   const [ghRepo, setGhRepo] = useState('minadental');
+  const [callerPrefs, setCallerPrefs] = useState<CallerIdPrefs>(() => getCallerIdPrefs());
+  const [cacheStats, setCacheStats] = useState<LocalStorageStats | null>(null);
+  const [cacheBusy, setCacheBusy] = useState(false);
+
+  useEffect(() => subscribeCallerIdPrefs(setCallerPrefs), []);
+
+  useEffect(() => {
+    if (activeChip !== 'caller_id') return;
+    void getLocalCacheStats().then(setCacheStats);
+  }, [activeChip, patients.length, pendingOutboxCount]);
+
+  const updateCallerPref = (patch: Partial<CallerIdPrefs>) => {
+    triggerHaptic('selection');
+    const next = saveCallerIdPrefs(patch);
+    setCallerPrefs(next);
+  };
 
   // Security & Delete-Lock Form
   const [secCurrentPass, setSecCurrentPass] = useState('');
@@ -571,6 +608,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         ]
       : []),
     { id: 'services', label: 'تعرفه‌ها', count: services.length },
+    { id: 'caller_id', label: 'کالرآیدی و حافظه', count: callerPrefs.enabled ? 1 : 0 },
     { id: 'display', label: 'فونت و نما' },
     ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان‌گیری', count: backups.length }] : []),
     { id: 'pwa', label: 'نصب اپ' },
@@ -1760,6 +1798,261 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== CALLER ID & HYBRID LOCAL+SERVER STORAGE ==================== */}
+      {activeChip === 'caller_id' && (
+        <div className="space-y-3.5">
+          {/* Caller ID Master Card */}
+          <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                    callerPrefs.enabled
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  <Phone className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-slate-900">کالرآیدی هوشمند مینادنتال</h3>
+                  <p className="text-[11px] font-bold text-slate-500">
+                    شناسایی آنی نام بیمار هنگام تماس و پیشنهاد ثبت نوبت پس از اتمام تماس
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={callerPrefs.enabled}
+                onClick={() => updateCallerPref({ enabled: !callerPrefs.enabled })}
+                className={`relative w-13 h-7.5 rounded-full transition-colors shrink-0 ${
+                  callerPrefs.enabled ? 'bg-emerald-500' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-1 w-5.5 h-5.5 rounded-full bg-white shadow transition-all ${
+                    callerPrefs.enabled ? 'left-1' : 'left-6.5'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {[
+                {
+                  key: 'autoPromptAfterCall' as const,
+                  title: 'درخواست خودکار ثبت نوبت پس از پایان تماس',
+                  desc: 'بعد از قطع تماس کارت پیشنهاد نوبت باز شود و اطلاعات در فرم نوبت‌دهی پر شود',
+                },
+                {
+                  key: 'showDebtOnCall' as const,
+                  title: 'نمایش بدهی فعال و هشدار پزشکی هنگام تماس',
+                  desc: 'نمایش مانده حساب درمان، چک/قسط و آلرژی بیمار روی کارت تماس',
+                },
+                {
+                  key: 'playRingHaptic' as const,
+                  title: 'بازخورد لمسی (لرزش) روی کارت تماس',
+                  desc: 'لرزش نرم هنگام شناسایی تماس ورودی و پایان مکالمه',
+                },
+              ].map((opt) => {
+                const checked = callerPrefs[opt.key];
+                return (
+                  <div
+                    key={opt.key}
+                    className={`rounded-2xl border p-3 flex items-center justify-between gap-3 transition ${
+                      callerPrefs.enabled
+                        ? 'bg-slate-50/80 border-slate-200/80'
+                        : 'bg-slate-50/40 border-slate-200/50 opacity-55'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-slate-800">{opt.title}</p>
+                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">{opt.desc}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!callerPrefs.enabled}
+                      role="switch"
+                      aria-checked={checked}
+                      onClick={() => updateCallerPref({ [opt.key]: !checked })}
+                      className={`relative w-11 h-6.5 rounded-full transition-colors shrink-0 ${
+                        checked && callerPrefs.enabled ? 'bg-indigo-600' : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-5.5 h-5.5 rounded-full bg-white shadow transition-all ${
+                          checked ? 'left-0.5' : 'left-5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  if (!callerPrefs.enabled) {
+                    updateCallerPref({ enabled: true });
+                  }
+                  const samplePhone = patients[0]?.phone || '09123456789';
+                  emitCallerLifecycleEvent({
+                    type: 'ringing',
+                    phone: samplePhone,
+                    direction: 'incoming',
+                  });
+                }}
+                className="px-3.5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5"
+              >
+                <Phone className="w-4 h-4" />
+                تست زنده تماس ورودی و پایان تماس
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  const count = downloadPatientsCallerIdVCard(patients, clinicName);
+                  setFeedback(
+                    count > 0
+                      ? `فایل مخاطبین کالرآیدی برای ${toPersianDigits(count)} بیمار دانلود شد — در گوشی ایمپورت کنید تا هنگام زنگ خوردن نام بیمار نمایش داده شود.`
+                      : 'بیمار با شماره معتبر برای خروجی یافت نشد.'
+                  );
+                }}
+                className="px-3.5 py-2.5 rounded-2xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-black flex items-center gap-1.5"
+              >
+                <Download className="w-4 h-4" />
+                همگام‌سازی شماره‌ها با گوشی (.vcf)
+              </button>
+            </div>
+
+            {/* Deep-link bridge for Android MacroDroid/Tasker & iOS Shortcuts */}
+            <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black">اتصال خودکار به تماس گوشی (اندروید و آیفون)</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = `${window.location.origin}/?call={number}&state=ended`;
+                    await navigator.clipboard?.writeText(url).catch(() => {});
+                    setFeedback('لینک اتصال خودکار کالرآیدی کپی شد.');
+                  }}
+                  className="px-2.5 py-1 rounded-xl bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  کپی لینک
+                </button>
+              </div>
+              <p className="text-[11px] font-mono text-emerald-300 truncate dir-ltr text-left">
+                {typeof window !== 'undefined' ? window.location.origin : ''}/?call={'{number}'}&state=ended
+              </p>
+              <p className="text-[10.5px] font-semibold text-slate-300 leading-relaxed">
+                در نسخه APK اندروید یا اتوماسیون MacroDroid/Tasker و iOS Shortcuts با باز کردن این آدرس هنگام زنگ خوردن یا قطع تماس، نام بیمار و فرم نوبت‌دهی به‌صورت خودکار اجرا می‌شود.
+              </p>
+            </div>
+          </div>
+
+          {/* Hybrid Local Phone IndexedDB + High-Speed Server Storage Card */}
+          <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                  <HardDrive className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">حافظه هیبریدی گوشی + سرور ابری</h3>
+                  <p className="text-[11px] font-bold text-slate-500">
+                    ذخیره همزمان روی IndexedDB گوشی (آنی و آفلاین) و سرور PostgreSQL پرسرعت
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black shrink-0 ${
+                  cloudSynced ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                {cloudSynced ? 'سرور متصل' : 'حالت آفلاین'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
+                <p className="text-[10.5px] font-bold text-slate-500">کش پرونده گوشی</p>
+                <p className="text-base font-black text-slate-900 tabular-nums mt-0.5">
+                  {toPersianDigits(cacheStats?.cachedPatients ?? patients.length)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
+                <p className="text-[10.5px] font-bold text-slate-500">کل پرونده سرور</p>
+                <p className="text-base font-black text-indigo-700 tabular-nums mt-0.5">
+                  {toPersianDigits(totalCloudPatients ?? patients.length)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
+                <p className="text-[10.5px] font-bold text-slate-500">دایرکتوری شماره</p>
+                <p className="text-base font-black text-emerald-700 tabular-nums mt-0.5">
+                  {toPersianDigits(cacheStats?.cachedPhoneKeys ?? 0)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
+                <p className="text-[10.5px] font-bold text-slate-500">صف همگام‌سازی</p>
+                <p className="text-base font-black text-amber-700 tabular-nums mt-0.5">
+                  {toPersianDigits(cacheStats?.pendingOutbox ?? pendingOutboxCount)}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 font-bold text-sky-900">
+                <Database className="w-4 h-4 text-sky-600 shrink-0" />
+                <span>
+                  حافظه لوکال: {toPersianDigits(cacheStats?.usageMb ?? 0)} MB
+                  {cacheStats?.persisted ? ' · محافظت دائمی فعال' : ' · آماده فعال‌سازی حفاظت دائمی'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={cacheBusy}
+                  onClick={async () => {
+                    triggerHaptic('selection');
+                    setCacheBusy(true);
+                    await requestPersistentLocalStorage();
+                    await idbUpsertPatientsLocalCache(patients);
+                    const nextStats = await getLocalCacheStats();
+                    setCacheStats(nextStats);
+                    setCacheBusy(false);
+                    setFeedback('کش محلی گوشی و دایرکتوری کالرآیدی با سرور همگام‌سازی و محافظت شد.');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-[11px] font-black flex items-center gap-1"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${cacheBusy ? 'animate-spin' : ''}`} />
+                  بروزرسانی کش گوشی
+                </button>
+                {(cacheStats?.callLogsCount ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await idbClearCallLogs();
+                      const nextStats = await getLocalCacheStats();
+                      setCacheStats(nextStats);
+                      setFeedback('تاریخچه تماس‌های محلی پاک شد.');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-[11px] font-bold"
+                  >
+                    پاک‌سازی تماس‌ها
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

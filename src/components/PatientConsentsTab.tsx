@@ -30,7 +30,9 @@ import {
   deletePatientConsentSqlApi,
   fetchPatientConsentsSql,
 } from '../utils/sqlSyncClient';
+import { useClinic } from '../context/ClinicContext';
 import { DigitalSignaturePad } from './DigitalSignaturePad';
+import { DoctorLockField } from './DoctorLockField';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from './PalmerBadge';
 import { PrintSlipData } from './PrintSlipModal';
 import { SmartSmsTarget } from './SmartSmsModal';
@@ -86,8 +88,9 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'none' | 'link' | 'in_person'>('none');
 
+  const { defaultDoctorNameForStaff } = useClinic();
   const [templateId, setTemplateId] = useState<PatientConsentTemplateId>('surgery');
-  const [doctorName, setDoctorName] = useState(doctors[0]?.name || 'دکتر مهدی امیری');
+  const [doctorName, setDoctorName] = useState(defaultDoctorNameForStaff || doctors[0]?.name || 'دکتر مهدی امیری');
   const [tooth, setTooth] = useState(defaultTooth);
   const [treatmentTitle, setTreatmentTitle] = useState('');
   const [estimatedCost, setEstimatedCost] = useState(0);
@@ -514,20 +517,14 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">پزشک معالج</label>
-              <select
-                value={doctorName}
-                onChange={(e) => setDoctorName(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-              >
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <DoctorLockField
+              mode="name"
+              value={doctorName}
+              onChange={setDoctorName}
+              doctors={doctors}
+              label="پزشک معالج"
+              compact
+            />
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
                 شرح خدمت / جراحی (اختیاری)

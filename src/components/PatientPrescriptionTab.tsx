@@ -7,6 +7,8 @@ import {
   RADIOGRAPHY_REFERRAL_TYPES,
 } from '../utils/iranValidation';
 import { getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { useClinic } from '../context/ClinicContext';
+import { DoctorLockField } from './DoctorLockField';
 import { formatPalmerUnicode, PalmerToothPicker } from './PalmerBadge';
 import { PrintSlipData } from './PrintSlipModal';
 
@@ -23,7 +25,8 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   defaultTooth = 'UR 6',
   onOpenPrint,
 }) => {
-  const [doctorName, setDoctorName] = useState(doctors[0]?.name || 'دکتر مهدی امیری');
+  const { defaultDoctorNameForStaff } = useClinic();
+  const [doctorName, setDoctorName] = useState(defaultDoctorNameForStaff || doctors[0]?.name || 'دکتر مهدی امیری');
   const [rxLines, setRxLines] = useState<PrescriptionLine[]>([]);
   const [selectedRads, setSelectedRads] = useState<string[]>([]);
   const [radTooth, setRadTooth] = useState(defaultTooth);
@@ -130,20 +133,14 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
 
       {/* Attending Doctor */}
       <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
-        <div>
-          <label className="block text-[11px] font-bold text-slate-600 mb-1">پزشک تجویزکننده</label>
-          <select
-            value={doctorName}
-            onChange={(e) => setDoctorName(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-          >
-            {doctors.map((d) => (
-              <option key={d.id} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <DoctorLockField
+          mode="name"
+          value={doctorName}
+          onChange={setDoctorName}
+          doctors={doctors}
+          label="پزشک تجویزکننده"
+          compact
+        />
 
         {/* Presets */}
         <div>

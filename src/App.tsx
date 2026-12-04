@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { motion, MotionConfig } from 'motion/react';
 import { ClinicSplashScreen } from './components/ClinicSplashScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { IncomingCallModal } from './components/IncomingCallModal';
+import { CallerBookPrefill, IncomingCallModal } from './components/IncomingCallModal';
 import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
 import { TopAndBottomDock } from './components/TopAndBottomDock';
 import { ClinicProvider } from './context/ClinicContext';
@@ -14,6 +14,11 @@ import { LabAndImplantModule } from './modules/LabAndImplantModule';
 import { PatientsAndTreatmentsModule } from './modules/PatientsAndTreatmentsModule';
 import { SettingsBackupStaffModule } from './modules/SettingsBackupStaffModule';
 import { ModuleId } from './types/clinic';
+import {
+  CallerLifecycleEvent,
+  initCallerIdBridge,
+  subscribeCallerLifecycle,
+} from './utils/callerIdBridge';
 import { requestClinicWakeLock } from './utils/iosCapabilities';
 
 const VALID_MODULES: ModuleId[] = [
@@ -43,11 +48,21 @@ function getInitialModule(): ModuleId {
 const MinaDentalShell: React.FC = () => {
   const [activeModule, setActiveModule] = useState<ModuleId>(() => getInitialModule());
   const [incomingCallOpen, setIncomingCallOpen] = useState(false);
-  const [appointmentPrefill, setAppointmentPrefill] = useState<{
-    patientId?: string;
-    patientName?: string;
-    patientPhone?: string;
-  } | null>(null);
+  const [incomingCallEvent, setIncomingCallEvent] = useState<CallerLifecycleEvent | null>(null);
+  const [appointmentPrefill, setAppointmentPrefill] = useState<CallerBookPrefill | null>(null);
+
+  // Initialize global Caller ID bridge (native Android/iOS JS bridge, URL deep-link, tel: return detector)
+  useEffect(() => {
+    const teardownBridge = initCallerIdBridge();
+    const unsub = subscribeCallerLifecycle((ev) => {
+      setIncomingCallEvent(ev);
+      setIncomingCallOpen(true);
+    });
+    return () => {
+      unsub();
+      teardownBridge();
+    };
+  }, []);
 
   useEffect(() => {
     let releaseLock: (() => void) | null = null;
@@ -90,7 +105,10 @@ const MinaDentalShell: React.FC = () => {
               <DashboardAndMoreView
                 mode={activeModule}
                 onNavigate={navigate}
-                onOpenIncomingCall={() => setIncomingCallOpen(true)}
+                onOpenIncomingCall={() => {
+                  setIncomingCallEvent(null);
+                  setIncomingCallOpen(true);
+                }}
               />
             )}
 
@@ -115,6 +133,12 @@ const MinaDentalShell: React.FC = () => {
               <LabAndImplantModule
                 mode={activeModule}
                 onBack={() => navigate('dashboard')}
+                onNavigate={navigate}
+                onQuickBookAppointment={(prefill) => {
+                  setAppointmentPrefill(prefill);
+                  setActiveModule('appointments');
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }}
               />
             )}
 
@@ -144,10 +168,27 @@ const MinaDentalShell: React.FC = () => {
 
       <IncomingCallModal
         open={incomingCallOpen}
-        onClose={() => setIncomingCallOpen(false)}
+        initialEvent={incomingCallEvent}
+        onClose={() => {
+          setIncomingCallOpen(false);
+          setIncomingCallEvent(null);
+        }}
         onQuickBook={(prefill) => {
           setAppointmentPrefill(prefill);
           setActiveModule('appointments');
+        }}
+        onOpenPatientDossier={(patientId, patientName) => {
+          sessionStorage.setItem(
+            'minadental_focus_patient_module',
+            JSON.stringify({
+              patientId,
+              patientName,
+              targetModule: 'patients',
+              openDossier: true,
+              initialTab: 'info',
+            })
+          );
+          setActiveModule('patients');
         }}
       />
 

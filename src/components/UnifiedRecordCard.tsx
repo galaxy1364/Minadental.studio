@@ -178,7 +178,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   return (
     <>
       <div className="rounded-3xl bg-white/95 shadow-[0_6px_22px_rgba(15,23,42,0.045)] ring-1 ring-slate-200/75 overflow-hidden ios-card-press">
-        {/* COMPACT TOP HEADER: Right = Patient Name + File # + Performed Procedure, Left = Call + SMS + Palmer Tooth + Status */}
+        {/* COMPACT FIXED-SLOT HEADER: Tight 2-Row Layout (Zero Overlap, Minimal Height) */}
         <div
           onClick={handleHeaderClick}
           role={isInteractiveHeader ? 'button' : undefined}
@@ -189,75 +189,85 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
               handleHeaderClick();
             }
           }}
-          className={`px-4 pt-3.5 pb-2.5 flex items-start justify-between gap-2.5 ${
+          className={`px-3 pt-2.5 pb-1.5 space-y-1.5 ${
             isInteractiveHeader ? 'cursor-pointer hover:bg-slate-50/60 active:bg-slate-100/50 transition' : ''
           }`}
         >
-          {/* Top-Right Anchor: Patient Name, File Number, and Performed Clinical Work */}
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h3 className="text-[15px] font-black text-slate-900 truncate">{patientName}</h3>
-              {resolvedFileNumber && (
-                <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[10.5px] font-extrabold text-slate-600 tabular-nums shrink-0">
-                  {resolvedFileNumber}
-                </span>
-              )}
-              {balanceTone === 'danger' && (
-                <span className="px-2 py-0.5 rounded-lg bg-red-50 text-red-600 text-[10.5px] font-black shrink-0">
-                  بدهکار
-                </span>
+          {/* LINE 1: Full Patient Name + Compact Meta (Right) | Call + SMS + Chevron (Left) */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="text-[13.5px] font-black text-slate-900 leading-tight break-words">
+                {patientName}
+              </h3>
+              {(resolvedFileNumber || balanceTone === 'danger') && (
+                <div className="flex flex-wrap items-center gap-1 mt-0.5 leading-tight">
+                  {resolvedFileNumber && (
+                    <span className="text-[10px] font-extrabold text-slate-400 tabular-nums">
+                      {resolvedFileNumber}
+                    </span>
+                  )}
+                  {balanceTone === 'danger' && (
+                    <span className="px-1.5 py-0 rounded-md bg-red-50 text-red-600 text-[9.5px] font-black">
+                      بدهکار
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 
-            {/* Performed Procedure Badge + Clean Work Summary (Zero Phone / Zero Alert Text) */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="shrink-0 flex items-center gap-1">
+              {resolvedPhone ? (
+                <a
+                  href={`tel:${resolvedPhone}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('light');
+                  }}
+                  title={`تماس با ${patientName}`}
+                  aria-label={`تماس با ${patientName}`}
+                  className="w-7.5 h-7.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                </a>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={handleOpenSms}
+                title={`پیامک هوشمند به ${patientName}`}
+                aria-label={`پیامک هوشمند به ${patientName}`}
+                className="w-7.5 h-7.5 rounded-lg bg-violet-50 text-violet-700 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition shrink-0"
+              >
+                <MessageSquareText className="w-3.5 h-3.5" />
+              </button>
+
+              {isCollapsible && (
+                <span className="w-7 h-7 rounded-lg bg-slate-100/90 text-slate-600 flex items-center justify-center shrink-0">
+                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* LINE 2: Procedure + Work Summary (Right) | Palmer + Status Pill (Left) */}
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+            <div className="min-w-0 flex flex-wrap items-center gap-1">
               {procedureBadge && (
                 <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-lg border text-[11px] font-black shrink-0 ${procedureBadge.badgeClass}`}
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-black shrink-0 ${procedureBadge.badgeClass}`}
                 >
                   {procedureBadge.shortLabel}
                 </span>
               )}
               {cleanTitle && cleanTitle !== procedureBadge?.shortLabel && (
-                <p className="text-xs font-bold text-slate-600 truncate">
+                <p className="text-[11.5px] font-bold text-slate-600 leading-tight break-words min-w-0">
                   {cleanTitle}
                 </p>
               )}
             </div>
-          </div>
 
-          {/* Top-Left Fixed Anchor: Fixed Call Icon + Fixed Smart Message Icon + Palmer L-Bracket Tooth Badge + Chevron */}
-          <div className="shrink-0 flex items-center gap-1.5">
-            {/* Fixed Mobile Call Icon Button */}
-            {resolvedPhone ? (
-              <a
-                href={`tel:${resolvedPhone}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  triggerHaptic('light');
-                }}
-                title={`تماس با ${patientName}`}
-                aria-label={`تماس با ${patientName}`}
-                className="w-8.5 h-8.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition shrink-0"
-              >
-                <Phone className="w-4 h-4" />
-              </a>
-            ) : null}
-
-            {/* Fixed Condition-Based Smart Message Icon Button */}
-            <button
-              type="button"
-              onClick={handleOpenSms}
-              title={`پیامک هوشمند به ${patientName}`}
-              aria-label={`پیامک هوشمند به ${patientName}`}
-              className="w-8.5 h-8.5 rounded-xl bg-violet-50 text-violet-700 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition shrink-0"
-            >
-              <MessageSquareText className="w-4 h-4" />
-            </button>
-
-            {/* Palmer L-Bracket Clinical Tooth Notation + Compact Status Pill */}
-            <div className="flex flex-col items-end gap-1">
-              <PalmerBadge code={toothPalmer} accentHex={accentHex} size="sm" />
+            <div className="shrink-0 flex items-center gap-1">
+              <PalmerBadge code={toothPalmer} accentHex={accentHex} size="xs" />
               {statusLabel && (
                 <span
                   className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold leading-none whitespace-nowrap ${STATUS_BADGE_COLORS[statusTone]}`}
@@ -266,49 +276,43 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                 </span>
               )}
             </div>
-
-            {isCollapsible && (
-              <span className="w-7.5 h-7.5 rounded-xl bg-slate-100/90 text-slate-600 flex items-center justify-center shrink-0">
-                {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </span>
-            )}
           </div>
         </div>
 
-        {/* COMPACT 4-SLOT METADATA PILL: Doctor | Date | Amount | Remaining Balance (ZERO Divider Lines!) */}
+        {/* ULTRA-COMPACT 4-SLOT METADATA STRIP: Doctor | Date | Amount | Remaining Balance */}
         <div
           onClick={isInteractiveHeader ? handleHeaderClick : undefined}
-          className={`mx-3.5 mb-3.5 rounded-2xl bg-slate-50/90 px-3 py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-y-2 gap-x-3 ${
+          className={`mx-3 mb-2.5 rounded-xl bg-slate-50/90 px-2.5 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-y-1 gap-x-2.5 ${
             isInteractiveHeader ? 'cursor-pointer' : ''
           }`}
         >
           <div className="min-w-0">
-            <span className="block text-[10px] font-bold text-slate-400">پزشک معالج</span>
-            <p className="text-xs font-extrabold text-slate-800 truncate mt-0.5">
+            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">پزشک معالج</span>
+            <p className="text-[11.5px] font-extrabold text-slate-800 leading-tight break-words mt-0.5">
               {doctorName?.trim() || '—'}
             </p>
           </div>
 
           <div className="min-w-0">
-            <span className="block text-[10px] font-bold text-slate-400">{dateLabel}</span>
-            <p className="text-xs font-extrabold text-slate-800 tabular-nums truncate mt-0.5">
+            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">{dateLabel}</span>
+            <p className="text-[11.5px] font-extrabold text-slate-800 tabular-nums leading-tight break-words mt-0.5">
               {dateText}
             </p>
           </div>
 
           <div className="min-w-0">
-            <span className="block text-[10px] font-bold text-slate-400">{amountLabel}</span>
+            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">{amountLabel}</span>
             <p
-              className={`text-[11px] sm:text-xs font-extrabold tabular-nums whitespace-nowrap mt-0.5 ${BALANCE_TEXT_COLORS[amountTone]}`}
+              className={`text-[11px] font-extrabold tabular-nums leading-tight break-words mt-0.5 ${BALANCE_TEXT_COLORS[amountTone]}`}
             >
               {amountText}
             </p>
           </div>
 
           <div className="min-w-0">
-            <span className="block text-[10px] font-bold text-slate-400">{balanceLabel}</span>
+            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">{balanceLabel}</span>
             <p
-              className={`text-[11px] sm:text-xs font-black tabular-nums whitespace-nowrap mt-0.5 ${BALANCE_TEXT_COLORS[balanceTone]}`}
+              className={`text-[11px] font-black tabular-nums leading-tight break-words mt-0.5 ${BALANCE_TEXT_COLORS[balanceTone]}`}
             >
               {balanceText}
             </p>

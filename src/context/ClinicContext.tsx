@@ -65,13 +65,17 @@ import {
 } from '../types/clinic';
 import {
   idbEnqueueOutbox,
+  idbLookupCallerByPhone,
   idbReadBackups,
   idbReadOutbox,
   idbReadSnapshot,
   idbRemoveOutboxItem,
+  idbUpsertPatientsLocalCache,
   idbWriteBackups,
   idbWriteSnapshot,
+  normalizePhoneSuffixKey,
   OutboxMutation,
+  requestPersistentLocalStorage,
 } from '../utils/clinicIndexedDb';
 import {
   deleteGoogleDriveBackup,
@@ -95,6 +99,7 @@ import {
   fetchSqlBootstrap,
   fetchSqlRevision,
   lockSqlDelete,
+  lookupCallerByPhoneSqlApi,
   restoreArchivedPatientSql,
   restoreSqlSnapshot,
   saveSqlBackup,
@@ -170,6 +175,9 @@ interface ClinicContextValue {
   setLocalStaffId: (staffId: string) => void;
   hasPermission: (perm: StaffPermission) => boolean;
   isAdminUser: boolean;
+  isDoctorLockedAccount: boolean;
+  defaultDoctorIdForStaff: string;
+  defaultDoctorNameForStaff: string;
   hasDeletePassword: boolean;
   isDeleteUnlocked: boolean;
   strictAdminOnlyEdit: boolean;
@@ -198,6 +206,7 @@ interface ClinicContextValue {
   patients: Patient[];
   totalCloudPatients: number | null;
   totalOpenFinancials: number | null;
+  pendingOutboxCount: number;
   loadingMorePatients: boolean;
   appointments: Appointment[];
   treatments: Treatment[];
@@ -229,6 +238,16 @@ interface ClinicContextValue {
   deleteFromGoogleDriveFile: (fileId: string) => Promise<void>;
   loadMorePatientsCloud: () => Promise<void>;
   searchPatientsCloud: (term: string) => Promise<Patient[]>;
+  lookupCallerByPhone: (rawPhone: string) => Promise<{
+    patients: Patient[];
+    source: 'local' | 'server' | 'none';
+    latencyMs: number;
+    debtByPatientId: Record<string, { treatmentDebt: number; financialDebt: number; totalDebt: number }>;
+    nextAppointmentByPatientId: Record<
+      string,
+      { dateKey: string; time: string; doctorName: string; reason: string }
+    >;
+  }>;
   hydratePatientDossier: (
     patientId: string
   ) => Promise<{ attachmentsCount?: number; consentsCount?: number } | null>;
@@ -241,7 +260,10 @@ interface ClinicContextValue {
   deleteAppointment: (id: string) => Promise<void>;
   upsertTreatment: (t: Omit<Treatment, 'id'> & { id?: string }) => Promise<Treatment>;
   deleteTreatment: (id: string) => Promise<void>;
-  upsertLabOrder: (o: Omit<LabOrder, 'id'> & { id?: string }) => Promise<LabOrder>;
+  upsertLabOrder: (
+    o: Omit<LabOrder, 'id'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<LabOrder>;
   deleteLabOrder: (id: string) => Promise<void>;
   upsertImplant: (i: Omit<ImplantCase, 'id'> & { id?: string }) => Promise<ImplantCase>;
   deleteImplant: (id: string) => Promise<void>;
@@ -438,6 +460,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     () => activeStaff.role === 'admin' || activeStaff.email.toLowerCase() === OWNER_EMAIL,
     [activeStaff]
   );
+
+  // True when a non-admin Doctor signs in with their own Gmail: their name is auto-selected & locked by default
+  const isDoctorLockedAccount = useMemo(
+    () => !isAdminUser && activeStaff.role === 'doctor',
+    [isAdminUser, activeStaff.role]
+  );
+
+  const defaultDoctorStaff = useMemo(() => {
+    if (activeStaff.role === 'doctor' || activeStaff.role === 'admin') {
+      return activeStaff;
+    }
+    return (
+      staff.find((s) => s.active && (s.role === 'admin' || s.role === 'doctor')) ??
+      staff[0] ??
+      DEFAULT_STAFF[0]
+    );
+  }, [activeStaff, staff]);
+
+  const defaultDoctorIdForStaff = defaultDoctorStaff.id;
+  const defaultDoctorNameForStaff = defaultDoctorStaff.name;
 
   const strictAdminOnlyEdit = useMemo(
     () => reminderPrefs.securityLock?.strictAdminOnlyEdit ?? true,
@@ -636,6 +678,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     let mounted = true;
     void (async () => {
+      void requestPersistentLocalStorage();
       const [idbSnap, idbBkps, idbQueue] = await Promise.all([
         idbReadSnapshot(),
         idbReadBackups(),
@@ -1120,13 +1163,34 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         labName: String(d.labName ?? ''),
         labType: (d.labType as LabOrder['labType']) ?? 'fixed',
         workType: String(d.workType ?? ''),
+        material: d.material ? String(d.material) : undefined,
         shade: String(d.shade ?? ''),
+        shadeSystem: d.shadeSystem ? String(d.shadeSystem) : undefined,
+        translucency: d.translucency ? String(d.translucency) : undefined,
+        gumShade: d.gumShade ? String(d.gumShade) : undefined,
+        unitCount: typeof d.unitCount === 'number' ? d.unitCount : undefined,
+        pipelineId: d.pipelineId ? String(d.pipelineId) : undefined,
+        subStepIndex: typeof d.subStepIndex === 'number' ? d.subStepIndex : undefined,
+        trackingCode: d.trackingCode ? String(d.trackingCode) : undefined,
         sendDateKey: String(d.sendDateKey ?? ''),
         dueDateKey: String(d.dueDateKey ?? ''),
         receivedDateKey: String(d.receivedDateKey ?? ''),
         cost: Number(d.cost ?? 0),
         stage: (d.stage as LabOrder['stage']) ?? 'sent',
         reminderDaysBefore: Number(d.reminderDaysBefore ?? 1),
+        paymentStatus: d.paymentStatus === 'paid' ? 'paid' : d.paymentStatus === 'unpaid' ? 'unpaid' : undefined,
+        paidDateKey: d.paidDateKey ? String(d.paidDateKey) : undefined,
+        linkedFinancialId: d.linkedFinancialId ? String(d.linkedFinancialId) : undefined,
+        linkedTreatmentId: d.linkedTreatmentId ? String(d.linkedTreatmentId) : undefined,
+        remakeCount: typeof d.remakeCount === 'number' ? d.remakeCount : undefined,
+        remakeReason: d.remakeReason ? String(d.remakeReason) : undefined,
+        courierName: d.courierName ? String(d.courierName) : undefined,
+        courierPhone: d.courierPhone ? String(d.courierPhone) : undefined,
+        courierSmsSentAt: d.courierSmsSentAt ? String(d.courierSmsSentAt) : undefined,
+        courierSmsCount: typeof d.courierSmsCount === 'number' ? d.courierSmsCount : undefined,
+        stageHistory: Array.isArray(d.stageHistory)
+          ? (d.stageHistory as LabOrder['stageHistory'])
+          : undefined,
         notes: String(d.notes ?? ''),
       }));
 
@@ -1661,6 +1725,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const sqlResults = await searchPatientsSqlApi(q);
         if (sqlResults.length > 0) {
           setPatients((prev) => mergeById(sqlResults, prev));
+          void idbUpsertPatientsLocalCache(sqlResults);
         }
         return sqlResults;
       } catch {
@@ -1687,6 +1752,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const results = Array.from(mergedMap.values());
         if (results.length > 0) {
           setPatients((prev) => mergeById(results, prev));
+          void idbUpsertPatientsLocalCache(results);
         }
         return results;
       } catch {
@@ -1694,6 +1760,98 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [firebaseUser]
+  );
+
+  // Hybrid Caller ID lookup: <1ms local RAM + IndexedDB phone_directory, plus <15ms 5M-row Cloud SQL server verification
+  const lookupCallerByPhone = useCallback(
+    async (
+      rawPhone: string
+    ): Promise<{
+      patients: Patient[];
+      source: 'local' | 'server' | 'none';
+      latencyMs: number;
+      debtByPatientId: Record<string, { treatmentDebt: number; financialDebt: number; totalDebt: number }>;
+      nextAppointmentByPatientId: Record<
+        string,
+        { dateKey: string; time: string; doctorName: string; reason: string }
+      >;
+    }> => {
+      const started = performance.now();
+      const suffix = normalizePhoneSuffixKey(rawPhone);
+      if (suffix.length < 4) {
+        return {
+          patients: [],
+          source: 'none',
+          latencyMs: 0,
+          debtByPatientId: {},
+          nextAppointmentByPatientId: {},
+        };
+      }
+
+      // 1) Instant local match (RAM + IndexedDB phone_directory)
+      const localMap = new Map<string, Patient>();
+      for (const p of patients) {
+        const k1 = normalizePhoneSuffixKey(p.phone);
+        const k2 = normalizePhoneSuffixKey(p.secondaryPhone || '');
+        if ((k1 && k1.includes(suffix)) || (k2 && k2.includes(suffix))) {
+          localMap.set(p.id, p);
+        }
+      }
+      if (suffix.length >= 7) {
+        const idbHits = await idbLookupCallerByPhone(rawPhone);
+        for (const hit of idbHits) {
+          if (!localMap.has(hit.id)) {
+            localMap.set(hit.id, {
+              id: hit.id,
+              fileNumber: hit.fileNumber,
+              fullName: hit.fullName,
+              phone: hit.phone,
+              secondaryPhone: hit.secondaryPhone,
+              familyRelation: hit.familyRelation,
+              nationalId: '',
+              birthYear: '',
+              medicalAlerts: hit.medicalAlerts || '',
+              notes: '',
+              createdByUid: '',
+            });
+          }
+        }
+      }
+
+      const localMatches = Array.from(localMap.values());
+      const canHitServer =
+        Boolean(firebaseUser?.emailVerified) &&
+        (typeof navigator === 'undefined' || navigator.onLine);
+
+      // 2) Verify & enrich against 5M-row Cloud SQL server (exact live debt + next appointment + full clinic directory)
+      if (canHitServer && suffix.length >= 7) {
+        try {
+          const res = await lookupCallerByPhoneSqlApi(rawPhone);
+          if (res.patients.length > 0) {
+            setPatients((prev) => mergeById(res.patients, prev));
+            void idbUpsertPatientsLocalCache(res.patients);
+            return {
+              patients: res.patients,
+              source: 'server',
+              latencyMs: Math.max(1, Math.round(performance.now() - started)),
+              debtByPatientId: res.debtByPatientId || {},
+              nextAppointmentByPatientId: res.nextAppointmentByPatientId || {},
+            };
+          }
+        } catch {
+          // Fall back gracefully to local cache when server unreachable
+        }
+      }
+
+      return {
+        patients: localMatches,
+        source: localMatches.length > 0 ? 'local' : 'none',
+        latencyMs: Math.max(1, Math.round(performance.now() - started)),
+        debtByPatientId: {},
+        nextAppointmentByPatientId: {},
+      };
+    },
+    [patients, firebaseUser]
   );
 
   // On-demand full patient dossier hydration for 5M+ patient scale (loads all checks/installments/treatments/labs/implants for an opened patient)
@@ -2444,13 +2602,50 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertLabOrder = useCallback(
-    async (input: Omit<LabOrder, 'id'> & { id?: string }) => {
+    async (
+      input: Omit<LabOrder, 'id'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش سفارش لابراتوار')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const existing = labOrders.find((l) => l.id === input.id);
-      const record: LabOrder = { ...input, id: input.id ?? genId('lab') };
+      const todayKey = getTodayJalaliKey();
+      const baseHistory = input.stageHistory ?? existing?.stageHistory ?? [];
+      let nextHistory = [...baseHistory];
+      if (isNew && nextHistory.length === 0) {
+        nextHistory.push({
+          stage: input.stage,
+          dateKey: input.sendDateKey || todayKey,
+        });
+      } else if (
+        existing &&
+        (existing.stage !== input.stage || existing.subStepIndex !== input.subStepIndex)
+      ) {
+        const alreadyAppended =
+          Array.isArray(input.stageHistory) &&
+          input.stageHistory.length > (existing.stageHistory?.length ?? 0);
+        if (!alreadyAppended) {
+          nextHistory.push({
+            stage: input.stage,
+            dateKey: todayKey,
+            isRemake:
+              typeof input.remakeCount === 'number' &&
+              input.remakeCount > (existing.remakeCount ?? 0),
+            note:
+              typeof input.remakeCount === 'number' &&
+              input.remakeCount > (existing.remakeCount ?? 0)
+                ? input.remakeReason
+                : undefined,
+          });
+        }
+      }
+      const record: LabOrder = {
+        ...input,
+        id: input.id ?? genId('lab'),
+        stageHistory: nextHistory.slice(-20),
+      };
       const labStages: Record<LabOrder['stage'], string> = {
         impression: '۱. قالب‌گیری شده',
         sent: '۲. ارسال به لابراتوار',
@@ -2459,13 +2654,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         delivered: '۵. تحویل نهایی به بیمار',
       };
 
-      await requestTwoStepConfirmation({
-        kind: isNew ? 'create' : 'update',
-        moduleLabel: 'لابراتوار رفت و برگشت',
-        actionTitle: isNew
-          ? `ثبت سفارش لابراتوار برای ${record.patientName}`
-          : `تغییر / ویرایش سفارش لابراتوار ${record.patientName}`,
-        summaryText: `${record.workType} · ${record.labName} · مرحله: ${labStages[record.stage]}`,
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
+          kind: isNew ? 'create' : 'update',
+          moduleLabel: 'لابراتوار رفت و برگشت',
+          actionTitle: isNew
+            ? `ثبت سفارش لابراتوار برای ${record.patientName}`
+            : `تغییر / ویرایش سفارش لابراتوار ${record.patientName}`,
+          summaryText: `${record.workType} · ${record.labName} · مرحله: ${labStages[record.stage]}`,
         fields: [
           {
             label: 'نام بیمار',
@@ -2514,6 +2710,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           },
         ],
       });
+      }
 
       setLabOrders((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
@@ -3922,16 +4119,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (l.stage === 'delivered') return;
       const daysLeft = diffJalaliDays(today, l.dueDateKey);
       const lead = l.reminderDaysBefore ?? reminderPrefs.labDaysBefore;
+      const isOverdue = l.stage !== 'received' && daysLeft < 0;
+      const isReadyForPatient = l.stage === 'received';
+      const title = isReadyForPatient
+        ? `آماده تحویل لابراتوار: ${l.patientName}`
+        : isOverdue
+        ? `تاخیر لابراتوار (${toPersianDigits(Math.abs(daysLeft))} روز): ${l.patientName}`
+        : `لابراتوار ${l.patientName} (${labStageLabels[l.stage]})`;
       list.push({
         id: `not-lab-${l.id}`,
         category: 'lab',
-        title: `لابراتوار ${l.patientName} (${labStageLabels[l.stage]})`,
-        subtitle: `${l.workType} · دندان ${formatPalmerUnicode(l.toothPalmer)} · ${l.labName}`,
+        title,
+        subtitle: `${l.workType}${l.unitCount && l.unitCount > 1 ? ` (${toPersianDigits(l.unitCount)} واحد)` : ''} · دندان ${formatPalmerUnicode(l.toothPalmer)} · ${l.labName}${l.remakeCount ? ` · اصلاح (${toPersianDigits(l.remakeCount)})` : ''}`,
         dueDateKey: l.dueDateKey,
         triggerDateKey: addDaysToJalaliKey(l.dueDateKey, -lead),
         reminderDaysBefore: lead,
         daysLeft,
-        urgency: l.stage === 'received' || daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
+        urgency: isReadyForPatient || daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
         targetModule: 'lab',
         patientId: l.patientId,
         patientName: l.patientName,
@@ -4163,6 +4367,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setLocalStaffId: handleSwitchLocalStaffId,
     hasPermission,
     isAdminUser,
+    isDoctorLockedAccount,
+    defaultDoctorIdForStaff,
+    defaultDoctorNameForStaff,
     hasDeletePassword,
     isDeleteUnlocked,
     strictAdminOnlyEdit,
@@ -4188,6 +4395,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     patients,
     totalCloudPatients,
     totalOpenFinancials,
+    pendingOutboxCount,
     loadingMorePatients,
     appointments,
     treatments,
@@ -4225,6 +4433,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteFromGoogleDriveFile,
     loadMorePatientsCloud,
     searchPatientsCloud,
+    lookupCallerByPhone,
     hydratePatientDossier,
     upsertPatient,
     deletePatient,

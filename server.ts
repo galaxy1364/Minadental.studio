@@ -28,6 +28,7 @@ import {
   listPatientAttachmentsSql,
   listPatientConsentsSql,
   listPatientsPageSql,
+  lookupCallerByPhoneSql,
   restoreArchivedPatientSql,
   restoreSnapshotSql,
   saveBackupSql,
@@ -283,6 +284,19 @@ async function startServer() {
       res.json({ patients });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Search error' });
+    }
+  });
+
+  app.get('/api/sql/patients/by-phone', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const phone = typeof req.query.phone === 'string' ? req.query.phone : '';
+      const result = await lookupCallerByPhoneSql(phone);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Caller lookup error' });
     }
   });
 
