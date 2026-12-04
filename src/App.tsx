@@ -158,7 +158,24 @@ const MinaDentalShell: React.FC = () => {
   );
 };
 
+import { PatientConsentPortal } from './components/PatientConsentPortal';
+
 export default function App() {
+  const consentToken =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('consent')?.trim() || ''
+      : '';
+
+  if (consentToken) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <ErrorBoundary>
+          <PatientConsentPortal token={consentToken} />
+        </ErrorBoundary>
+      </MotionConfig>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>

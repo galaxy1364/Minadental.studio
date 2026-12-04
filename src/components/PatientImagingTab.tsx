@@ -1,0 +1,484 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Camera,
+  Columns2,
+  Eye,
+  ImagePlus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  Patient,
+  PatientAttachment,
+  PatientAttachmentCategory,
+} from '../types/clinic';
+import { triggerHaptic } from '../utils/haptics';
+import { compressImageFile } from '../utils/imageCompress';
+import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import {
+  deletePatientAttachmentSqlApi,
+  fetchPatientAttachmentsSql,
+  upsertPatientAttachmentSqlApi,
+} from '../utils/sqlSyncClient';
+import { JalaliDatePicker } from './JalaliDatePicker';
+import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from './PalmerBadge';
+
+const CATEGORY_META: Record<
+  PatientAttachmentCategory,
+  { label: string; badgeCls: string }
+> = {
+  opg: { label: 'گرافی OPG', badgeCls: 'bg-indigo-100 text-indigo-800' },
+  pa_rvg: { label: 'تک‌دندان PA/RVG', badgeCls: 'bg-sky-100 text-sky-800' },
+  cbct: { label: 'CBCT سه‌بعدی', badgeCls: 'bg-violet-100 text-violet-800' },
+  before: { label: 'قبل از درمان', badgeCls: 'bg-amber-100 text-amber-800' },
+  after: { label: 'بعد از درمان', badgeCls: 'bg-emerald-100 text-emerald-800' },
+  document: { label: 'مدرک / معرفی‌نامه', badgeCls: 'bg-teal-100 text-teal-800' },
+  other: { label: 'سایر تصاویر', badgeCls: 'bg-slate-100 text-slate-700' },
+};
+
+const IDB_IMG_PREFIX = 'minadental_pat_attachments_v1:';
+
+function readLocalAttachmentsFallback(patientId: string): PatientAttachment[] {
+  try {
+    const raw = localStorage.getItem(`${IDB_IMG_PREFIX}${patientId}`);
+    return raw ? (JSON.parse(raw) as PatientAttachment[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalAttachmentsFallback(patientId: string, list: PatientAttachment[]) {
+  try {
+    localStorage.setItem(`${IDB_IMG_PREFIX}${patientId}`, JSON.stringify(list.slice(0, 15)));
+  } catch {
+    // ignore storage quota errors gracefully
+  }
+}
+
+interface PatientImagingTabProps {
+  patient: Patient;
+  canWrite: boolean;
+  isAdminUser: boolean;
+  cloudConnected: boolean;
+  defaultTooth?: string;
+}
+
+export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
+  patient,
+  canWrite,
+  isAdminUser,
+  cloudConnected,
+  defaultTooth = 'UR 6',
+}) => {
+  const [items, setItems] = useState<PatientAttachment[]>(() =>
+    readLocalAttachmentsFallback(patient.id)
+  );
+  const [loading, setLoading] = useState(false);
+  const [filterCat, setFilterCat] = useState<'all' | PatientAttachmentCategory>('all');
+  const [showUpload, setShowUpload] = useState(false);
+  const [previewItem, setPreviewItem] = useState<PatientAttachment | null>(null);
+  const [compareMode, setCompareMode] = useState(false);
+
+  const [cat, setCat] = useState<PatientAttachmentCategory>('opg');
+  const [title, setTitle] = useState('گرافی OPG');
+  const [tooth, setTooth] = useState(defaultTooth);
+  const [dateKey, setDateKey] = useState(getTodayJalaliKey());
+  const [notes, setNotes] = useState('');
+  const [dataUrl, setDataUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    setItems(readLocalAttachmentsFallback(patient.id));
+    if (!cloudConnected) return;
+    let active = true;
+    setLoading(true);
+    fetchPatientAttachmentsSql(patient.id)
+      .then((res) => {
+        if (!active) return;
+        setItems(res);
+        writeLocalAttachmentsFallback(patient.id, res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [patient.id, cloudConnected]);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setBusy(true);
+    try {
+      const res = await compressImageFile(file, { maxDimension: 1200, quality: 0.8 });
+      setDataUrl(res.dataUrl);
+      if (!title.trim()) {
+        setTitle(CATEGORY_META[cat].label);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'خطا در خواندن تصویر');
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dataUrl) {
+      setErrorMsg('ابتدا تصویر یا گرافی را انتخاب کنید یا با دوربین عکس بگیرید.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg('');
+    const record: PatientAttachment = {
+      id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      patientId: patient.id,
+      patientName: patient.fullName,
+      category: cat,
+      title: title.trim() || CATEGORY_META[cat].label,
+      toothPalmer: cat === 'opg' ? '' : tooth,
+      dateKey,
+      dataUrl,
+      notes: notes.trim() || undefined,
+      createdAtIso: new Date().toISOString(),
+    };
+    try {
+      if (cloudConnected) {
+        await upsertPatientAttachmentSqlApi(record);
+      }
+      const next = [record, ...items];
+      setItems(next);
+      writeLocalAttachmentsFallback(patient.id, next);
+      setShowUpload(false);
+      setDataUrl('');
+      setNotes('');
+      triggerHaptic('success');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ذخیره تصویر ناموفق بود.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!isAdminUser) return;
+    setErrorMsg('');
+    try {
+      if (cloudConnected) {
+        await deletePatientAttachmentSqlApi(id);
+      }
+      const next = items.filter((x) => x.id !== id);
+      setItems(next);
+      writeLocalAttachmentsFallback(patient.id, next);
+      if (previewItem?.id === id) setPreviewItem(null);
+      triggerHaptic('light');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'برای حذف، ابتدا رمز قفل حذف مدیر را باز کنید.');
+    }
+  };
+
+  const visibleItems =
+    filterCat === 'all' ? items : items.filter((it) => it.category === filterCat);
+
+  const beforeImg = items.find((x) => x.category === 'before');
+  const afterImg = items.find((x) => x.category === 'after');
+
+  return (
+    <div className="space-y-3">
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {(['all', 'opg', 'pa_rvg', 'cbct', 'before', 'after', 'document'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setFilterCat(k)}
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-black transition ${
+                filterCat === k
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-white border border-slate-200 text-slate-600'
+              }`}
+            >
+              {k === 'all' ? `همه (${toPersianDigits(items.length)})` : CATEGORY_META[k].label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {beforeImg && afterImg && (
+            <button
+              type="button"
+              onClick={() => setCompareMode((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1 border transition ${
+                compareMode
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>مقایسه قبل/بعد</span>
+            </button>
+          )}
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowUpload((v) => !v);
+                setErrorMsg('');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11.5px] font-black flex items-center gap-1.5 shadow-sm"
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+              <span>افزودن گرافی / عکس</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-extrabold text-rose-700">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Before / After Side-by-Side Comparison */}
+      {compareMode && beforeImg && afterImg && (
+        <div className="rounded-2xl bg-white border border-amber-200 p-3 space-y-2 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-black text-slate-900">
+            <span>مقایسه بالینی قبل و بعد از درمان</span>
+            <button type="button" onClick={() => setCompareMode(false)} className="text-slate-400">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10.5px] font-black">
+                قبل از درمان · {formatJalaliDisplay(beforeImg.dateKey)}
+              </span>
+              <img
+                src={beforeImg.dataUrl}
+                alt="قبل از درمان"
+                className="w-full h-40 object-cover rounded-xl border border-slate-200"
+              />
+            </div>
+            <div className="space-y-1">
+              <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
+                بعد از درمان · {formatJalaliDisplay(afterImg.dateKey)}
+              </span>
+              <img
+                src={afterImg.dataUrl}
+                alt="بعد از درمان"
+                className="w-full h-40 object-cover rounded-xl border border-slate-200"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upload / Camera Form */}
+      {showUpload && (
+        <form
+          onSubmit={handleSave}
+          className="rounded-2xl bg-white border border-indigo-200/80 p-3.5 space-y-3 shadow-sm"
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {(Object.keys(CATEGORY_META) as PatientAttachmentCategory[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setCat(k);
+                  setTitle(CATEGORY_META[k].label);
+                }}
+                className={`py-1.5 px-2 rounded-xl text-[11px] font-black border transition ${
+                  cat === k
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                {CATEGORY_META[k].label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">عنوان تصویر / گرافی</label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+              />
+            </div>
+            <JalaliDatePicker label="تاریخ تصویربرداری" value={dateKey} onChange={setDateKey} />
+          </div>
+
+          {cat !== 'opg' && (
+            <PalmerToothPicker label="دندان مرتبط (پالمر)" value={tooth} onChange={setTooth} />
+          )}
+
+          <label className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-black cursor-pointer transition">
+            <Camera className="w-4 h-4" />
+            <span>{busy ? 'در حال فشرده‌سازی...' : 'گرفتن عکس با دوربین یا انتخاب فایل گرافی'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </label>
+
+          {dataUrl && (
+            <img
+              src={dataUrl}
+              alt="پیش‌نمایش"
+              className="max-h-44 mx-auto rounded-xl border border-slate-200 object-contain"
+            />
+          )}
+
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="توضیح بالینی (مثال: ضایعه پری‌اپیکال، ارتفاع استخوان ایمپلنت، مقایسه رنگ)"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowUpload(false)}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-black"
+            >
+              انصراف
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black"
+            >
+              ذخیره در پرونده
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Gallery Grid */}
+      {loading && items.length === 0 ? (
+        <p className="text-center py-6 text-xs font-bold text-slate-500">در حال دریافت تصاویر پرونده...</p>
+      ) : visibleItems.length === 0 ? (
+        <div className="rounded-2xl bg-white/80 border border-dashed border-slate-300 p-6 text-center text-xs font-bold text-slate-500">
+          هنوز گرافی یا عکس قبل/بعدی برای این بیمار ثبت نشده است.
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          {visibleItems.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-2xl bg-white border border-slate-200/80 overflow-hidden shadow-xs flex flex-col"
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewItem(item)}
+                className="relative h-28 bg-slate-950/90 overflow-hidden group"
+              >
+                <img
+                  src={item.dataUrl}
+                  alt={item.title}
+                  className="w-full h-full object-cover group-hover:scale-105 transition"
+                />
+                <span
+                  className={`absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg text-[10px] font-black ${
+                    CATEGORY_META[item.category]?.badgeCls || 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {CATEGORY_META[item.category]?.label || item.category}
+                </span>
+              </button>
+              <div className="p-2 space-y-1 text-right flex-1 flex flex-col justify-between">
+                <div>
+                  <p className="text-[11.5px] font-black text-slate-900 truncate">{item.title}</p>
+                  <div className="flex items-center justify-between gap-1 mt-0.5">
+                    <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                      {formatJalaliDisplay(item.dateKey)}
+                    </span>
+                    {item.toothPalmer && <PalmerBadge code={item.toothPalmer} size="sm" />}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewItem(item)}
+                    className="text-[10.5px] font-black text-indigo-700 flex items-center gap-1"
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>بزرگ‌نمایی</span>
+                  </button>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(item.id)}
+                      className="text-rose-500 hover:text-rose-700 p-1"
+                      title="حذف تصویر"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Lightbox Modal */}
+      {previewItem && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            className="max-w-2xl w-full rounded-3xl bg-slate-900 border border-white/15 p-4 space-y-3 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-black">{previewItem.title}</h4>
+                <p className="text-[11px] text-slate-300 font-bold">
+                  {formatJalaliDisplay(previewItem.dateKey)}
+                  {previewItem.toothPalmer
+                    ? ` · دندان ${formatPalmerUnicode(previewItem.toothPalmer)}`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={previewItem.dataUrl}
+              alt={previewItem.title}
+              className="w-full max-h-[65dvh] object-contain rounded-2xl bg-black"
+            />
+            {previewItem.notes && (
+              <p className="text-xs font-bold text-slate-200 bg-white/5 rounded-xl px-3 py-2">
+                {previewItem.notes}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

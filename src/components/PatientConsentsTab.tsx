@@ -1,0 +1,745 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Camera,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileCheck2,
+  Link2,
+  MessageSquareText,
+  PenTool,
+  Printer,
+  Send,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import {
+  Patient,
+  PatientConsent,
+  PatientConsentTemplateId,
+  StaffMember,
+} from '../types/clinic';
+import { triggerHaptic } from '../utils/haptics';
+import { compressImageFile } from '../utils/imageCompress';
+import { getConsentTemplateById, IRANIAN_CONSENT_TEMPLATES } from '../utils/iranianLegalConsents';
+import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import {
+  createConsentRequestSqlApi,
+  deletePatientConsentSqlApi,
+  fetchPatientConsentsSql,
+} from '../utils/sqlSyncClient';
+import { DigitalSignaturePad } from './DigitalSignaturePad';
+import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from './PalmerBadge';
+import { PrintSlipData } from './PrintSlipModal';
+import { SmartSmsTarget } from './SmartSmsModal';
+import { TomanAmountInput } from './TomanAmountInput';
+
+const LOCAL_CONSENT_PREFIX = 'minadental_pat_consents_v1:';
+
+function readLocalConsents(patientId: string): PatientConsent[] {
+  try {
+    const raw = localStorage.getItem(`${LOCAL_CONSENT_PREFIX}${patientId}`);
+    return raw ? (JSON.parse(raw) as PatientConsent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalConsents(patientId: string, list: PatientConsent[]) {
+  try {
+    localStorage.setItem(`${LOCAL_CONSENT_PREFIX}${patientId}`, JSON.stringify(list.slice(0, 20)));
+  } catch {
+    // ignore quota error
+  }
+}
+
+interface PatientConsentsTabProps {
+  patient: Patient;
+  doctors: StaffMember[];
+  canWrite: boolean;
+  isAdminUser: boolean;
+  cloudConnected: boolean;
+  defaultTooth?: string;
+  onOpenPrint: (slip: PrintSlipData) => void;
+  onOpenSms: (target: SmartSmsTarget) => void;
+}
+
+export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
+  patient,
+  doctors,
+  canWrite,
+  isAdminUser,
+  cloudConnected,
+  defaultTooth = 'UR 6',
+  onOpenPrint,
+  onOpenSms,
+}) => {
+  const [consents, setConsents] = useState<PatientConsent[]>(() =>
+    readLocalConsents(patient.id)
+  );
+  const [loading, setLoading] = useState(false);
+  const [mode, setMode] = useState<'none' | 'link' | 'in_person'>('none');
+
+  const [templateId, setTemplateId] = useState<PatientConsentTemplateId>('surgery');
+  const [doctorName, setDoctorName] = useState(doctors[0]?.name || 'دکتر مهدی امیری');
+  const [tooth, setTooth] = useState(defaultTooth);
+  const [treatmentTitle, setTreatmentTitle] = useState('');
+  const [estimatedCost, setEstimatedCost] = useState(0);
+  const [requirePhoto, setRequirePhoto] = useState(true);
+
+  // In-person signing state
+  const [signerRole, setSignerRole] = useState<'patient' | 'guardian'>('patient');
+  const [signerFullName, setSignerFullName] = useState(patient.fullName);
+  const [signerNationalId, setSignerNationalId] = useState(patient.nationalId || '');
+  const [guardianRelation, setGuardianRelation] = useState('');
+  const [signatureDataUrl, setSignatureDataUrl] = useState('');
+  const [photoDataUrl, setPhotoDataUrl] = useState('');
+  const [ackChecked, setAckChecked] = useState(false);
+
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const activeTemplate = getConsentTemplateById(templateId);
+
+  useEffect(() => {
+    setConsents(readLocalConsents(patient.id));
+    setSignerFullName(patient.fullName);
+    setSignerNationalId(patient.nationalId || '');
+    if (!cloudConnected) return;
+    let active = true;
+    setLoading(true);
+    fetchPatientConsentsSql(patient.id)
+      .then((res) => {
+        if (!active) return;
+        setConsents(res);
+        writeLocalConsents(patient.id, res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [patient.id, patient.fullName, patient.nationalId, cloudConnected]);
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const comp = await compressImageFile(file, { maxDimension: 960, quality: 0.78 });
+      setPhotoDataUrl(comp.dataUrl);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'خطا در فشرده‌سازی تصویر');
+    } finally {
+      setBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleCreateLiveLink = async () => {
+    setErrorMsg('');
+    setBusy(true);
+    const today = getTodayJalaliKey();
+    try {
+      if (!cloudConnected) {
+        setErrorMsg('برای ساخت لینک زنده اینترنتی، اتصال حساب ابری باید فعال باشد (یا از امضای حضوری روی همین دستگاه استفاده کنید).');
+        setBusy(false);
+        return;
+      }
+      const res = await createConsentRequestSqlApi({
+        patientId: patient.id,
+        patientName: patient.fullName,
+        fileNumber: patient.fileNumber,
+        nationalId: patient.nationalId || '',
+        patientPhone: patient.phone || '',
+        doctorName,
+        templateId,
+        title: activeTemplate.title,
+        toothPalmer: tooth,
+        treatmentTitle: treatmentTitle.trim() || undefined,
+        estimatedCost: estimatedCost > 0 ? estimatedCost : undefined,
+        legalClauses: activeTemplate.legalClauses,
+        requirePhoto,
+        createdDateKey: today,
+        ttlHours: 72,
+      });
+      const next = [res.consent, ...consents];
+      setConsents(next);
+      writeLocalConsents(patient.id, next);
+      setMode('none');
+      triggerHaptic('success');
+      if (res.consent.publicUrl) {
+        void navigator.clipboard?.writeText(res.consent.publicUrl).catch(() => {});
+        setCopiedId(res.consent.id);
+        setTimeout(() => setCopiedId(null), 2500);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'خطا در ایجاد لینک زنده رضایت‌نامه');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignInPerson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!signerFullName.trim()) {
+      setErrorMsg('نام امضاکننده الزامی است.');
+      return;
+    }
+    if (signerRole === 'guardian' && !guardianRelation.trim()) {
+      setErrorMsg('نسبت ولی قانونی را وارد کنید.');
+      return;
+    }
+    if (!ackChecked) {
+      setErrorMsg('تایید مطالعه و پذیرش بندهای رضایت‌نامه الزامی است.');
+      return;
+    }
+    if (requirePhoto && !photoDataUrl) {
+      setErrorMsg('گرفتن یا بارگذاری تصویر کارت ملی / چهره بیمار الزامی است.');
+      return;
+    }
+    if (!signatureDataUrl) {
+      setErrorMsg('لطفاً امضای دیجیتال را داخل کادر رسم کنید.');
+      return;
+    }
+
+    const today = getTodayJalaliKey();
+    const now = new Date();
+    const signedTime = `${String(now.getHours()).padStart(2, '0')}:${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
+
+    setBusy(true);
+    try {
+      let savedConsent: PatientConsent;
+      if (cloudConnected) {
+        const res = await createConsentRequestSqlApi({
+          patientId: patient.id,
+          patientName: patient.fullName,
+          fileNumber: patient.fileNumber,
+          nationalId: patient.nationalId || '',
+          patientPhone: patient.phone || '',
+          doctorName,
+          templateId,
+          title: activeTemplate.title,
+          toothPalmer: tooth,
+          treatmentTitle: treatmentTitle.trim() || undefined,
+          estimatedCost: estimatedCost > 0 ? estimatedCost : undefined,
+          legalClauses: activeTemplate.legalClauses,
+          requirePhoto,
+          createdDateKey: today,
+          inPersonSubmission: {
+            signedDateKey: today,
+            signedTime,
+            signerFullName: signerFullName.trim(),
+            signerNationalId: signerNationalId.trim(),
+            signerRole,
+            guardianRelation: signerRole === 'guardian' ? guardianRelation.trim() : undefined,
+            signatureDataUrl,
+            photoDataUrl: photoDataUrl || undefined,
+          },
+        });
+        savedConsent = res.consent;
+      } else {
+        savedConsent = {
+          id: `con_${Date.now()}`,
+          patientId: patient.id,
+          patientName: patient.fullName,
+          fileNumber: patient.fileNumber,
+          nationalId: patient.nationalId || '',
+          patientPhone: patient.phone,
+          doctorName,
+          templateId,
+          title: activeTemplate.title,
+          toothPalmer: tooth,
+          treatmentTitle: treatmentTitle.trim() || undefined,
+          estimatedCost: estimatedCost > 0 ? estimatedCost : undefined,
+          legalClauses: activeTemplate.legalClauses,
+          requirePhoto,
+          status: 'signed',
+          createdAtIso: now.toISOString(),
+          createdDateKey: today,
+          signedAtIso: now.toISOString(),
+          signedDateKey: today,
+          signedTime,
+          signingMode: 'in_person',
+          signerFullName: signerFullName.trim(),
+          signerNationalId: signerNationalId.trim(),
+          signerRole,
+          guardianRelation: signerRole === 'guardian' ? guardianRelation.trim() : undefined,
+          signatureDataUrl,
+          photoDataUrl: photoDataUrl || undefined,
+          checkboxesAccepted: true,
+        };
+      }
+
+      const next = [savedConsent, ...consents];
+      setConsents(next);
+      writeLocalConsents(patient.id, next);
+      setMode('none');
+      setSignatureDataUrl('');
+      setPhotoDataUrl('');
+      setAckChecked(false);
+      triggerHaptic('success');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ثبت رضایت‌نامه با خطا مواجه شد.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyLink = (c: PatientConsent) => {
+    if (!c.publicUrl) return;
+    void navigator.clipboard?.writeText(c.publicUrl);
+    setCopiedId(c.id);
+    triggerHaptic('selection');
+    setTimeout(() => setCopiedId(null), 2200);
+  };
+
+  const handleSendLinkSms = (c: PatientConsent) => {
+    if (!c.publicUrl) return;
+    onOpenSms({
+      patientId: patient.id,
+      patientName: patient.fullName,
+      patientPhone: patient.phone,
+      fileNumber: patient.fileNumber,
+      preferredContext: 'consent',
+      customTitle: `لینک زنده ${c.title}`,
+      customMessage: `بیمار گرامی ${patient.fullName}، لطفاً پیش از مراجعه، «${c.title}» را از طریق لینک زیر مطالعه و با امضای دیجیتال تایید فرمایید:\n${c.publicUrl}`,
+    });
+  };
+
+  const handlePrintConsent = (c: PatientConsent) => {
+    onOpenPrint({
+      kind: 'consent',
+      title: c.title,
+      slipNumber: c.id.slice(-8).toUpperCase(),
+      dateKey: c.signedDateKey || c.createdDateKey,
+      patientName: c.patientName,
+      patientPhone: c.patientPhone,
+      patientNationalId: c.nationalId,
+      fileNumber: c.fileNumber,
+      doctorName: c.doctorName,
+      legalClauses: c.legalClauses,
+      patientSignatureDataUrl: c.signatureDataUrl,
+      patientPhotoDataUrl: c.photoDataUrl,
+      signerMetaText:
+        c.status === 'signed'
+          ? `امضاکننده: ${c.signerFullName || c.patientName} (${
+              c.signerRole === 'guardian' ? `ولی قانونی - ${c.guardianRelation || ''}` : 'خود بیمار'
+            }) · روش ثبت: ${
+              c.signingMode === 'remote_link' ? 'لینک زنده گوشی بیمار' : 'حضوری در مطب'
+            } · تاریخ و ساعت: ${formatJalaliDisplay(c.signedDateKey || c.createdDateKey)} ${
+              c.signedTime ? toPersianDigits(c.signedTime) : ''
+            }`
+          : 'در انتظار امضای بیمار',
+      rows: [
+        ...(c.treatmentTitle ? [{ label: 'خدمت / جراحی', value: c.treatmentTitle }] : []),
+        ...(c.toothPalmer
+          ? [{ label: 'دندان (پالمر)', value: formatPalmerUnicode(c.toothPalmer) }]
+          : []),
+        ...(c.estimatedCost && c.estimatedCost > 0
+          ? [{ label: 'برآورد هزینه توافق‌شده', value: formatToman(c.estimatedCost) }]
+          : []),
+      ],
+    });
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!isAdminUser) return;
+    setErrorMsg('');
+    try {
+      if (cloudConnected) {
+        await deletePatientConsentSqlApi(id);
+      }
+      const next = consents.filter((x) => x.id !== id);
+      setConsents(next);
+      writeLocalConsents(patient.id, next);
+      triggerHaptic('light');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ابتدا رمز قفل حذف مدیر را باز کنید.');
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Action Buttons */}
+      {canWrite && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMode(mode === 'link' ? 'none' : 'link');
+              setErrorMsg('');
+            }}
+            className={`py-2.5 px-3 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 border transition ${
+              mode === 'link'
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+            }`}
+          >
+            <Link2 className="w-4 h-4" />
+            <span>ساخت و ارسال لینک زنده برای گوشی بیمار</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMode(mode === 'in_person' ? 'none' : 'in_person');
+              setErrorMsg('');
+            }}
+            className={`py-2.5 px-3 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 border transition ${
+              mode === 'in_person'
+                ? 'bg-teal-600 text-white border-teal-600'
+                : 'bg-teal-50 text-teal-800 border-teal-200'
+            }`}
+          >
+            <PenTool className="w-4 h-4" />
+            <span>ثبت امضا و عکس مستقیم روی همین دستگاه</span>
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-extrabold text-rose-700">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Builder Form (Link OR In-person) */}
+      {mode !== 'none' && (
+        <div className="rounded-2xl bg-white border border-indigo-200 p-3.5 space-y-3 shadow-sm">
+          <div>
+            <label className="block text-[11px] font-black text-slate-700 mb-1.5">
+              انتخاب نوع رضایت‌نامه قانونی (نظام پزشکی):
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {IRANIAN_CONSENT_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    setTemplateId(tpl.id);
+                    if (tpl.id === 'pediatric') setSignerRole('guardian');
+                  }}
+                  className={`p-2.5 rounded-xl border text-right transition ${
+                    templateId === tpl.id
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 text-slate-800 border-slate-200'
+                  }`}
+                >
+                  <p className="text-[11.5px] font-black leading-snug">{tpl.title}</p>
+                  <p
+                    className={`text-[10px] mt-0.5 leading-snug ${
+                      templateId === tpl.id ? 'text-indigo-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {tpl.shortDesc}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">پزشک معالج</label>
+              <select
+                value={doctorName}
+                onChange={(e) => setDoctorName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+              >
+                {doctors.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                شرح خدمت / جراحی (اختیاری)
+              </label>
+              <input
+                type="text"
+                value={treatmentTitle}
+                onChange={(e) => setTreatmentTitle(e.target.value)}
+                placeholder="مثال: جراحی دندان عقل نهفته یا ایمپلنت اشترومن"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              />
+            </div>
+          </div>
+
+          <PalmerToothPicker label="دندان هدف (پالمر)" value={tooth} onChange={setTooth} />
+
+          <TomanAmountInput
+            label="برآورد هزینه توافق‌شده (اختیاری)"
+            value={estimatedCost}
+            onChange={setEstimatedCost}
+          />
+
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={requirePhoto}
+              onChange={(e) => setRequirePhoto(e.target.checked)}
+              className="w-4 h-4 accent-indigo-600"
+            />
+            <span>الزام ثبت تصویر کارت ملی / چهره بیمار هنگام امضا ({activeTemplate.requiresPhotoHint})</span>
+          </label>
+
+          {/* Preview legal clauses */}
+          <div className="rounded-xl bg-indigo-50/50 border border-indigo-200/70 p-2.5 space-y-1 text-[11px] font-bold text-slate-700 max-h-36 overflow-y-auto">
+            {activeTemplate.legalClauses.map((cl, i) => (
+              <p key={i}>
+                {toPersianDigits(i + 1)}. {cl}
+              </p>
+            ))}
+          </div>
+
+          {mode === 'link' ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleCreateLiveLink}
+              className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-2"
+            >
+              <Send className="w-4 h-4" />
+              <span>{busy ? 'در حال ساخت لینک...' : 'تولید لینک زنده قانونی (اعتبار ۷۲ ساعت)'}</span>
+            </button>
+          ) : (
+            <form onSubmit={handleSignInPerson} className="space-y-3 pt-2 border-t border-slate-200">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSignerRole('patient')}
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-black border ${
+                    signerRole === 'patient'
+                      ? 'bg-teal-600 text-white border-teal-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  امضا توسط خود بیمار
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignerRole('guardian')}
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-black border ${
+                    signerRole === 'guardian'
+                      ? 'bg-teal-600 text-white border-teal-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  امضا توسط ولی قانونی
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={signerFullName}
+                  onChange={(e) => setSignerFullName(e.target.value)}
+                  placeholder="نام و نام خانوادگی امضاکننده"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+                />
+                <input
+                  type="tel"
+                  value={signerNationalId}
+                  onChange={(e) => setSignerNationalId(e.target.value)}
+                  placeholder="کد ملی امضاکننده"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
+                />
+              </div>
+
+              {signerRole === 'guardian' && (
+                <input
+                  type="text"
+                  value={guardianRelation}
+                  onChange={(e) => setGuardianRelation(e.target.value)}
+                  placeholder="نسبت با بیمار (مثال: پدر، مادر، قیم)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                />
+              )}
+
+              <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-teal-50 text-teal-800 text-xs font-black cursor-pointer border border-teal-200">
+                <Camera className="w-4 h-4" />
+                <span>گرفتن یا انتخاب تصویر احراز هویت {requirePhoto ? '(الزامی)' : '(اختیاری)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  onChange={handlePhotoUpload}
+                  className="hidden"
+                />
+              </label>
+
+              {photoDataUrl && (
+                <img
+                  src={photoDataUrl}
+                  alt="تصویر بیمار"
+                  className="max-h-32 mx-auto rounded-xl border border-slate-200 object-contain"
+                />
+              )}
+
+              <label className="flex items-start gap-2 text-[11px] font-bold text-slate-800 bg-slate-50 rounded-xl p-2.5 border border-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={ackChecked}
+                  onChange={(e) => setAckChecked(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-teal-600"
+                />
+                <span>تمامی بندهای قانونی رضایت‌نامه و سوابق پزشکی را مطالعه و تایید می‌کنم.</span>
+              </label>
+
+              <DigitalSignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} height={150} />
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black"
+              >
+                {busy ? 'در حال ثبت...' : 'ثبت نهایی رضایت‌نامه امضاشده در پرونده'}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* Consents List */}
+      {loading && consents.length === 0 ? (
+        <p className="text-center py-6 text-xs font-bold text-slate-500">در حال بارگذاری رضایت‌نامه‌ها...</p>
+      ) : consents.length === 0 ? (
+        <div className="rounded-2xl bg-white/80 border border-dashed border-slate-300 p-6 text-center text-xs font-bold text-slate-500">
+          هنوز رضایت‌نامه‌ای برای این بیمار صادر یا امضا نشده است.
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {consents.map((c) => (
+            <div
+              key={c.id}
+              className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5 shadow-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 ${
+                        c.status === 'signed'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : c.status === 'expired'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {c.status === 'signed' ? (
+                        <>
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>
+                            امضاشده ({c.signingMode === 'remote_link' ? 'لینک زنده' : 'حضوری'})
+                          </span>
+                        </>
+                      ) : c.status === 'expired' ? (
+                        <span>منقضی‌شده</span>
+                      ) : (
+                        <span>در انتظار امضای بیمار</span>
+                      )}
+                    </span>
+                    {c.toothPalmer && <PalmerBadge code={c.toothPalmer} size="sm" />}
+                  </div>
+                  <h5 className="text-xs font-black text-slate-900 mt-1">{c.title}</h5>
+                  <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                    {c.doctorName} · تنظیم: {formatJalaliDisplay(c.createdDateKey)}
+                    {c.signedDateKey ? ` · امضا: ${formatJalaliDisplay(c.signedDateKey)}` : ''}
+                  </p>
+                </div>
+
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(c.id)}
+                    className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-50"
+                    title="حذف رضایت‌نامه"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Pending Live Link Share Controls */}
+              {c.status === 'pending' && c.publicUrl && (
+                <div className="rounded-xl bg-indigo-50/70 border border-indigo-200/70 p-2.5 space-y-2">
+                  <p className="text-[10.5px] font-bold text-indigo-900 dir-ltr truncate select-all">
+                    {c.publicUrl}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyLink(c)}
+                      className="px-2.5 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-800 text-[11px] font-black flex items-center gap-1"
+                    >
+                      {copiedId === c.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedId === c.id ? 'کپی شد' : 'کپی لینک زنده'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSendLinkSms(c)}
+                      className="px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1"
+                    >
+                      <MessageSquareText className="w-3.5 h-3.5" />
+                      <span>ارسال پیامک / واتساپ به بیمار</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Signed Thumbnails & Print Button */}
+              {c.status === 'signed' && (
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {c.signatureDataUrl && (
+                      <img
+                        src={c.signatureDataUrl}
+                        alt="امضا"
+                        className="h-10 w-20 object-contain rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+                      />
+                    )}
+                    {c.photoDataUrl && (
+                      <img
+                        src={c.photoDataUrl}
+                        alt="تصویر بیمار"
+                        className="h-10 w-10 object-cover rounded-lg border border-slate-200"
+                      />
+                    )}
+                    <div className="text-[10.5px] font-bold text-slate-600 min-w-0">
+                      <p className="truncate text-slate-900 font-black">
+                        {c.signerFullName || c.patientName}
+                      </p>
+                      <p className="flex items-center gap-1 text-emerald-700">
+                        <ShieldCheck className="w-3 h-3 shrink-0" />
+                        <span>دارای امضا و اعتبار قانونی</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handlePrintConsent(c)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>چاپ با مهر و امضا</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

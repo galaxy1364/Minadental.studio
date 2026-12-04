@@ -10,25 +10,38 @@ import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
 import {
   assertClinicStaffAccess,
   type ClinicEntityType,
+  createConsentRequestSql,
   deleteEntitySql,
+  deletePatientAttachmentSql,
+  deletePatientConsentSql,
   getArchivedPatientsSql,
   getClinicBootstrapSql,
   getClinicRevision,
   getClinicSecurityConfigSql,
   getOrCreateUser,
   getPatientAuditLogsSql,
+  getPublicConsentByTokenSql,
   isClinicAdmin,
+  listPatientAttachmentsSql,
+  listPatientConsentsSql,
   restoreArchivedPatientSql,
   restoreSnapshotSql,
   saveBackupSql,
   searchPatientsSql,
   seedClinicIfEmpty,
   setClinicDeletePasswordSql,
+  submitPublicConsentSql,
   updateClinicCatalogsSql,
   upsertEntitySql,
+  upsertPatientAttachmentSql,
   verifyClinicDeletePasswordSql,
 } from './src/db/clinicRepo.ts';
-import type { ClinicBackup, ClinicSnapshotPayload } from './src/types/clinic.ts';
+import type {
+  ClinicBackup,
+  ClinicSnapshotPayload,
+  PatientAttachment,
+  PatientConsentTemplateId,
+} from './src/types/clinic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -511,6 +524,362 @@ async function startServer() {
       res.json({ logs });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Audit history error' });
+    }
+  });
+
+  const isSafeImageDataUrl = (val: unknown, maxChars = 950_000): val is string => {
+    if (typeof val !== 'string' || val.length > maxChars) return false;
+    return /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val);
+  };
+
+  const resolveRequestBaseUrl = (req: express.Request): string => {
+    if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, '');
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+    const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || 'localhost:3000';
+    return `${proto}://${host}`;
+  };
+
+  // In-memory rate limiter for public consent verification attempts (blocks brute-force guessing)
+  const consentSubmitAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.get('/api/sql/patients/:id/attachments', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const patientId = String(req.params.id || '').trim();
+    if (!patientId) {
+      res.status(400).json({ error: 'شناسه بیمار نامعتبر است.' });
+      return;
+    }
+    try {
+      const attachments = await listPatientAttachmentsSql(patientId);
+      res.json({ attachments });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Attachments error' });
+    }
+  });
+
+  app.post('/api/sql/patients/:id/attachments', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const patientId = String(req.params.id || '').trim();
+    const body = req.body as Partial<PatientAttachment>;
+    if (!patientId || !body?.id || !body?.title || !isSafeImageDataUrl(body.dataUrl, 980_000)) {
+      res.status(400).json({ error: 'تصویر پیوست نامعتبر است یا حجم آن بیش از حد مجاز است.' });
+      return;
+    }
+    try {
+      const rev = await upsertPatientAttachmentSql({
+        attachment: {
+          id: String(body.id),
+          patientId,
+          patientName: String(body.patientName || ''),
+          category: (body.category || 'opg') as PatientAttachment['category'],
+          title: String(body.title).slice(0, 120),
+          toothPalmer: body.toothPalmer ? String(body.toothPalmer).slice(0, 24) : undefined,
+          dateKey: String(body.dateKey || ''),
+          dataUrl: body.dataUrl,
+          notes: body.notes ? String(body.notes).slice(0, 500) : undefined,
+          createdByEmail: req.user.email.toLowerCase(),
+          createdAtIso: body.createdAtIso || new Date().toISOString(),
+        },
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Attachment save error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'مجوز افزودن تصویر برای شما فعال نیست.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/sql/attachments/:id', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'حذف تصویر پرونده فقط توسط مدیر کلینیک مجاز است.' });
+      return;
+    }
+    try {
+      const sec = await getClinicSecurityConfigSql();
+      if (!sec.hasDeletePassword) {
+        res.status(423).json({ error: 'قفل حذف فعال است. ابتدا مدیر کلینیک رمز قفل حذف تعریف کند.' });
+        return;
+      }
+      const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
+      if (!unlockToken || !verifyDeleteUnlockToken(unlockToken, req.user.uid)) {
+        res.status(423).json({ error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.' });
+        return;
+      }
+      const rev = await deletePatientAttachmentSql({
+        id: String(req.params.id || ''),
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Delete error' });
+    }
+  });
+
+  app.get('/api/sql/patients/:id/consents', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const patientId = String(req.params.id || '').trim();
+    if (!patientId) {
+      res.status(400).json({ error: 'شناسه بیمار نامعتبر است.' });
+      return;
+    }
+    try {
+      const consents = await listPatientConsentsSql(patientId, resolveRequestBaseUrl(req));
+      res.json({ consents });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Consents error' });
+    }
+  });
+
+  app.post('/api/sql/consents', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const body = req.body as {
+      id?: string;
+      patientId?: string;
+      patientName?: string;
+      fileNumber?: string;
+      nationalId?: string;
+      patientPhone?: string;
+      doctorName?: string;
+      templateId?: PatientConsentTemplateId;
+      title?: string;
+      toothPalmer?: string;
+      treatmentTitle?: string;
+      estimatedCost?: number;
+      legalClauses?: string[];
+      requirePhoto?: boolean;
+      createdDateKey?: string;
+      ttlHours?: number;
+      inPersonSubmission?: {
+        signedDateKey: string;
+        signedTime: string;
+        signerFullName: string;
+        signerNationalId: string;
+        signerRole: 'patient' | 'guardian';
+        guardianRelation?: string;
+        signatureDataUrl: string;
+        photoDataUrl?: string;
+      };
+    };
+    if (!body?.patientId || !body?.patientName || !body?.title || !Array.isArray(body?.legalClauses)) {
+      res.status(400).json({ error: 'اطلاعات فرم رضایت‌نامه ناقص است.' });
+      return;
+    }
+    if (body.inPersonSubmission) {
+      if (!isSafeImageDataUrl(body.inPersonSubmission.signatureDataUrl, 350_000)) {
+        res.status(400).json({ error: 'تصویر امضای دیجیتال نامعتبر است.' });
+        return;
+      }
+      if (
+        body.inPersonSubmission.photoDataUrl &&
+        !isSafeImageDataUrl(body.inPersonSubmission.photoDataUrl, 900_000)
+      ) {
+        res.status(400).json({ error: 'تصویر پیوست بیمار نامعتبر است.' });
+        return;
+      }
+    }
+    try {
+      const rawIp =
+        (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'clinic-local';
+      const ipHash = crypto.createHash('sha256').update(rawIp).digest('hex').slice(0, 16);
+      const out = await createConsentRequestSql({
+        input: {
+          id: body.id,
+          patientId: body.patientId,
+          patientName: body.patientName,
+          fileNumber: body.fileNumber || '',
+          nationalId: body.nationalId || '',
+          patientPhone: body.patientPhone || '',
+          doctorName: body.doctorName || '',
+          templateId: body.templateId || 'general',
+          title: body.title,
+          toothPalmer: body.toothPalmer,
+          treatmentTitle: body.treatmentTitle,
+          estimatedCost: body.estimatedCost,
+          legalClauses: body.legalClauses,
+          requirePhoto: Boolean(body.requirePhoto),
+          createdDateKey: body.createdDateKey || '',
+          ttlHours: body.ttlHours,
+          inPersonSubmission: body.inPersonSubmission
+            ? {
+                ...body.inPersonSubmission,
+                userAgent: String(req.headers['user-agent'] || '').slice(0, 240),
+                ipHash,
+              }
+            : undefined,
+        },
+        baseUrl: resolveRequestBaseUrl(req),
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(out.revision, out.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...out });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Consent create error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'مجوز ثبت رضایت‌نامه برای شما فعال نیست.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/sql/consents/:id', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'حذف رضایت‌نامه فقط توسط مدیر کلینیک مجاز است.' });
+      return;
+    }
+    try {
+      const sec = await getClinicSecurityConfigSql();
+      if (!sec.hasDeletePassword) {
+        res.status(423).json({ error: 'قفل حذف فعال است.' });
+        return;
+      }
+      const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
+      if (!unlockToken || !verifyDeleteUnlockToken(unlockToken, req.user.uid)) {
+        res.status(423).json({ error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.' });
+        return;
+      }
+      const rev = await deletePatientConsentSql({
+        id: String(req.params.id || ''),
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Delete error' });
+    }
+  });
+
+  // Public Patient Informed Consent Portal endpoints (no clinic staff session required, isolated strictly by token)
+  app.get('/api/consent/public/:token', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    if (!token || token.length < 16) {
+      res.status(404).json({ error: 'لینک رضایت‌نامه معتبر نیست.' });
+      return;
+    }
+    try {
+      const data = await getPublicConsentByTokenSql(token);
+      if (!data) {
+        res.status(404).json({ error: 'لینک رضایت‌نامه یافت نشد یا نامعتبر است.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ consent: data });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Consent fetch error' });
+    }
+  });
+
+  app.post('/api/consent/public/:token/submit', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    if (!token || token.length < 16) {
+      res.status(404).json({ error: 'لینک رضایت‌نامه معتبر نیست.' });
+      return;
+    }
+    const rawIp =
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const rateKey = `${token.slice(0, 12)}:${rawIp}`;
+    const now = Date.now();
+    const bucket = consentSubmitAttempts.get(rateKey);
+    if (bucket && now < bucket.resetAt && bucket.count >= 12) {
+      res.status(429).json({ error: 'تعداد تلاش‌های احراز هویت زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
+      return;
+    }
+    if (!bucket || now >= bucket.resetAt) {
+      consentSubmitAttempts.set(rateKey, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      bucket.count += 1;
+    }
+
+    const body = req.body as {
+      verificationCode?: string;
+      signerFullName?: string;
+      signerNationalId?: string;
+      signerRole?: 'patient' | 'guardian';
+      guardianRelation?: string;
+      signatureDataUrl?: string;
+      photoDataUrl?: string;
+      checkboxesAccepted?: boolean;
+      signedDateKey?: string;
+      signedTime?: string;
+    };
+
+    if (!body?.signerFullName?.trim() || !body?.checkboxesAccepted) {
+      res.status(400).json({ error: 'نام امضاکننده و تایید کامل بندهای قانونی الزامی است.' });
+      return;
+    }
+    if (!isSafeImageDataUrl(body.signatureDataUrl, 350_000)) {
+      res.status(400).json({ error: 'امضای دیجیتال معتبر ثبت نشده است.' });
+      return;
+    }
+    if (body.photoDataUrl && !isSafeImageDataUrl(body.photoDataUrl, 900_000)) {
+      res.status(400).json({ error: 'فرمت یا حجم تصویر تایید هویت معتبر نیست.' });
+      return;
+    }
+
+    try {
+      const ipHash = crypto.createHash('sha256').update(rawIp).digest('hex').slice(0, 16);
+      const out = await submitPublicConsentSql({
+        token,
+        verificationCode: String(body.verificationCode || ''),
+        signerFullName: String(body.signerFullName).slice(0, 120),
+        signerNationalId: String(body.signerNationalId || '').slice(0, 20),
+        signerRole: body.signerRole === 'guardian' ? 'guardian' : 'patient',
+        guardianRelation: body.guardianRelation ? String(body.guardianRelation).slice(0, 40) : undefined,
+        signatureDataUrl: body.signatureDataUrl,
+        photoDataUrl: body.photoDataUrl || '',
+        checkboxesAccepted: Boolean(body.checkboxesAccepted),
+        signedDateKey: String(body.signedDateKey || '').slice(0, 16),
+        signedTime: String(body.signedTime || '').slice(0, 16),
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 240),
+        ipHash,
+      });
+      broadcastClinicRevision(out.revision, out.serverTime, 'patient_public_link');
+      res.json(out);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Consent submit error';
+      if (msg === 'CONSENT_NOT_FOUND') {
+        res.status(404).json({ error: 'لینک رضایت‌نامه یافت نشد.' });
+        return;
+      }
+      if (msg === 'CONSENT_ALREADY_SIGNED') {
+        res.status(409).json({ error: 'این رضایت‌نامه قبلاً با موفقیت امضا و ثبت شده است.' });
+        return;
+      }
+      if (msg === 'CONSENT_EXPIRED') {
+        res.status(410).json({ error: 'مهلت اعتبار این لینک به پایان رسیده است. از پذیرش مطب لینک جدید بخواهید.' });
+        return;
+      }
+      if (msg === 'CONSENT_IDENTITY_MISMATCH') {
+        res.status(403).json({ error: 'کد تایید هویت با کد ملی یا شماره موبایل پرونده مطابقت ندارد.' });
+        return;
+      }
+      if (msg === 'CONSENT_CHECKBOX_REQUIRED') {
+        res.status(400).json({ error: 'تایید بندهای قانونی رضایت‌نامه الزامی است.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 

@@ -21,18 +21,15 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
   const [callerPhone, setCallerPhone] = useState('09123456789');
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
 
-  const matchedPatient = useMemo(() => {
+  const matchedPatients = useMemo(() => {
     const clean = callerPhone.replace(/\D/g, '');
-    if (clean.length < 4) return null;
-    return patients.find((p) => p.phone.replace(/\D/g, '').includes(clean)) ?? null;
+    if (clean.length < 4) return [];
+    return patients.filter(
+      (p) =>
+        p.phone.replace(/\D/g, '').includes(clean) ||
+        (p.secondaryPhone && p.secondaryPhone.replace(/\D/g, '').includes(clean))
+    );
   }, [callerPhone, patients]);
-
-  const debtInfo = useMemo(() => {
-    if (!matchedPatient) return null;
-    return getPatientDebtInfo(matchedPatient.id, matchedPatient.fullName, matchedPatient.phone);
-  }, [matchedPatient, getPatientDebtInfo]);
-
-  const patientBalance = debtInfo?.totalDebt ?? 0;
 
   return (
     <>
@@ -60,7 +57,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                 }
               }}
               transition={{ type: 'spring', stiffness: 380, damping: 29, mass: 0.85 }}
-              className="relative z-10 w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-2xl p-5 shadow-2xl border border-white space-y-4"
+              className="relative z-10 w-full max-w-md max-h-[86dvh] overflow-y-auto rounded-3xl bg-white/95 backdrop-blur-2xl p-5 shadow-2xl border border-white space-y-4"
             >
               <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
               <div className="flex items-center justify-between">
@@ -122,64 +119,97 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                 </div>
               </div>
 
-              {matchedPatient ? (
-                <div className="rounded-3xl bg-emerald-50/80 border border-emerald-200 p-4 space-y-3">
-                  <div>
-                    <span className="text-[11px] font-extrabold text-emerald-700">پرونده شناسایی شد</span>
-                    <h4 className="text-base font-black text-slate-900 mt-0.5">
-                      {matchedPatient.fullName} · پرونده {toPersianDigits(matchedPatient.fileNumber)}
-                    </h4>
-                  </div>
-
-                  {/* Vivid Red Debtor Warning Box if Patient Has Debt */}
-                  {patientBalance > 0 && debtInfo && (
-                    <div className="rounded-2xl bg-red-50 border border-red-200 p-3 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-red-700">
-                        <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
-                        <div className="text-xs">
-                          <p className="font-black">هشدار بدهکاری: {formatToman(patientBalance)}</p>
-                          <p className="text-[10.5px] font-bold text-red-600">
-                            درمان: {formatToman(debtInfo.treatmentDebt)} · چک/قسط:{' '}
-                            {formatToman(debtInfo.financialDebt)}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSmsTarget({
-                            patientId: matchedPatient.id,
-                            patientName: matchedPatient.fullName,
-                            patientPhone: matchedPatient.phone,
-                            fileNumber: matchedPatient.fileNumber,
-                            preferredContext: 'debt',
-                          })
-                        }
-                        className="px-2.5 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1 shrink-0"
-                      >
-                        <MessageSquareText className="w-3.5 h-3.5" />
-                        پیامک بدهی
-                      </button>
+              {matchedPatients.length > 0 ? (
+                <div className="space-y-2.5">
+                  {matchedPatients.length > 1 && (
+                    <div className="rounded-2xl bg-indigo-50 border border-indigo-200 px-3 py-2 text-xs font-black text-indigo-800">
+                      پرونده خانوادگی شناسایی شد ({toPersianDigits(matchedPatients.length)} نفر با این شماره)
                     </div>
                   )}
+                  {matchedPatients.map((mp) => {
+                    const info = getPatientDebtInfo(mp.id, mp.fullName, mp.phone);
+                    const bal = info.totalDebt;
+                    return (
+                      <div
+                        key={mp.id}
+                        className="rounded-3xl bg-emerald-50/80 border border-emerald-200 p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10.5px] font-extrabold text-emerald-700">
+                              پرونده شناسایی شد
+                              {mp.familyRelation ? ` · ${mp.familyRelation}` : ''}
+                            </span>
+                            <h4 className="text-sm font-black text-slate-900 mt-0.5">
+                              {mp.fullName} · پرونده {toPersianDigits(mp.fileNumber)}
+                            </h4>
+                          </div>
+                        </div>
 
-                  <motion.button
+                        {bal > 0 && (
+                          <div className="rounded-2xl bg-red-50 border border-red-200 p-2.5 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-red-700">
+                              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+                              <div className="text-[11px]">
+                                <p className="font-black">هشدار بدهکاری: {formatToman(bal)}</p>
+                                <p className="text-[10px] font-bold text-red-600">
+                                  درمان: {formatToman(info.treatmentDebt)} · چک/قسط:{' '}
+                                  {formatToman(info.financialDebt)}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSmsTarget({
+                                  patientId: mp.id,
+                                  patientName: mp.fullName,
+                                  patientPhone: mp.phone,
+                                  fileNumber: mp.fileNumber,
+                                  preferredContext: 'debt',
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-xl bg-red-600 text-white text-[10.5px] font-extrabold flex items-center gap-1 shrink-0"
+                            >
+                              <MessageSquareText className="w-3.5 h-3.5" />
+                              پیامک بدهی
+                            </button>
+                          </div>
+                        )}
+
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => {
+                            triggerHaptic('success');
+                            onQuickBook({
+                              patientId: mp.id,
+                              patientName: mp.fullName,
+                              patientPhone: mp.phone,
+                            });
+                            onClose();
+                          }}
+                          className="w-full py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                        >
+                          <CalendarPlus className="w-4 h-4" />
+                          تعیین نوبت فوری برای {mp.fullName}
+                        </motion.button>
+                      </div>
+                    );
+                  })}
+
+                  <button
                     type="button"
-                    whileTap={{ scale: 0.96 }}
                     onClick={() => {
-                      triggerHaptic('success');
-                      onQuickBook({
-                        patientId: matchedPatient.id,
-                        patientName: matchedPatient.fullName,
-                        patientPhone: matchedPatient.phone,
-                      });
+                      triggerHaptic('selection');
+                      onQuickBook({ patientPhone: callerPhone });
                       onClose();
                     }}
-                    className="w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 rounded-2xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-black flex items-center justify-center gap-1.5"
                   >
-                    <CalendarPlus className="w-4 h-4" />
-                    تعیین نوبت فوری برای {matchedPatient.fullName}
-                  </motion.button>
+                    <UserPlus className="w-4 h-4" />
+                    ثبت عضو جدید خانواده با همین شماره
+                  </button>
                 </div>
               ) : (
                 <div className="rounded-3xl bg-sky-50/80 border border-sky-200 p-4 space-y-3">

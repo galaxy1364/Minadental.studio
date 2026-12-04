@@ -1,0 +1,191 @@
+export function toAsciiDigits(input: string): string {
+  return String(input || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
+/**
+ * Validates Iranian 10-digit National ID (کد ملی) using official mod-11 checksum.
+ * Rejects repeated digits (e.g. 0000000000, 1111111111) and bad check digits.
+ */
+export function isValidIranianNationalId(raw: string): boolean {
+  const code = toAsciiDigits(raw).replace(/\D/g, '');
+  if (!/^\d{10}$/.test(code)) return false;
+  if (/^(\d)\1{9}$/.test(code)) return false;
+
+  const check = Number(code[9]);
+  let sum = 0;
+  for (let i = 0; i < 9; i++) {
+    sum += Number(code[i]) * (10 - i);
+  }
+  const rem = sum % 11;
+  return rem < 2 ? check === rem : check === 11 - rem;
+}
+
+/**
+ * Validates Foreign National ID (کد فراگیر اتباع ۱۲ رقمی / شماره گذرنامه ۶ تا ۱۵ کاراکتر).
+ */
+export function isValidForeignId(raw: string): boolean {
+  const clean = toAsciiDigits(raw).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return clean.length >= 6 && clean.length <= 16;
+}
+
+/**
+ * Computes patient's approximate Jalali age given 4-digit Jalali birth year (e.g. 1364 -> 41).
+ */
+export function calculateJalaliAge(birthYearRaw?: string, currentJalaliYear = 1405): number | null {
+  const clean = toAsciiDigits(String(birthYearRaw || '')).replace(/\D/g, '');
+  if (clean.length !== 4) return null;
+  const yr = Number(clean);
+  if (!Number.isFinite(yr) || yr < 1280 || yr > currentJalaliYear) return null;
+  return Math.max(0, currentJalaliYear - yr);
+}
+
+export function isPediatricPatient(birthYearRaw?: string, currentJalaliYear = 1405): boolean {
+  const age = calculateJalaliAge(birthYearRaw, currentJalaliYear);
+  return age !== null && age <= 12;
+}
+
+export const IRAN_BASE_INSURANCES = [
+  'آزاد (بدون بیمه پایه)',
+  'تأمین اجتماعی',
+  'بیمه سلامت ایرانیان',
+  'نیروهای مسلح (ساتا)',
+  'خدمات درمانی کارکنان دولت',
+] as const;
+
+export const IRAN_SUPPLEMENTARY_INSURANCES = [
+  'ندارد',
+  'بیمه تکمیلی ایران',
+  'بیمه تکمیلی دانا',
+  'بیمه تکمیلی آسیا',
+  'بیمه تکمیلی البرز',
+  'بیمه تکمیلی ملت',
+  'بیمه تکمیلی دی',
+  'آتیه‌سازان حافظ',
+  'کمک‌رسان ایران (SOS)',
+  'بیمه تکمیلی پاسارگاد',
+  'بیمه تکمیلی سامان',
+  'بیمه تکمیلی پارسیان',
+  'بیمه تکمیلی معلم',
+  'بیمه تکمیلی سینا',
+  'بیمه بانک‌ها (صادرات/ملی/سپه/تجارت)',
+] as const;
+
+export const PATIENT_REFERRAL_SOURCES = [
+  'بیمار قبلی (معرفی دوستان/خانواده)',
+  'اینستاگرام / شبکه‌های اجتماعی',
+  'جستجوی گوگل / نقشه',
+  'ارجاع پزشک همکار',
+  'تابلو و موقعیت مطب',
+  'سایر',
+] as const;
+
+export interface DentalPrescriptionPreset {
+  id: string;
+  category: 'آنتی‌بیوتیک' | 'مسکن و ضدالتهاب' | 'دهان‌شویه و موضعی' | 'اطفال';
+  drugName: string;
+  dosage: string;
+  quantity: string;
+  instructions: string;
+}
+
+export const IRAN_DENTAL_RX_PRESETS: DentalPrescriptionPreset[] = [
+  {
+    id: 'rx-amox500',
+    category: 'آنتی‌بیوتیک',
+    drugName: 'کپسول آموکسی‌سیلین ۵۰۰ میلی‌گرم',
+    dosage: '۵۰۰ mg',
+    quantity: '۲۱ عدد',
+    instructions: 'هر ۸ ساعت یک عدد تا پایان دوره مصرف شود',
+  },
+  {
+    id: 'rx-coamox625',
+    category: 'آنتی‌بیوتیک',
+    drugName: 'قرص کوآموکسی‌کلاو ۶۲۵ میلی‌گرم',
+    dosage: '۶۲۵ mg',
+    quantity: '۱۴ عدد',
+    instructions: 'هر ۸ یا ۱۲ ساعت یک عدد همراه غذا مصرف شود',
+  },
+  {
+    id: 'rx-metro250',
+    category: 'آنتی‌بیوتیک',
+    drugName: 'قرص مترونیدازول ۲۵۰ میلی‌گرم',
+    dosage: '۲۵۰ mg',
+    quantity: '۲۱ عدد',
+    instructions: 'هر ۸ ساعت یک عدد (پرهیز از الکل تا ۴۸ ساعت پس از اتمام)',
+  },
+  {
+    id: 'rx-clinda300',
+    category: 'آنتی‌بیوتیک',
+    drugName: 'کپسول کلیندامایسین ۳۰۰ میلی‌گرم (جایگزین حساسیت پنی‌سیلین)',
+    dosage: '۳۰۰ mg',
+    quantity: '۲۰ عدد',
+    instructions: 'هر ۶ یا ۸ ساعت یک عدد با یک لیوان آب فراوان',
+  },
+  {
+    id: 'rx-azith250',
+    category: 'آنتی‌بیوتیک',
+    drugName: 'کپسول آزیترومایسین ۲۵۰ میلی‌گرم',
+    dosage: '۲۵۰ mg',
+    quantity: '۶ عدد',
+    instructions: 'روز اول ۲ عدد هم‌زمان، سپس روزی ۱ عدد تا اتمام',
+  },
+  {
+    id: 'rx-gelofen400',
+    category: 'مسکن و ضدالتهاب',
+    drugName: 'کپسول ژلوفن / ایبوپروفن ۴۰۰ میلی‌گرم',
+    dosage: '۴۰۰ mg',
+    quantity: '۱۰ عدد',
+    instructions: 'هر ۶ تا ۸ ساعت در صورت درد بعد از غذا میل شود',
+  },
+  {
+    id: 'rx-novafen',
+    category: 'مسکن و ضدالتهاب',
+    drugName: 'کپسول نوافن',
+    dosage: 'ترکیبی',
+    quantity: '۱۰ عدد',
+    instructions: 'هر ۶ تا ۸ ساعت هنگام درد با معده پر مصرف شود',
+  },
+  {
+    id: 'rx-dexa',
+    category: 'مسکن و ضدالتهاب',
+    drugName: 'قرص دگزامتازون ۰/۵ میلی‌گرم (ضد تورم جراحی)',
+    dosage: '۰.۵ mg',
+    quantity: '۱۰ عدد',
+    instructions: 'روز اول هر ۸ ساعت ۱ عدد، روز دوم هر ۱۲ ساعت ۱ عدد',
+  },
+  {
+    id: 'rx-chx',
+    category: 'دهان‌شویه و موضعی',
+    drugName: 'دهان‌شویه کلرهگزیدین ۰/۱۲ درصد',
+    dosage: '۰.۱۲٪',
+    quantity: '۱ عدد بطری',
+    instructions: 'روزی ۲ بار به مدت ۳۰ ثانیه (از ۲۴ ساعت پس از جراحی، قورت داده نشود)',
+  },
+  {
+    id: 'rx-ped-amox',
+    category: 'اطفال',
+    drugName: 'سوسپانسیون آموکسی‌سیلین ۲۵۰ اطفال',
+    dosage: '۲۵۰ mg/5ml',
+    quantity: '۱ شیشه',
+    instructions: 'هر ۸ ساعت طبق وزن کودک (مقدار دقیق طبق دستور پزشک) مصرف شود',
+  },
+  {
+    id: 'rx-ped-apap',
+    category: 'اطفال',
+    drugName: 'شربت استامینوفن اطفال',
+    dosage: '۱۲۰ mg/5ml',
+    quantity: '۱ شیشه',
+    instructions: 'هر ۶ ساعت در صورت درد یا تب مطابق وزن کودک',
+  },
+];
+
+export const RADIOGRAPHY_REFERRAL_TYPES = [
+  'گرافی پانوراما (OPG) دیجیتال',
+  'سی‌تی‌اسکن سه‌بعدی (CBCT) فک بالا و پایین',
+  'CBCT ناحیه محدود ایمپلنت / عقل نهفته',
+  'رادیوگرافی پری‌اپیکال (PA / RVG) تک‌دندان',
+  'بایت‌وینگ (Bitewing) بررسی پوسیدگی بین‌دندانی',
+  'لترال سفالومتری (ارتودنسی)',
+] as const;

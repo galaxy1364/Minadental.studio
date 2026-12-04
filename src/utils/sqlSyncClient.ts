@@ -234,3 +234,165 @@ export async function restoreSqlSnapshot(
     body: JSON.stringify({ payload, preRestoreBackup }),
   });
 }
+
+export async function fetchPatientAttachmentsSql(
+  patientId: string
+): Promise<import('../types/clinic').PatientAttachment[]> {
+  const res = await sqlFetch<{ attachments: import('../types/clinic').PatientAttachment[] }>(
+    `/api/sql/patients/${encodeURIComponent(patientId)}/attachments`,
+    { cache: 'no-store' }
+  );
+  return res.attachments ?? [];
+}
+
+export async function upsertPatientAttachmentSqlApi(
+  attachment: import('../types/clinic').PatientAttachment
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  return sqlFetch(`/api/sql/patients/${encodeURIComponent(attachment.patientId)}/attachments`, {
+    method: 'POST',
+    body: JSON.stringify(attachment),
+  });
+}
+
+export async function deletePatientAttachmentSqlApi(
+  id: string,
+  unlockTokenOverride?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
+  return sqlFetch(`/api/sql/attachments/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: unlockToken ? { 'X-MinaDental-Delete-Unlock': unlockToken } : undefined,
+  });
+}
+
+export async function fetchPatientConsentsSql(
+  patientId: string
+): Promise<import('../types/clinic').PatientConsent[]> {
+  const res = await sqlFetch<{ consents: import('../types/clinic').PatientConsent[] }>(
+    `/api/sql/patients/${encodeURIComponent(patientId)}/consents`,
+    { cache: 'no-store' }
+  );
+  return res.consents ?? [];
+}
+
+export async function createConsentRequestSqlApi(payload: {
+  id?: string;
+  patientId: string;
+  patientName: string;
+  fileNumber: string;
+  nationalId: string;
+  patientPhone: string;
+  doctorName: string;
+  templateId: import('../types/clinic').PatientConsentTemplateId;
+  title: string;
+  toothPalmer?: string;
+  treatmentTitle?: string;
+  estimatedCost?: number;
+  legalClauses: string[];
+  requirePhoto: boolean;
+  createdDateKey: string;
+  ttlHours?: number;
+  inPersonSubmission?: {
+    signedDateKey: string;
+    signedTime: string;
+    signerFullName: string;
+    signerNationalId: string;
+    signerRole: 'patient' | 'guardian';
+    guardianRelation?: string;
+    signatureDataUrl: string;
+    photoDataUrl?: string;
+  };
+}): Promise<{
+  ok: boolean;
+  consent: import('../types/clinic').PatientConsent;
+  revision: string;
+  serverTime: string;
+}> {
+  return sqlFetch('/api/sql/consents', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deletePatientConsentSqlApi(
+  id: string,
+  unlockTokenOverride?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
+  return sqlFetch(`/api/sql/consents/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: unlockToken ? { 'X-MinaDental-Delete-Unlock': unlockToken } : undefined,
+  });
+}
+
+export interface PublicConsentView {
+  id: string;
+  clinicTitle: string;
+  clinicPhone: string;
+  patientName: string;
+  fileNumber: string;
+  doctorName: string;
+  templateId: string;
+  title: string;
+  toothPalmer?: string;
+  treatmentTitle?: string;
+  estimatedCost?: number;
+  legalClauses: string[];
+  requirePhoto: boolean;
+  requiresIdentityCheck: boolean;
+  verificationHint: string;
+  status: 'pending' | 'signed' | 'expired';
+  expiresAtIso: string;
+  createdDateKey: string;
+  signedAtIso?: string;
+  signedDateKey?: string;
+  signedTime?: string;
+  signerFullName?: string;
+  signerRole?: string;
+  signatureDataUrl?: string;
+}
+
+export async function fetchPublicConsentByToken(token: string): Promise<PublicConsentView> {
+  const res = await fetch(`/api/consent/public/${encodeURIComponent(token)}`, {
+    cache: 'no-store',
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    consent?: PublicConsentView;
+    error?: string;
+  };
+  if (!res.ok || !data.consent) {
+    throw new Error(data.error || 'لینک رضایت‌نامه یافت نشد.');
+  }
+  return data.consent;
+}
+
+export async function submitPublicConsentByToken(
+  token: string,
+  payload: {
+    verificationCode: string;
+    signerFullName: string;
+    signerNationalId: string;
+    signerRole: 'patient' | 'guardian';
+    guardianRelation?: string;
+    signatureDataUrl: string;
+    photoDataUrl?: string;
+    checkboxesAccepted: boolean;
+    signedDateKey: string;
+    signedTime: string;
+  }
+): Promise<{ ok: boolean; signedAtIso: string }> {
+  const res = await fetch(`/api/consent/public/${encodeURIComponent(token)}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    signedAtIso?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'ثبت رضایت‌نامه با خطا مواجه شد.');
+  }
+  return { ok: true, signedAtIso: data.signedAtIso || new Date().toISOString() };
+}

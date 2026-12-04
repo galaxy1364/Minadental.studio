@@ -33,7 +33,9 @@ export type SmartSmsContextHint =
   | 'check'
   | 'lab'
   | 'implant'
-  | 'followup';
+  | 'followup'
+  | 'consent'
+  | 'general';
 
 export interface SmartSmsTarget {
   patientId?: string;
@@ -42,6 +44,8 @@ export interface SmartSmsTarget {
   fileNumber?: string;
   customSubtitle?: string;
   preferredContext?: SmartSmsContextHint;
+  customTitle?: string;
+  customMessage?: string;
   customAppointment?: {
     dateKey: string;
     time: string;
@@ -124,6 +128,22 @@ export const SmartSmsModal: React.FC<{
     if (!target) return [];
     const list: SmsTemplateOption[] = [];
 
+    if (target.customMessage && target.customMessage.trim()) {
+      list.push({
+        id: 'custom_message',
+        badge: target.preferredContext === 'consent' ? 'لینک رضایت‌نامه' : 'پیام آماده',
+        title:
+          target.customTitle ||
+          (target.preferredContext === 'consent'
+            ? 'ارسال لینک زنده رضایت‌نامه قانونی'
+            : 'پیام اختصاصی بیمار'),
+        tone: 'violet',
+        icon: <MessageSquareText className="w-4 h-4" />,
+        priority: 120,
+        body: target.customMessage,
+      });
+    }
+
     // 1. Check active/upcoming appointments for this patient
     const patientApts = appointments
       .filter(
@@ -154,14 +174,17 @@ export const SmartSmsModal: React.FC<{
       });
     }
 
-    // 2. Check treatment debt & pending/overdue checks or installments
+    // 2. Check treatment debt & pending/overdue checks or installments (excluding planned proposals & insurance share)
     const pTrts = treatments.filter(
-      (t) => (patientId && t.patientId === patientId) || t.patientName === patientName
+      (t) =>
+        t.status !== 'planned' &&
+        ((patientId && t.patientId === patientId) || t.patientName === patientName)
     );
-    const treatmentDebt = pTrts.reduce(
-      (sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount),
-      0
-    );
+    const treatmentDebt = pTrts.reduce((sum, t) => {
+      const gross = Math.max(0, t.finalPrice);
+      const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+      return sum + Math.max(0, gross - ins - t.paidAmount);
+    }, 0);
 
     const pFins = financials
       .filter(
@@ -462,23 +485,56 @@ export const SmartSmsModal: React.FC<{
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={handleSendSms}
-              className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98"
-            >
-              <Send className="w-4 h-4" />
-              <span>ارسال فوری پیامک به بیمار</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition"
-            >
-              بستن پنجره
-            </button>
-          </div>
+          {(() => {
+            const digits = phone.replace(/\D/g, '');
+            const waPhone = digits.startsWith('0')
+              ? `98${digits.slice(1)}`
+              : digits.startsWith('98')
+              ? digits
+              : `98${digits}`;
+            const waHref = `https://wa.me/${waPhone}?text=${encodeURIComponent(messageBody)}`;
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={handleSendSms}
+                  className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>ارسال پیامک (SMS)</span>
+                </button>
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    triggerHaptic('success');
+                    void upsertMessage({
+                      targetName: patientName,
+                      targetPhone: phone,
+                      category: 'sms',
+                      title: `واتساپ: ${selectedTemplate?.title || patientName}`,
+                      body: messageBody,
+                      sentDateKey: todayKey,
+                      status: 'sent',
+                    });
+                    setSentNotice(true);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition"
+                >
+                  <MessageSquareText className="w-4 h-4" />
+                  <span>ارسال واتساپ</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                >
+                  بستن
+                </button>
+              </div>
+            );
+          })()}
         </motion.div>
       </div>
     </AnimatePresence>

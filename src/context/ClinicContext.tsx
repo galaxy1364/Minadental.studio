@@ -148,6 +148,9 @@ export interface PatientDebtSummary {
   guaranteeCheckTotal: number;
   overdueFinancialDebt: number;
   totalDebt: number;
+  plannedEstimateTotal: number;
+  insuranceShareTotal: number;
+  insurancePendingTotal: number;
   unpaidTreatments: Treatment[];
   pendingFinancials: FinancialItem[];
 }
@@ -3407,8 +3410,31 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       const patientTreatments = treatments.filter((t) => matchesPatient(t));
-      const totalCost = patientTreatments.reduce((sum, t) => sum + Math.max(0, t.finalPrice), 0);
-      const paidFromTreatments = patientTreatments.reduce(
+      const plannedTreatments = patientTreatments.filter((t) => t.status === 'planned');
+      const activeTreatments = patientTreatments.filter((t) => t.status !== 'planned');
+
+      const plannedEstimateTotal = plannedTreatments.reduce((sum, t) => {
+        const gross = Math.max(0, t.finalPrice);
+        const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+        return sum + Math.max(0, gross - ins);
+      }, 0);
+
+      const insuranceShareTotal = activeTreatments.reduce((sum, t) => {
+        const gross = Math.max(0, t.finalPrice);
+        return sum + Math.min(gross, Math.max(0, t.insuranceShare || 0));
+      }, 0);
+
+      const insurancePendingTotal = activeTreatments
+        .filter((t) => (t.insuranceShare || 0) > 0 && t.insuranceClaimStatus !== 'settled')
+        .reduce((sum, t) => sum + Math.min(Math.max(0, t.finalPrice), Math.max(0, t.insuranceShare || 0)), 0);
+
+      const totalCost = activeTreatments.reduce((sum, t) => {
+        const gross = Math.max(0, t.finalPrice);
+        const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+        return sum + Math.max(0, gross - ins);
+      }, 0);
+
+      const paidFromTreatments = activeTreatments.reduce(
         (sum, t) => sum + Math.max(0, t.paidAmount),
         0
       );
@@ -3422,9 +3448,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const totalPaid = paidFromTreatments + paidFromReceipts + paidFromClearedChecks;
       const creditBalance = Math.max(0, totalPaid - totalCost);
 
-      const unpaidTreatments = patientTreatments.filter(
-        (t) => Math.max(0, t.finalPrice - t.paidAmount) > 0
-      );
+      const unpaidTreatments = activeTreatments.filter((t) => {
+        const gross = Math.max(0, t.finalPrice);
+        const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+        return Math.max(0, gross - ins - t.paidAmount) > 0;
+      });
       const treatmentDebt = Math.max(0, totalCost - totalPaid);
 
       const pendingFinancials = patientFinancials.filter(
@@ -3459,6 +3487,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         guaranteeCheckTotal,
         overdueFinancialDebt,
         totalDebt,
+        plannedEstimateTotal,
+        insuranceShareTotal,
+        insurancePendingTotal,
         unpaidTreatments,
         pendingFinancials,
       };

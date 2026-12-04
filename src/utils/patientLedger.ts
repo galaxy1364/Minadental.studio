@@ -9,7 +9,7 @@ export interface PatientLedgerEntry {
   title: string;
   doctorName: string;
   notes?: string;
-  /** Treatment charge added to patient's debit at this event */
+  /** Patient-payable fee added to patient's debit at this event (after excluding insurance share & planned proposals) */
   debit: number;
   /** Cash / card / transfer / cleared check / on-visit payment received at this event */
   credit: number;
@@ -23,15 +23,18 @@ export interface PatientLedgerResult {
   /** Newest -> oldest (for quick card review) */
   newestFirst: PatientLedgerEntry[];
   totalCharges: number;
+  totalInsuranceShare: number;
   totalPayments: number;
   finalBalance: number;
+  plannedEstimateTotal: number;
+  plannedCount: number;
 }
 
 /**
  * Computes an exact running clinical + financial ledger for a patient:
- * - Every treatment logs its fee (`debit`), any payment made at the same session (`credit`), and the exact running balance immediately after that treatment.
- * - Every subsequent standalone payment receipt (`kind === 'payment' && status === 'paid'`) or cleared spendable check (`kind === 'check' && status === 'paid'`) reduces the running balance at its date.
- * - Subsequent treatments immediately recalculate and show the updated running balance right after them.
+ * - Treatments in status 'planned' (طرح درمان پیشنهادی / پیش‌فاکتور) do NOT charge active debt until started/completed.
+ * - For active treatments ('in_progress' | 'completed'), patient debit = max(0, finalPrice - insuranceShare).
+ * - Standalone receipts & cleared checks reduce the running balance at their date.
  */
 export function buildPatientRunningLedger(params: {
   treatments: Treatment[];
@@ -43,9 +46,27 @@ export function buildPatientRunningLedger(params: {
   type RawEvent = Omit<PatientLedgerEntry, 'runningBalance'>;
   const rawEvents: RawEvent[] = [];
 
+  let totalInsuranceShare = 0;
+  let plannedEstimateTotal = 0;
+  let plannedCount = 0;
+
   treatments.forEach((t, idx) => {
-    const fee = Math.max(0, t.finalPrice || 0);
+    const grossFee = Math.max(0, t.finalPrice || 0);
+    const insShare = Math.min(grossFee, Math.max(0, t.insuranceShare || 0));
+
+    if (t.status === 'planned') {
+      plannedCount += 1;
+      plannedEstimateTotal += Math.max(0, grossFee - insShare);
+      return;
+    }
+
+    totalInsuranceShare += insShare;
+    const patientFee = Math.max(0, grossFee - insShare);
     const paidOnVisit = Math.max(0, t.paidAmount || 0);
+
+    const insNote = insShare > 0 ? `سهم بیمه: ${insShare.toLocaleString('en-US')} ت` : '';
+    const combinedNotes = [t.notes, insNote].filter(Boolean).join(' · ');
+
     rawEvents.push({
       id: `led-trt-${t.id}`,
       dateKey: t.dateKey || fallbackDateKey,
@@ -54,8 +75,8 @@ export function buildPatientRunningLedger(params: {
       toothPalmer: t.toothPalmer || '',
       title: t.diagnosis ? `${t.title} (${t.diagnosis})` : t.title,
       doctorName: t.doctorName || 'پزشک معالج',
-      notes: t.notes || undefined,
-      debit: fee,
+      notes: combinedNotes || undefined,
+      debit: patientFee,
       credit: paidOnVisit,
     });
   });
@@ -119,7 +140,10 @@ export function buildPatientRunningLedger(params: {
     chronological,
     newestFirst: [...chronological].reverse(),
     totalCharges,
+    totalInsuranceShare,
     totalPayments,
     finalBalance: running,
+    plannedEstimateTotal,
+    plannedCount,
   };
 }

@@ -21,8 +21,10 @@ export interface PrintSlipLedgerRow {
   runningBalance: number;
 }
 
+import { PrescriptionLine } from '../types/clinic';
+
 export interface PrintSlipData {
-  kind: 'receipt' | 'lab_order';
+  kind: 'receipt' | 'lab_order' | 'pre_invoice' | 'prescription' | 'consent';
   title: string;
   slipNumber: string;
   dateKey?: string;
@@ -34,6 +36,12 @@ export interface PrintSlipData {
   doctorName?: string;
   rows: PrintSlipRow[];
   ledgerRows?: PrintSlipLedgerRow[];
+  rxLines?: PrescriptionLine[];
+  radiographyOrders?: string[];
+  legalClauses?: string[];
+  patientSignatureDataUrl?: string;
+  patientPhotoDataUrl?: string;
+  signerMetaText?: string;
   totalAmount?: number;
   paidAmount?: number;
   balanceAmount?: number;
@@ -71,9 +79,20 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
     lh?.subtitle?.trim() ||
     (slip.kind === 'lab_order'
       ? 'حواله رسمی سفارش لابراتوار دندانسازی'
+      : slip.kind === 'prescription'
+      ? 'نسخه رسمی دارویی و درخواست رادیوگرافی'
+      : slip.kind === 'consent'
+      ? 'سند رضایت‌نامه آگاهانه پزشکی با امضای دیجیتال'
+      : slip.kind === 'pre_invoice'
+      ? 'برآورد طرح درمان پیشنهادی و پیش‌فاکتور'
       : 'مرکز تخصصی دندانپزشکی، ایمپلنت و زیبایی');
   const dateLabel = formatJalaliDisplay(slip.dateKey || getTodayJalaliKey());
   const hasLedger = Boolean(slip.ledgerRows && slip.ledgerRows.length > 0);
+  const hasRichDoc = Boolean(
+    hasLedger ||
+      (slip.rxLines && slip.rxLines.length > 0) ||
+      (slip.legalClauses && slip.legalClauses.length > 0)
+  );
   const netBalance = slip.balanceAmount ?? 0;
 
   return (
@@ -88,7 +107,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
     >
       <div
         className={`w-full ${
-          hasLedger ? 'max-w-[720px]' : 'max-w-[450px]'
+          hasRichDoc ? 'max-w-[720px]' : 'max-w-[450px]'
         } max-h-[92dvh] overflow-y-auto rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:max-h-none print:shadow-none print:border-0 print:rounded-none`}
       >
         {/* Top Control Bar (hidden on print) */}
@@ -291,6 +310,64 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
             </div>
           )}
 
+          {/* Dental Prescription & Radiography Referral Block */}
+          {slip.kind === 'prescription' && (
+            <div className="space-y-3">
+              {slip.rxLines && slip.rxLines.length > 0 && (
+                <div className="rounded-2xl border border-slate-300 overflow-hidden">
+                  <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between text-xs font-black">
+                    <span>نسخه دارویی تجویز‌شده (Rx)</span>
+                    <span className="dir-ltr font-serif italic">Rx</span>
+                  </div>
+                  <div className="divide-y divide-slate-200 text-xs">
+                    {slip.rxLines.map((rx, idx) => (
+                      <div key={rx.id || idx} className="px-3 py-2.5 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-slate-950">
+                            {toPersianDigits(idx + 1)}. {rx.drugName}
+                          </span>
+                          <span className="font-extrabold text-teal-800 tabular-nums shrink-0">
+                            {rx.quantity}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-600">{rx.instructions}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {slip.radiographyOrders && slip.radiographyOrders.length > 0 && (
+                <div className="rounded-2xl border border-teal-300 bg-teal-50/40 p-3 space-y-1.5 text-xs">
+                  <p className="font-black text-teal-950">درخواست رادیوگرافی و تصویربرداری (مرکز رادیولوژی):</p>
+                  <ul className="list-disc pr-5 space-y-1 font-bold text-slate-800">
+                    {slip.radiographyOrders.map((ord, idx) => (
+                      <li key={idx}>{ord}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Signed Legal Consent Clauses Block */}
+          {slip.kind === 'consent' && slip.legalClauses && slip.legalClauses.length > 0 && (
+            <div className="rounded-2xl border border-slate-300 bg-slate-50/50 p-3.5 space-y-2 text-[11px] font-bold text-slate-800 leading-relaxed">
+              <p className="text-xs font-black text-slate-950 border-b border-slate-200 pb-1.5">
+                متن تعهدات و رضایت‌نامه آگاهانه مطالعه و تایید‌شده:
+              </p>
+              {slip.legalClauses.map((cl, idx) => (
+                <p key={idx}>
+                  {toPersianDigits(idx + 1)}. {cl}
+                </p>
+              ))}
+              {slip.signerMetaText && (
+                <p className="text-[10.5px] font-extrabold text-indigo-800 pt-1.5 border-t border-slate-200">
+                  {slip.signerMetaText}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Financial Summary Box */}
           {typeof slip.totalAmount === 'number' && (
             <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-1.5 text-xs tabular-nums">
@@ -370,8 +447,23 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="h-16 flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-1">
-                <span className="text-[10px] text-slate-400">محل امضاء</span>
+              <div className="h-16 flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-1 gap-1.5">
+                {slip.patientSignatureDataUrl ? (
+                  <img
+                    src={slip.patientSignatureDataUrl}
+                    alt="امضای بیمار / ولی قانونی"
+                    className="max-h-14 max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[10px] text-slate-400">محل امضاء</span>
+                )}
+                {slip.patientPhotoDataUrl && (
+                  <img
+                    src={slip.patientPhotoDataUrl}
+                    alt="تصویر احراز هویت"
+                    className="h-14 w-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                  />
+                )}
               </div>
               <span className="block">
                 امضای {slip.kind === 'lab_order' ? 'مسئول لابراتوار' : 'بیمار / ولی قانونی'}

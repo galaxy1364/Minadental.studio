@@ -123,19 +123,130 @@ export interface ReminderPrefs {
   letterhead?: ClinicLetterhead;
 }
 
+export interface PatientInsuranceDetail {
+  baseInsurer?: string;
+  supplementaryInsurer?: string;
+  policyNumber?: string;
+  referralNumber?: string;
+  referralExpiryKey?: string;
+  franchisePercent?: number;
+  annualCeiling?: number;
+}
+
+export interface PatientMedicalChecklist {
+  pregnantOrNursing?: boolean;
+  hypertension?: boolean;
+  diabetes?: boolean;
+  heartOrValve?: boolean;
+  bloodThinners?: boolean;
+  bisphosphonates?: boolean;
+  infectiousRisk?: boolean;
+  anestheticAllergy?: boolean;
+  penicillinAllergy?: boolean;
+  asthmaOrEpilepsy?: boolean;
+}
+
+export type PatientAttachmentCategory =
+  | 'opg'
+  | 'pa_rvg'
+  | 'cbct'
+  | 'before'
+  | 'after'
+  | 'document'
+  | 'other';
+
+export interface PatientAttachment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  category: PatientAttachmentCategory;
+  title: string;
+  toothPalmer?: string;
+  dateKey: string;
+  dataUrl: string;
+  notes?: string;
+  createdByEmail?: string;
+  createdAtIso: string;
+}
+
+export type PatientConsentTemplateId =
+  | 'implant'
+  | 'surgery'
+  | 'endo'
+  | 'prostho'
+  | 'pediatric'
+  | 'general';
+
+export interface PatientConsent {
+  id: string;
+  patientId: string;
+  patientName: string;
+  fileNumber: string;
+  nationalId: string;
+  patientPhone: string;
+  doctorName: string;
+  templateId: PatientConsentTemplateId;
+  title: string;
+  toothPalmer?: string;
+  treatmentTitle?: string;
+  estimatedCost?: number;
+  legalClauses: string[];
+  requirePhoto: boolean;
+  status: 'pending' | 'signed' | 'expired';
+  token?: string;
+  publicUrl?: string;
+  expiresAtIso?: string;
+  createdAtIso: string;
+  createdDateKey: string;
+  signedAtIso?: string;
+  signedDateKey?: string;
+  signedTime?: string;
+  signingMode?: 'remote_link' | 'in_person';
+  signerFullName?: string;
+  signerNationalId?: string;
+  signerRole?: 'patient' | 'guardian';
+  guardianRelation?: string;
+  signatureDataUrl?: string;
+  photoDataUrl?: string;
+  signerUserAgent?: string;
+  signerIpHash?: string;
+  checkboxesAccepted?: boolean;
+  clinicTitleSnapshot?: string;
+  clinicPhoneSnapshot?: string;
+}
+
+export interface PrescriptionLine {
+  id: string;
+  drugName: string;
+  dosage: string;
+  quantity: string;
+  instructions: string;
+}
+
 export interface Patient {
   id: string;
   fileNumber: string;
   fullName: string;
   phone: string;
   secondaryPhone?: string;
+  idType?: 'iranian' | 'foreign' | 'infant';
+  gender?: 'male' | 'female';
   nationalId: string;
   birthYear: string;
   bloodGroup?: string;
   insurance?: string;
+  insuranceDetail?: PatientInsuranceDetail;
   medicalAlerts: string;
+  medicalChecklist?: PatientMedicalChecklist;
   medications?: string;
   address?: string;
+  referralSource?: string;
+  referrerName?: string;
+  familyHeadId?: string;
+  familyHeadName?: string;
+  familyRelation?: string;
+  recallDateKey?: string;
+  recallMonths?: number;
   toothStatuses?: Record<string, string>;
   notes: string;
   createdByUid: string;
@@ -188,12 +299,15 @@ export interface Treatment {
   title: string;
   diagnosis?: string;
   treatmentPlan?: string;
+  planScenario?: 'essential' | 'recommended' | 'cosmetic';
   serviceItems?: TreatmentServiceLine[];
   basePrice: number;
   discount: number;
   finalPrice: number;
   paidAmount: number;
   labCost: number;
+  insuranceShare?: number;
+  insuranceClaimStatus?: 'none' | 'pending' | 'submitted' | 'settled';
   materialCost?: number;
   otherCost?: number;
   dateKey: string;

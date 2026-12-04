@@ -270,3 +270,71 @@ export const auditLogs = pgTable(
   },
   (table) => [index('audit_logs_clinic_created_idx').on(table.clinicId, table.createdAt)]
 );
+
+// Patient imaging attachments (OPG, PA/RVG, CBCT, Before/After photos)
+export const patientAttachments = pgTable(
+  'patient_attachments',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientName: text('patient_name').notNull(),
+    category: text('category').default('opg').notNull(),
+    title: text('title').notNull(),
+    toothPalmer: text('tooth_palmer').default('').notNull(),
+    dateKey: text('date_key').notNull(),
+    dataUrl: text('data_url').notNull(),
+    notes: text('notes').default('').notNull(),
+    createdByEmail: text('created_by_email').default('').notNull(),
+    createdAtIso: text('created_at_iso').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('pat_att_clinic_patient_idx').on(table.clinicId, table.patientId)]
+);
+
+// Digital legal informed consents (supports live shareable patient links & in-person signing)
+export const patientConsents = pgTable(
+  'patient_consents',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientName: text('patient_name').notNull(),
+    fileNumber: text('file_number').default('').notNull(),
+    nationalId: text('national_id').default('').notNull(),
+    patientPhone: text('patient_phone').default('').notNull(),
+    doctorName: text('doctor_name').default('').notNull(),
+    templateId: text('template_id').default('general').notNull(),
+    title: text('title').notNull(),
+    toothPalmer: text('tooth_palmer').default('').notNull(),
+    treatmentTitle: text('treatment_title').default('').notNull(),
+    estimatedCost: integer('estimated_cost').default(0).notNull(),
+    legalClausesJson: text('legal_clauses_json').default('[]').notNull(),
+    requirePhoto: boolean('require_photo').default(true).notNull(),
+    status: text('status').default('pending').notNull(),
+    token: text('token').notNull().unique(),
+    expiresAtIso: text('expires_at_iso').notNull(),
+    createdAtIso: text('created_at_iso').notNull(),
+    createdDateKey: text('created_date_key').notNull(),
+    signedAtIso: text('signed_at_iso').default('').notNull(),
+    signedDateKey: text('signed_date_key').default('').notNull(),
+    signedTime: text('signed_time').default('').notNull(),
+    signingMode: text('signing_mode').default('').notNull(),
+    signerFullName: text('signer_full_name').default('').notNull(),
+    signerNationalId: text('signer_national_id').default('').notNull(),
+    signerRole: text('signer_role').default('patient').notNull(),
+    guardianRelation: text('guardian_relation').default('').notNull(),
+    signatureDataUrl: text('signature_data_url').default('').notNull(),
+    photoDataUrl: text('photo_data_url').default('').notNull(),
+    signerUserAgent: text('signer_user_agent').default('').notNull(),
+    signerIpHash: text('signer_ip_hash').default('').notNull(),
+    checkboxesAccepted: boolean('checkboxes_accepted').default(false).notNull(),
+    clinicTitleSnapshot: text('clinic_title_snapshot').default('').notNull(),
+    clinicPhoneSnapshot: text('clinic_phone_snapshot').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('pat_con_clinic_patient_idx').on(table.clinicId, table.patientId),
+    uniqueIndex('pat_con_token_idx').on(table.token),
+  ]
+);

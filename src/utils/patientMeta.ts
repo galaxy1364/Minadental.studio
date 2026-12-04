@@ -1,12 +1,27 @@
-import { Patient } from '../types/clinic';
+import {
+  Patient,
+  PatientInsuranceDetail,
+  PatientMedicalChecklist,
+} from '../types/clinic';
 
 const PATIENT_META_MARKER = '\n[MINADENTAL_PAT_META]:';
 
 interface PatientPackedMeta {
   secondaryPhone?: string;
+  idType?: Patient['idType'];
+  gender?: Patient['gender'];
   insurance?: string;
+  insuranceDetail?: PatientInsuranceDetail;
+  medicalChecklist?: PatientMedicalChecklist;
   medications?: string;
   address?: string;
+  referralSource?: string;
+  referrerName?: string;
+  familyHeadId?: string;
+  familyHeadName?: string;
+  familyRelation?: string;
+  recallDateKey?: string;
+  recallMonths?: number;
   toothStatuses?: Record<string, string>;
 }
 
@@ -20,9 +35,24 @@ export function packPatientNotesForSql(p: Partial<Patient>): string {
   const cleanNotes = stripPatientMetaFromNotes(String(p.notes ?? ''));
   const meta: PatientPackedMeta = {};
   if (p.secondaryPhone) meta.secondaryPhone = p.secondaryPhone;
+  if (p.idType && p.idType !== 'iranian') meta.idType = p.idType;
+  if (p.gender) meta.gender = p.gender;
   if (p.insurance) meta.insurance = p.insurance;
+  if (p.insuranceDetail && Object.keys(p.insuranceDetail).length > 0) {
+    meta.insuranceDetail = p.insuranceDetail;
+  }
+  if (p.medicalChecklist && Object.values(p.medicalChecklist).some(Boolean)) {
+    meta.medicalChecklist = p.medicalChecklist;
+  }
   if (p.medications) meta.medications = p.medications;
   if (p.address) meta.address = p.address;
+  if (p.referralSource) meta.referralSource = p.referralSource;
+  if (p.referrerName) meta.referrerName = p.referrerName;
+  if (p.familyHeadId) meta.familyHeadId = p.familyHeadId;
+  if (p.familyHeadName) meta.familyHeadName = p.familyHeadName;
+  if (p.familyRelation) meta.familyRelation = p.familyRelation;
+  if (p.recallDateKey) meta.recallDateKey = p.recallDateKey;
+  if (typeof p.recallMonths === 'number' && p.recallMonths > 0) meta.recallMonths = p.recallMonths;
   if (p.toothStatuses && Object.keys(p.toothStatuses).length > 0) {
     meta.toothStatuses = p.toothStatuses;
   }
@@ -47,9 +77,20 @@ export function unpackPatientItem<T extends Partial<Patient> & { notes?: string 
   return {
     ...row,
     secondaryPhone: row.secondaryPhone ?? parsed.secondaryPhone,
+    idType: row.idType ?? parsed.idType,
+    gender: row.gender ?? parsed.gender,
     insurance: row.insurance ?? parsed.insurance,
+    insuranceDetail: row.insuranceDetail ?? parsed.insuranceDetail,
+    medicalChecklist: row.medicalChecklist ?? parsed.medicalChecklist,
     medications: row.medications ?? parsed.medications,
     address: row.address ?? parsed.address,
+    referralSource: row.referralSource ?? parsed.referralSource,
+    referrerName: row.referrerName ?? parsed.referrerName,
+    familyHeadId: row.familyHeadId ?? parsed.familyHeadId,
+    familyHeadName: row.familyHeadName ?? parsed.familyHeadName,
+    familyRelation: row.familyRelation ?? parsed.familyRelation,
+    recallDateKey: row.recallDateKey ?? parsed.recallDateKey,
+    recallMonths: row.recallMonths ?? parsed.recallMonths,
     toothStatuses: row.toothStatuses ?? parsed.toothStatuses,
     notes: cleanNotes,
   };

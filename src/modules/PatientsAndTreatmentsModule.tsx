@@ -41,7 +41,15 @@ import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
-import { ImplantStage, LabStage, ModuleId, Patient, Treatment } from '../types/clinic';
+import {
+  ImplantStage,
+  LabStage,
+  ModuleId,
+  Patient,
+  PatientInsuranceDetail,
+  PatientMedicalChecklist,
+  Treatment,
+} from '../types/clinic';
 import {
   CLINICAL_PROCEDURE_PRESETS,
   inferClinicalProcedureTag,
@@ -52,6 +60,15 @@ import {
 } from '../utils/guaranteeValidation';
 import { triggerHaptic } from '../utils/haptics';
 import {
+  calculateJalaliAge,
+  IRAN_BASE_INSURANCES,
+  IRAN_SUPPLEMENTARY_INSURANCES,
+  isValidForeignId,
+  isValidIranianNationalId,
+  PATIENT_REFERRAL_SOURCES,
+} from '../utils/iranValidation';
+import {
+  addJalaliMonths,
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
@@ -147,7 +164,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     mode === 'patients' ? 'list' : 'records'
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [patientListFilter, setPatientListFilter] = useState<'all' | 'debtors' | 'alerts' | 'financing'>('all');
+  const [patientListFilter, setPatientListFilter] = useState<
+    'all' | 'debtors' | 'alerts' | 'financing' | 'recall_due' | 'insurance'
+  >('all');
   const [patientSortBy, setPatientSortBy] = useState<'default' | 'debt_desc' | 'name_asc' | 'file_desc'>('default');
   const [timelineFilter, setTimelineFilter] = useState<'all' | 'lab' | 'implant' | 'treatment' | 'appointment'>('all');
   const [trtStatusFilter, setTrtStatusFilter] = useState<'all' | Treatment['status']>('all');
@@ -190,12 +209,25 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [secondaryPhone, setSecondaryPhone] = useState('');
+  const [idType, setIdType] = useState<NonNullable<Patient['idType']>>('iranian');
+  const [gender, setGender] = useState<NonNullable<Patient['gender']> | ''>('');
   const [nationalId, setNationalId] = useState('');
   const [birthYear, setBirthYear] = useState('');
   const [insurance, setInsurance] = useState('');
+  const [insuranceDetail, setInsuranceDetail] = useState<PatientInsuranceDetail>({});
+  const [medicalChecklist, setMedicalChecklist] = useState<PatientMedicalChecklist>({});
   const [medications, setMedications] = useState('');
   const [address, setAddress] = useState('');
   const [medicalAlerts, setMedicalAlerts] = useState('');
+  const [referralSource, setReferralSource] = useState('');
+  const [referrerName, setReferrerName] = useState('');
+  const [recallDateKey, setRecallDateKey] = useState('');
+  const [recallMonths, setRecallMonths] = useState<number>(6);
+  const [allowSharedFamilyPhone, setAllowSharedFamilyPhone] = useState(false);
+  const [familyHeadId, setFamilyHeadId] = useState<string | undefined>(undefined);
+  const [familyHeadName, setFamilyHeadName] = useState<string | undefined>(undefined);
+  const [familyRelation, setFamilyRelation] = useState('');
+  const [sharedPhoneMatch, setSharedPhoneMatch] = useState<Patient | null>(null);
   const [patientNotes, setPatientNotes] = useState('');
   const [patientFormError, setPatientFormError] = useState('');
   const [duplicateExistingPatient, setDuplicateExistingPatient] = useState<Patient | null>(null);
@@ -212,6 +244,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [trtDateKey, setTrtDateKey] = useState(getTodayJalaliKey());
   const [trtBasePrice, setTrtBasePrice] = useState<number>(services[0]?.price ?? 4800000);
   const [trtDiscount, setTrtDiscount] = useState<number>(0);
+  const [trtInsuranceShare, setTrtInsuranceShare] = useState<number>(0);
+  const [trtInsuranceClaimStatus, setTrtInsuranceClaimStatus] = useState<
+    NonNullable<Treatment['insuranceClaimStatus']>
+  >('none');
   const [trtPaidAmount, setTrtPaidAmount] = useState<number>(0);
   const [trtLabCost, setTrtLabCost] = useState<number>(services[0]?.defaultLabCost ?? 0);
   const [trtMaterialCost, setTrtMaterialCost] = useState<number>(0);
@@ -350,7 +386,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         return getPatientDebtInfo(p.id, p.fullName, p.phone).totalDebt > 0;
       }
       if (patientListFilter === 'alerts') {
-        return Boolean(p.medicalAlerts && p.medicalAlerts.trim() && p.medicalAlerts !== 'ندارد');
+        const hasChecklist = Boolean(
+          p.medicalChecklist && Object.values(p.medicalChecklist).some(Boolean)
+        );
+        return (
+          hasChecklist ||
+          Boolean(p.medicalAlerts && p.medicalAlerts.trim() && p.medicalAlerts !== 'ندارد')
+        );
       }
       if (patientListFilter === 'financing') {
         return financials.some(
@@ -360,6 +402,22 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             f.status !== 'paid' &&
             f.status !== 'returned'
         );
+      }
+      if (patientListFilter === 'recall_due') {
+        const todayKey = getTodayJalaliKey();
+        return Boolean(p.recallDateKey && p.recallDateKey <= todayKey);
+      }
+      if (patientListFilter === 'insurance') {
+        const hasInsMeta = Boolean(
+          (p.insurance && p.insurance !== 'آزاد' && !p.insurance.startsWith('آزاد')) ||
+            (p.insuranceDetail?.baseInsurer && !p.insuranceDetail.baseInsurer.startsWith('آزاد')) ||
+            (p.insuranceDetail?.supplementaryInsurer &&
+              p.insuranceDetail.supplementaryInsurer !== 'ندارد')
+        );
+        const hasInsClaim = treatments.some(
+          (t) => matchPatientRecord(p, t) && (t.insuranceShare || 0) > 0
+        );
+        return hasInsMeta || hasInsClaim;
       }
       return true;
     });
@@ -379,7 +437,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       const numB = parseInt(toEnglishDigits(b.fileNumber).replace(/\D/g, ''), 10) || 0;
       return numB - numA;
     });
-  }, [patients, searchQuery, patientListFilter, patientSortBy, financials, getPatientDebtInfo]);
+  }, [patients, searchQuery, patientListFilter, patientSortBy, financials, treatments, getPatientDebtInfo]);
 
   const filteredTreatments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -397,11 +455,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   }, [treatments, trtStatusFilter, searchQuery]);
 
   const treatmentStats = useMemo(() => {
-    const doctorFee = treatments.reduce((s, t) => s + t.basePrice, 0);
-    const labTotal = treatments.reduce((s, t) => s + t.labCost, 0);
-    const materialTotal = treatments.reduce((s, t) => s + (t.materialCost ?? 0), 0);
-    const total = treatments.reduce((s, t) => s + t.finalPrice, 0);
-    const paid = treatments.reduce((s, t) => s + t.paidAmount, 0);
+    const activeTrts = treatments.filter((t) => t.status !== 'planned');
+    const doctorFee = activeTrts.reduce((s, t) => s + t.basePrice, 0);
+    const labTotal = activeTrts.reduce((s, t) => s + t.labCost, 0);
+    const materialTotal = activeTrts.reduce((s, t) => s + (t.materialCost ?? 0), 0);
+    const total = activeTrts.reduce(
+      (s, t) => s + Math.max(0, t.finalPrice - Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0))),
+      0
+    );
+    const paid = activeTrts.reduce((s, t) => s + t.paidAmount, 0);
     const remaining = Math.max(0, total - paid);
     return { doctorFee, labTotal, materialTotal, total, paid, remaining };
   }, [treatments]);
@@ -458,12 +520,25 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setFullName('');
     setPhone('');
     setSecondaryPhone('');
+    setIdType('iranian');
+    setGender('');
     setNationalId('');
     setBirthYear('');
     setInsurance('');
+    setInsuranceDetail({ baseInsurer: IRAN_BASE_INSURANCES[0], supplementaryInsurer: 'ندارد' });
+    setMedicalChecklist({});
     setMedications('');
     setAddress('');
     setMedicalAlerts('');
+    setReferralSource('');
+    setReferrerName('');
+    setRecallDateKey('');
+    setRecallMonths(6);
+    setAllowSharedFamilyPhone(false);
+    setFamilyHeadId(undefined);
+    setFamilyHeadName(undefined);
+    setFamilyRelation('');
+    setSharedPhoneMatch(null);
     setPatientNotes('');
     setPatientFormError('');
     setDuplicateExistingPatient(null);
@@ -476,12 +551,30 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setFullName(p.fullName);
     setPhone(p.phone);
     setSecondaryPhone(p.secondaryPhone ?? '');
+    setIdType(p.idType ?? 'iranian');
+    setGender(p.gender ?? '');
     setNationalId(p.nationalId);
     setBirthYear(p.birthYear);
     setInsurance(p.insurance ?? '');
+    setInsuranceDetail(
+      p.insuranceDetail ?? {
+        baseInsurer: p.insurance || IRAN_BASE_INSURANCES[0],
+        supplementaryInsurer: 'ندارد',
+      }
+    );
+    setMedicalChecklist(p.medicalChecklist ?? {});
     setMedications(p.medications ?? '');
     setAddress(p.address ?? '');
     setMedicalAlerts(p.medicalAlerts === 'ندارد' ? '' : p.medicalAlerts);
+    setReferralSource(p.referralSource ?? '');
+    setReferrerName(p.referrerName ?? '');
+    setRecallDateKey(p.recallDateKey ?? '');
+    setRecallMonths(p.recallMonths ?? 6);
+    setAllowSharedFamilyPhone(Boolean(p.familyHeadId));
+    setFamilyHeadId(p.familyHeadId);
+    setFamilyHeadName(p.familyHeadName);
+    setFamilyRelation(p.familyRelation ?? '');
+    setSharedPhoneMatch(null);
     setPatientNotes(p.notes);
     setPatientFormError('');
     setDuplicateExistingPatient(null);
@@ -492,11 +585,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     e.preventDefault();
     setPatientFormError('');
     setDuplicateExistingPatient(null);
+    setSharedPhoneMatch(null);
 
     const cleanName = fullName.trim();
     const cleanPhone = toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, '');
     const cleanSecondary = toEnglishDigits(secondaryPhone.trim()).replace(/[\s\-()]/g, '');
-    const cleanNat = toEnglishDigits(nationalId.trim()).replace(/\D/g, '');
+    const cleanNat =
+      idType === 'foreign'
+        ? toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
+        : toEnglishDigits(nationalId.trim()).replace(/\D/g, '');
     const cleanFileNo = toEnglishDigits(fileNumber.trim()).toUpperCase();
     const cleanBirth = toEnglishDigits(birthYear.trim()).replace(/\D/g, '');
 
@@ -508,9 +605,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setPatientFormError('شماره موبایل معتبر ۱۱ رقمی با شروع ۰۹ وارد کنید (مثلاً 09123456789).');
       return;
     }
-    if (!/^\d{10}$/.test(cleanNat)) {
-      setPatientFormError('کد ملی ۱۰ رقمی بیمار الزامی است.');
-      return;
+    if (idType === 'iranian') {
+      if (!isValidIranianNationalId(cleanNat)) {
+        setPatientFormError('کد ملی واردشده نامعتبر است (باید ۱۰ رقم و دارای رقم کنترلی صحیح باشد).');
+        return;
+      }
+    } else if (idType === 'foreign') {
+      if (!isValidForeignId(cleanNat)) {
+        setPatientFormError('کد فراگیر اتباع یا شماره گذرنامه معتبر (حداقل ۶ کاراکتر) وارد کنید.');
+        return;
+      }
     }
     if (!cleanFileNo) {
       setPatientFormError('شماره پرونده بیمار الزامی است.');
@@ -522,25 +626,28 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         p.id !== editingPatientId &&
         toEnglishDigits(p.phone).replace(/\D/g, '') === cleanPhone
     );
-    if (dupPhone) {
+    if (dupPhone && !allowSharedFamilyPhone) {
+      setSharedPhoneMatch(dupPhone);
       setDuplicateExistingPatient(dupPhone);
       setPatientFormError(
-        `بیماری با این شماره موبایل قبلاً ثبت شده است: ${dupPhone.fullName} (پرونده ${dupPhone.fileNumber}).`
+        `این شماره موبایل قبلاً برای «${dupPhone.fullName}» (پرونده ${dupPhone.fileNumber}) ثبت شده است. اگر این بیمار فرزند یا عضو خانواده ایشان است، دکمه ثبت به‌عنوان عضو خانواده را بزنید.`
       );
       return;
     }
 
-    const dupNat = [...patients, ...archivedPatients].find(
-      (p) =>
-        p.id !== editingPatientId &&
-        toEnglishDigits(p.nationalId || '').replace(/\D/g, '') === cleanNat
-    );
-    if (dupNat) {
-      setDuplicateExistingPatient(dupNat);
-      setPatientFormError(
-        `بیماری با این کد ملی قبلاً ثبت شده است: ${dupNat.fullName} (پرونده ${dupNat.fileNumber}).`
+    if (cleanNat) {
+      const dupNat = [...patients, ...archivedPatients].find(
+        (p) =>
+          p.id !== editingPatientId &&
+          toEnglishDigits(p.nationalId || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === cleanNat
       );
-      return;
+      if (dupNat) {
+        setDuplicateExistingPatient(dupNat);
+        setPatientFormError(
+          `بیماری با این کد ملی/شناسه قبلاً ثبت شده است: ${dupNat.fullName} (پرونده ${dupNat.fileNumber}).`
+        );
+        return;
+      }
     }
 
     const dupFile = [...patients, ...archivedPatients].find(
@@ -555,18 +662,61 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       return;
     }
 
+    const combinedInsurance = [
+      insuranceDetail.baseInsurer && !insuranceDetail.baseInsurer.startsWith('آزاد')
+        ? insuranceDetail.baseInsurer
+        : '',
+      insuranceDetail.supplementaryInsurer && insuranceDetail.supplementaryInsurer !== 'ندارد'
+        ? insuranceDetail.supplementaryInsurer
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' + ') || insurance.trim() || undefined;
+
+    const checklistLabels: string[] = [];
+    if (medicalChecklist.pregnantOrNursing) checklistLabels.push('بارداری/شیردهی');
+    if (medicalChecklist.hypertension) checklistLabels.push('فشار خون');
+    if (medicalChecklist.diabetes) checklistLabels.push('دیابت');
+    if (medicalChecklist.heartOrValve) checklistLabels.push('بیماری قلبی');
+    if (medicalChecklist.bloodThinners) checklistLabels.push('رقیق‌کننده خون');
+    if (medicalChecklist.bisphosphonates) checklistLabels.push('بیس‌فسفونات');
+    if (medicalChecklist.infectiousRisk) checklistLabels.push('احتیاط عفونی');
+    if (medicalChecklist.anestheticAllergy) checklistLabels.push('حساسیت بی‌حسی');
+    if (medicalChecklist.penicillinAllergy) checklistLabels.push('حساسیت پنی‌سیلین');
+    if (medicalChecklist.asthmaOrEpilepsy) checklistLabels.push('آسم/صرع');
+
+    const finalMedicalAlerts =
+      medicalAlerts.trim() ||
+      (checklistLabels.length > 0 ? checklistLabels.join('، ') : 'ندارد');
+
     const saved = await upsertPatient({
       id: editingPatientId,
       fileNumber: cleanFileNo,
       fullName: cleanName,
       phone: cleanPhone,
       secondaryPhone: cleanSecondary || undefined,
+      idType,
+      gender: gender || undefined,
       nationalId: cleanNat,
       birthYear: cleanBirth,
-      insurance: insurance.trim() || undefined,
+      insurance: combinedInsurance,
+      insuranceDetail:
+        Object.values(insuranceDetail).some((v) => v !== undefined && v !== '' && v !== 'ندارد')
+          ? insuranceDetail
+          : undefined,
+      medicalChecklist: Object.values(medicalChecklist).some(Boolean)
+        ? medicalChecklist
+        : undefined,
       medications: medications.trim() || undefined,
       address: address.trim() || undefined,
-      medicalAlerts: medicalAlerts.trim() || 'ندارد',
+      medicalAlerts: finalMedicalAlerts,
+      referralSource: referralSource || undefined,
+      referrerName: referrerName.trim() || undefined,
+      familyHeadId: allowSharedFamilyPhone ? familyHeadId || dupPhone?.id : undefined,
+      familyHeadName: allowSharedFamilyPhone ? familyHeadName || dupPhone?.fullName : undefined,
+      familyRelation: allowSharedFamilyPhone ? familyRelation.trim() || 'عضو خانواده' : undefined,
+      recallDateKey: recallDateKey || undefined,
+      recallMonths: recallDateKey ? recallMonths : undefined,
       notes: patientNotes.trim(),
     });
     setPatientSheetOpen(false);
@@ -589,6 +739,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtMaterialCost(0);
     setTrtOtherCost(0);
     setTrtDiscount(0);
+    setTrtInsuranceShare(0);
+    setTrtInsuranceClaimStatus('none');
     setTrtPaidAmount(0);
     setTrtStatus('planned');
     setTrtNotes('');
@@ -610,6 +762,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtMaterialCost(t.materialCost ?? 0);
     setTrtOtherCost(t.otherCost ?? 0);
     setTrtDiscount(t.discount);
+    setTrtInsuranceShare(t.insuranceShare ?? 0);
+    setTrtInsuranceClaimStatus(
+      t.insuranceClaimStatus ?? ((t.insuranceShare ?? 0) > 0 ? 'pending' : 'none')
+    );
     setTrtPaidAmount(t.paidAmount);
     setTrtStatus(t.status);
     setTrtNotes(t.notes);
@@ -636,7 +792,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
     const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
     const finalPrice = Math.max(0, grossTotal - trtDiscount);
-    const addedUnpaid = Math.max(0, finalPrice - trtPaidAmount);
+    const safeInsurance = Math.min(finalPrice, Math.max(0, trtInsuranceShare));
+    const addedUnpaid =
+      trtStatus === 'planned' ? 0 : Math.max(0, finalPrice - safeInsurance - trtPaidAmount);
     const trtCoverage = evaluatePatientGuaranteeCoverage({
       patientId: patient.id,
       patientName: patient.fullName,
@@ -675,6 +833,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       finalPrice,
       paidAmount: trtPaidAmount,
       labCost: trtLabCost,
+      insuranceShare: safeInsurance > 0 ? safeInsurance : undefined,
+      insuranceClaimStatus: safeInsurance > 0 ? trtInsuranceClaimStatus : 'none',
       materialCost: trtMaterialCost || undefined,
       otherCost: trtOtherCost || undefined,
       dateKey: trtDateKey || existingTrt?.dateKey || getTodayJalaliKey(),
@@ -855,6 +1015,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 { id: 'debtors', label: 'بدهکاران' },
                 { id: 'alerts', label: 'حساسیت پزشکی' },
                 { id: 'financing', label: 'قسط / چک' },
+                { id: 'recall_due', label: 'چکاپ دوره‌ای' },
+                { id: 'insurance', label: 'دارای بیمه' },
               ] as const
             ).map((flt) => (
               <button
@@ -926,7 +1088,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
               const balance = debtInfo.totalDebt;
               const totalFee = debtInfo.totalCost;
-              const hasAlert = Boolean(p.medicalAlerts && p.medicalAlerts.trim() && p.medicalAlerts !== 'ندارد');
+              const hasAlert = Boolean(
+                (p.medicalChecklist && Object.values(p.medicalChecklist).some(Boolean)) ||
+                  (p.medicalAlerts && p.medicalAlerts.trim() && p.medicalAlerts !== 'ندارد')
+              );
+              const isRecallDue = Boolean(p.recallDateKey && p.recallDateKey <= getTodayJalaliKey());
+              const ageVal = calculateJalaliAge(p.birthYear);
               const avatarColor = AVATAR_COLORS[idx % AVATAR_COLORS.length];
               const isExpanded = expandedCards[p.id] ?? false;
 
@@ -957,6 +1124,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           <span className="text-[10px] font-bold text-slate-400 tabular-nums shrink-0">
                             {toPersianDigits(p.fileNumber)}
                           </span>
+                          {ageVal !== null && (
+                            <span className="text-[10px] font-bold text-slate-400 tabular-nums shrink-0">
+                              · {toPersianDigits(ageVal)}س
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[11px] font-bold">
                           <span className="text-slate-500 flex items-center gap-1 tabular-nums dir-ltr">
@@ -968,6 +1140,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                               <AlertCircle className="w-3 h-3" />
                               حساسیت
                             </span>
+                          )}
+                          {isRecallDue && (
+                            <span className="text-indigo-600">چکاپ دوره‌ای</span>
+                          )}
+                          {p.familyRelation && (
+                            <span className="text-teal-700">{p.familyRelation}</span>
                           )}
                           {pInstallments.length > 0 && (
                             <span className="text-sky-600 flex items-center gap-0.5">
@@ -1895,6 +2073,30 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         icon={<UserPlus className="w-5 h-5" />}
       >
         <form onSubmit={handleSavePatient} className="space-y-3">
+          {/* ID Type Selector (Iranian National ID / Foreign / Infant) */}
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'iranian', label: 'کد ملی ایرانی' },
+                { id: 'foreign', label: 'اتباع / گذرنامه' },
+                { id: 'infant', label: 'کودک / نوزاد' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setIdType(opt.id)}
+                className={`py-2 rounded-xl text-[11px] font-black border transition ${
+                  idType === opt.id
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">نام و نام خانوادگی *</label>
@@ -1913,21 +2115,31 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 type="tel"
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setAllowSharedFamilyPhone(false);
+                  setSharedPhoneMatch(null);
+                }}
                 placeholder="0912..."
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums dir-ltr text-right"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">کد ملی *</label>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                {idType === 'foreign'
+                  ? 'کد فراگیر / گذرنامه *'
+                  : idType === 'infant'
+                  ? 'کد ملی (اختیاری)'
+                  : 'کد ملی ۱۰ رقمی *'}
+              </label>
               <input
                 type="text"
-                required
-                inputMode="numeric"
-                maxLength={10}
+                required={idType !== 'infant'}
+                inputMode={idType === 'foreign' ? 'text' : 'numeric'}
+                maxLength={idType === 'foreign' ? 16 : 10}
                 value={nationalId}
                 onChange={(e) => setNationalId(e.target.value)}
-                placeholder="۱۰ رقم کد ملی"
+                placeholder={idType === 'foreign' ? 'کد فراگیر یا گذرنامه' : '۱۰ رقم کد ملی'}
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums dir-ltr text-right"
               />
             </div>
@@ -1964,28 +2176,175 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums dir-ltr text-right"
               />
             </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">جنسیت</label>
+              <select
+                value={gender}
+                onChange={(e) => setGender(e.target.value as 'female' | 'male' | '')}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="">انتخاب نشده</option>
+                <option value="female">خانم</option>
+                <option value="male">آقا</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">معرف / نحوه آشنایی</label>
+              <select
+                value={referralSource}
+                onChange={(e) => setReferralSource(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="">انتخاب...</option>
+                {PATIENT_REFERRAL_SOURCES.map((src) => (
+                  <option key={src} value={src}>
+                    {src}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">آدرس</label>
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="آدرس..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-            />
-          </div>
+          {allowSharedFamilyPhone && (
+            <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
+              <p className="text-[11px] font-black text-indigo-800">
+                ثبت به‌عنوان عضو خانواده متصل به: {familyHeadName || sharedPhoneMatch?.fullName}
+              </p>
+              <input
+                type="text"
+                value={familyRelation}
+                onChange={(e) => setFamilyRelation(e.target.value)}
+                placeholder="نسبت خانوادگی (مثلاً فرزند، همسر، مادر، پدر)"
+                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold"
+              />
+            </div>
+          )}
 
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">حساسیت‌ها و سابقه پزشکی</label>
+          {/* Structured Iranian Medical Checklist */}
+          <div className="rounded-2xl bg-rose-50/50 border border-rose-200/70 p-3 space-y-2">
+            <span className="block text-[11.5px] font-black text-rose-800">
+              چک‌لیست سوابق پزشکی و هشدارهای بالینی:
+            </span>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold text-slate-800">
+              {(
+                [
+                  { key: 'pregnantOrNursing', label: 'بارداری / شیردهی' },
+                  { key: 'hypertension', label: 'فشار خون بالا' },
+                  { key: 'diabetes', label: 'دیابت' },
+                  { key: 'heartOrValve', label: 'بیماری قلبی / دریچه' },
+                  { key: 'bloodThinners', label: 'رقیق‌کننده خون (آسپرین/وارفارین)' },
+                  { key: 'bisphosphonates', label: 'داروهای بیس‌فسفونات' },
+                  { key: 'anestheticAllergy', label: 'حساسیت به لیدوکائین' },
+                  { key: 'penicillinAllergy', label: 'حساسیت به پنی‌سیلین' },
+                  { key: 'infectiousRisk', label: 'هپاتیت / احتیاط عفونی' },
+                  { key: 'asthmaOrEpilepsy', label: 'آسم / صرع' },
+                ] as const
+              ).map((item) => {
+                const active = Boolean(medicalChecklist[item.key]);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() =>
+                      setMedicalChecklist((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
+                    }
+                    className={`px-2.5 py-1.5 rounded-xl border text-right transition ${
+                      active
+                        ? 'bg-rose-600 text-white border-rose-600 font-black'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {active ? '✓ ' : ''}
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
             <input
               type="text"
               value={medicalAlerts}
               onChange={(e) => setMedicalAlerts(e.target.value)}
-              placeholder="حساسیت دارویی، بیماری زمینه‌ای..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              placeholder="توضیح تکمیلی حساسیت یا بیماری..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
             />
+          </div>
+
+          {/* Base & Supplementary Insurance Section */}
+          <div className="rounded-2xl bg-teal-50/50 border border-teal-200/70 p-3 space-y-2">
+            <span className="block text-[11.5px] font-black text-teal-800">
+              بیمه پایه و تکمیلی (ایران):
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={insuranceDetail.baseInsurer || IRAN_BASE_INSURANCES[0]}
+                onChange={(e) =>
+                  setInsuranceDetail((prev) => ({ ...prev, baseInsurer: e.target.value }))
+                }
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
+              >
+                {IRAN_BASE_INSURANCES.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={insuranceDetail.supplementaryInsurer || 'ندارد'}
+                onChange={(e) =>
+                  setInsuranceDetail((prev) => ({ ...prev, supplementaryInsurer: e.target.value }))
+                }
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
+              >
+                {IRAN_SUPPLEMENTARY_INSURANCES.map((sup) => (
+                  <option key={sup} value={sup}>
+                    {sup}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={insuranceDetail.policyNumber || ''}
+                onChange={(e) =>
+                  setInsuranceDetail((prev) => ({ ...prev, policyNumber: e.target.value }))
+                }
+                placeholder="شماره بیمه‌نامه"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold tabular-nums"
+              />
+              <input
+                type="text"
+                value={insuranceDetail.referralNumber || ''}
+                onChange={(e) =>
+                  setInsuranceDetail((prev) => ({ ...prev, referralNumber: e.target.value }))
+                }
+                placeholder="شماره معرفی‌نامه"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold tabular-nums"
+              />
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={insuranceDetail.franchisePercent ?? ''}
+                onChange={(e) =>
+                  setInsuranceDetail((prev) => ({
+                    ...prev,
+                    franchisePercent: e.target.value ? Number(e.target.value) : undefined,
+                  }))
+                }
+                placeholder="درصد فرانشیز (مثلاً ۱۰)"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold tabular-nums"
+              />
+              <TomanAmountInput
+                value={insuranceDetail.annualCeiling || 0}
+                onChange={(v) =>
+                  setInsuranceDetail((prev) => ({
+                    ...prev,
+                    annualCeiling: v > 0 ? v : undefined,
+                  }))
+                }
+                placeholder="سقف تعهد سالانه"
+                inputClassName="rounded-xl py-2 text-xs"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -2000,15 +2359,55 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">بیمه</label>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">نام معرف (اختیاری)</label>
               <input
                 type="text"
-                value={insurance}
-                onChange={(e) => setInsurance(e.target.value)}
-                placeholder="نام بیمه"
+                value={referrerName}
+                onChange={(e) => setReferrerName(e.target.value)}
+                placeholder="نام بیمار/پزشک معرف"
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               />
             </div>
+          </div>
+
+          {/* Periodic Recall 6-Month Setting */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-slate-700">
+                تاریخ چکاپ دوره‌ای (Recall):
+              </span>
+              <div className="flex gap-1">
+                {([3, 6, 12] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setRecallMonths(m);
+                      setRecallDateKey(addJalaliMonths(getTodayJalaliKey(), m));
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px] font-black text-indigo-700"
+                  >
+                    +{toPersianDigits(m)} ماه
+                  </button>
+                ))}
+              </div>
+            </div>
+            <JalaliDatePicker
+              modal
+              value={recallDateKey}
+              onChange={setRecallDateKey}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">آدرس</label>
+            <input
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="آدرس..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+            />
           </div>
 
           <div>
@@ -2023,21 +2422,37 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           </div>
 
           {patientFormError && (
-            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs font-black text-rose-800 space-y-1.5">
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs font-black text-rose-800 space-y-2">
               <p>{patientFormError}</p>
-              {duplicateExistingPatient && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPatientSheetOpen(false);
-                    setActiveDetailTab('info');
-                    setActiveDetailPatientId(duplicateExistingPatient.id);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black"
-                >
-                  باز کردن پرونده {duplicateExistingPatient.fullName}
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {sharedPhoneMatch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllowSharedFamilyPhone(true);
+                      setFamilyHeadId(sharedPhoneMatch.id);
+                      setFamilyHeadName(sharedPhoneMatch.fullName);
+                      setPatientFormError('');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black"
+                  >
+                    ثبت به‌عنوان عضو خانواده «{sharedPhoneMatch.fullName}»
+                  </button>
+                )}
+                {duplicateExistingPatient && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPatientSheetOpen(false);
+                      setActiveDetailTab('info');
+                      setActiveDetailPatientId(duplicateExistingPatient.id);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black"
+                  >
+                    باز کردن پرونده {duplicateExistingPatient.fullName}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -2238,6 +2653,35 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">سهم بیمه</label>
+                <TomanAmountInput
+                  value={trtInsuranceShare}
+                  onChange={(v) => {
+                    setTrtInsuranceShare(v);
+                    if (v > 0 && trtInsuranceClaimStatus === 'none') setTrtInsuranceClaimStatus('pending');
+                    if (v <= 0) setTrtInsuranceClaimStatus('none');
+                  }}
+                  inputClassName="rounded-xl py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">مطالبه بیمه</label>
+                <select
+                  value={trtInsuranceClaimStatus}
+                  onChange={(e) =>
+                    setTrtInsuranceClaimStatus(
+                      e.target.value as NonNullable<Treatment['insuranceClaimStatus']>
+                    )
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
+                >
+                  <option value="none">آزاد</option>
+                  <option value="pending">در انتظار</option>
+                  <option value="submitted">ارسال‌شده</option>
+                  <option value="settled">تسویه‌شده</option>
+                </select>
+              </div>
             </div>
 
             {!canEditLockedPrices && (
@@ -2248,9 +2692,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             )}
 
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-black">
-              <span className="text-slate-700">هزینه کل</span>
+              <span className="text-slate-700">
+                {trtInsuranceShare > 0 ? 'سهم پرداختی بیمار' : 'هزینه کل'}
+              </span>
               <span className="text-violet-700 tabular-nums">
-                {shortToman(Math.max(0, trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost - trtDiscount))}
+                {shortToman(
+                  Math.max(
+                    0,
+                    Math.max(0, trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost - trtDiscount) -
+                      trtInsuranceShare
+                  )
+                )}
               </span>
             </div>
           </div>
