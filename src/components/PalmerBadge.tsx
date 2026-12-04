@@ -33,20 +33,62 @@ export function parsePalmerCode(raw?: string | null): ParsedPalmer | null {
   return { quadrant, tooth, displayTooth };
 }
 
+const LRI = '\u2066';
+const LRM = '\u200E';
+const PDI = '\u2069';
+
 export function formatPalmerUnicode(raw?: string | null): string {
   const parsed = parsePalmerCode(raw);
   if (!parsed) return raw?.trim() || 'عمومی';
   switch (parsed.quadrant) {
     case 'UR':
-      return `${parsed.displayTooth}┘`;
+      return `${LRI}${LRM}${parsed.displayTooth}┘${LRM}${PDI}`;
     case 'UL':
-      return `└${parsed.displayTooth}`;
+      return `${LRI}${LRM}└${parsed.displayTooth}${LRM}${PDI}`;
     case 'LR':
-      return `${parsed.displayTooth}┐`;
+      return `${LRI}${LRM}${parsed.displayTooth}┐${LRM}${PDI}`;
     case 'LL':
-      return `┌${parsed.displayTooth}`;
+      return `${LRI}${LRM}┌${parsed.displayTooth}${LRM}${PDI}`;
   }
 }
+
+const PALMER_BRACKET_CLASSES: Record<PalmerQuadrant, string> = {
+  UR: 'border-b-[2px] border-r-[2px] pr-1.5 pl-1 pb-0.5 pt-0.5',
+  UL: 'border-b-[2px] border-l-[2px] pl-1.5 pr-1 pb-0.5 pt-0.5',
+  LR: 'border-t-[2px] border-r-[2px] pr-1.5 pl-1 pt-0.5 pb-0.5',
+  LL: 'border-t-[2px] border-l-[2px] pl-1.5 pr-1 pt-0.5 pb-0.5',
+};
+
+interface PalmerInlineProps {
+  code?: string | null;
+  accentHex?: string;
+  className?: string;
+}
+
+export const PalmerInline: React.FC<PalmerInlineProps> = ({
+  code,
+  accentHex,
+  className = '',
+}) => {
+  const parsed = parsePalmerCode(code);
+  if (!parsed) {
+    return <span className={className}>{code?.trim() || 'عمومی'}</span>;
+  }
+
+  return (
+    <span
+      dir="ltr"
+      title={`پالمر ${parsed.quadrant} ${parsed.tooth} (${QUADRANT_NAMES_FA[parsed.quadrant]})`}
+      className={`inline-flex items-center justify-center min-w-[20px] leading-none font-black tabular-nums align-middle mx-0.5 border-current ${PALMER_BRACKET_CLASSES[parsed.quadrant]} ${className}`}
+      style={{
+        unicodeBidi: 'isolate',
+        ...(accentHex ? { color: accentHex, borderColor: accentHex } : {}),
+      }}
+    >
+      {parsed.displayTooth}
+    </span>
+  );
+};
 
 interface PalmerBadgeProps {
   code?: string | null;
@@ -78,12 +120,12 @@ export const PalmerBadge: React.FC<PalmerBadgeProps> = ({
     );
   }
 
-  // Real clinical Palmer L-bracket borders (always LTR so patient Right/Left never flips in RTL)
+  // Real clinical Palmer L-bracket borders (always LTR isolated so patient Right/Left never flips in RTL)
   const bracketClasses: Record<PalmerQuadrant, string> = {
-    UR: 'border-b-[2.5px] border-r-[2.5px] rounded-br-[3px] pr-1.5 pb-0.5 pl-0.5',
-    UL: 'border-b-[2.5px] border-l-[2.5px] rounded-bl-[3px] pl-1.5 pb-0.5 pr-0.5',
-    LR: 'border-t-[2.5px] border-r-[2.5px] rounded-tr-[3px] pr-1.5 pt-0.5 pl-0.5',
-    LL: 'border-t-[2.5px] border-l-[2.5px] rounded-tl-[3px] pl-1.5 pt-0.5 pr-0.5',
+    UR: 'border-b-[2.2px] border-r-[2.2px] pr-1.5 pl-1 pb-0.5 pt-0.5',
+    UL: 'border-b-[2.2px] border-l-[2.2px] pl-1.5 pr-1 pb-0.5 pt-0.5',
+    LR: 'border-t-[2.2px] border-r-[2.2px] pr-1.5 pl-1 pt-0.5 pb-0.5',
+    LL: 'border-t-[2.2px] border-l-[2.2px] pl-1.5 pr-1 pt-0.5 pb-0.5',
   };
 
   const sizeStyles: Record<NonNullable<PalmerBadgeProps['size']>, string> = {
@@ -99,14 +141,16 @@ export const PalmerBadge: React.FC<PalmerBadgeProps> = ({
       title={`پالمر ${parsed.quadrant} ${parsed.tooth} (${QUADRANT_NAMES_FA[parsed.quadrant]})`}
       className={`inline-flex items-center justify-center rounded-xl border font-black tabular-nums ${sizeStyles[size]} ${className}`}
       style={{
+        unicodeBidi: 'isolate',
         backgroundColor: `${accentHex}12`,
         borderColor: `${accentHex}35`,
         color: accentHex,
       }}
     >
       <span
-        className={`inline-flex items-center justify-center leading-none font-black ${bracketClasses[parsed.quadrant]}`}
-        style={{ borderColor: accentHex }}
+        dir="ltr"
+        className={`inline-flex items-center justify-center min-w-[19px] leading-none font-black ${bracketClasses[parsed.quadrant]}`}
+        style={{ borderColor: accentHex, unicodeBidi: 'isolate' }}
       >
         {parsed.displayTooth}
       </span>

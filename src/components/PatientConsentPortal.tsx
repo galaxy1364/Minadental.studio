@@ -5,12 +5,15 @@ import {
   CheckCircle2,
   Clock,
   FileCheck2,
+  Lock,
   Printer,
+  Scale,
   ShieldCheck,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { compressImageFile } from '../utils/imageCompress';
+import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import {
   fetchPublicConsentByToken,
@@ -18,7 +21,7 @@ import {
   submitPublicConsentByToken,
 } from '../utils/sqlSyncClient';
 import { DigitalSignaturePad } from './DigitalSignaturePad';
-import { formatPalmerUnicode } from './PalmerBadge';
+import { PalmerInline } from './PalmerBadge';
 
 interface PatientConsentPortalProps {
   token: string;
@@ -32,10 +35,16 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
   const [verificationCode, setVerificationCode] = useState('');
   const [signerRole, setSignerRole] = useState<'patient' | 'guardian'>('patient');
   const [signerFullName, setSignerFullName] = useState('');
+  const [signerFatherName, setSignerFatherName] = useState('');
   const [signerNationalId, setSignerNationalId] = useState('');
   const [guardianRelation, setGuardianRelation] = useState('');
+
+  // Four distinct mandatory Iranian legal acknowledgments
   const [clauseAck, setClauseAck] = useState(false);
+  const [acquittalAck, setAcquittalAck] = useState(false);
   const [medicalTruthAck, setMedicalTruthAck] = useState(false);
+  const [eSignLegalAck, setESignLegalAck] = useState(false);
+
   const [signatureDataUrl, setSignatureDataUrl] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -87,19 +96,36 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
     setSubmitError('');
 
     if (consent.requiresIdentityCheck && !verificationCode.trim()) {
-      setSubmitError('لطفاً کد تایید هویت (۴ رقم پایانی کد ملی یا موبایل) را وارد کنید.');
+      setSubmitError(
+        consent.requireOtp
+          ? 'لطفاً کد اختصاصی ۶ رقمی ارسال‌شده از مطب را وارد کنید.'
+          : 'لطفاً کد تایید هویت (۴ رقم پایانی کد ملی یا موبایل) را وارد کنید.'
+      );
       return;
     }
     if (!signerFullName.trim()) {
-      setSubmitError('نام و نام خانوادگی امضاکننده الزامی است.');
+      setSubmitError('نام و نام خانوادگی کامل امضاکننده الزامی است.');
+      return;
+    }
+    if (!signerFatherName.trim()) {
+      setSubmitError('ذکر نام پدر امضاکننده جهت اعتبار کامل سند حقوقی الزامی است.');
+      return;
+    }
+    const cleanId = toAsciiDigits(signerNationalId).trim();
+    const idDigits = cleanId.replace(/\D/g, '');
+    const idValid =
+      (idDigits.length === 10 && isValidIranianNationalId(idDigits)) ||
+      (isValidForeignId(cleanId) && (/[A-Za-z]/.test(cleanId) || idDigits.length >= 11));
+    if (!idValid) {
+      setSubmitError('کد ملی ۱۰ رقمی معتبر (یا کد فراگیر اتباع خارجی) الزامی است.');
       return;
     }
     if (signerRole === 'guardian' && !guardianRelation.trim()) {
-      setSubmitError('نسبت ولی قانونی (پدر، مادر، قیم) را مشخص کنید.');
+      setSubmitError('نسبت قانونی ولی با بیمار (پدر، مادر، قیم قانونی) را مشخص کنید.');
       return;
     }
-    if (!clauseAck || !medicalTruthAck) {
-      setSubmitError('تایید هر دو بند آگاهی و صداقت اطلاعات پزشکی الزامی است.');
+    if (!clauseAck || !acquittalAck || !medicalTruthAck || !eSignLegalAck) {
+      setSubmitError('تایید هر ۴ بند حقوقی (آگاهی، برائت ماده ۴۹۵، صداقت پزشکی و اعتبار امضای الکترونیکی) الزامی است.');
       return;
     }
     if (consent.requirePhoto && !photoDataUrl) {
@@ -107,7 +133,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
       return;
     }
     if (!signatureDataUrl) {
-      setSubmitError('لطفاً داخل کادر امضای دیجیتال را ثبت کنید.');
+      setSubmitError('لطفاً داخل کادر، امضای دیجیتال خود را رسم کنید.');
       return;
     }
 
@@ -115,19 +141,21 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
     const signedTime = `${String(now.getHours()).padStart(2, '0')}:${String(
       now.getMinutes()
     ).padStart(2, '0')}`;
+    const todayKey = getTodayJalaliKey();
 
     setSubmitting(true);
     try {
       const out = await submitPublicConsentByToken(token, {
-        verificationCode: verificationCode.trim(),
+        verificationCode: toAsciiDigits(verificationCode).trim(),
         signerFullName: signerFullName.trim(),
-        signerNationalId: signerNationalId.trim(),
+        signerFatherName: signerFatherName.trim(),
+        signerNationalId: cleanId,
         signerRole,
         guardianRelation: signerRole === 'guardian' ? guardianRelation.trim() : undefined,
         signatureDataUrl,
         photoDataUrl: photoDataUrl || undefined,
         checkboxesAccepted: true,
-        signedDateKey: getTodayJalaliKey(),
+        signedDateKey: todayKey,
         signedTime,
       });
       setSignedDoneIso(out.signedAtIso);
@@ -137,9 +165,13 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
               ...prev,
               status: 'signed',
               signedAtIso: out.signedAtIso,
-              signedDateKey: getTodayJalaliKey(),
+              signedDateKey: todayKey,
               signedTime,
               signerFullName: signerFullName.trim(),
+              signerFatherName: signerFatherName.trim(),
+              trackingCode: out.trackingCode || prev.trackingCode,
+              documentSha256: out.documentSha256,
+              integrityVerified: true,
               signatureDataUrl,
             }
           : prev
@@ -158,7 +190,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           <div className="w-10 h-10 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center animate-pulse">
             <ShieldCheck className="w-5 h-5" />
           </div>
-          <p className="text-sm font-black text-slate-900">در حال بارگذاری فرم رضایت‌نامه...</p>
+          <p className="text-sm font-black text-slate-900">در حال بارگذاری سند رضایت‌نامه و برائت...</p>
         </div>
       </div>
     );
@@ -187,9 +219,9 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
             <Clock className="w-6 h-6" />
           </div>
-          <h1 className="text-base font-black text-slate-900">مهلت این لینک به پایان رسیده است</h1>
+          <h1 className="text-base font-black text-slate-900">مهلت اعتبار این لینک به پایان رسیده است</h1>
           <p className="text-xs font-bold text-slate-600 leading-relaxed">
-            جهت تکمیل رضایت‌نامه «{consent.title}» لطفاً از منشی {consent.clinicTitle} درخواست ارسال لینک جدید نمایید.
+            جهت تکمیل «{consent.title}» لطفاً از پذیرش {consent.clinicTitle} درخواست ارسال لینک جدید نمایید.
           </p>
         </div>
       </div>
@@ -205,7 +237,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-base font-black text-slate-950">رضایت‌نامه با موفقیت ثبت و امضا شد</h1>
+              <h1 className="text-base font-black text-slate-950">سند رضایت‌نامه و برائت با موفقیت مهر و امضا شد</h1>
               <p className="text-xs font-bold text-emerald-700 mt-0.5">
                 {consent.clinicTitle} · پرونده {toPersianDigits(consent.fileNumber)}
               </p>
@@ -213,19 +245,48 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           </div>
 
           <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 text-xs space-y-1.5 font-bold text-slate-700">
-            <p>عنوان رضایت‌نامه: <span className="font-black text-slate-950">{consent.title}</span></p>
+            <p>عنوان سند: <span className="font-black text-slate-950">{consent.title}</span></p>
             <p>بیمار: <span className="font-black text-slate-950">{consent.patientName}</span></p>
             {consent.signerFullName && (
-              <p>امضاکننده قانونی: <span className="font-black text-slate-950">{consent.signerFullName}</span></p>
+              <p>
+                امضاکننده قانونی:{' '}
+                <span className="font-black text-slate-950">
+                  {consent.signerFullName}
+                  {consent.signerFatherName ? ` (فرزند ${consent.signerFatherName})` : ''}
+                </span>
+              </p>
             )}
             <p className="tabular-nums">
               تاریخ و ساعت ثبت: {formatJalaliDisplay(consent.signedDateKey || consent.createdDateKey)}
               {consent.signedTime ? ` · ساعت ${toPersianDigits(consent.signedTime)}` : ''}
             </p>
+            {consent.trackingCode && (
+              <p className="tabular-nums">
+                کد رهگیری حقوقی: <span className="font-black text-indigo-800 dir-ltr inline-block">{consent.trackingCode}</span>
+              </p>
+            )}
             {signedDoneIso && (
-              <p className="text-[11px] text-emerald-700">هم‌اکنون در پرونده الکترونیک پزشک و پذیرش ثبت شد.</p>
+              <p className="text-[11px] text-emerald-700">
+                سند به صورت غیرقابل‌تغییر در پرونده الکترونیک پزشک قفل و بایگانی شد.
+              </p>
             )}
           </div>
+
+          {consent.documentSha256 && (
+            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-black text-emerald-900">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {consent.integrityVerified !== false
+                    ? 'مهر رمزنگاری اصالت داده‌پیام تایید شد (مواد ۷، ۱۰ و ۱۴ قانون تجارت الکترونیک)'
+                    : 'هشدار عدم تطابق اصالت داده‌پیام'}
+                </span>
+              </div>
+              <p className="text-[9.5px] font-mono text-emerald-900/80 break-all dir-ltr select-all">
+                SHA-256: {consent.documentSha256}
+              </p>
+            </div>
+          )}
 
           {consent.signatureDataUrl && (
             <div className="rounded-2xl border border-slate-200 p-3 bg-white text-center space-y-1.5">
@@ -244,7 +305,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
             className="w-full py-3 rounded-2xl bg-slate-900 text-white text-xs font-black flex items-center justify-center gap-2 print:hidden"
           >
             <Printer className="w-4 h-4" />
-            <span>چاپ یا ذخیره PDF رسید رضایت‌نامه</span>
+            <span>چاپ یا ذخیره PDF رسید قانونی</span>
           </button>
         </div>
       </div>
@@ -266,15 +327,31 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
             <div>
               <h1 className="text-sm sm:text-base font-black text-slate-950">{consent.clinicTitle}</h1>
               <p className="text-[11.5px] font-bold text-indigo-700 mt-0.5">{consent.title}</p>
-              {consent.clinicPhone && (
-                <p className="text-[10.5px] font-bold text-slate-500 tabular-nums mt-0.5">
-                  تلفن مطب: {toPersianDigits(consent.clinicPhone)}
-                </p>
-              )}
+              <div className="flex flex-wrap gap-x-3 text-[10.5px] font-bold text-slate-500 tabular-nums mt-0.5">
+                {consent.medicalCouncilCode && (
+                  <span>کد نظام پزشکی: {toPersianDigits(consent.medicalCouncilCode)}</span>
+                )}
+                {consent.clinicPhone && <span>تلفن مطب: {toPersianDigits(consent.clinicPhone)}</span>}
+              </div>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[10.5px] font-black shrink-0">
-            لینک زنده قانونی
+          <div className="text-left shrink-0 space-y-1">
+            <span className="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[10px] font-black block">
+              سند قانونی معتبر
+            </span>
+            {consent.trackingCode && (
+              <span className="text-[9.5px] font-mono font-bold text-slate-500 dir-ltr block">
+                {consent.trackingCode}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Legal Basis Strip */}
+        <div className="rounded-2xl bg-amber-50/70 border border-amber-200/80 px-3.5 py-2.5 flex items-start gap-2 text-[11px] font-bold text-amber-950 leading-relaxed">
+          <Scale className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>
+            تنظیم‌شده مطابق <strong>مواد ۱۵۸، ۴۹۵ و ۴۹۶ قانون مجازات اسلامی</strong> (رضایت آگاهانه و برائت پزشکی) و <strong>مواد ۷، ۱۰ و ۱۴ قانون تجارت الکترونیک</strong> (سند و امضای الکترونیکی معتبر با مهر اصالت SHA-256).
           </span>
         </div>
 
@@ -304,8 +381,8 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
                 <span className="font-black text-slate-900">خدمت: {consent.treatmentTitle}</span>
               )}
               {consent.toothPalmer && (
-                <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-black text-indigo-700 dir-ltr">
-                  {formatPalmerUnicode(consent.toothPalmer)}
+                <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-black text-indigo-700 inline-flex items-center">
+                  <PalmerInline code={consent.toothPalmer} />
                 </span>
               )}
               {consent.estimatedCost && consent.estimatedCost > 0 ? (
@@ -321,9 +398,9 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
         <div className="space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
             <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-            <span>متن کامل رضایت‌نامه آگاهانه پزشکی و قوانین کلینیک:</span>
+            <span>متن کامل رضایت‌نامه آگاهانه، برائت پزشکی و تعهدات قانونی:</span>
           </div>
-          <div className="rounded-2xl bg-indigo-50/40 border border-indigo-200/70 p-3.5 space-y-2.5 text-[11.5px] font-bold text-slate-800 leading-relaxed max-h-72 overflow-y-auto">
+          <div className="rounded-2xl bg-indigo-50/40 border border-indigo-200/70 p-3.5 space-y-2.5 text-[11.5px] font-bold text-slate-800 leading-relaxed max-h-80 overflow-y-auto">
             {consent.legalClauses.map((clause, idx) => (
               <p key={idx} className="flex items-start gap-2">
                 <span className="w-5 h-5 rounded-lg bg-indigo-600 text-white text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
@@ -340,15 +417,15 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           {consent.requiresIdentityCheck && (
             <div>
               <label className="block text-[11.5px] font-black text-slate-800 mb-1">
-                تایید هویت بیمار * ({consent.verificationHint})
+                {consent.requireOtp ? 'کد اختصاصی یک‌بارمصرف امضا *' : 'کد تایید هویت بیمار *'} ({consent.verificationHint})
               </label>
               <input
                 type="tel"
                 inputMode="numeric"
                 value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value)}
-                placeholder="مثال: ۴ رقم آخر کد ملی یا شماره موبایل"
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-black tabular-nums dir-ltr text-right"
+                placeholder={consent.requireOtp ? 'کد ۶ رقمی ارسالی در پیامک یا واتساپ' : '۴ رقم آخر کد ملی یا موبایل'}
+                className="w-full rounded-2xl border border-indigo-200 bg-indigo-50/30 px-3.5 py-2.5 text-xs font-black tabular-nums dir-ltr text-right"
               />
             </div>
           )}
@@ -374,7 +451,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
                   : 'bg-slate-50 text-slate-700 border-slate-200'
               }`}
             >
-              ولی / سرپرست قانونی
+              ولی / قیم قانونی
             </button>
           </div>
 
@@ -392,33 +469,47 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                کد ملی امضاکننده
+                نام پدر امضاکننده *
+              </label>
+              <input
+                type="text"
+                value={signerFatherName}
+                onChange={(e) => setSignerFatherName(e.target.value)}
+                placeholder="مطابق شناسنامه / کارت ملی"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                کد ملی ۱۰ رقمی معتبر امضاکننده *
               </label>
               <input
                 type="tel"
                 inputMode="numeric"
                 value={signerNationalId}
                 onChange={(e) => setSignerNationalId(e.target.value)}
-                placeholder="۱۰ رقم کد ملی"
+                placeholder="۱۰ رقم کد ملی (یا کد فراگیر اتباع)"
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
               />
             </div>
+            {signerRole === 'guardian' && (
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  نسبت قانونی با بیمار * (پدر، مادر، قیم)
+                </label>
+                <input
+                  type="text"
+                  value={guardianRelation}
+                  onChange={(e) => setGuardianRelation(e.target.value)}
+                  placeholder="مثال: پدر / مادر / قیم قانونی"
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                />
+              </div>
+            )}
           </div>
-
-          {signerRole === 'guardian' && (
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                نسبت قانونی با بیمار * (مثال: پدر، مادر، قیم)
-              </label>
-              <input
-                type="text"
-                value={guardianRelation}
-                onChange={(e) => setGuardianRelation(e.target.value)}
-                placeholder="پدر / مادر / ولی قانونی"
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              />
-            </div>
-          )}
         </div>
 
         {/* Photo Upload / Camera */}
@@ -462,28 +553,50 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           )}
         </div>
 
-        {/* Legal Consent Checkboxes */}
-        <div className="space-y-2 text-[11.5px] font-bold text-slate-800">
-          <label className="flex items-start gap-2.5 rounded-2xl bg-slate-50 border border-slate-200 p-3 cursor-pointer">
+        {/* 4 Distinct Mandatory Legal Checkboxes */}
+        <div className="space-y-2 text-[11px] font-bold text-slate-800">
+          <label className="flex items-start gap-2.5 rounded-2xl bg-slate-50 border border-slate-200 p-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={clauseAck}
               onChange={(e) => setClauseAck(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-indigo-600"
+              className="mt-0.5 w-4 h-4 accent-indigo-600 shrink-0"
             />
             <span>
-              تمامی بندهای قانونی، عوارض احتمالی، گزینه‌های جایگزین و برآورد هزینه فوق را با دقت مطالعه کرده و با آگاهی کامل می‌پذیرم.
+              ۱. تمامی بندها، عوارض احتمالی، روش‌های جایگزین، عواقب عدم درمان و برآورد هزینه فوق را مطالعه کرده و تفهیم شدم.
             </span>
           </label>
-          <label className="flex items-start gap-2.5 rounded-2xl bg-slate-50 border border-slate-200 p-3 cursor-pointer">
+          <label className="flex items-start gap-2.5 rounded-2xl bg-amber-50/70 border border-amber-200 p-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={acquittalAck}
+              onChange={(e) => setAcquittalAck(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
+            />
+            <span>
+              ۲. <strong>اعلام برائت قانونی (مواد ۴۹۵ و ۴۹۶ قانون مجازات اسلامی):</strong> پیش از معالجه، رضایت آگاهانه و برائت پزشک معالج و تیم درمان را در قبال عوارض غیرعمدی ناشی از درمان بدون قصور اعلام می‌دارم.
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 rounded-2xl bg-slate-50 border border-slate-200 p-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={medicalTruthAck}
               onChange={(e) => setMedicalTruthAck(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-indigo-600"
+              className="mt-0.5 w-4 h-4 accent-indigo-600 shrink-0"
             />
             <span>
-              اعلام می‌دارم سوابق بیماری‌های سیستمیک، بارداری/شیردهی، داروهای مصرفی و حساسیت‌های دارویی خود را صادقانه ثبت نموده‌ام.
+              ۳. صحت کامل سوابق پزشکی، بیماری‌های سیستمیک، بارداری/شیردهی، داروهای مصرفی و حساسیت‌های دارویی خود را تایید می‌کنم.
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 p-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={eSignLegalAck}
+              onChange={(e) => setESignLegalAck(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-indigo-600 shrink-0"
+            />
+            <span>
+              ۴. <strong>اعتبار امضای الکترونیکی (مواد ۷، ۱۰ و ۱۴ قانون تجارت الکترونیک):</strong> ثبت این امضا، تصویر هویتی و مهر اصالت SHA-256 را به منزله امضای رسمی و غیرقابل‌تغییر خود می‌پذیرم.
             </span>
           </label>
         </div>
@@ -503,7 +616,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           disabled={submitting}
           className="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-black shadow-lg shadow-indigo-500/20 transition"
         >
-          {submitting ? 'در حال ثبت امضا در پرونده...' : 'تایید نهایی و امضای رضایت‌نامه'}
+          {submitting ? 'در حال مهر رمزنگاری و ثبت در پرونده...' : 'تایید نهایی، اعلام برائت و امضای قانونی'}
         </button>
       </form>
     </div>

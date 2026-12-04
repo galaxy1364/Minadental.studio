@@ -4,6 +4,9 @@ import type {
   ClinicBackup,
   ClinicSnapshotPayload,
   Patient,
+  PatientIntakeLink,
+  PatientInsuranceDetail,
+  PatientMedicalChecklist,
   StaffMember,
 } from '../types/clinic';
 
@@ -283,6 +286,7 @@ export async function createConsentRequestSqlApi(payload: {
   nationalId: string;
   patientPhone: string;
   doctorName: string;
+  medicalCouncilCode?: string;
   templateId: import('../types/clinic').PatientConsentTemplateId;
   title: string;
   toothPalmer?: string;
@@ -290,15 +294,18 @@ export async function createConsentRequestSqlApi(payload: {
   estimatedCost?: number;
   legalClauses: string[];
   requirePhoto: boolean;
+  requireOtp?: boolean;
   createdDateKey: string;
   ttlHours?: number;
   inPersonSubmission?: {
     signedDateKey: string;
     signedTime: string;
     signerFullName: string;
+    signerFatherName?: string;
     signerNationalId: string;
     signerRole: 'patient' | 'guardian';
     guardianRelation?: string;
+    witnessName?: string;
     signatureDataUrl: string;
     photoDataUrl?: string;
   };
@@ -327,8 +334,10 @@ export async function deletePatientConsentSqlApi(
 
 export interface PublicConsentView {
   id: string;
+  trackingCode?: string;
   clinicTitle: string;
   clinicPhone: string;
+  medicalCouncilCode?: string;
   patientName: string;
   fileNumber: string;
   doctorName: string;
@@ -339,6 +348,7 @@ export interface PublicConsentView {
   estimatedCost?: number;
   legalClauses: string[];
   requirePhoto: boolean;
+  requireOtp?: boolean;
   requiresIdentityCheck: boolean;
   verificationHint: string;
   status: 'pending' | 'signed' | 'expired';
@@ -348,7 +358,10 @@ export interface PublicConsentView {
   signedDateKey?: string;
   signedTime?: string;
   signerFullName?: string;
+  signerFatherName?: string;
   signerRole?: string;
+  documentSha256?: string;
+  integrityVerified?: boolean;
   signatureDataUrl?: string;
 }
 
@@ -371,6 +384,7 @@ export async function submitPublicConsentByToken(
   payload: {
     verificationCode: string;
     signerFullName: string;
+    signerFatherName?: string;
     signerNationalId: string;
     signerRole: 'patient' | 'guardian';
     guardianRelation?: string;
@@ -380,7 +394,7 @@ export async function submitPublicConsentByToken(
     signedDateKey: string;
     signedTime: string;
   }
-): Promise<{ ok: boolean; signedAtIso: string }> {
+): Promise<{ ok: boolean; signedAtIso: string; trackingCode?: string; documentSha256?: string }> {
   const res = await fetch(`/api/consent/public/${encodeURIComponent(token)}/submit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -389,10 +403,101 @@ export async function submitPublicConsentByToken(
   const data = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
     signedAtIso?: string;
+    trackingCode?: string;
+    documentSha256?: string;
     error?: string;
   };
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'ثبت رضایت‌نامه با خطا مواجه شد.');
   }
-  return { ok: true, signedAtIso: data.signedAtIso || new Date().toISOString() };
+  return {
+    ok: true,
+    signedAtIso: data.signedAtIso || new Date().toISOString(),
+    trackingCode: data.trackingCode,
+    documentSha256: data.documentSha256,
+  };
 }
+
+export interface PublicIntakeView {
+  id: string;
+  mode: 'new_patient' | 'update_existing';
+  clinicTitle: string;
+  clinicPhone?: string;
+  patientFirstNameHint?: string;
+  maskedPhoneHint?: string;
+  status: 'pending' | 'submitted' | 'expired';
+  expiresAtIso: string;
+  submittedAtIso?: string;
+}
+
+export async function createPatientIntakeSqlApi(input: {
+  mode?: 'new_patient' | 'update_existing';
+  patientId?: string;
+  patientNameHint?: string;
+  patientPhoneHint?: string;
+  ttlHours?: number;
+}): Promise<{ ok: true; intake: PatientIntakeLink; revision: string; serverTime: string }> {
+  return sqlFetch<{ ok: true; intake: PatientIntakeLink; revision: string; serverTime: string }>(
+    '/api/sql/intakes',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function fetchPublicIntakeByToken(token: string): Promise<PublicIntakeView> {
+  const res = await fetch(`/api/intake/public/${encodeURIComponent(token)}`, {
+    cache: 'no-store',
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    intake?: PublicIntakeView;
+    error?: string;
+  };
+  if (!res.ok || !data.intake) {
+    throw new Error(data.error || 'لینک پذیرش آنلاین یافت نشد.');
+  }
+  return data.intake;
+}
+
+export async function submitPublicIntakeByToken(
+  token: string,
+  payload: {
+    fullName: string;
+    phone: string;
+    idType: 'iranian' | 'foreign' | 'infant';
+    nationalId: string;
+    gender?: 'male' | 'female';
+    birthYear?: string;
+    secondaryPhone?: string;
+    address?: string;
+    insuranceDetail?: PatientInsuranceDetail;
+    medicalChecklist?: Partial<PatientMedicalChecklist>;
+    allergiesText?: string;
+    medications?: string;
+    chiefComplaint?: string;
+  }
+): Promise<{ ok: true; patientId: string; fileNumber: string; submittedAtIso: string }> {
+  const res = await fetch(`/api/intake/public/${encodeURIComponent(token)}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    patientId?: string;
+    fileNumber?: string;
+    submittedAtIso?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'ثبت فرم پذیرش با خطا مواجه شد.');
+  }
+  return {
+    ok: true,
+    patientId: data.patientId || '',
+    fileNumber: data.fileNumber || '',
+    submittedAtIso: data.submittedAtIso || new Date().toISOString(),
+  };
+}
+

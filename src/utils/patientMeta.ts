@@ -2,6 +2,7 @@ import {
   Patient,
   PatientInsuranceDetail,
   PatientMedicalChecklist,
+  PatientTagId,
 } from '../types/clinic';
 
 const PATIENT_META_MARKER = '\n[MINADENTAL_PAT_META]:';
@@ -23,6 +24,8 @@ interface PatientPackedMeta {
   recallDateKey?: string;
   recallMonths?: number;
   toothStatuses?: Record<string, string>;
+  tags?: PatientTagId[];
+  lastIntakeAtIso?: string;
 }
 
 export function stripPatientMetaFromNotes(rawNotes: string): string {
@@ -55,6 +58,12 @@ export function packPatientNotesForSql(p: Partial<Patient>): string {
   if (typeof p.recallMonths === 'number' && p.recallMonths > 0) meta.recallMonths = p.recallMonths;
   if (p.toothStatuses && Object.keys(p.toothStatuses).length > 0) {
     meta.toothStatuses = p.toothStatuses;
+  }
+  if (p.tags && p.tags.length > 0) {
+    meta.tags = Array.from(new Set(p.tags));
+  }
+  if (p.lastIntakeAtIso) {
+    meta.lastIntakeAtIso = p.lastIntakeAtIso;
   }
 
   if (Object.keys(meta).length === 0) return cleanNotes;
@@ -92,6 +101,8 @@ export function unpackPatientItem<T extends Partial<Patient> & { notes?: string 
     recallDateKey: row.recallDateKey ?? parsed.recallDateKey,
     recallMonths: row.recallMonths ?? parsed.recallMonths,
     toothStatuses: row.toothStatuses ?? parsed.toothStatuses,
+    tags: row.tags ?? parsed.tags,
+    lastIntakeAtIso: row.lastIntakeAtIso ?? parsed.lastIntakeAtIso,
     notes: cleanNotes,
   };
 }

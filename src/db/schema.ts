@@ -292,7 +292,7 @@ export const patientAttachments = pgTable(
   (table) => [index('pat_att_clinic_patient_idx').on(table.clinicId, table.patientId)]
 );
 
-// Digital legal informed consents (supports live shareable patient links & in-person signing)
+// Digital legal informed consents & medical acquittals (Iranian Penal Code 495/496 & E-Commerce Law 7/10/14)
 export const patientConsents = pgTable(
   'patient_consents',
   {
@@ -304,6 +304,7 @@ export const patientConsents = pgTable(
     nationalId: text('national_id').default('').notNull(),
     patientPhone: text('patient_phone').default('').notNull(),
     doctorName: text('doctor_name').default('').notNull(),
+    medicalCouncilCode: text('medical_council_code').default('').notNull(),
     templateId: text('template_id').default('general').notNull(),
     title: text('title').notNull(),
     toothPalmer: text('tooth_palmer').default('').notNull(),
@@ -311,6 +312,11 @@ export const patientConsents = pgTable(
     estimatedCost: integer('estimated_cost').default(0).notNull(),
     legalClausesJson: text('legal_clauses_json').default('[]').notNull(),
     requirePhoto: boolean('require_photo').default(true).notNull(),
+    requireOtp: boolean('require_otp').default(true).notNull(),
+    otpCodeHash: text('otp_code_hash').default('').notNull(),
+    otpVerified: boolean('otp_verified').default(false).notNull(),
+    trackingCode: text('tracking_code').default('').notNull(),
+    documentSha256: text('document_sha256').default('').notNull(),
     status: text('status').default('pending').notNull(),
     token: text('token').notNull().unique(),
     expiresAtIso: text('expires_at_iso').notNull(),
@@ -321,9 +327,11 @@ export const patientConsents = pgTable(
     signedTime: text('signed_time').default('').notNull(),
     signingMode: text('signing_mode').default('').notNull(),
     signerFullName: text('signer_full_name').default('').notNull(),
+    signerFatherName: text('signer_father_name').default('').notNull(),
     signerNationalId: text('signer_national_id').default('').notNull(),
     signerRole: text('signer_role').default('patient').notNull(),
     guardianRelation: text('guardian_relation').default('').notNull(),
+    witnessName: text('witness_name').default('').notNull(),
     signatureDataUrl: text('signature_data_url').default('').notNull(),
     photoDataUrl: text('photo_data_url').default('').notNull(),
     signerUserAgent: text('signer_user_agent').default('').notNull(),
@@ -336,5 +344,34 @@ export const patientConsents = pgTable(
   (table) => [
     index('pat_con_clinic_patient_idx').on(table.clinicId, table.patientId),
     uniqueIndex('pat_con_token_idx').on(table.token),
+    index('pat_con_tracking_idx').on(table.trackingCode),
+  ]
+);
+
+// Remote pre-visit digital patient intake links (patient fills identity, insurance & medical anamnesis on their own phone)
+export const patientIntakes = pgTable(
+  'patient_intakes',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    token: text('token').notNull().unique(),
+    mode: text('mode').default('new_patient').notNull(),
+    patientId: text('patient_id').default('').notNull(),
+    patientNameHint: text('patient_name_hint').default('').notNull(),
+    patientPhoneHint: text('patient_phone_hint').default('').notNull(),
+    clinicTitleSnapshot: text('clinic_title_snapshot').default('').notNull(),
+    clinicPhoneSnapshot: text('clinic_phone_snapshot').default('').notNull(),
+    status: text('status').default('pending').notNull(),
+    expiresAtIso: text('expires_at_iso').notNull(),
+    createdAtIso: text('created_at_iso').notNull(),
+    createdByEmail: text('created_by_email').default('').notNull(),
+    submittedAtIso: text('submitted_at_iso').default('').notNull(),
+    submittedPatientId: text('submitted_patient_id').default('').notNull(),
+    submittedIpHash: text('submitted_ip_hash').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('pat_intake_token_idx').on(table.token),
+    index('pat_intake_clinic_status_idx').on(table.clinicId, table.status),
   ]
 );

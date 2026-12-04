@@ -553,6 +553,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   }, [finKind, finInstTotal, netInstallmentPrincipal, finDueDate]);
 
   const liveFinValidationError = useMemo(() => {
+    if (finKind !== 'expense' && !finPatientId) {
+      return 'انتخاب بیمار الزامی است.';
+    }
+    if (!finTitle.trim()) {
+      return 'وارد کردن عنوان سند الزامی است.';
+    }
+    if (finAmount <= 0) {
+      return 'مبلغ سند باید بیشتر از صفر باشد.';
+    }
+    if ((finKind === 'check' || finKind === 'guarantee_check') && (!finBank.trim() || !finCheckNo.trim())) {
+      return 'برای ثبت چک، وارد کردن نام بانک و شماره چک / صیاد الزامی است.';
+    }
+    if (finKind === 'promissory_note' && (!finCheckNo.trim() || !finGuarantorName.trim())) {
+      return 'برای ثبت سفته، وارد کردن شماره سفته و نام ضامن الزامی است.';
+    }
     if (finKind === 'expense' || !selectedPatientCoverage) return '';
     if (finKind === 'guarantee_check') {
       if (finBackedTotal > 0) {
@@ -579,6 +594,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     return '';
   }, [
     finKind,
+    finPatientId,
+    finTitle,
+    finBank,
+    finCheckNo,
+    finGuarantorName,
     selectedPatientCoverage,
     finBackedTotal,
     finAmount,
@@ -732,8 +752,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     const pat = patients.find((p) => p.id === finPatientId) ?? patients[0];
     if (!pat && finKind !== 'expense') return;
 
-    if (finKind !== 'expense' && finAmount <= 0) {
+    if (finAmount <= 0) {
       setFinFormError('مبلغ سند باید بیشتر از صفر باشد.');
+      return;
+    }
+    if (!finTitle.trim()) {
+      setFinFormError('وارد کردن عنوان سند الزامی است.');
+      return;
+    }
+    if ((finKind === 'check' || finKind === 'guarantee_check') && (!finBank.trim() || !finCheckNo.trim())) {
+      setFinFormError('برای ثبت چک، وارد کردن نام بانک و شماره چک / صیاد الزامی است.');
+      return;
+    }
+    if (finKind === 'promissory_note' && (!finCheckNo.trim() || !finGuarantorName.trim())) {
+      setFinFormError('برای ثبت سفته، وارد کردن شماره سفته و نام ضامن الزامی است.');
       return;
     }
 
@@ -2348,14 +2380,32 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
             {finKind !== 'expense' && (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  بیمار <span className="text-rose-600">*</span>
+                </label>
                 <select
                   value={finPatientId}
                   onChange={(e) => {
-                    setFinPatientId(e.target.value);
+                    const nextId = e.target.value;
+                    setFinPatientId(nextId);
                     setFinFormError('');
+                    const nextPat = patients.find((x) => x.id === nextId);
+                    if (nextPat) {
+                      const cov = evaluatePatientGuaranteeCoverage({
+                        patientId: nextPat.id,
+                        patientName: nextPat.fullName,
+                        financials,
+                        treatments,
+                      });
+                      if (finKind === 'guarantee_check' && cov.activeCommitment > 0) {
+                        setFinBackedTotal(cov.activeCommitment);
+                        setFinAmount(requiredGuaranteeForAmount(cov.activeCommitment));
+                      } else if (cov.unpaidTreatmentDebt > 0) {
+                        setFinAmount(cov.unpaidTreatmentDebt);
+                      }
+                    }
                   }}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
                 >
                   {patients.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -2471,34 +2521,65 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                عنوان <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="text"
+                required
                 value={finTitle}
                 onChange={(e) => setFinTitle(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
+                  !finTitle.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                {finKind === 'installment'
-                  ? 'مبلغ کل اقساط (تومان)'
-                  : finKind === 'guarantee_check'
-                  ? 'مبلغ چک ضمانت (۱۲۰٪)'
-                  : 'مبلغ (تومان)'}
-              </label>
+              <div className="flex items-center justify-between mb-1 gap-1">
+                <label className="text-xs font-bold text-slate-600">
+                  {finKind === 'installment'
+                    ? 'مبلغ کل اقساط'
+                    : finKind === 'guarantee_check'
+                    ? 'مبلغ چک ضمانت'
+                    : 'مبلغ (تومان)'}{' '}
+                  <span className="text-rose-600">*</span>
+                </label>
+                {finKind !== 'expense' &&
+                  selectedPatientCoverage &&
+                  selectedPatientCoverage.unpaidTreatmentDebt > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (finKind === 'guarantee_check') {
+                          setFinBackedTotal(selectedPatientCoverage.unpaidTreatmentDebt);
+                          setFinAmount(
+                            requiredGuaranteeForAmount(selectedPatientCoverage.unpaidTreatmentDebt)
+                          );
+                        } else {
+                          setFinAmount(selectedPatientCoverage.unpaidTreatmentDebt);
+                        }
+                      }}
+                      className="text-[10px] font-black text-emerald-700 hover:underline whitespace-nowrap"
+                    >
+                      پرکردن مانده
+                    </button>
+                  )}
+              </div>
               <TomanAmountInput
                 value={finAmount}
                 onChange={(v) => {
                   setFinAmount(v);
                   setFinFormError('');
                 }}
-                inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+                inputClassName={`rounded-2xl py-2.5 text-sm bg-white ${
+                  finAmount <= 0 ? 'border-rose-300' : ''
+                }`}
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                {finKind === 'installment' ? 'تاریخ اولین قسط' : 'سررسید'}
+                {finKind === 'installment' ? 'تاریخ اولین قسط' : 'سررسید'}{' '}
+                <span className="text-rose-600">*</span>
               </label>
               <JalaliDatePicker value={finDueDate} onChange={setFinDueDate} />
             </div>
@@ -2643,46 +2724,81 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
           {(finKind === 'check' || finKind === 'guarantee_check') && (
             <div className="grid grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                value={finBank}
-                onChange={(e) => setFinBank(e.target.value)}
-                placeholder="نام بانک"
-                className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-              />
-              <input
-                type="text"
-                value={finCheckNo}
-                onChange={(e) => setFinCheckNo(e.target.value)}
-                placeholder="شماره چک / صیاد"
-                className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
-              />
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  نام بانک <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={finBank}
+                  onChange={(e) => setFinBank(e.target.value)}
+                  placeholder="نام بانک (مثلاً ملت، ملی)"
+                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
+                    !finBank.trim() ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  شماره چک / صیاد <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={finCheckNo}
+                  onChange={(e) => setFinCheckNo(e.target.value)}
+                  placeholder="شناسه ۱۶ رقمی صیاد / شماره چک"
+                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm tabular-nums ${
+                    !finCheckNo.trim() ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                />
+              </div>
             </div>
           )}
 
           {finKind === 'promissory_note' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input
-                type="text"
-                value={finCheckNo}
-                onChange={(e) => setFinCheckNo(e.target.value)}
-                placeholder="شماره سفته"
-                className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
-              />
-              <input
-                type="text"
-                value={finGuarantorName}
-                onChange={(e) => setFinGuarantorName(e.target.value)}
-                placeholder="نام ضامن"
-                className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-              />
-              <input
-                type="tel"
-                value={finGuarantorPhone}
-                onChange={(e) => setFinGuarantorPhone(e.target.value)}
-                placeholder="تلفن ضامن"
-                className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
-              />
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  شماره سفته <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={finCheckNo}
+                  onChange={(e) => setFinCheckNo(e.target.value)}
+                  placeholder="شماره سفته"
+                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm tabular-nums ${
+                    !finCheckNo.trim() ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  نام ضامن <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={finGuarantorName}
+                  onChange={(e) => setFinGuarantorName(e.target.value)}
+                  placeholder="نام ضامن"
+                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
+                    !finGuarantorName.trim() ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">تلفن ضامن</label>
+                <input
+                  type="tel"
+                  value={finGuarantorPhone}
+                  onChange={(e) => setFinGuarantorPhone(e.target.value)}
+                  placeholder="تلفن ضامن"
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                />
+              </div>
             </div>
           )}
 

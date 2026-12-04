@@ -21,7 +21,7 @@ import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
-import { PalmerBadge } from '../components/PalmerBadge';
+import { formatPalmerUnicode, PalmerBadge } from '../components/PalmerBadge';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ClinicMessage, InventoryItem } from '../types/clinic';
@@ -809,7 +809,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
             <div className="flex flex-wrap gap-1.5">
               {[
-                'طرح درمان پیشنهادی برای ایمپلنت دندان ۶┐ و مراقبت پس از جراحی بنویس.',
+                `طرح درمان پیشنهادی برای ایمپلنت دندان ${formatPalmerUnicode('LR 6')} و مراقبت پس از جراحی بنویس.`,
                 'یک پیامک مودبانه برای یادآوری قسط بیمار و دعوت به تحویل روکش بنویس.',
                 'خلاصه وضعیت مالی، نوبت‌ها و اولویت‌های امروز مطب را تحلیل کن.',
               ].map((q) => (

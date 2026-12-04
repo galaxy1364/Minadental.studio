@@ -298,8 +298,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
 
   const handleSaveLabOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const p = patients.find((x) => x.id === labPatientId) ?? patients[0];
-    if (!p) return;
+    const p = patients.find((x) => x.id === labPatientId);
+    if (!p || !selectedLabName.trim() || !workType.trim() || !labTooth.trim() || !labDoctor.trim()) {
+      setFeedback('لطفاً تمام موارد الزامی سفارش لابراتوار (بیمار، لابراتوار، نوع کار، دندان و پزشک) را تکمیل کنید.');
+      return;
+    }
     const prevOrder = editingLabOrderId ? labOrders.find((x) => x.id === editingLabOrderId) : undefined;
     await upsertLabOrder({
       id: editingLabOrderId,
@@ -307,9 +310,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       patientName: p.fullName,
       toothPalmer: labTooth,
       doctorName: labDoctor,
-      labName: selectedLabName || labs[0]?.name || 'لابراتوار پارس',
+      labName: selectedLabName.trim(),
       labType,
-      workType: workType.trim() || 'روکش',
+      workType: workType.trim(),
       material: labMaterial,
       shade: shade.trim() || 'A2',
       sendDateKey: sendDate,
@@ -368,15 +371,18 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
 
   const handleSaveImplant = async (e: React.FormEvent) => {
     e.preventDefault();
-    const p = patients.find((x) => x.id === impPatientId) ?? patients[0];
-    if (!p) return;
+    const p = patients.find((x) => x.id === impPatientId);
+    if (!p || !impTooth.trim() || !impBrand.trim() || !impDoctor.trim() || !surgeryDate) {
+      setFeedback('لطفاً تمام موارد الزامی ایمپلنت (بیمار، دندان پالمر، برند، پزشک و تاریخ جراحی) را تکمیل کنید.');
+      return;
+    }
     await upsertImplant({
       id: editingImplantId,
       patientId: p.id,
       patientName: p.fullName,
       toothPalmer: impTooth,
       doctorName: impDoctor,
-      brand: impBrand.trim() || 'Straumann',
+      brand: impBrand.trim(),
       implantSize: impSize.trim() || undefined,
       totalCost: impTotalCost || undefined,
       paidAmount: impPaidAmount || undefined,
@@ -565,7 +571,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
                               highlight: 'primary',
                             },
                             { label: 'نوع کار', value: l.workType },
-                            { label: 'دندان (پالمر)', value: formatPalmerUnicode(l.toothPalmer) },
+                            { label: 'دندان (پالمر)', value: formatPalmerUnicode(l.toothPalmer), toothPalmer: l.toothPalmer },
                             { label: 'کد رنگ', value: l.shade },
                             { label: 'مرحله', value: stepMeta.label },
                             { label: 'تاریخ ارسال', value: formatJalaliDisplay(l.sendDateKey) },
@@ -1002,11 +1008,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       >
         <form onSubmit={handleSaveLabOrder} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              بیمار <span className="text-rose-600">*</span>
+            </label>
             <select
               value={labPatientId}
               onChange={(e) => setLabPatientId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
+                !labPatientId ? 'border-rose-300' : 'border-slate-200'
+              }`}
             >
               {patients.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1044,15 +1054,22 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">نام لابراتوار</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                نام لابراتوار <span className="text-rose-600">*</span>
+              </label>
               <select
                 value={selectedLabName}
                 onChange={(e) => {
                   setSelectedLabName(e.target.value);
                   const found = labs.find((x) => x.name === e.target.value);
-                  if (found) setLabType(found.type);
+                  if (found) {
+                    setLabType(found.type);
+                    if (found.defaultTurnaroundDays > 0) {
+                      setDueDate(addDaysToJalaliKey(sendDate, found.defaultTurnaroundDays));
+                    }
+                  }
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
               >
                 {labs.map((lb) => (
                   <option key={lb.id} value={lb.name}>
@@ -1062,18 +1079,25 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">نوع کار</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                نوع کار <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="text"
+                required
                 value={workType}
                 onChange={(e) => setWorkType(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
+                  !workType.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">شماره دندان (پالمر)</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              شماره دندان (پالمر) <span className="text-rose-600">*</span>
+            </label>
             <PalmerToothPicker
               value={labTooth}
               onChange={setLabTooth}
@@ -1176,9 +1200,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             />
           </div>
 
+          {(!labPatientId || !selectedLabName.trim() || !workType.trim() || !labTooth.trim() || !labDoctor.trim()) && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-black text-amber-900">
+              لطفاً تمام موارد ستاره‌دار (*) را تکمیل کنید.
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white text-sm font-black shadow-md"
+            disabled={!labPatientId || !selectedLabName.trim() || !workType.trim() || !labTooth.trim() || !labDoctor.trim()}
+            className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
           >
             ذخیره سفارش لابراتوار
           </button>
@@ -1198,11 +1229,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
       >
         <form onSubmit={handleSaveImplant} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              بیمار <span className="text-rose-600">*</span>
+            </label>
             <select
               value={impPatientId}
               onChange={(e) => setImpPatientId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
+                !impPatientId ? 'border-rose-300' : 'border-slate-200'
+              }`}
             >
               {patients.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1213,7 +1248,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">شماره دندان (پالمر)</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              شماره دندان (پالمر) <span className="text-rose-600">*</span>
+            </label>
             <PalmerToothPicker
               value={impTooth}
               onChange={setImpTooth}
@@ -1222,15 +1259,48 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             />
           </div>
 
+          {/* 1-Tap Popular Implant Brands Auto-Fill */}
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { brand: 'Straumann', size: '4.1 × 10 mm', cost: 22000000 },
+              { brand: 'Osstem', size: '4.0 × 10 mm', cost: 14000000 },
+              { brand: 'DIO', size: '4.0 × 10 mm', cost: 12000000 },
+              { brand: 'Megagen', size: '4.0 × 10 mm', cost: 15000000 },
+              { brand: 'Dentium', size: '4.0 × 10 mm', cost: 13500000 },
+            ].map((b) => (
+              <button
+                key={b.brand}
+                type="button"
+                onClick={() => {
+                  setImpBrand(b.brand);
+                  setImpSize(b.size);
+                  setImpTotalCost(b.cost);
+                }}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black transition ${
+                  impBrand === b.brand
+                    ? 'bg-cyan-600 text-white'
+                    : 'bg-white text-cyan-800 border border-cyan-200'
+                }`}
+              >
+                {b.brand}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">برند</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                برند <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="text"
+                required
                 value={impBrand}
                 onChange={(e) => setImpBrand(e.target.value)}
                 placeholder="مثلاً Straumann"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
+                  !impBrand.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
             <div>
@@ -1258,11 +1328,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">پزشک</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                پزشک <span className="text-rose-600">*</span>
+              </label>
               <select
                 value={impDoctor}
                 onChange={(e) => setImpDoctor(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
               >
                 {doctors.map((d) => (
                   <option key={d.id} value={d.name}>
@@ -1272,8 +1344,19 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ جایگذاری</label>
-              <JalaliDatePicker value={surgeryDate} onChange={setSurgeryDate} />
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تاریخ جایگذاری <span className="text-rose-600">*</span>
+              </label>
+              <JalaliDatePicker
+                value={surgeryDate}
+                onChange={(nextDate) => {
+                  setSurgeryDate(nextDate);
+                  setHealingDate(addDaysToJalaliKey(nextDate, 60));
+                  setImpressionDate(addDaysToJalaliKey(nextDate, 75));
+                  setLabOrderDate(addDaysToJalaliKey(nextDate, 77));
+                  setDeliveryDate(addDaysToJalaliKey(nextDate, 84));
+                }}
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ استئواینتگریشن</label>
@@ -1329,9 +1412,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
             />
           </div>
 
+          {(!impPatientId || !impTooth.trim() || !impBrand.trim() || !impDoctor.trim() || !surgeryDate) && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-black text-amber-900">
+              لطفاً تمام موارد ستاره‌دار (*) را تکمیل کنید.
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-600 text-white text-sm font-black shadow-md"
+            disabled={!impPatientId || !impTooth.trim() || !impBrand.trim() || !impDoctor.trim() || !surgeryDate}
+            className="w-full py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
           >
             ذخیره ایمپلنت
           </button>

@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import type { ImplantCase, LabOrder, Treatment } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import { toPersianDigits } from '../utils/jalali';
-import { formatPalmerUnicode, PalmerBadge } from './PalmerBadge';
+import { formatPalmerUnicode, PalmerBadge, PalmerInline } from './PalmerBadge';
 
 export type ToothClinicalCategory =
   | 'healthy'
@@ -328,9 +328,12 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
         {isLower ? (
           <>
             <span
-              className={`inline-flex items-center justify-center leading-none tabular-nums ${
-                quadrant === 'LR' ? 'border-t border-r pr-1 pt-0.5' : 'border-t border-l pl-1 pt-0.5'
-              } ${isSelected || resolvedCat === 'extracted' ? 'border-white/90' : 'border-slate-400/70'}`}
+              dir="ltr"
+              className={`dir-ltr inline-flex items-center justify-center min-w-[19px] leading-none tabular-nums ${
+                quadrant === 'LR'
+                  ? 'border-t-[2px] border-r-[2px] pr-1.5 pl-1 pt-0.5'
+                  : 'border-t-[2px] border-l-[2px] pl-1.5 pr-1 pt-0.5'
+              } ${isSelected || resolvedCat === 'extracted' ? 'border-white/95' : 'border-slate-500/80'}`}
             >
               {dentition === 'permanent' ? toPersianDigits(num) : num}
             </span>
@@ -340,9 +343,12 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
           <>
             <ToothAnatomyIcon quadrant={quadrant} num={num} category={resolvedCat} selected={isSelected} />
             <span
-              className={`inline-flex items-center justify-center leading-none tabular-nums ${
-                quadrant === 'UR' ? 'border-b border-r pr-1 pb-0.5' : 'border-b border-l pl-1 pb-0.5'
-              } ${isSelected || resolvedCat === 'extracted' ? 'border-white/90' : 'border-slate-400/70'}`}
+              dir="ltr"
+              className={`dir-ltr inline-flex items-center justify-center min-w-[19px] leading-none tabular-nums ${
+                quadrant === 'UR'
+                  ? 'border-b-[2px] border-r-[2px] pr-1.5 pl-1 pb-0.5'
+                  : 'border-b-[2px] border-l-[2px] pl-1.5 pr-1 pb-0.5'
+              } ${isSelected || resolvedCat === 'extracted' ? 'border-white/95' : 'border-slate-500/80'}`}
             >
               {dentition === 'permanent' ? toPersianDigits(num) : num}
             </span>
@@ -467,10 +473,16 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
       {/* Interactive 11-Color Legend & Optional 1-Tap Tooth Status Marker */}
       <div dir="rtl" className="pt-2 border-t border-slate-200/70 space-y-2">
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-extrabold text-slate-600">
-            {onSetToothStatus
-              ? `ثبت وضعیت بالینی دندان ${formatPalmerUnicode(selectedTooth)}:`
-              : 'راهنمای وضعیت بالینی (برای فیلتر لمس کنید):'}
+          <span className="font-extrabold text-slate-600 inline-flex items-center gap-1 flex-wrap">
+            {onSetToothStatus ? (
+              <>
+                <span>ثبت وضعیت بالینی دندان</span>
+                <PalmerInline code={selectedTooth} className="text-rose-700" />
+                <span>:</span>
+              </>
+            ) : (
+              'راهنمای وضعیت بالینی (برای فیلتر لمس کنید):'
+            )}
           </span>
           {highlightCat && (
             <button

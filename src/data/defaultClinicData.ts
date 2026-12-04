@@ -362,7 +362,7 @@ export function buildDefaultClinicSnapshot(): ClinicSnapshotPayload {
         doctorName: 'دکتر مهدی امیری',
         toothPalmer: 'UR 4',
         kind: 'installment',
-        title: 'قسط دوم ایمپلنت ۴┘',
+        title: 'قسط دوم ایمپلنت \u2066\u200E۴┘\u200E\u2069',
         amount: 4500000,
         dueDateKey: today,
         status: 'pending',

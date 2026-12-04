@@ -21,7 +21,7 @@ import {
   upsertPatientAttachmentSqlApi,
 } from '../utils/sqlSyncClient';
 import { JalaliDatePicker } from './JalaliDatePicker';
-import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from './PalmerBadge';
+import { PalmerBadge, PalmerInline, PalmerToothPicker } from './PalmerBadge';
 
 const CATEGORY_META: Record<
   PatientAttachmentCategory,
@@ -451,11 +451,14 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-black">{previewItem.title}</h4>
-                <p className="text-[11px] text-slate-300 font-bold">
-                  {formatJalaliDisplay(previewItem.dateKey)}
-                  {previewItem.toothPalmer
-                    ? ` · دندان ${formatPalmerUnicode(previewItem.toothPalmer)}`
-                    : ''}
+                <p className="text-[11px] text-slate-300 font-bold flex items-center gap-1 flex-wrap">
+                  <span>{formatJalaliDisplay(previewItem.dateKey)}</span>
+                  {previewItem.toothPalmer && (
+                    <>
+                      <span>· دندان</span>
+                      <PalmerInline code={previewItem.toothPalmer} className="text-white" />
+                    </>
+                  )}
                 </p>
               </div>
               <button

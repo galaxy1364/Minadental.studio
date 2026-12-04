@@ -12,6 +12,7 @@ interface GlassBottomSheetProps {
   subtitle?: string;
   accentHex?: string;
   icon?: React.ReactNode;
+  headerExtra?: React.ReactNode;
   maxWidthClass?: string;
   fullHeightMobile?: boolean;
   footer?: React.ReactNode;
@@ -19,10 +20,11 @@ interface GlassBottomSheetProps {
 }
 
 /**
- * Standardized frosted bottom-sheet modal:
+ * Standardized full-screen frosted modal sheet across all modules:
+ * - Always opens full-screen (100% viewport height on mobile, 96dvh wide sheet on desktop)
+ *   so maximum patient & clinical data is visible at once with minimal scrolling
  * - Portaled to document.body at z-[55] so top/bottom docks never overlap or shrink it
  * - Tracks visualViewport dynamically on mobile so iOS/Android soft keyboards never cover inputs
- * - Slims header and unpins footer while keyboard is open to maximize form visibility
  */
 export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   open,
@@ -31,8 +33,9 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   subtitle,
   accentHex = '#10B981',
   icon,
-  maxWidthClass = 'max-w-lg',
-  fullHeightMobile = false,
+  headerExtra,
+  maxWidthClass = 'max-w-3xl',
+  fullHeightMobile = true,
   footer,
   children,
 }) => {
@@ -61,11 +64,16 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
     }
   };
 
+  const resolvedMaxWidth =
+    maxWidthClass === 'max-w-lg' || maxWidthClass === 'max-w-xl'
+      ? 'max-w-3xl'
+      : maxWidthClass;
+
   const sheetNode = (
     <AnimatePresence>
       {open && (
         <div
-          className="fixed z-[55] flex items-end sm:items-center justify-center sm:p-4 sm:inset-0"
+          className="fixed z-[55] flex items-stretch sm:items-center justify-center sm:p-2 sm:inset-0"
           style={
             isMobile
               ? {
@@ -90,51 +98,49 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
           />
 
           <motion.div
-            initial={{ opacity: 0, y: 40, scale: 0.99 }}
+            initial={{ opacity: 0, y: 28, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 30, scale: 0.99 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 32, mass: 0.85 }}
-            className={`relative z-10 w-full ${maxWidthClass} ${
-              fullHeightMobile
-                ? 'h-full rounded-none sm:h-auto sm:max-h-[92dvh] sm:rounded-[28px]'
-                : compactTyping
-                ? 'h-full rounded-none sm:h-auto sm:max-h-[92dvh] sm:rounded-[28px]'
-                : 'max-h-[95%] rounded-t-[26px] sm:max-h-[92dvh] sm:rounded-[28px]'
-            } bg-[#E8EDF2] shadow-[0_24px_60px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden`}
-            style={{ borderTop: `4px solid ${accentHex}` }}
+            exit={{ opacity: 0, y: 22, scale: 0.985 }}
+            transition={{ type: 'spring', stiffness: 450, damping: 36, mass: 0.8 }}
+            className={`relative z-10 w-full ${resolvedMaxWidth} ${
+              fullHeightMobile || compactTyping
+                ? 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
+                : 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
+            } bg-[#EAF0F6] shadow-[0_28px_70px_rgba(15,23,42,0.42)] flex flex-col overflow-hidden`}
+            style={{ borderTop: `3.5px solid ${accentHex}` }}
           >
-            {/* Adaptive Header: ultra-slim while typing on mobile, opaque crisp white so scrolled content never bleeds through */}
+            {/* iOS 27 Liquid Glass Compact Header */}
             <div
-              className={`relative z-20 shrink-0 bg-white px-3 sm:px-4 border-b border-slate-200/90 ${
+              className={`relative z-20 shrink-0 bg-white/92 backdrop-blur-2xl px-3 sm:px-4 border-b border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] ${
                 compactTyping
                   ? 'py-1.5 pt-[max(6px,env(safe-area-inset-top))]'
-                  : fullHeightMobile && isMobile
-                  ? 'pt-[max(8px,env(safe-area-inset-top))] pb-2'
-                  : 'pt-2 pb-2'
+                  : isMobile
+                  ? 'pt-[max(6px,env(safe-area-inset-top))] pb-2'
+                  : 'py-2.5'
               }`}
             >
-              {!compactTyping && !fullHeightMobile && (
-                <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/90 mb-1.5 sm:mb-2" />
+              {!compactTyping && (
+                <div className="w-9 h-1 rounded-full bg-slate-300/80 mx-auto mb-1.5 sm:hidden" />
               )}
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
                   {icon && !compactTyping && (
                     <div
-                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-[13px] text-white flex items-center justify-center shrink-0 shadow-md"
+                      className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-[13px] text-white flex items-center justify-center shrink-0"
                       style={{
-                        backgroundColor: accentHex,
-                        boxShadow: `0 6px 16px ${accentHex}44`,
+                        background: `linear-gradient(145deg, ${accentHex}, ${accentHex}dd)`,
+                        boxShadow: `0 5px 14px ${accentHex}45, inset 0 1px 0 rgba(255,255,255,0.4)`,
                       }}
                     >
                       {icon}
                     </div>
                   )}
                   <div className="min-w-0">
-                    <h2 className="text-[14.5px] sm:text-base font-black text-slate-900 truncate">
+                    <h2 className="text-[14px] sm:text-[15.5px] font-black text-slate-900 truncate leading-tight">
                       {title}
                     </h2>
                     {subtitle && !compactTyping && (
-                      <p className="text-[11px] font-bold text-slate-500 truncate">
+                      <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
                         {subtitle}
                       </p>
                     )}
@@ -142,6 +148,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {headerExtra}
                   {compactTyping && (
                     <button
                       type="button"
@@ -153,32 +160,33 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                       <span>کیبورد</span>
                     </button>
                   )}
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.9 }}
                     onClick={() => {
                       triggerHaptic('light');
                       onClose();
                     }}
                     aria-label="بستن"
-                    className="w-8.5 h-8.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition"
+                    className="w-8.5 h-8.5 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition"
                   >
                     <X className="w-4 h-4" />
-                  </button>
+                  </motion.button>
                 </div>
               </div>
             </div>
 
-            {/* Spacious Scrollable Body (includes footer inside scroll when keyboard is open on mobile) */}
-            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-6 space-y-2.5">
+            {/* Full-Height Spacious Scrollable Body */}
+            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2 pb-5 space-y-2">
               {children}
               {footer && compactTyping && (
                 <div className="pt-2 pb-4">{footer}</div>
               )}
             </div>
 
-            {/* Pinned Bottom Footer (opaque crisp white with clean z-index) */}
+            {/* Pinned iOS 27 Frosted Bottom Footer */}
             {footer && !compactTyping && (
-              <div className="relative z-20 shrink-0 bg-white px-3 sm:px-4 py-2.5 border-t border-slate-200/90 pb-[max(12px,env(safe-area-inset-bottom))]">
+              <div className="relative z-20 shrink-0 bg-white/92 backdrop-blur-2xl px-3 sm:px-4 py-2 border-t border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] pb-[max(10px,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}

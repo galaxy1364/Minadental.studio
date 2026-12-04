@@ -82,9 +82,9 @@ const MinaDentalShell: React.FC = () => {
       <main>
         <motion.div
           key={activeModule}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.16 }}
+          initial={{ opacity: 0, y: 10, scale: 0.992 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 410, damping: 34, mass: 0.82 }}
         >
             {(activeModule === 'dashboard' || activeModule === 'more') && (
               <DashboardAndMoreView
@@ -159,18 +159,29 @@ const MinaDentalShell: React.FC = () => {
 };
 
 import { PatientConsentPortal } from './components/PatientConsentPortal';
+import { PatientIntakePortal } from './components/PatientIntakePortal';
 
 export default function App() {
-  const consentToken =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('consent')?.trim() || ''
-      : '';
+  const searchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const consentToken = searchParams?.get('consent')?.trim() || '';
+  const intakeToken = searchParams?.get('intake')?.trim() || '';
 
   if (consentToken) {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
           <PatientConsentPortal token={consentToken} />
+        </ErrorBoundary>
+      </MotionConfig>
+    );
+  }
+
+  if (intakeToken) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <ErrorBoundary>
+          <PatientIntakePortal token={intakeToken} />
         </ErrorBoundary>
       </MotionConfig>
     );

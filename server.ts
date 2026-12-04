@@ -11,6 +11,7 @@ import {
   assertClinicStaffAccess,
   type ClinicEntityType,
   createConsentRequestSql,
+  createPatientIntakeSql,
   deleteEntitySql,
   deletePatientAttachmentSql,
   deletePatientConsentSql,
@@ -21,6 +22,7 @@ import {
   getOrCreateUser,
   getPatientAuditLogsSql,
   getPublicConsentByTokenSql,
+  getPublicIntakeByTokenSql,
   isClinicAdmin,
   listPatientAttachmentsSql,
   listPatientConsentsSql,
@@ -31,16 +33,20 @@ import {
   seedClinicIfEmpty,
   setClinicDeletePasswordSql,
   submitPublicConsentSql,
+  submitPublicIntakeSql,
   updateClinicCatalogsSql,
   upsertEntitySql,
   upsertPatientAttachmentSql,
   verifyClinicDeletePasswordSql,
+  verifyConsentByTrackingCodeSql,
 } from './src/db/clinicRepo.ts';
 import type {
   ClinicBackup,
   ClinicSnapshotPayload,
   PatientAttachment,
   PatientConsentTemplateId,
+  PatientInsuranceDetail,
+  PatientMedicalChecklist,
 } from './src/types/clinic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -656,6 +662,7 @@ async function startServer() {
       nationalId?: string;
       patientPhone?: string;
       doctorName?: string;
+      medicalCouncilCode?: string;
       templateId?: PatientConsentTemplateId;
       title?: string;
       toothPalmer?: string;
@@ -663,15 +670,18 @@ async function startServer() {
       estimatedCost?: number;
       legalClauses?: string[];
       requirePhoto?: boolean;
+      requireOtp?: boolean;
       createdDateKey?: string;
       ttlHours?: number;
       inPersonSubmission?: {
         signedDateKey: string;
         signedTime: string;
         signerFullName: string;
+        signerFatherName?: string;
         signerNationalId: string;
         signerRole: 'patient' | 'guardian';
         guardianRelation?: string;
+        witnessName?: string;
         signatureDataUrl: string;
         photoDataUrl?: string;
       };
@@ -706,6 +716,7 @@ async function startServer() {
           nationalId: body.nationalId || '',
           patientPhone: body.patientPhone || '',
           doctorName: body.doctorName || '',
+          medicalCouncilCode: body.medicalCouncilCode,
           templateId: body.templateId || 'general',
           title: body.title,
           toothPalmer: body.toothPalmer,
@@ -713,11 +724,14 @@ async function startServer() {
           estimatedCost: body.estimatedCost,
           legalClauses: body.legalClauses,
           requirePhoto: Boolean(body.requirePhoto),
+          requireOtp: body.requireOtp,
           createdDateKey: body.createdDateKey || '',
           ttlHours: body.ttlHours,
           inPersonSubmission: body.inPersonSubmission
             ? {
                 ...body.inPersonSubmission,
+                signerFatherName: body.inPersonSubmission.signerFatherName?.slice(0, 80),
+                witnessName: body.inPersonSubmission.witnessName?.slice(0, 100),
                 userAgent: String(req.headers['user-agent'] || '').slice(0, 240),
                 ipHash,
               }
@@ -734,6 +748,18 @@ async function startServer() {
       const msg = error instanceof Error ? error.message : 'Consent create error';
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'مجوز ثبت رضایت‌نامه برای شما فعال نیست.' });
+        return;
+      }
+      if (msg === 'CONSENT_INVALID_NATIONAL_ID') {
+        res.status(400).json({ error: 'کد ملی معتبر ۱۰ رقمی (یا کد فراگیر اتباع) برای اعتبار قانونی الزامی است.' });
+        return;
+      }
+      if (msg === 'CONSENT_PHOTO_REQUIRED') {
+        res.status(400).json({ error: 'ثبت تصویر احراز هویت برای این رضایت‌نامه الزامی است.' });
+        return;
+      }
+      if (msg === 'CONSENT_GUARDIAN_RELATION_REQUIRED') {
+        res.status(400).json({ error: 'ذکر نسبت قانونی ولی با بیمار الزامی است.' });
         return;
       }
       res.status(500).json({ error: msg });
@@ -767,7 +793,14 @@ async function startServer() {
       broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
       res.json({ ok: true, ...rev });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Delete error' });
+      const msg = error instanceof Error ? error.message : 'Delete error';
+      if (msg === 'SIGNED_CONSENT_IMMUTABLE') {
+        res.status(409).json({
+          error: 'رضایت‌نامه امضاشده سند قانونی غیرقابل‌تغییر (ماده ۱۲ قانون تجارت الکترونیک) است و امکان حذف آن وجود ندارد.',
+        });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -788,6 +821,26 @@ async function startServer() {
       res.json({ consent: data });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Consent fetch error' });
+    }
+  });
+
+  // Public non-sensitive legal authenticity verification endpoint (court / patient tracking code check)
+  app.get('/api/consent/verify/:trackingCode', async (req, res) => {
+    const code = String(req.params.trackingCode || '').trim().toUpperCase();
+    if (!code || code.length < 6 || code.length > 32) {
+      res.status(404).json({ error: 'کد رهگیری حقوقی نامعتبر است.' });
+      return;
+    }
+    try {
+      const cert = await verifyConsentByTrackingCodeSql(code);
+      if (!cert) {
+        res.status(404).json({ error: 'سند امضاشده‌ای با این کد رهگیری یافت نشد.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ certificate: cert });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Verify error' });
     }
   });
 
@@ -815,6 +868,7 @@ async function startServer() {
     const body = req.body as {
       verificationCode?: string;
       signerFullName?: string;
+      signerFatherName?: string;
       signerNationalId?: string;
       signerRole?: 'patient' | 'guardian';
       guardianRelation?: string;
@@ -844,6 +898,7 @@ async function startServer() {
         token,
         verificationCode: String(body.verificationCode || ''),
         signerFullName: String(body.signerFullName).slice(0, 120),
+        signerFatherName: body.signerFatherName ? String(body.signerFatherName).slice(0, 80) : undefined,
         signerNationalId: String(body.signerNationalId || '').slice(0, 20),
         signerRole: body.signerRole === 'guardian' ? 'guardian' : 'patient',
         guardianRelation: body.guardianRelation ? String(body.guardianRelation).slice(0, 40) : undefined,
@@ -864,19 +919,197 @@ async function startServer() {
         return;
       }
       if (msg === 'CONSENT_ALREADY_SIGNED') {
-        res.status(409).json({ error: 'این رضایت‌نامه قبلاً با موفقیت امضا و ثبت شده است.' });
+        res.status(409).json({ error: 'این رضایت‌نامه قبلاً با موفقیت امضا و قفل شده است.' });
         return;
       }
       if (msg === 'CONSENT_EXPIRED') {
         res.status(410).json({ error: 'مهلت اعتبار این لینک به پایان رسیده است. از پذیرش مطب لینک جدید بخواهید.' });
         return;
       }
+      if (msg === 'CONSENT_OTP_MISMATCH') {
+        res.status(403).json({ error: 'کد اختصاصی ۶ رقمی امضا اشتباه است. لطفاً کد ارسال‌شده از مطب را دقیق وارد کنید.' });
+        return;
+      }
       if (msg === 'CONSENT_IDENTITY_MISMATCH') {
         res.status(403).json({ error: 'کد تایید هویت با کد ملی یا شماره موبایل پرونده مطابقت ندارد.' });
         return;
       }
+      if (msg === 'CONSENT_INVALID_NATIONAL_ID') {
+        res.status(400).json({ error: 'کد ملی امضاکننده معتبر نیست. لطفاً کد ملی ۱۰ رقمی صحیح (یا کد فراگیر اتباع) وارد کنید.' });
+        return;
+      }
+      if (msg === 'CONSENT_PATIENT_NATIONAL_ID_MISMATCH') {
+        res.status(403).json({ error: 'کد ملی واردشده با کد ملی ثبت‌شده در پرونده بیمار تطابق ندارد.' });
+        return;
+      }
+      if (msg === 'CONSENT_PHOTO_REQUIRED') {
+        res.status(400).json({ error: 'ثبت تصویر احراز هویت / کارت ملی برای تکمیل قانونی این فرم الزامی است.' });
+        return;
+      }
+      if (msg === 'CONSENT_GUARDIAN_RELATION_REQUIRED') {
+        res.status(400).json({ error: 'ذکر نسبت قانونی ولی با بیمار الزامی است.' });
+        return;
+      }
       if (msg === 'CONSENT_CHECKBOX_REQUIRED') {
-        res.status(400).json({ error: 'تایید بندهای قانونی رضایت‌نامه الزامی است.' });
+        res.status(400).json({ error: 'تایید بندهای قانونی رضایت‌نامه و برائت الزامی است.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // ============================================================================
+  // Pre-Visit Digital Patient Intake Link APIs (لینک پذیرش و شرح‌حال آنلاین)
+  // ============================================================================
+  const intakeSubmitAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.post('/api/sql/intakes', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const body = (req.body || {}) as {
+      mode?: 'new_patient' | 'update_existing';
+      patientId?: string;
+      patientNameHint?: string;
+      patientPhoneHint?: string;
+      ttlHours?: number;
+    };
+    try {
+      const out = await createPatientIntakeSql({
+        input: {
+          mode: body.mode === 'update_existing' ? 'update_existing' : 'new_patient',
+          patientId: body.patientId ? String(body.patientId).trim().slice(0, 80) : undefined,
+          patientNameHint: body.patientNameHint ? String(body.patientNameHint).slice(0, 120) : undefined,
+          patientPhoneHint: body.patientPhoneHint ? String(body.patientPhoneHint).slice(0, 20) : undefined,
+          ttlHours: typeof body.ttlHours === 'number' ? body.ttlHours : 72,
+        },
+        baseUrl: resolveRequestBaseUrl(req),
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(out.revision, out.serverTime, req.user.email.toLowerCase());
+      res.json(out);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Intake link create error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'مجوز ایجاد لینک پذیرش آنلاین برای شما فعال نیست.' });
+        return;
+      }
+      if (msg === 'PATIENT_NOT_FOUND') {
+        res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/intake/public/:token', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    if (!token || token.length < 16 || token.length > 96) {
+      res.status(404).json({ error: 'لینک پذیرش آنلاین معتبر نیست.' });
+      return;
+    }
+    try {
+      const intake = await getPublicIntakeByTokenSql(token);
+      if (!intake) {
+        res.status(404).json({ error: 'لینک پذیرش آنلاین یافت نشد یا منقضی شده است.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ intake });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Intake fetch error' });
+    }
+  });
+
+  app.post('/api/intake/public/:token/submit', async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    if (!token || token.length < 16 || token.length > 96) {
+      res.status(404).json({ error: 'لینک پذیرش آنلاین معتبر نیست.' });
+      return;
+    }
+    const rawIp =
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const rateKey = `${token.slice(0, 12)}:${rawIp}`;
+    const now = Date.now();
+    const bucket = intakeSubmitAttempts.get(rateKey);
+    if (bucket && now < bucket.resetAt && bucket.count >= 12) {
+      res.status(429).json({ error: 'تعداد تلاش‌ها زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
+      return;
+    }
+    if (!bucket || now >= bucket.resetAt) {
+      intakeSubmitAttempts.set(rateKey, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      bucket.count += 1;
+    }
+
+    const body = (req.body || {}) as {
+      fullName?: string;
+      phone?: string;
+      idType?: 'iranian' | 'foreign' | 'infant';
+      nationalId?: string;
+      gender?: 'male' | 'female';
+      birthYear?: string;
+      secondaryPhone?: string;
+      address?: string;
+      insuranceDetail?: PatientInsuranceDetail;
+      medicalChecklist?: Partial<PatientMedicalChecklist>;
+      allergiesText?: string;
+      medications?: string;
+      chiefComplaint?: string;
+    };
+
+    if (!body?.fullName?.trim() || !body?.phone?.trim()) {
+      res.status(400).json({ error: 'نام و نام خانوادگی و شماره موبایل الزامی است.' });
+      return;
+    }
+
+    try {
+      const ipHash = crypto.createHash('sha256').update(rawIp).digest('hex').slice(0, 16);
+      const out = await submitPublicIntakeSql({
+        token,
+        fullName: String(body.fullName).slice(0, 120),
+        phone: String(body.phone).slice(0, 20),
+        idType:
+          body.idType === 'foreign' ? 'foreign' : body.idType === 'infant' ? 'infant' : 'iranian',
+        nationalId: String(body.nationalId || '').slice(0, 20),
+        gender: body.gender === 'male' || body.gender === 'female' ? body.gender : undefined,
+        birthYear: body.birthYear ? String(body.birthYear).slice(0, 6) : undefined,
+        secondaryPhone: body.secondaryPhone ? String(body.secondaryPhone).slice(0, 20) : undefined,
+        address: body.address ? String(body.address).slice(0, 240) : undefined,
+        insuranceDetail: body.insuranceDetail,
+        medicalChecklist: body.medicalChecklist,
+        allergiesText: body.allergiesText ? String(body.allergiesText).slice(0, 160) : undefined,
+        medications: body.medications ? String(body.medications).slice(0, 240) : undefined,
+        chiefComplaint: body.chiefComplaint ? String(body.chiefComplaint).slice(0, 240) : undefined,
+        ipHash,
+      });
+      broadcastClinicRevision(out.revision, out.serverTime, 'patient_intake_link');
+      res.json(out);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Intake submit error';
+      if (msg === 'INTAKE_NOT_FOUND') {
+        res.status(404).json({ error: 'لینک پذیرش آنلاین یافت نشد.' });
+        return;
+      }
+      if (msg === 'INTAKE_ALREADY_SUBMITTED') {
+        res.status(409).json({ error: 'این فرم قبلاً با موفقیت ثبت شده است.' });
+        return;
+      }
+      if (msg === 'INTAKE_EXPIRED') {
+        res.status(410).json({ error: 'مهلت اعتبار این لینک به پایان رسیده است. لطفاً لینک جدید از پذیرش بخواهید.' });
+        return;
+      }
+      if (msg === 'INTAKE_INVALID_NAME') {
+        res.status(400).json({ error: 'لطفاً نام و نام خانوادگی کامل را وارد کنید.' });
+        return;
+      }
+      if (msg === 'INTAKE_INVALID_PHONE') {
+        res.status(400).json({ error: 'شماره موبایل معتبر نیست (باید ۱۱ رقم با ۰۹ شروع شود).' });
+        return;
+      }
+      if (msg === 'INTAKE_INVALID_NATIONAL_ID') {
+        res.status(400).json({ error: 'کد ملی ۱۰ رقمی (یا کد فراگیر اتباع) معتبر نیست.' });
         return;
       }
       res.status(500).json({ error: msg });

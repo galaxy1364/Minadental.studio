@@ -40,7 +40,7 @@ import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
-import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
+import { PalmerBadge, PalmerInline, PalmerToothPicker } from '../components/PalmerBadge';
 import { RadioListPickerModal, RadioPickerOption } from '../components/RadioListPickerModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import {
@@ -2124,8 +2124,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   {a.patientName}
                 </p>
                 {a.toothPalmer && (
-                  <span className="text-[9.5px] font-black text-slate-600 bg-white/80 px-1 py-0.5 rounded shrink-0 tabular-nums leading-none">
-                    {formatPalmerUnicode(a.toothPalmer)}
+                  <span className="text-[10px] font-black text-slate-700 bg-white/85 px-1.5 py-0.5 rounded shrink-0 inline-flex items-center leading-none">
+                    <PalmerInline code={a.toothPalmer} className="min-w-[16px]" />
                   </span>
                 )}
               </div>
@@ -3878,8 +3878,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       className="rounded-2xl bg-white p-3 border border-slate-200/70 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="font-black text-slate-900 truncate">
-                          {t.title} ({formatPalmerUnicode(t.toothPalmer)})
+                        <p className="font-black text-slate-900 flex items-center gap-1 flex-wrap">
+                          <span className="truncate">{t.title}</span>
+                          {t.toothPalmer && <PalmerInline code={t.toothPalmer} className="text-violet-700" />}
                         </p>
                         <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                           {t.doctorName} · {formatJalaliDisplay(t.dateKey)}
@@ -3930,8 +3931,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       className="rounded-2xl bg-white p-3 border border-slate-200/70 flex items-center justify-between text-xs"
                     >
                       <div>
-                        <p className="font-black text-slate-900">
-                          {im.brand} · {formatPalmerUnicode(im.toothPalmer)}
+                        <p className="font-black text-slate-900 flex items-center gap-1 flex-wrap">
+                          <span>{im.brand} ·</span>
+                          <PalmerInline code={im.toothPalmer} className="text-sky-700" />
                         </p>
                         <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                           جراحی: {formatJalaliDisplay(im.surgeryDateKey)}
@@ -3955,8 +3957,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       className="rounded-2xl bg-white p-3 border border-slate-200/70 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="font-black text-slate-900 truncate">
-                          {l.workType} ({formatPalmerUnicode(l.toothPalmer)})
+                        <p className="font-black text-slate-900 flex items-center gap-1 flex-wrap">
+                          <span className="truncate">{l.workType}</span>
+                          <PalmerInline code={l.toothPalmer} className="text-amber-700" />
                         </p>
                         <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                           {l.labName} · {formatJalaliDisplay(l.dueDateKey)}

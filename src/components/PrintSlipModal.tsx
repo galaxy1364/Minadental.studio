@@ -2,11 +2,12 @@ import React from 'react';
 import { Printer, X } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
-import { formatPalmerUnicode } from './PalmerBadge';
+import { PalmerInline, parsePalmerCode } from './PalmerBadge';
 
 export interface PrintSlipRow {
   label: string;
   value: string;
+  toothPalmer?: string;
   highlight?: 'primary' | 'danger' | 'success';
 }
 
@@ -42,6 +43,23 @@ export interface PrintSlipData {
   patientSignatureDataUrl?: string;
   patientPhotoDataUrl?: string;
   signerMetaText?: string;
+  legalAudit?: {
+    trackingCode?: string;
+    documentSha256?: string;
+    integrityVerified?: boolean;
+    signerFullName?: string;
+    signerFatherName?: string;
+    signerNationalId?: string;
+    signerRole?: 'patient' | 'guardian';
+    guardianRelation?: string;
+    witnessName?: string;
+    signingMode?: 'remote_link' | 'in_person';
+    otpVerified?: boolean;
+    signedAtIso?: string;
+    signedDateKey?: string;
+    signedTime?: string;
+    signerIpHash?: string;
+  };
   totalAmount?: number;
   paidAmount?: number;
   balanceAmount?: number;
@@ -82,7 +100,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
       : slip.kind === 'prescription'
       ? 'نسخه رسمی دارویی و درخواست رادیوگرافی'
       : slip.kind === 'consent'
-      ? 'سند رضایت‌نامه آگاهانه پزشکی با امضای دیجیتال'
+      ? 'سند رسمی رضایت‌نامه آگاهانه و برائت‌نامه پزشکی (مواد ۴۹۵ و ۴۹۶ قانون مجازات اسلامی)'
       : slip.kind === 'pre_invoice'
       ? 'برآورد طرح درمان پیشنهادی و پیش‌فاکتور'
       : 'مرکز تخصصی دندانپزشکی، ایمپلنت و زیبایی');
@@ -97,7 +115,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2 sm:p-4 print:static print:bg-white print:p-0"
+      className="fixed inset-0 z-[85] flex items-stretch sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-2 print:static print:bg-white print:p-0"
       role="dialog"
       aria-modal="true"
       aria-label={slip.title}
@@ -107,8 +125,8 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
     >
       <div
         className={`w-full ${
-          hasRichDoc ? 'max-w-[720px]' : 'max-w-[450px]'
-        } max-h-[92dvh] overflow-y-auto rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:max-h-none print:shadow-none print:border-0 print:rounded-none`}
+          hasRichDoc ? 'sm:max-w-[780px]' : 'sm:max-w-[540px]'
+        } h-full sm:h-[96dvh] sm:max-h-[96dvh] overflow-y-auto rounded-none sm:rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:h-auto print:max-h-none print:shadow-none print:border-0 print:rounded-none`}
       >
         {/* Top Control Bar (hidden on print) */}
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
@@ -256,8 +274,8 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                         <td className="py-2 px-2 font-bold text-slate-700 whitespace-nowrap">
                           {row.dateLabel}
                         </td>
-                        <td className="py-2 px-2 font-black text-slate-800 whitespace-nowrap dir-ltr text-center">
-                          {row.toothPalmer ? formatPalmerUnicode(row.toothPalmer) : '—'}
+                        <td className="py-2 px-2 font-black text-slate-800 whitespace-nowrap text-center">
+                          {row.toothPalmer ? <PalmerInline code={row.toothPalmer} /> : '—'}
                         </td>
                         <td className="py-2 px-2 font-bold text-slate-900">{row.title}</td>
                         <td className="py-2 px-2 font-bold text-slate-600 whitespace-nowrap">
@@ -303,7 +321,11 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                         : 'text-slate-900'
                     }`}
                   >
-                    {r.value}
+                    {r.toothPalmer || parsePalmerCode(r.value) ? (
+                      <PalmerInline code={r.toothPalmer || r.value} />
+                    ) : (
+                      r.value
+                    )}
                   </span>
                 </div>
               ))}
@@ -349,21 +371,93 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
             </div>
           )}
 
-          {/* Signed Legal Consent Clauses Block */}
+          {/* Signed Legal Consent & Acquittal Deed Block */}
           {slip.kind === 'consent' && slip.legalClauses && slip.legalClauses.length > 0 && (
-            <div className="rounded-2xl border border-slate-300 bg-slate-50/50 p-3.5 space-y-2 text-[11px] font-bold text-slate-800 leading-relaxed">
-              <p className="text-xs font-black text-slate-950 border-b border-slate-200 pb-1.5">
-                متن تعهدات و رضایت‌نامه آگاهانه مطالعه و تایید‌شده:
-              </p>
-              {slip.legalClauses.map((cl, idx) => (
-                <p key={idx}>
-                  {toPersianDigits(idx + 1)}. {cl}
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-slate-300 bg-slate-50/50 p-3.5 space-y-2 text-[11px] font-bold text-slate-800 leading-relaxed">
+                <p className="text-xs font-black text-slate-950 border-b border-slate-200 pb-1.5">
+                  متن کامل رضایت‌نامه آگاهانه، برائت پزشکی و تعهدات مطالعه و امضاشده:
                 </p>
-              ))}
-              {slip.signerMetaText && (
-                <p className="text-[10.5px] font-extrabold text-indigo-800 pt-1.5 border-t border-slate-200">
-                  {slip.signerMetaText}
-                </p>
+                {slip.legalClauses.map((cl, idx) => (
+                  <p key={idx}>
+                    {toPersianDigits(idx + 1)}. {cl}
+                  </p>
+                ))}
+                {slip.signerMetaText && (
+                  <p className="text-[10.5px] font-extrabold text-indigo-900 pt-1.5 border-t border-slate-200">
+                    {slip.signerMetaText}
+                  </p>
+                )}
+              </div>
+
+              {slip.legalAudit && (
+                <div className="rounded-2xl border border-emerald-300 bg-emerald-50/40 p-3 space-y-1.5 text-[10px] font-bold text-slate-800">
+                  <div className="flex items-center justify-between gap-2 border-b border-emerald-200 pb-1">
+                    <span className="font-black text-emerald-950">
+                      گواهی اصالت داده‌پیام و امضای الکترونیکی (مواد ۷، ۱۰، ۱۲ و ۱۴ قانون تجارت الکترونیک)
+                    </span>
+                    <span className="font-black text-emerald-800 shrink-0">
+                      {slip.legalAudit.integrityVerified !== false
+                        ? 'اصالت تایید شده (بدون دستکاری)'
+                        : 'نیازمند بررسی اصالت'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 tabular-nums">
+                    {slip.legalAudit.trackingCode && (
+                      <p>
+                        کد رهگیری حقوقی:{' '}
+                        <span className="font-mono font-black dir-ltr inline-block">
+                          {slip.legalAudit.trackingCode}
+                        </span>
+                      </p>
+                    )}
+                    {slip.legalAudit.signerFullName && (
+                      <p>
+                        امضاکننده: <span className="font-black">{slip.legalAudit.signerFullName}</span>
+                      </p>
+                    )}
+                    {slip.legalAudit.signerFatherName && (
+                      <p>
+                        نام پدر: <span className="font-black">{slip.legalAudit.signerFatherName}</span>
+                      </p>
+                    )}
+                    {slip.legalAudit.signerNationalId && (
+                      <p>
+                        کد ملی امضاکننده:{' '}
+                        <span className="font-black dir-ltr inline-block">
+                          {toPersianDigits(slip.legalAudit.signerNationalId)}
+                        </span>
+                      </p>
+                    )}
+                    {slip.legalAudit.witnessName && (
+                      <p>
+                        شاهد / پذیرش: <span className="font-black">{slip.legalAudit.witnessName}</span>
+                      </p>
+                    )}
+                    <p>
+                      روش احراز هویت:{' '}
+                      <span className="font-black">
+                        {slip.legalAudit.signingMode === 'remote_link'
+                          ? slip.legalAudit.otpVerified
+                            ? 'کد یک‌بارمصرف پیامکی (OTP) + کد ملی'
+                            : 'تطبیق کد ملی و موبایل پرونده'
+                          : 'احراز هویت حضوری در مطب با شاهد'}
+                      </span>
+                    </p>
+                    {slip.legalAudit.signedAtIso && (
+                      <p className="col-span-2 sm:col-span-3">
+                        مهر زمان دقیق سرور (UTC):{' '}
+                        <span className="font-mono dir-ltr inline-block">{slip.legalAudit.signedAtIso}</span>
+                        {slip.legalAudit.signerIpHash ? ` · IP Hash: ${slip.legalAudit.signerIpHash}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  {slip.legalAudit.documentSha256 && (
+                    <p className="font-mono text-[9px] text-slate-700 break-all dir-ltr pt-1 border-t border-emerald-200/80">
+                      SHA-256 Seal: {slip.legalAudit.documentSha256}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           )}

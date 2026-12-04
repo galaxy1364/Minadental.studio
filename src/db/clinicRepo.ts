@@ -13,6 +13,7 @@ import {
   labOrders,
   patientAttachments,
   patientConsents,
+  patientIntakes,
   patients,
   staffMembers,
   treatments,
@@ -31,11 +32,15 @@ import type {
   PatientAttachment,
   PatientConsent,
   PatientConsentTemplateId,
+  PatientIntakeLink,
+  PatientInsuranceDetail,
+  PatientMedicalChecklist,
   StaffMember,
   StaffPermission,
   Treatment,
 } from '../types/clinic.ts';
 import { packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
+import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
 import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmentMeta.ts';
 
@@ -1926,9 +1931,128 @@ export async function deletePatientAttachmentSql(params: {
   return await getClinicRevision();
 }
 
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function hashConsentOtp(id: string, token: string, otp: string): string {
+  const cleanOtp = toAsciiDigits(otp).replace(/\D/g, '');
+  return crypto
+    .createHash('sha256')
+    .update(`minadental_consent_otp_v2:${id}:${token}:${cleanOtp}`)
+    .digest('hex');
+}
+
+function generateConsentTrackingCode(dateKey: string): string {
+  const year = (dateKey || '1405').slice(0, 4).replace(/\D/g, '') || '1405';
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `MD-${year}-${suffix}`;
+}
+
+function isValidLegalSignerId(raw: string): boolean {
+  const clean = toAsciiDigits(raw || '').trim();
+  if (!clean) return false;
+  const digits = clean.replace(/\D/g, '');
+  if (digits.length === 10 && isValidIranianNationalId(digits)) return true;
+  if (isValidForeignId(clean) && (/[A-Za-z]/.test(clean) || digits.length >= 11)) return true;
+  return false;
+}
+
+/**
+ * Computes canonical tamper-evident SHA-256 legal seal per Article 10(d) & 14 of Iran's Electronic Commerce Law.
+ * Any post-signing alteration of clauses, patient/signer identity, cost, timestamp, signature, or photo invalidates this seal.
+ */
+export function computeConsentDocumentSha256(row: {
+  id: string;
+  clinicId: string;
+  trackingCode: string;
+  clinicTitleSnapshot: string;
+  medicalCouncilCode: string;
+  patientId: string;
+  patientName: string;
+  fileNumber: string;
+  nationalId: string;
+  doctorName: string;
+  templateId: string;
+  title: string;
+  toothPalmer: string;
+  treatmentTitle: string;
+  estimatedCost: number;
+  legalClausesJson: string;
+  signedAtIso: string;
+  signedDateKey: string;
+  signedTime: string;
+  signingMode: string;
+  signerFullName: string;
+  signerFatherName: string;
+  signerNationalId: string;
+  signerRole: string;
+  guardianRelation: string;
+  witnessName: string;
+  otpVerified: boolean;
+  checkboxesAccepted: boolean;
+  signatureDataUrl: string;
+  photoDataUrl: string;
+}): string {
+  const sigHash = row.signatureDataUrl
+    ? crypto.createHash('sha256').update(row.signatureDataUrl).digest('hex')
+    : '';
+  const photoHash = row.photoDataUrl
+    ? crypto.createHash('sha256').update(row.photoDataUrl).digest('hex')
+    : '';
+
+  const canonical = JSON.stringify({
+    legalVersion: 'IR-PENAL-495-496-EC-7-10-14-V2',
+    id: row.id,
+    clinicId: row.clinicId,
+    trackingCode: row.trackingCode,
+    clinicTitleSnapshot: row.clinicTitleSnapshot,
+    medicalCouncilCode: row.medicalCouncilCode,
+    patientId: row.patientId,
+    patientName: row.patientName,
+    fileNumber: row.fileNumber,
+    nationalId: row.nationalId,
+    doctorName: row.doctorName,
+    templateId: row.templateId,
+    title: row.title,
+    toothPalmer: row.toothPalmer,
+    treatmentTitle: row.treatmentTitle,
+    estimatedCost: row.estimatedCost,
+    legalClausesJson: row.legalClausesJson,
+    signedAtIso: row.signedAtIso,
+    signedDateKey: row.signedDateKey,
+    signedTime: row.signedTime,
+    signingMode: row.signingMode,
+    signerFullName: row.signerFullName,
+    signerFatherName: row.signerFatherName,
+    signerNationalId: row.signerNationalId,
+    signerRole: row.signerRole,
+    guardianRelation: row.guardianRelation,
+    witnessName: row.witnessName,
+    otpVerified: Boolean(row.otpVerified),
+    checkboxesAccepted: Boolean(row.checkboxesAccepted),
+    signatureSha256: sigHash,
+    photoSha256: photoHash,
+  });
+
+  return crypto.createHash('sha256').update(canonical).digest('hex');
+}
+
+function verifyConsentRowIntegrity(r: typeof patientConsents.$inferSelect): boolean {
+  if (r.status !== 'signed' || !r.documentSha256) return false;
+  const expected = computeConsentDocumentSha256(r);
+  return timingSafeHexEqual(expected, r.documentSha256);
+}
+
 function mapConsentRow(
   r: typeof patientConsents.$inferSelect,
-  baseUrl?: string
+  baseUrl?: string,
+  otpCodeOnce?: string
 ): PatientConsent {
   let legalClauses: string[] = [];
   try {
@@ -1946,6 +2070,7 @@ function mapConsentRow(
     nationalId: r.nationalId,
     patientPhone: r.patientPhone,
     doctorName: r.doctorName,
+    medicalCouncilCode: r.medicalCouncilCode || undefined,
     templateId: r.templateId as PatientConsentTemplateId,
     title: r.title,
     toothPalmer: r.toothPalmer || undefined,
@@ -1953,8 +2078,14 @@ function mapConsentRow(
     estimatedCost: r.estimatedCost || undefined,
     legalClauses,
     requirePhoto: r.requirePhoto,
+    requireOtp: r.requireOtp,
+    otpCodeOnce,
+    otpVerified: r.otpVerified,
     status: (nowExpired ? 'expired' : r.status) as PatientConsent['status'],
     token: r.token,
+    trackingCode: r.trackingCode || undefined,
+    documentSha256: r.documentSha256 || undefined,
+    integrityVerified: r.status === 'signed' ? verifyConsentRowIntegrity(r) : undefined,
     publicUrl: baseUrl ? `${baseUrl}/?consent=${encodeURIComponent(r.token)}` : undefined,
     expiresAtIso: r.expiresAtIso,
     createdAtIso: r.createdAtIso,
@@ -1964,9 +2095,11 @@ function mapConsentRow(
     signedTime: r.signedTime || undefined,
     signingMode: (r.signingMode || undefined) as PatientConsent['signingMode'],
     signerFullName: r.signerFullName || undefined,
+    signerFatherName: r.signerFatherName || undefined,
     signerNationalId: r.signerNationalId || undefined,
     signerRole: (r.signerRole || undefined) as PatientConsent['signerRole'],
     guardianRelation: r.guardianRelation || undefined,
+    witnessName: r.witnessName || undefined,
     signatureDataUrl: r.signatureDataUrl || undefined,
     photoDataUrl: r.photoDataUrl || undefined,
     signerUserAgent: r.signerUserAgent || undefined,
@@ -2001,6 +2134,7 @@ export async function createConsentRequestSql(params: {
     nationalId: string;
     patientPhone: string;
     doctorName: string;
+    medicalCouncilCode?: string;
     templateId: PatientConsentTemplateId;
     title: string;
     toothPalmer?: string;
@@ -2008,15 +2142,18 @@ export async function createConsentRequestSql(params: {
     estimatedCost?: number;
     legalClauses: string[];
     requirePhoto: boolean;
+    requireOtp?: boolean;
     createdDateKey: string;
     ttlHours?: number;
     inPersonSubmission?: {
       signedDateKey: string;
       signedTime: string;
       signerFullName: string;
+      signerFatherName?: string;
       signerNationalId: string;
       signerRole: 'patient' | 'guardian';
       guardianRelation?: string;
+      witnessName?: string;
       signatureDataUrl: string;
       photoDataUrl?: string;
       userAgent?: string;
@@ -2039,35 +2176,60 @@ export async function createConsentRequestSql(params: {
   const clinicRows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
   let clinicTitleSnapshot = clinicRows[0]?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
   let clinicPhoneSnapshot = '';
+  let medicalCouncilCode = params.input.medicalCouncilCode?.trim() || '';
   try {
     if (clinicRows[0]?.reminderPrefsJson) {
       const rp = JSON.parse(clinicRows[0].reminderPrefsJson) as {
-        letterhead?: { clinicTitle?: string; phone?: string };
+        letterhead?: { clinicTitle?: string; phone?: string; medicalCouncilCode?: string };
       };
       if (rp.letterhead?.clinicTitle) clinicTitleSnapshot = rp.letterhead.clinicTitle;
       if (rp.letterhead?.phone) clinicPhoneSnapshot = rp.letterhead.phone;
+      if (!medicalCouncilCode && rp.letterhead?.medicalCouncilCode) {
+        medicalCouncilCode = rp.letterhead.medicalCouncilCode;
+      }
     }
   } catch {
     // ignore parse failure
   }
 
   const inp = params.input;
+  const sub = inp.inPersonSubmission;
+  if (sub) {
+    if (!isValidLegalSignerId(sub.signerNationalId)) {
+      throw new Error('CONSENT_INVALID_NATIONAL_ID');
+    }
+    if (inp.requirePhoto && !sub.photoDataUrl) {
+      throw new Error('CONSENT_PHOTO_REQUIRED');
+    }
+    if (sub.signerRole === 'guardian' && !sub.guardianRelation?.trim()) {
+      throw new Error('CONSENT_GUARDIAN_RELATION_REQUIRED');
+    }
+  }
+
   const id = inp.id || `con_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const token = crypto.randomBytes(24).toString('base64url');
+  const trackingCode = generateConsentTrackingCode(inp.createdDateKey);
   const nowIso = new Date().toISOString();
   const ttlMs = Math.max(1, Math.min(720, inp.ttlHours ?? 72)) * 3600 * 1000;
   const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
-  const sub = inp.inPersonSubmission;
 
-  const rowValues = {
+  const requireOtp = !sub && (inp.requireOtp ?? true);
+  const otpCodeOnce = requireOtp ? String(crypto.randomInt(100000, 999999)) : undefined;
+  const otpCodeHash = otpCodeOnce ? hashConsentOtp(id, token, otpCodeOnce) : '';
+
+  const cleanSignerNatId = sub ? toAsciiDigits(sub.signerNationalId).trim() : '';
+  const witnessName = sub ? (sub.witnessName?.trim() || params.ctx.staff?.name || params.actorEmail) : '';
+
+  const baseRow = {
     id,
     clinicId: CLINIC_ID,
     patientId: inp.patientId,
     patientName: inp.patientName,
     fileNumber: inp.fileNumber || '',
-    nationalId: inp.nationalId || '',
-    patientPhone: inp.patientPhone || '',
+    nationalId: toAsciiDigits(inp.nationalId || '').trim(),
+    patientPhone: toAsciiDigits(inp.patientPhone || '').trim(),
     doctorName: inp.doctorName || '',
+    medicalCouncilCode,
     templateId: inp.templateId || 'general',
     title: inp.title,
     toothPalmer: inp.toothPalmer || '',
@@ -2075,6 +2237,11 @@ export async function createConsentRequestSql(params: {
     estimatedCost: Math.max(0, Math.round(inp.estimatedCost || 0)),
     legalClausesJson: JSON.stringify(inp.legalClauses || []),
     requirePhoto: Boolean(inp.requirePhoto),
+    requireOtp,
+    otpCodeHash,
+    otpVerified: Boolean(sub),
+    trackingCode,
+    documentSha256: '',
     status: sub ? 'signed' : 'pending',
     token,
     expiresAtIso,
@@ -2084,10 +2251,12 @@ export async function createConsentRequestSql(params: {
     signedDateKey: sub?.signedDateKey || '',
     signedTime: sub?.signedTime || '',
     signingMode: sub ? 'in_person' : '',
-    signerFullName: sub?.signerFullName || '',
-    signerNationalId: sub?.signerNationalId || '',
+    signerFullName: sub?.signerFullName?.trim() || '',
+    signerFatherName: sub?.signerFatherName?.trim() || '',
+    signerNationalId: cleanSignerNatId,
     signerRole: sub?.signerRole || 'patient',
-    guardianRelation: sub?.guardianRelation || '',
+    guardianRelation: sub?.guardianRelation?.trim() || '',
+    witnessName,
     signatureDataUrl: sub?.signatureDataUrl || '',
     photoDataUrl: sub?.photoDataUrl || '',
     signerUserAgent: sub?.userAgent || '',
@@ -2098,7 +2267,11 @@ export async function createConsentRequestSql(params: {
     updatedAt: new Date(),
   };
 
-  await db.insert(patientConsents).values(rowValues);
+  if (sub) {
+    baseRow.documentSha256 = computeConsentDocumentSha256(baseRow);
+  }
+
+  await db.insert(patientConsents).values(baseRow);
 
   await db.insert(auditLogs).values({
     clinicId: CLINIC_ID,
@@ -2110,7 +2283,7 @@ export async function createConsentRequestSql(params: {
   });
 
   const rev = await getClinicRevision();
-  const consent = mapConsentRow(rowValues, params.baseUrl);
+  const consent = mapConsentRow(baseRow, params.baseUrl, otpCodeOnce);
   return { consent, ...rev };
 }
 
@@ -2137,19 +2310,25 @@ export async function getPublicConsentByTokenSql(token: string) {
   const isExpired =
     r.status === 'pending' && Boolean(r.expiresAtIso) && Date.now() > new Date(r.expiresAtIso).getTime();
 
-  const natDigits = r.nationalId.replace(/\D/g, '');
-  const phoneDigits = r.patientPhone.replace(/\D/g, '');
-  const verificationHint =
-    natDigits.length >= 4
-      ? `۴ رقم پایانی کد ملی (***${natDigits.slice(-4)}) یا ۴ رقم پایانی موبایل`
-      : phoneDigits.length >= 4
-      ? `۴ رقم پایانی موبایل ثبت‌شده (***${phoneDigits.slice(-4)})`
-      : '';
+  const natDigits = toAsciiDigits(r.nationalId).replace(/\D/g, '');
+  const phoneDigits = toAsciiDigits(r.patientPhone).replace(/\D/g, '');
+  const hasOtp = Boolean(r.requireOtp && r.otpCodeHash);
+  const verificationHint = hasOtp
+    ? `کد اختصاصی ۶ رقمی ارسالی در پیامک/واتساپ${
+        phoneDigits.length >= 4 ? ` (به شماره ***${phoneDigits.slice(-4)})` : ''
+      }`
+    : natDigits.length >= 4
+    ? `۴ رقم پایانی کد ملی (***${natDigits.slice(-4)}) یا ۴ رقم پایانی موبایل`
+    : phoneDigits.length >= 4
+    ? `۴ رقم پایانی موبایل ثبت‌شده (***${phoneDigits.slice(-4)})`
+    : '';
 
   return {
     id: r.id,
+    trackingCode: r.trackingCode || undefined,
     clinicTitle: r.clinicTitleSnapshot || 'کلینیک تخصصی دندانپزشکی مینادنتال',
     clinicPhone: r.clinicPhoneSnapshot || '',
+    medicalCouncilCode: r.medicalCouncilCode || undefined,
     patientName: r.patientName,
     fileNumber: r.fileNumber,
     doctorName: r.doctorName,
@@ -2160,7 +2339,8 @@ export async function getPublicConsentByTokenSql(token: string) {
     estimatedCost: r.estimatedCost || undefined,
     legalClauses,
     requirePhoto: r.requirePhoto,
-    requiresIdentityCheck: Boolean(verificationHint),
+    requireOtp: hasOtp,
+    requiresIdentityCheck: Boolean(hasOtp || verificationHint),
     verificationHint,
     status: isExpired ? ('expired' as const) : (r.status as 'pending' | 'signed' | 'expired'),
     expiresAtIso: r.expiresAtIso,
@@ -2169,7 +2349,10 @@ export async function getPublicConsentByTokenSql(token: string) {
     signedDateKey: r.signedDateKey || undefined,
     signedTime: r.signedTime || undefined,
     signerFullName: r.signerFullName || undefined,
+    signerFatherName: r.signerFatherName || undefined,
     signerRole: r.signerRole || undefined,
+    documentSha256: r.status === 'signed' ? r.documentSha256 || undefined : undefined,
+    integrityVerified: r.status === 'signed' ? verifyConsentRowIntegrity(r) : undefined,
     signatureDataUrl: r.status === 'signed' ? r.signatureDataUrl : undefined,
   };
 }
@@ -2178,6 +2361,7 @@ export async function submitPublicConsentSql(params: {
   token: string;
   verificationCode: string;
   signerFullName: string;
+  signerFatherName?: string;
   signerNationalId: string;
   signerRole: 'patient' | 'guardian';
   guardianRelation?: string;
@@ -2206,44 +2390,102 @@ export async function submitPublicConsentSql(params: {
   if (!params.checkboxesAccepted) {
     throw new Error('CONSENT_CHECKBOX_REQUIRED');
   }
+  if (!isValidLegalSignerId(params.signerNationalId)) {
+    throw new Error('CONSENT_INVALID_NATIONAL_ID');
+  }
+  if (params.signerRole === 'guardian' && !params.guardianRelation?.trim()) {
+    throw new Error('CONSENT_GUARDIAN_RELATION_REQUIRED');
+  }
+  if (r.requirePhoto && !params.photoDataUrl) {
+    throw new Error('CONSENT_PHOTO_REQUIRED');
+  }
 
-  // Identity verification against patient's national ID or phone (timing-safe length normalization)
-  const natDigits = r.nationalId.replace(/\D/g, '');
-  const phoneDigits = r.patientPhone.replace(/\D/g, '');
-  const userVerifDigits = params.verificationCode.replace(/\D/g, '');
-  if (natDigits.length >= 4 || phoneDigits.length >= 4) {
-    const matchesNat =
-      natDigits.length >= 4 &&
-      (userVerifDigits === natDigits || userVerifDigits === natDigits.slice(-4));
-    const matchesPhone =
-      phoneDigits.length >= 4 &&
-      (userVerifDigits === phoneDigits || userVerifDigits === phoneDigits.slice(-4));
-    if (!matchesNat && !matchesPhone) {
-      throw new Error('CONSENT_IDENTITY_MISMATCH');
+  // Identity & exclusive-intent verification (Article 10 Electronic Commerce Law)
+  const userVerifDigits = toAsciiDigits(params.verificationCode || '').replace(/\D/g, '');
+  let otpVerified = false;
+  if (r.requireOtp && r.otpCodeHash) {
+    const candidateHash = hashConsentOtp(r.id, r.token, userVerifDigits);
+    if (!timingSafeHexEqual(candidateHash, r.otpCodeHash)) {
+      throw new Error('CONSENT_OTP_MISMATCH');
+    }
+    otpVerified = true;
+  } else {
+    const natDigits = toAsciiDigits(r.nationalId).replace(/\D/g, '');
+    const phoneDigits = toAsciiDigits(r.patientPhone).replace(/\D/g, '');
+    if (natDigits.length >= 4 || phoneDigits.length >= 4) {
+      const matchesNat =
+        natDigits.length >= 4 &&
+        (userVerifDigits === natDigits || userVerifDigits === natDigits.slice(-4));
+      const matchesPhone =
+        phoneDigits.length >= 4 &&
+        (userVerifDigits === phoneDigits || userVerifDigits === phoneDigits.slice(-4));
+      if (!matchesNat && !matchesPhone) {
+        throw new Error('CONSENT_IDENTITY_MISMATCH');
+      }
     }
   }
 
+  // If patient signs in person (not guardian) and patient's file already has a valid 10-digit National ID, enforce exact match
+  const cleanSignerNat = toAsciiDigits(params.signerNationalId).trim();
+  const cleanPatientNat = toAsciiDigits(r.nationalId).replace(/\D/g, '');
+  if (
+    params.signerRole === 'patient' &&
+    cleanPatientNat.length === 10 &&
+    isValidIranianNationalId(cleanPatientNat) &&
+    cleanSignerNat.replace(/\D/g, '') !== cleanPatientNat
+  ) {
+    throw new Error('CONSENT_PATIENT_NATIONAL_ID_MISMATCH');
+  }
+
   const nowIso = new Date().toISOString();
+  const trackingCode = r.trackingCode || generateConsentTrackingCode(r.createdDateKey);
+
+  const sealedRow = {
+    ...r,
+    trackingCode,
+    status: 'signed',
+    otpVerified,
+    signedAtIso: nowIso,
+    signedDateKey: params.signedDateKey,
+    signedTime: params.signedTime,
+    signingMode: 'remote_link',
+    signerFullName: params.signerFullName.trim(),
+    signerFatherName: params.signerFatherName?.trim() || '',
+    signerNationalId: cleanSignerNat,
+    signerRole: params.signerRole,
+    guardianRelation: params.guardianRelation?.trim() || '',
+    signatureDataUrl: params.signatureDataUrl,
+    photoDataUrl: params.photoDataUrl || '',
+    signerUserAgent: params.userAgent.slice(0, 240),
+    signerIpHash: params.ipHash,
+    checkboxesAccepted: true,
+  };
+  const documentSha256 = computeConsentDocumentSha256(sealedRow);
+
   await db
     .update(patientConsents)
     .set({
+      trackingCode,
+      documentSha256,
+      otpVerified,
       status: 'signed',
       signedAtIso: nowIso,
       signedDateKey: params.signedDateKey,
       signedTime: params.signedTime,
       signingMode: 'remote_link',
-      signerFullName: params.signerFullName.trim(),
-      signerNationalId: params.signerNationalId.trim(),
-      signerRole: params.signerRole,
-      guardianRelation: params.guardianRelation?.trim() || '',
-      signatureDataUrl: params.signatureDataUrl,
-      photoDataUrl: params.photoDataUrl || '',
-      signerUserAgent: params.userAgent.slice(0, 240),
-      signerIpHash: params.ipHash,
+      signerFullName: sealedRow.signerFullName,
+      signerFatherName: sealedRow.signerFatherName,
+      signerNationalId: sealedRow.signerNationalId,
+      signerRole: sealedRow.signerRole,
+      guardianRelation: sealedRow.guardianRelation,
+      signatureDataUrl: sealedRow.signatureDataUrl,
+      photoDataUrl: sealedRow.photoDataUrl,
+      signerUserAgent: sealedRow.signerUserAgent,
+      signerIpHash: sealedRow.signerIpHash,
       checkboxesAccepted: true,
       updatedAt: new Date(),
     })
-    .where(eq(patientConsents.id, r.id));
+    .where(and(eq(patientConsents.id, r.id), eq(patientConsents.status, 'pending')));
 
   await db.insert(auditLogs).values({
     clinicId: CLINIC_ID,
@@ -2255,7 +2497,45 @@ export async function submitPublicConsentSql(params: {
   });
 
   const rev = await getClinicRevision();
-  return { ok: true, signedAtIso: nowIso, ...rev };
+  return { ok: true, signedAtIso: nowIso, trackingCode, documentSha256, ...rev };
+}
+
+export async function verifyConsentByTrackingCodeSql(trackingCode: string) {
+  await ensureExtendedPatientTables();
+  const cleanCode = trackingCode.trim().toUpperCase();
+  if (!cleanCode || cleanCode.length < 6) return null;
+
+  const rows = await db
+    .select()
+    .from(patientConsents)
+    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.trackingCode, cleanCode)))
+    .limit(1);
+
+  const r = rows[0];
+  if (!r || r.status !== 'signed') return null;
+
+  const integrityVerified = verifyConsentRowIntegrity(r);
+  const maskedSigner =
+    r.signerFullName.length > 3
+      ? `${r.signerFullName.slice(0, 2)}***${r.signerFullName.slice(-2)}`
+      : '***';
+
+  return {
+    trackingCode: r.trackingCode,
+    status: r.status,
+    integrityVerified,
+    documentSha256: r.documentSha256,
+    clinicTitle: r.clinicTitleSnapshot || 'کلینیک دندانپزشکی مینادنتال',
+    medicalCouncilCode: r.medicalCouncilCode || undefined,
+    doctorName: r.doctorName,
+    title: r.title,
+    signedDateKey: r.signedDateKey,
+    signedTime: r.signedTime,
+    signedAtIso: r.signedAtIso,
+    signingMode: r.signingMode,
+    otpVerified: r.otpVerified,
+    signerMaskedName: maskedSigner,
+  };
 }
 
 export async function deletePatientConsentSql(params: {
@@ -2268,6 +2548,17 @@ export async function deletePatientConsentSql(params: {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
   await ensureExtendedPatientTables();
+  const existingRows = await db
+    .select({ id: patientConsents.id, status: patientConsents.status })
+    .from(patientConsents)
+    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.id, params.id)))
+    .limit(1);
+
+  if (existingRows[0]?.status === 'signed') {
+    // Under Article 12 of Iran's Electronic Commerce Law & Medical Council retention rules, signed legal deeds are immutable
+    throw new Error('SIGNED_CONSENT_IMMUTABLE');
+  }
+
   await db
     .delete(patientConsents)
     .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.id, params.id)));
@@ -2280,4 +2571,493 @@ export async function deletePatientConsentSql(params: {
     entityId: params.id,
   });
   return await getClinicRevision();
+}
+
+// ============================================================================
+// Pre-Visit Digital Patient Intake Link (لینک پذیرش و شرح‌حال آنلاین بیمار)
+// ============================================================================
+
+export async function createPatientIntakeSql(params: {
+  input: {
+    mode?: 'new_patient' | 'update_existing';
+    patientId?: string;
+    patientNameHint?: string;
+    patientPhoneHint?: string;
+    ttlHours?: number;
+  };
+  baseUrl: string;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<{ ok: true; intake: PatientIntakeLink; revision: string; serverTime: string }> {
+  if (
+    !hasStaffPermission(params.ctx, 'patients_write') &&
+    !hasStaffPermission(params.ctx, 'appointments_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+
+  const clinicRows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  let clinicTitleSnapshot = clinicRows[0]?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
+  let clinicPhoneSnapshot = '';
+  try {
+    if (clinicRows[0]?.reminderPrefsJson) {
+      const rp = JSON.parse(clinicRows[0].reminderPrefsJson) as {
+        letterhead?: { clinicTitle?: string; phone?: string };
+      };
+      if (rp.letterhead?.clinicTitle) clinicTitleSnapshot = rp.letterhead.clinicTitle;
+      if (rp.letterhead?.phone) clinicPhoneSnapshot = rp.letterhead.phone;
+    }
+  } catch {
+    // ignore parse failure
+  }
+
+  let resolvedMode: 'new_patient' | 'update_existing' =
+    params.input.mode === 'update_existing' || Boolean(params.input.patientId)
+      ? 'update_existing'
+      : 'new_patient';
+  let resolvedPatientId = '';
+  let resolvedNameHint = String(params.input.patientNameHint || '').trim().slice(0, 120);
+  let resolvedPhoneHint = toAsciiDigits(String(params.input.patientPhoneHint || ''))
+    .replace(/\D/g, '')
+    .slice(0, 15);
+
+  if (resolvedMode === 'update_existing' && params.input.patientId) {
+    const pRows = await db
+      .select({
+        id: patients.id,
+        fullName: patients.fullName,
+        phone: patients.phone,
+      })
+      .from(patients)
+      .where(
+        and(
+          eq(patients.clinicId, CLINIC_ID),
+          eq(patients.id, params.input.patientId),
+          isNull(patients.archivedAt)
+        )
+      )
+      .limit(1);
+    if (!pRows[0]) {
+      throw new Error('PATIENT_NOT_FOUND');
+    }
+    resolvedPatientId = pRows[0].id;
+    resolvedNameHint = pRows[0].fullName;
+    resolvedPhoneHint = pRows[0].phone;
+  } else {
+    resolvedMode = 'new_patient';
+    resolvedPatientId = '';
+  }
+
+  const id = `intk_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const token = crypto.randomBytes(24).toString('base64url');
+  const nowIso = new Date().toISOString();
+  const ttlMs = Math.max(1, Math.min(168, params.input.ttlHours ?? 72)) * 3600 * 1000;
+  const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
+
+  await db.insert(patientIntakes).values({
+    id,
+    clinicId: CLINIC_ID,
+    token,
+    mode: resolvedMode,
+    patientId: resolvedPatientId,
+    patientNameHint: resolvedNameHint,
+    patientPhoneHint: resolvedPhoneHint,
+    clinicTitleSnapshot,
+    clinicPhoneSnapshot,
+    status: 'pending',
+    expiresAtIso,
+    createdAtIso: nowIso,
+    createdByEmail: params.actorEmail,
+    submittedAtIso: '',
+    submittedPatientId: '',
+    submittedIpHash: '',
+    updatedAt: new Date(),
+  });
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    action: 'CREATE_PATIENT_INTAKE_LINK',
+    entityType: 'patientIntake',
+    entityId: `${resolvedPatientId || 'new'}:${id}`,
+  });
+
+  const cleanBase = params.baseUrl.replace(/\/$/, '');
+  const publicUrl = `${cleanBase}/?intake=${encodeURIComponent(token)}`;
+  const rev = await getClinicRevision();
+
+  return {
+    ok: true,
+    intake: {
+      id,
+      token,
+      mode: resolvedMode,
+      patientId: resolvedPatientId || undefined,
+      patientName: resolvedNameHint || undefined,
+      patientPhone: resolvedPhoneHint || undefined,
+      status: 'pending',
+      expiresAtIso,
+      createdAtIso: nowIso,
+      publicUrl,
+    },
+    ...rev,
+  };
+}
+
+export async function getPublicIntakeByTokenSql(token: string) {
+  const cleanToken = token.trim();
+  if (!cleanToken || cleanToken.length < 16) return null;
+
+  const rows = await db
+    .select()
+    .from(patientIntakes)
+    .where(and(eq(patientIntakes.clinicId, CLINIC_ID), eq(patientIntakes.token, cleanToken)))
+    .limit(1);
+
+  const r = rows[0];
+  if (!r) return null;
+
+  const isExpired =
+    r.status === 'pending' && Boolean(r.expiresAtIso) && Date.now() > new Date(r.expiresAtIso).getTime();
+
+  const firstNameHint =
+    r.mode === 'update_existing' && r.patientNameHint
+      ? r.patientNameHint.trim().split(/\s+/)[0] || ''
+      : '';
+  const phoneDigits = toAsciiDigits(r.patientPhoneHint || '').replace(/\D/g, '');
+  const maskedPhoneHint =
+    r.mode === 'update_existing' && phoneDigits.length >= 4 ? `***${phoneDigits.slice(-4)}` : '';
+
+  return {
+    id: r.id,
+    mode: (r.mode === 'update_existing' ? 'update_existing' : 'new_patient') as
+      | 'new_patient'
+      | 'update_existing',
+    clinicTitle: r.clinicTitleSnapshot || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    clinicPhone: r.clinicPhoneSnapshot || '',
+    patientFirstNameHint: firstNameHint || undefined,
+    maskedPhoneHint: maskedPhoneHint || undefined,
+    status: isExpired ? ('expired' as const) : (r.status as 'pending' | 'submitted' | 'expired'),
+    expiresAtIso: r.expiresAtIso,
+    submittedAtIso: r.submittedAtIso || undefined,
+  };
+}
+
+function sanitizeMedicalChecklist(raw?: Partial<PatientMedicalChecklist>): PatientMedicalChecklist {
+  return {
+    pregnantOrNursing: Boolean(raw?.pregnantOrNursing),
+    hypertension: Boolean(raw?.hypertension),
+    diabetes: Boolean(raw?.diabetes),
+    heartOrValve: Boolean(raw?.heartOrValve),
+    bloodThinners: Boolean(raw?.bloodThinners),
+    bisphosphonates: Boolean(raw?.bisphosphonates),
+    infectiousRisk: Boolean(raw?.infectiousRisk),
+    anestheticAllergy: Boolean(raw?.anestheticAllergy),
+    penicillinAllergy: Boolean(raw?.penicillinAllergy),
+    asthmaOrEpilepsy: Boolean(raw?.asthmaOrEpilepsy),
+  };
+}
+
+function buildAlertsSummaryFromIntake(
+  checklist: PatientMedicalChecklist,
+  allergiesText: string,
+  medications: string
+): string {
+  const flags: string[] = [];
+  if (checklist.heartOrValve) flags.push('بیماری قلبی / دریچه‌ای');
+  if (checklist.hypertension) flags.push('فشار خون بالا');
+  if (checklist.diabetes) flags.push('دیابت');
+  if (checklist.bloodThinners) flags.push('مصرف ضدانعقاد (آسپرین/وارفارین)');
+  if (checklist.pregnantOrNursing) flags.push('بارداری / شیردهی');
+  if (checklist.infectiousRisk) flags.push('سابقه هپاتیت / عفونت خونی');
+  if (checklist.bisphosphonates) flags.push('مصرف بیس‌فسفونات');
+  if (checklist.penicillinAllergy) flags.push('حساسیت به پنی‌سیلین');
+  if (checklist.anestheticAllergy) flags.push('حساسیت به بی‌حسی');
+  if (checklist.asthmaOrEpilepsy) flags.push('آسم / صرع');
+  if (allergiesText.trim()) flags.push(`حساسیت: ${allergiesText.trim()}`);
+  if (medications.trim()) flags.push(`داروها: ${medications.trim()}`);
+  return flags.length > 0 ? flags.join(' • ').slice(0, 400) : 'ندارد';
+}
+
+export async function submitPublicIntakeSql(params: {
+  token: string;
+  fullName: string;
+  phone: string;
+  idType: 'iranian' | 'foreign' | 'infant';
+  nationalId: string;
+  gender?: 'male' | 'female';
+  birthYear?: string;
+  secondaryPhone?: string;
+  address?: string;
+  insuranceDetail?: PatientInsuranceDetail;
+  medicalChecklist?: Partial<PatientMedicalChecklist>;
+  allergiesText?: string;
+  medications?: string;
+  chiefComplaint?: string;
+  ipHash: string;
+}) {
+  const cleanToken = params.token.trim();
+  const rows = await db
+    .select()
+    .from(patientIntakes)
+    .where(and(eq(patientIntakes.clinicId, CLINIC_ID), eq(patientIntakes.token, cleanToken)))
+    .limit(1);
+
+  const r = rows[0];
+  if (!r) throw new Error('INTAKE_NOT_FOUND');
+  if (r.status === 'submitted') throw new Error('INTAKE_ALREADY_SUBMITTED');
+  if (r.expiresAtIso && Date.now() > new Date(r.expiresAtIso).getTime()) {
+    throw new Error('INTAKE_EXPIRED');
+  }
+
+  const cleanFullName = params.fullName.trim().slice(0, 120);
+  if (cleanFullName.length < 3) throw new Error('INTAKE_INVALID_NAME');
+
+  const cleanPhone = toAsciiDigits(params.phone || '').replace(/\D/g, '');
+  if (!/^09\d{9}$/.test(cleanPhone)) throw new Error('INTAKE_INVALID_PHONE');
+
+  const cleanIdType: 'iranian' | 'foreign' | 'infant' =
+    params.idType === 'foreign' ? 'foreign' : params.idType === 'infant' ? 'infant' : 'iranian';
+  const cleanNatRaw = toAsciiDigits(params.nationalId || '').trim();
+  const cleanNat =
+    cleanIdType === 'iranian' ? cleanNatRaw.replace(/\D/g, '') : cleanNatRaw.slice(0, 20);
+
+  if (cleanNat) {
+    if (cleanIdType === 'iranian' && !isValidIranianNationalId(cleanNat)) {
+      throw new Error('INTAKE_INVALID_NATIONAL_ID');
+    }
+    if (cleanIdType === 'foreign' && !isValidForeignId(cleanNat)) {
+      throw new Error('INTAKE_INVALID_NATIONAL_ID');
+    }
+  } else if (r.mode === 'new_patient' && cleanIdType !== 'infant') {
+    throw new Error('INTAKE_INVALID_NATIONAL_ID');
+  }
+
+  const cleanGender: 'male' | 'female' | undefined =
+    params.gender === 'male' || params.gender === 'female' ? params.gender : undefined;
+  const cleanBirthYearDigits = toAsciiDigits(params.birthYear || '').replace(/\D/g, '');
+  const cleanBirthYear =
+    cleanBirthYearDigits.length === 4 &&
+    Number(cleanBirthYearDigits) >= 1300 &&
+    Number(cleanBirthYearDigits) <= 1410
+      ? cleanBirthYearDigits
+      : '';
+  const cleanSecondaryPhone = toAsciiDigits(params.secondaryPhone || '')
+    .replace(/[^\d+]/g, '')
+    .slice(0, 18);
+  const cleanAddress = (params.address || '').trim().slice(0, 240);
+  const cleanMedications = (params.medications || '').trim().slice(0, 240);
+  const cleanAllergies = (params.allergiesText || '').trim().slice(0, 160);
+  const cleanComplaint = (params.chiefComplaint || '').trim().slice(0, 240);
+  const cleanChecklist = sanitizeMedicalChecklist(params.medicalChecklist);
+  const alertsSummary = buildAlertsSummaryFromIntake(
+    cleanChecklist,
+    cleanAllergies,
+    cleanMedications
+  );
+
+  const cleanInsurance: PatientInsuranceDetail | undefined =
+    params.insuranceDetail?.baseInsurer || params.insuranceDetail?.supplementaryInsurer
+      ? {
+          baseInsurer: params.insuranceDetail.baseInsurer?.trim().slice(0, 60) || 'آزاد',
+          supplementaryInsurer: params.insuranceDetail.supplementaryInsurer
+            ?.trim()
+            .slice(0, 60),
+          policyNumber: toAsciiDigits(params.insuranceDetail.policyNumber || '')
+            .trim()
+            .slice(0, 40),
+        }
+      : undefined;
+
+  const nowIso = new Date().toISOString();
+
+  const result = await db.transaction(async (tx) => {
+    const claimed = await tx
+      .update(patientIntakes)
+      .set({
+        status: 'submitted',
+        submittedAtIso: nowIso,
+        submittedIpHash: params.ipHash,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(patientIntakes.id, r.id), eq(patientIntakes.status, 'pending')))
+      .returning({ id: patientIntakes.id });
+
+    if (claimed.length === 0) {
+      throw new Error('INTAKE_ALREADY_SUBMITTED');
+    }
+
+    let targetPatientId = '';
+    let targetFileNumber = '';
+
+    let existingRow: typeof patients.$inferSelect | undefined;
+    if (r.mode === 'update_existing' && r.patientId) {
+      const found = await tx
+        .select()
+        .from(patients)
+        .where(
+          and(
+            eq(patients.clinicId, CLINIC_ID),
+            eq(patients.id, r.patientId),
+            isNull(patients.archivedAt)
+          )
+        )
+        .limit(1);
+      existingRow = found[0];
+    } else if (cleanNat) {
+      const found = await tx
+        .select()
+        .from(patients)
+        .where(
+          and(
+            eq(patients.clinicId, CLINIC_ID),
+            eq(patients.nationalId, cleanNat),
+            eq(patients.phone, cleanPhone),
+            isNull(patients.archivedAt)
+          )
+        )
+        .limit(1);
+      existingRow = found[0];
+    }
+
+    if (existingRow) {
+      const unpacked = unpackPatientItem<Patient>({
+        id: existingRow.id,
+        fileNumber: existingRow.fileNumber,
+        fullName: existingRow.fullName,
+        phone: existingRow.phone,
+        nationalId: existingRow.nationalId,
+        birthYear: existingRow.birthYear,
+        medicalAlerts: existingRow.medicalAlerts,
+        notes: existingRow.notes,
+        createdByUid: existingRow.createdByUid,
+      });
+
+      const mergedNotes = [
+        unpacked.notes?.trim() || '',
+        cleanComplaint ? `شکایت اصلی (پذیرش آنلاین): ${cleanComplaint}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 1200);
+
+      const updatedPatient: Patient = {
+        ...unpacked,
+        fullName: cleanFullName || unpacked.fullName,
+        phone: cleanPhone || unpacked.phone,
+        nationalId: cleanNat || unpacked.nationalId,
+        idType: cleanIdType,
+        birthYear: cleanBirthYear || unpacked.birthYear,
+        gender: cleanGender || unpacked.gender,
+        secondaryPhone: cleanSecondaryPhone || unpacked.secondaryPhone,
+        address: cleanAddress || unpacked.address,
+        insurance: cleanInsurance?.baseInsurer || unpacked.insurance,
+        insuranceDetail: cleanInsurance || unpacked.insuranceDetail,
+        medicalChecklist: cleanChecklist,
+        medications: cleanMedications || unpacked.medications,
+        medicalAlerts: alertsSummary,
+        notes: mergedNotes,
+        lastIntakeAtIso: nowIso,
+      };
+
+      const packedNotes = packPatientNotesForSql(updatedPatient);
+      await tx
+        .update(patients)
+        .set({
+          fullName: updatedPatient.fullName,
+          phone: updatedPatient.phone,
+          nationalId: updatedPatient.nationalId,
+          birthYear: updatedPatient.birthYear,
+          medicalAlerts: updatedPatient.medicalAlerts,
+          notes: packedNotes,
+          updatedAt: new Date(),
+        })
+        .where(eq(patients.id, existingRow.id));
+
+      targetPatientId = existingRow.id;
+      targetFileNumber = existingRow.fileNumber;
+    } else {
+      const allNums = await tx
+        .select({ fileNumber: patients.fileNumber })
+        .from(patients)
+        .where(eq(patients.clinicId, CLINIC_ID));
+      let maxNum = 1040;
+      for (const row of allNums) {
+        const m = String(row.fileNumber || '').match(/(\d+)/);
+        if (m) {
+          const n = Number(m[1]);
+          if (Number.isFinite(n) && n > maxNum && n < 999999) maxNum = n;
+        }
+      }
+      targetFileNumber = `MN-${maxNum + 1}`;
+      targetPatientId = `pat_intk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+      const newPatient: Patient = {
+        id: targetPatientId,
+        fileNumber: targetFileNumber,
+        fullName: cleanFullName,
+        phone: cleanPhone,
+        nationalId: cleanNat,
+        idType: cleanIdType,
+        birthYear: cleanBirthYear,
+        gender: cleanGender,
+        secondaryPhone: cleanSecondaryPhone || undefined,
+        address: cleanAddress || undefined,
+        insurance: cleanInsurance?.baseInsurer || 'آزاد',
+        insuranceDetail: cleanInsurance,
+        medicalChecklist: cleanChecklist,
+        medications: cleanMedications || undefined,
+        medicalAlerts: alertsSummary,
+        notes: cleanComplaint ? `شکایت اصلی (پذیرش آنلاین): ${cleanComplaint}` : '',
+        createdByUid: 'patient_intake_link',
+        lastIntakeAtIso: nowIso,
+      };
+
+      const packedNotes = packPatientNotesForSql(newPatient);
+      await tx.insert(patients).values({
+        id: targetPatientId,
+        clinicId: CLINIC_ID,
+        fileNumber: targetFileNumber,
+        fullName: newPatient.fullName,
+        phone: newPatient.phone,
+        nationalId: newPatient.nationalId,
+        birthYear: newPatient.birthYear,
+        medicalAlerts: newPatient.medicalAlerts,
+        notes: packedNotes,
+        createdByUid: 'patient_intake_link',
+        isLocked: true,
+        updatedAt: new Date(),
+      });
+    }
+
+    await tx
+      .update(patientIntakes)
+      .set({
+        submittedPatientId: targetPatientId,
+        updatedAt: new Date(),
+      })
+      .where(eq(patientIntakes.id, r.id));
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: 'patient_intake_link',
+      actorEmail: `intake:${targetFileNumber}`,
+      action: r.mode === 'update_existing' ? 'UPDATE_PATIENT_INTAKE' : 'CREATE_PATIENT_INTAKE',
+      entityType: 'patient',
+      entityId: targetPatientId,
+    });
+
+    return { patientId: targetPatientId, fileNumber: targetFileNumber };
+  });
+
+  const rev = await getClinicRevision();
+  return {
+    ok: true,
+    patientId: result.patientId,
+    fileNumber: result.fileNumber,
+    submittedAtIso: nowIso,
+    ...rev,
+  };
 }

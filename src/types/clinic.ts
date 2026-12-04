@@ -185,6 +185,7 @@ export interface PatientConsent {
   nationalId: string;
   patientPhone: string;
   doctorName: string;
+  medicalCouncilCode?: string;
   templateId: PatientConsentTemplateId;
   title: string;
   toothPalmer?: string;
@@ -192,8 +193,14 @@ export interface PatientConsent {
   estimatedCost?: number;
   legalClauses: string[];
   requirePhoto: boolean;
+  requireOtp?: boolean;
+  otpCodeOnce?: string;
+  otpVerified?: boolean;
   status: 'pending' | 'signed' | 'expired';
   token?: string;
+  trackingCode?: string;
+  documentSha256?: string;
+  integrityVerified?: boolean;
   publicUrl?: string;
   expiresAtIso?: string;
   createdAtIso: string;
@@ -203,9 +210,11 @@ export interface PatientConsent {
   signedTime?: string;
   signingMode?: 'remote_link' | 'in_person';
   signerFullName?: string;
+  signerFatherName?: string;
   signerNationalId?: string;
   signerRole?: 'patient' | 'guardian';
   guardianRelation?: string;
+  witnessName?: string;
   signatureDataUrl?: string;
   photoDataUrl?: string;
   signerUserAgent?: string;
@@ -221,6 +230,29 @@ export interface PrescriptionLine {
   dosage: string;
   quantity: string;
   instructions: string;
+}
+
+export type PatientTagId =
+  | 'vip'
+  | 'prepay_required'
+  | 'dental_phobia'
+  | 'high_risk'
+  | 'frequent_cancel'
+  | 'ortho_longterm';
+
+export interface PatientIntakeLink {
+  id: string;
+  token: string;
+  publicUrl?: string;
+  mode: 'new_patient' | 'update_existing';
+  patientId?: string;
+  patientName?: string;
+  patientPhone?: string;
+  status: 'pending' | 'submitted' | 'expired';
+  expiresAtIso: string;
+  createdAtIso: string;
+  submittedAtIso?: string;
+  submittedPatientId?: string;
 }
 
 export interface Patient {
@@ -248,6 +280,8 @@ export interface Patient {
   recallDateKey?: string;
   recallMonths?: number;
   toothStatuses?: Record<string, string>;
+  tags?: PatientTagId[];
+  lastIntakeAtIso?: string;
   notes: string;
   createdByUid: string;
   archivedAt?: string;

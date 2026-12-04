@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Activity,
   AlertTriangle,
@@ -8,9 +9,11 @@ import {
   Calendar,
   CalendarClock,
   Camera,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   CreditCard,
   Edit3,
   FileCheck2,
@@ -18,7 +21,9 @@ import {
   FileText,
   FlaskConical,
   Heart,
+  HeartPulse,
   History,
+  Link2,
   Lock,
   MapPin,
   MessageSquareText,
@@ -33,10 +38,12 @@ import {
   ShieldCheck,
   Sparkles,
   Stethoscope,
+  Tag,
   Trash2,
   UserCheck,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import {
@@ -45,6 +52,7 @@ import {
   LabStage,
   ModuleId,
   Patient,
+  PatientTagId,
   Treatment,
 } from '../types/clinic';
 import {
@@ -65,12 +73,23 @@ import {
   toPersianDigits,
 } from '../utils/jalali';
 import { buildPatientRunningLedger } from '../utils/patientLedger';
-import { fetchPatientAuditLogsSql, PatientAuditLogEntry } from '../utils/sqlSyncClient';
+import { PATIENT_TAG_META } from '../utils/patientTags';
+import {
+  buildPostOpMessage,
+  detectPostOpProtocol,
+  POST_OP_PROTOCOLS,
+  PostOpProtocolId,
+} from '../utils/postOpProtocols';
+import {
+  createPatientIntakeSqlApi,
+  fetchPatientAuditLogsSql,
+  PatientAuditLogEntry,
+} from '../utils/sqlSyncClient';
 import { ClockTimePickerModal, formatPersianTime12 } from './ClockTimePickerModal';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { IOSWheelPickerModal } from './IOSWheelPickerModal';
 import { JalaliDatePicker } from './JalaliDatePicker';
-import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from './PalmerBadge';
+import { formatPalmerUnicode, PalmerBadge, PalmerInline, PalmerToothPicker } from './PalmerBadge';
 import {
   inferToothClinicalCategory,
   PalmerChart,
@@ -215,6 +234,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     toggleCustomReminderDone,
     upsertPatient,
     deletePatient,
+    clinicName,
+    reminderPrefs,
     canEditLockedPrices,
     isAdminUser,
     strictAdminOnlyEdit,
@@ -231,6 +252,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [doctorWheelOpen, setDoctorWheelOpen] = useState(false);
   const [auditLogs, setAuditLogs] = useState<PatientAuditLogEntry[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
+  const [medicalAlertDismissed, setMedicalAlertDismissed] = useState(false);
+  const [postOpModal, setPostOpModal] = useState<{
+    treatment: Treatment;
+    protocolId: PostOpProtocolId;
+  } | null>(null);
+  const [postOpSavedMsg, setPostOpSavedMsg] = useState('');
+  const [intakeBusy, setIntakeBusy] = useState(false);
+  const [intakeUrl, setIntakeUrl] = useState('');
+  const [intakeCopied, setIntakeCopied] = useState(false);
+  const [intakeError, setIntakeError] = useState('');
 
   // Inline creation drawer flags per tab
   const [showAddTrt, setShowAddTrt] = useState(false);
@@ -266,6 +297,21 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [trtDoctorId, setTrtDoctorId] = useState(doctors[0]?.id || 'st-admin');
   const [trtNotes, setTrtNotes] = useState('');
   const [trtError, setTrtError] = useState('');
+  const [trtAuto24hReminder, setTrtAuto24hReminder] = useState(false);
+
+  useEffect(() => {
+    setIntakeUrl('');
+    setIntakeError('');
+    setIntakeCopied(false);
+    setPostOpModal(null);
+    setPostOpSavedMsg('');
+  }, [patient?.id]);
+
+  useEffect(() => {
+    if (!editingTrtId) {
+      setTrtAuto24hReminder(detectPostOpProtocol(trtTitle).needs24hCallByDefault);
+    }
+  }, [trtTitle, editingTrtId]);
 
   const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState<'card' | 'cash' | 'transfer'>('card');
@@ -346,6 +392,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setInstError('');
     setTrtError('');
     setChkError('');
+    setMedicalAlertDismissed(false);
     setHistoryFilter('ledger');
     const latestTrt = treatments.find(
       (t) => t.patientId === patient.id || t.patientName.trim() === patient.fullName.trim()
@@ -892,6 +939,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     treatments,
   });
 
+  const hasClinicalMedicalAlert =
+    medicalRedFlags.length > 0 ||
+    Boolean(patient.medicalAlerts && patient.medicalAlerts !== 'ندارد');
+
   return (
     <>
       <GlassBottomSheet
@@ -901,7 +952,23 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         subtitle={`پرونده ${toPersianDigits(patient.fileNumber)} · ${toPersianDigits(patient.phone)}`}
         accentHex="#10B981"
         icon={<Users className="w-5 h-5" />}
-        maxWidthClass="max-w-xl"
+        maxWidthClass="max-w-4xl"
+        headerExtra={
+          hasClinicalMedicalAlert && medicalAlertDismissed ? (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setMedicalAlertDismissed(false);
+              }}
+              title="نمایش مجدد هشدار پزشکی و دارویی بیمار"
+              className="h-8 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10.5px] font-black flex items-center gap-1 transition"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>هشدار پزشکی</span>
+            </button>
+          ) : undefined
+        }
         footer={
           <div className="flex items-center gap-2">
             {canEditExistingRecords && (
@@ -979,20 +1046,33 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           </div>
         }
       >
-        {/* Persistent Clinical Red-Flag Banner */}
-        {(medicalRedFlags.length > 0 ||
-          (patient.medicalAlerts && patient.medicalAlerts !== 'ندارد')) && (
-          <div className="rounded-[20px] bg-rose-50 border border-rose-200 px-3.5 py-2.5 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-rose-800 text-xs font-black">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>هشدار بالینی و سابقه پزشکی مهم بیمار</span>
+        {/* Dismissible Clinical & Drug Allergy Red-Flag Banner */}
+        {hasClinicalMedicalAlert && !medicalAlertDismissed && (
+          <div className="rounded-[18px] bg-rose-50 border border-rose-200 px-3 py-2 space-y-1">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-rose-800 text-xs font-black min-w-0">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>هشدار بالینی و سابقه پزشکی مهم بیمار</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setMedicalAlertDismissed(true);
+                }}
+                aria-label="بستن هشدار پزشکی و دارویی"
+                title="بستن هشدار"
+                className="w-6.5 h-6.5 rounded-full bg-rose-100/90 hover:bg-rose-200 text-rose-700 flex items-center justify-center shrink-0 transition"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
             {medicalRedFlags.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {medicalRedFlags.map((flag) => (
                   <span
                     key={flag}
-                    className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10.5px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-black"
                   >
                     {flag}
                   </span>
@@ -1000,31 +1080,31 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </div>
             )}
             {patient.medicalAlerts && patient.medicalAlerts !== 'ندارد' && (
-              <p className="text-[11px] font-bold text-rose-900">{patient.medicalAlerts}</p>
+              <p className="text-[11px] font-bold text-rose-900 leading-snug">{patient.medicalAlerts}</p>
             )}
           </div>
         )}
 
-        {/* Top Live 3 KPI Boxes */}
-        <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-[20px] bg-white p-3 text-center shadow-xs">
-            <span className="block text-[10.5px] font-bold text-slate-500">سهم بیمار (فعال)</span>
-            <span className="block text-xs sm:text-sm font-black text-slate-900 tabular-nums mt-1">
+        {/* Top Live 3 KPI Boxes (Compact for maximum visible content) */}
+        <div className="grid grid-cols-3 gap-1.5">
+          <div className="rounded-[16px] bg-white px-2.5 py-2 text-center shadow-xs">
+            <span className="block text-[10px] font-bold text-slate-500">سهم بیمار (فعال)</span>
+            <span className="block text-xs sm:text-sm font-black text-slate-900 tabular-nums mt-0.5">
               {formatToman(totalCost).replace(' تومان', '')}
             </span>
           </div>
-          <div className="rounded-[20px] bg-white p-3 text-center shadow-xs">
-            <span className="block text-[10.5px] font-bold text-slate-500">پرداخت‌شده</span>
-            <span className="block text-xs sm:text-sm font-black text-emerald-600 tabular-nums mt-1">
+          <div className="rounded-[16px] bg-white px-2.5 py-2 text-center shadow-xs">
+            <span className="block text-[10px] font-bold text-slate-500">پرداخت‌شده</span>
+            <span className="block text-xs sm:text-sm font-black text-emerald-600 tabular-nums mt-0.5">
               {formatToman(totalPaid).replace(' تومان', '')}
             </span>
           </div>
-          <div className="rounded-[20px] bg-white p-3 text-center shadow-xs">
-            <span className="block text-[10.5px] font-bold text-slate-500">
+          <div className="rounded-[16px] bg-white px-2.5 py-2 text-center shadow-xs">
+            <span className="block text-[10px] font-bold text-slate-500">
               {creditBalance > 0 ? 'بستانکار' : 'باقی‌مانده'}
             </span>
             <span
-              className={`block text-xs sm:text-sm font-black tabular-nums mt-1 ${
+              className={`block text-xs sm:text-sm font-black tabular-nums mt-0.5 ${
                 creditBalance > 0
                   ? 'text-sky-600'
                   : remaining > 0
@@ -1074,67 +1154,85 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         )}
 
         {/* 2 Secondary Financial Summary Pills */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => setActiveTab('installments')}
-            className="rounded-[20px] bg-white px-3.5 py-2.5 flex items-center justify-between shadow-xs border-r-3 border-blue-500 text-right"
+            className="rounded-[16px] bg-white px-3 py-2 flex items-center justify-between shadow-xs border-r-3 border-blue-500 text-right"
           >
             <div>
-              <span className="block text-[10.5px] font-bold text-slate-500">باقی اقساط</span>
+              <span className="block text-[10px] font-bold text-slate-500">باقی اقساط</span>
               <span className="block text-xs font-black text-blue-600 tabular-nums mt-0.5">
                 {formatToman(openInstallmentTotal)}
               </span>
             </div>
-            <CreditCard className="w-4.5 h-4.5 text-blue-500 shrink-0" />
+            <CreditCard className="w-4 h-4 text-blue-500 shrink-0" />
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('checks')}
-            className="rounded-[20px] bg-white px-3.5 py-2.5 flex items-center justify-between shadow-xs border-r-3 border-amber-500 text-right"
+            className="rounded-[16px] bg-white px-3 py-2 flex items-center justify-between shadow-xs border-r-3 border-amber-500 text-right"
           >
             <div>
-              <span className="block text-[10.5px] font-bold text-slate-500">چک در جریان</span>
+              <span className="block text-[10px] font-bold text-slate-500">چک در جریان</span>
               <span className="block text-xs font-black text-amber-600 tabular-nums mt-0.5">
                 {formatToman(openChecksTotal)}
               </span>
             </div>
-            <ScrollText className="w-4.5 h-4.5 text-amber-500 shrink-0" />
+            <ScrollText className="w-4 h-4 text-amber-500 shrink-0" />
           </button>
         </div>
 
-        {/* Horizontal 13-Tab Scrollable Bar */}
-        <div className="overflow-x-auto no-scrollbar rounded-[18px] bg-white/75 p-1">
+        {/* Horizontal 16-Tab iOS 27 Liquid Glass Bar (Always-Colored Distinct Icons + Live Counts) */}
+        <div className="overflow-x-auto no-scrollbar ios-momentum-scroll rounded-[18px] ios27-chip-track p-1">
           <div className="flex items-center gap-1 w-max">
             {tabs.map((tab) => {
               const active = activeTab === tab.id;
               return (
-                <button
+                <motion.button
                   key={tab.id}
                   type="button"
+                  whileTap={{ scale: 0.95, y: 1 }}
+                  transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                   onClick={() => {
                     triggerHaptic('selection');
                     setActiveTab(tab.id);
                   }}
-                  className={`px-3 py-2 rounded-[14px] text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 transition ${
-                    active ? 'bg-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  className={`relative px-3 py-2 rounded-[14px] text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 transition-colors ${
+                    active ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
                   }`}
-                  style={active ? { color: tab.color } : undefined}
                 >
-                  {tab.icon}
-                  <span>{tab.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="patient-hub-active-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.78 }}
+                      className="absolute inset-0 rounded-[14px] ios27-active-pill"
+                    />
+                  )}
+                  <span
+                    className="relative z-10 flex items-center justify-center shrink-0"
+                    style={{ color: tab.color }}
+                  >
+                    {tab.icon}
+                  </span>
+                  <span
+                    className="relative z-10"
+                    style={active ? { color: tab.color } : undefined}
+                  >
+                    {tab.label}
+                  </span>
                   {tab.count !== undefined && tab.count > 0 && (
                     <span
-                      className="text-[10px] font-black tabular-nums px-1.5 py-0.5 rounded-full"
+                      className="relative z-10 text-[10px] font-black tabular-nums min-w-[20px] h-[20px] px-1.5 rounded-full flex items-center justify-center"
                       style={{
-                        backgroundColor: `${tab.color}1F`,
-                        color: tab.color,
+                        backgroundColor: active ? tab.color : `${tab.color}1F`,
+                        color: active ? '#FFFFFF' : tab.color,
                       }}
                     >
                       {toPersianDigits(tab.count)}
                     </span>
                   )}
-                </button>
+                </motion.button>
               );
             })}
           </div>
@@ -1315,6 +1413,121 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   <MessageSquareText className="w-3 h-3" />
                   پیامک چکاپ دوره‌ای
                 </button>
+
+                <button
+                  type="button"
+                  disabled={intakeBusy}
+                  onClick={async () => {
+                    triggerHaptic('selection');
+                    setIntakeError('');
+                    setIntakeBusy(true);
+                    try {
+                      const res = await createPatientIntakeSqlApi({
+                        mode: 'update_existing',
+                        patientId: patient.id,
+                        patientNameHint: patient.fullName,
+                        patientPhoneHint: patient.phone,
+                      });
+                      setIntakeUrl(res.intake.publicUrl || '');
+                    } catch (err) {
+                      setIntakeError(
+                        err instanceof Error ? err.message : 'ایجاد لینک شرح‌حال آنلاین ناموفق بود.'
+                      );
+                    } finally {
+                      setIntakeBusy(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1 disabled:opacity-60"
+                >
+                  <Link2 className="w-3 h-3" />
+                  {intakeBusy ? 'در حال ساخت لینک...' : 'لینک شرح‌حال آنلاین'}
+                </button>
+              </div>
+
+              {patient.lastIntakeAtIso && (
+                <p className="text-[10.5px] font-bold text-emerald-700">
+                  ✓ شرح‌حال آنلاین توسط بیمار تکمیل شده ({formatAuditIsoToJalali(patient.lastIntakeAtIso)})
+                </p>
+              )}
+
+              {intakeError && (
+                <p className="text-[11px] font-bold text-rose-600">{intakeError}</p>
+              )}
+
+              {intakeUrl && (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black text-emerald-900">
+                    لینک تکمیل شرح‌حال آماده ارسال به گوشی بیمار (اعتبار ۷۲ ساعت):
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(intakeUrl);
+                        setIntakeCopied(true);
+                        triggerHaptic('success');
+                        setTimeout(() => setIntakeCopied(false), 2000);
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-[10.5px] font-black flex items-center gap-1"
+                    >
+                      {intakeCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {intakeCopied ? 'کپی شد' : 'کپی لینک'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const msg = `${patient.fullName} عزیز، لطفاً پیش از مراجعه به ${clinicName}، فرم شرح‌حال پزشکی خود را از لینک زیر تکمیل فرمایید:\n${intakeUrl}`;
+                        setSmsTarget({
+                          patientId: patient.id,
+                          patientName: patient.fullName,
+                          patientPhone: patient.phone,
+                          fileNumber: patient.fileNumber,
+                          preferredContext: 'general',
+                          customTitle: 'ارسال لینک تکمیل شرح‌حال آنلاین',
+                          customMessage: msg,
+                        });
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10.5px] font-black flex items-center gap-1"
+                    >
+                      <Send className="w-3 h-3" />
+                      ارسال پیامک / واتساپ
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Smart Clinical & Behavioral Tags (1-Tap Toggle) */}
+            <div className="rounded-[20px] bg-white p-3.5 space-y-2">
+              <span className="text-xs font-black text-fuchsia-700 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5" />
+                برچسب‌های رفتاری و بالینی بیمار
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {PATIENT_TAG_META.map((tag) => {
+                  const active = (patient.tags || []).includes(tag.id);
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      disabled={!canEditExistingRecords}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        const current = patient.tags || [];
+                        const nextTags: PatientTagId[] = active
+                          ? current.filter((x) => x !== tag.id)
+                          : [...current, tag.id];
+                        void upsertPatient({ ...patient, tags: nextTags });
+                      }}
+                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-black transition active:scale-95 ${
+                        active ? tag.activeCls : tag.chipCls
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {tag.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1815,7 +2028,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               if (toothTrts.length === 0 && toothLabs.length === 0 && toothImps.length === 0) {
                 return (
                   <p className="text-center text-xs font-bold text-slate-500 py-3">
-                    هنوز سابقه‌ای روی دندان {formatPalmerUnicode(selectedTooth)} ثبت نشده است.
+                    هنوز سابقه‌ای روی دندان <PalmerInline code={selectedTooth} className="text-slate-800" /> ثبت نشده است.
                   </p>
                 );
               }
@@ -2054,6 +2267,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   placeholder="یادداشت درمان..."
                   className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
                 />
+                {!editingTrtId && trtStatus !== 'planned' && (
+                  <label className="flex items-center justify-between gap-2 rounded-2xl bg-teal-50/80 border border-teal-200/80 px-3 py-2 cursor-pointer">
+                    <span className="text-[11px] font-black text-teal-900 flex items-center gap-1.5">
+                      <HeartPulse className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                      ثبت خودکار یادآور تماس حال‌پرسی ۲۴ ساعته (فردا)
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={trtAuto24hReminder}
+                      onChange={(e) => setTrtAuto24hReminder(e.target.checked)}
+                      className="w-4 h-4 accent-teal-600 rounded"
+                    />
+                  </label>
+                )}
                 {trtError && (
                   <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800">
                     {trtError}
@@ -2089,6 +2316,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         return;
                       }
                     }
+                    const savedDateKey = trtDateKey || existingTrt?.dateKey || today;
                     await upsertTreatment({
                       id: editingTrtId,
                       patientId: patient.id,
@@ -2105,11 +2333,24 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       labCost: trtLabCost,
                       insuranceShare: safeIns > 0 ? safeIns : undefined,
                       insuranceClaimStatus: safeIns > 0 ? trtInsuranceClaimStatus : 'none',
-                      dateKey: trtDateKey || existingTrt?.dateKey || today,
+                      dateKey: savedDateKey,
                       status: trtStatus,
                       priceLocked: true,
                       notes: trtNotes.trim(),
                     });
+                    if (!editingTrtId && trtStatus !== 'planned' && trtAuto24hReminder) {
+                      await upsertCustomReminder({
+                        title: `تماس حال‌پرسی ۲۴ ساعته: ${trtTitle.trim()}`,
+                        notes: `بیمار: ${patient.fullName} · دندان ${formatPalmerUnicode(trtTooth)} · بررسی درد، تورم و مصرف دارو`,
+                        patientId: patient.id,
+                        patientName: patient.fullName,
+                        dueDateKey: addDaysToJalaliKey(savedDateKey, 1),
+                        time: '10:00',
+                        category: 'appointment',
+                        priority: 'high',
+                        done: false,
+                      });
+                    }
                     setShowAddTrt(false);
                     setEditingTrtId(undefined);
                     setTrtNotes('');
@@ -2316,9 +2557,27 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
-                        {formatJalaliDisplay(t.dateKey)}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setPostOpSavedMsg('');
+                            setPostOpModal({
+                              treatment: t,
+                              protocolId: detectPostOpProtocol(t.title).id,
+                            });
+                          }}
+                          className="px-2 py-1 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-700 text-[10.5px] font-black flex items-center gap-1 transition"
+                          title="پروتکل مراقبت پس از درمان و پیگیری ۲۴ ساعته"
+                        >
+                          <HeartPulse className="w-3 h-3 text-teal-600 shrink-0" />
+                          <span>مراقبت پس از درمان</span>
+                        </button>
+                        <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                          {formatJalaliDisplay(t.dateKey)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 );
@@ -4041,6 +4300,187 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         value={remTime}
         onChange={setRemTime}
       />
+
+      {/* Post-Op Care Protocol & 24h Follow-Up Sheet */}
+      {(() => {
+        const activeProto = postOpModal
+          ? POST_OP_PROTOCOLS.find((pr) => pr.id === postOpModal.protocolId) || POST_OP_PROTOCOLS[0]
+          : null;
+        return (
+          <GlassBottomSheet
+            open={Boolean(postOpModal && activeProto)}
+            onClose={() => setPostOpModal(null)}
+            title={activeProto?.title || 'پروتکل مراقبت پس از درمان'}
+            subtitle={
+              postOpModal
+                ? `${patient.fullName} · ${postOpModal.treatment.title}${
+                    postOpModal.treatment.toothPalmer
+                      ? ` (${formatPalmerUnicode(postOpModal.treatment.toothPalmer)})`
+                      : ''
+                  }`
+                : undefined
+            }
+            accentHex="#0D9488"
+            icon={<HeartPulse className="w-5 h-5" />}
+            footer={
+              postOpModal && activeProto ? (
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const msg = buildPostOpMessage({
+                        protocol: activeProto,
+                        patientName: patient.fullName,
+                        toothPalmer: postOpModal.treatment.toothPalmer,
+                        clinicName: reminderPrefs.letterhead?.clinicTitle || clinicName,
+                        clinicPhone: reminderPrefs.letterhead?.phone,
+                      });
+                      setPostOpModal(null);
+                      setSmsTarget({
+                        patientId: patient.id,
+                        patientName: patient.fullName,
+                        patientPhone: patient.phone,
+                        fileNumber: patient.fileNumber,
+                        preferredContext: 'followup',
+                        customTitle: activeProto.title,
+                        customMessage: msg,
+                      });
+                    }}
+                    className="py-2.5 rounded-2xl bg-teal-600 text-white text-xs font-black flex items-center justify-center gap-1"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>پیامک / واتساپ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const slip: PrintSlipData = {
+                        kind: 'prescription',
+                        title: activeProto.title,
+                        slipNumber: `CARE-${patient.fileNumber}`,
+                        dateKey: today,
+                        patientName: patient.fullName,
+                        patientPhone: patient.phone,
+                        patientNationalId: patient.nationalId,
+                        fileNumber: patient.fileNumber,
+                        doctorName: postOpModal.treatment.doctorName,
+                        rows: [
+                          ...activeProto.instructions.map((ins, i) => ({
+                            label: `توصیه ${toPersianDigits(i + 1)}`,
+                            value: ins,
+                          })),
+                          ...activeProto.warningSigns.map((w, i) => ({
+                            label: `علامت هشدار ${toPersianDigits(i + 1)}`,
+                            value: w,
+                            highlight: 'danger' as const,
+                          })),
+                        ],
+                        notes:
+                          'در صورت بروز هر یک از علائم هشدار بالا، لطفاً در اسرع وقت با مطب تماس حاصل فرمایید.',
+                      };
+                      setPostOpModal(null);
+                      setPrintSlip(slip);
+                    }}
+                    className="py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black flex items-center justify-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>چاپ برگه</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      triggerHaptic('success');
+                      await upsertCustomReminder({
+                        title: `تماس حال‌پرسی ۲۴ ساعته: ${postOpModal.treatment.title}`,
+                        notes: `بیمار: ${patient.fullName} · ${activeProto.shortLabel} · پیگیری درد، خونریزی و مصرف دارو`,
+                        patientId: patient.id,
+                        patientName: patient.fullName,
+                        dueDateKey: addDaysToJalaliKey(today, 1),
+                        time: '10:00',
+                        category: 'appointment',
+                        priority: 'high',
+                        done: false,
+                      });
+                      setPostOpSavedMsg('یادآور تماس حال‌پرسی برای فردا ساعت ۱۰:۰۰ ثبت شد.');
+                    }}
+                    className="py-2.5 rounded-2xl bg-amber-500 text-white text-xs font-black flex items-center justify-center gap-1"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>یادآور ۲۴ ساعته</span>
+                  </button>
+                </div>
+              ) : undefined
+            }
+          >
+            {postOpModal && activeProto && (
+              <div className="space-y-3">
+                {/* Protocol Switcher Chips */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar ios-momentum-scroll pb-0.5">
+                  {POST_OP_PROTOCOLS.map((pr) => {
+                    const sel = pr.id === activeProto.id;
+                    return (
+                      <button
+                        key={pr.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setPostOpModal({ ...postOpModal, protocolId: pr.id });
+                        }}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap shrink-0 transition ${
+                          sel
+                            ? 'bg-teal-600 text-white shadow-xs'
+                            : 'bg-white text-slate-600 border border-slate-200/80'
+                        }`}
+                      >
+                        {pr.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {postOpSavedMsg && (
+                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-black text-emerald-800 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{postOpSavedMsg}</span>
+                  </div>
+                )}
+
+                <div className="rounded-[20px] bg-white p-3.5 space-y-2 shadow-xs">
+                  <h4 className="text-xs font-black text-teal-800">دستورالعمل‌های مراقبتی بیمار</h4>
+                  <ol className="space-y-2">
+                    {activeProto.instructions.map((ins, i) => (
+                      <li
+                        key={i}
+                        className="flex items-start gap-2 text-xs font-bold text-slate-800 leading-relaxed"
+                      >
+                        <span className="w-5 h-5 rounded-full bg-teal-50 text-teal-700 text-[10.5px] font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                          {toPersianDigits(i + 1)}
+                        </span>
+                        <span>{ins}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+
+                <div className="rounded-[20px] bg-rose-50 border border-rose-200 p-3.5 space-y-1.5">
+                  <h4 className="text-xs font-black text-rose-800 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    علائم هشدار (نیاز به تماس فوری با مطب)
+                  </h4>
+                  <ul className="space-y-1">
+                    {activeProto.warningSigns.map((w, i) => (
+                      <li key={i} className="text-xs font-bold text-rose-900">
+                        • {w}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </GlassBottomSheet>
+        );
+      })()}
+
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
     </>
