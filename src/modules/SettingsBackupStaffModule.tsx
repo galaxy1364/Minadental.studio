@@ -566,7 +566,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           {
             id: 'security',
             label: 'امنیت و قفل',
-            count: archivedPatients.length > 0 ? archivedPatients.length : undefined,
+            count: archivedPatients.length,
           },
         ]
       : []),

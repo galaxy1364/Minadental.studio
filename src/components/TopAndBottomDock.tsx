@@ -677,21 +677,43 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     <p className="text-xs font-semibold text-slate-500">همه کارها مرتب و به‌روز است</p>
                   </div>
                 ) : (
-                  filteredNotifs.map((n) => (
+                  filteredNotifs.map((n) => {
+                    const openNotifTarget = () => {
+                      if (n.patientId || n.patientName) {
+                        const initialTab = n.id.startsWith('not-debt-')
+                          ? 'payments'
+                          : n.id.startsWith('not-recall-')
+                          ? 'info'
+                          : n.isCustom
+                          ? 'reminders'
+                          : 'info';
+                        sessionStorage.setItem(
+                          'minadental_focus_patient_module',
+                          JSON.stringify({
+                            patientId: n.patientId,
+                            patientName: n.patientName,
+                            targetModule: n.targetModule,
+                            openDossier: n.targetModule === 'patients',
+                            initialTab,
+                          })
+                        );
+                      }
+                      setNotifOpen(false);
+                      onNavigate(n.targetModule);
+                    };
+                    return (
                     <div
                       key={n.id}
                       onClick={() => {
                         triggerHaptic('light');
-                        setNotifOpen(false);
-                        onNavigate(n.targetModule);
+                        openNotifTarget();
                       }}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          setNotifOpen(false);
-                          onNavigate(n.targetModule);
+                          openNotifTarget();
                         }
                       }}
                       className="w-full text-right rounded-2xl p-3.5 bg-slate-50/90 hover:bg-slate-100 ring-1 ring-slate-200/75 transition cursor-pointer"
@@ -763,7 +785,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         سررسید: {formatJalaliDisplay(n.dueDateKey)}
                       </p>
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </motion.aside>

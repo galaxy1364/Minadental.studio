@@ -226,10 +226,22 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const overdueRemCount = notifications.filter((n) => n.daysLeft < 0).length;
   const urgentRemCount = notifications.filter((n) => n.urgency === 'urgent').length;
 
+  const totalDebtorsCount = useMemo(
+    () =>
+      patients.filter((p) => {
+        const pTrts = treatments.filter((t) => t.patientId === p.id);
+        const total = pTrts.reduce((s, t) => s + t.finalPrice, 0);
+        const paid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
+        return total - paid > 0;
+      }).length,
+    [patients, treatments]
+  );
+  const activeDoctorsCount = staff.filter((s) => s.role === 'admin' || s.role === 'doctor').length;
+
   const chips: ModuleChip[] =
     mode === 'finance'
       ? [
-          { id: 'overview', label: 'تراکنش‌ها' },
+          { id: 'overview', label: 'تراکنش‌ها', count: financials.length },
           {
             id: 'installments',
             label: 'اقساط',
@@ -250,8 +262,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             label: 'سفته',
             count: financials.filter((f) => f.kind === 'promissory_note').length,
           },
-          { id: 'debtors', label: 'بدهکاران' },
-          ...(canViewShares ? [{ id: 'shares', label: 'کارکرد پزشک' }] : []),
+          { id: 'debtors', label: 'بدهکاران', count: totalDebtorsCount },
+          ...(canViewShares ? [{ id: 'shares', label: 'کارکرد پزشک', count: activeDoctorsCount }] : []),
         ]
       : [
           { id: 'all_rem', label: 'همه', count: notifications.length },
@@ -2201,10 +2213,31 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
                     <button
                       type="button"
-                      onClick={() => onNavigate(n.targetModule)}
+                      onClick={() => {
+                        if (n.patientId || n.patientName) {
+                          const initialTab = n.id.startsWith('not-debt-')
+                            ? 'payments'
+                            : n.id.startsWith('not-recall-')
+                            ? 'info'
+                            : n.isCustom
+                            ? 'reminders'
+                            : 'info';
+                          sessionStorage.setItem(
+                            'minadental_focus_patient_module',
+                            JSON.stringify({
+                              patientId: n.patientId,
+                              patientName: n.patientName,
+                              targetModule: n.targetModule,
+                              openDossier: n.targetModule === 'patients',
+                              initialTab,
+                            })
+                          );
+                        }
+                        onNavigate(n.targetModule);
+                      }}
                       className="py-2 px-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200"
                     >
-                      بخش
+                      {n.targetModule === 'patients' ? 'پرونده' : 'بخش'}
                     </button>
 
                     {n.isCustom && n.customReminderId && isAdminUser && (

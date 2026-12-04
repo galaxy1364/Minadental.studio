@@ -26,6 +26,7 @@ import {
   Repeat,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import { ClockTimePickerModal, formatPersianTime12 } from '../components/ClockTimePickerModal';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
@@ -4279,43 +4281,44 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           </div>
 
-          {/* 3. COMPACT SEGMENTED FILTER BAR (برنامه روز · همه · لیست انتظار · شیفت) */}
-          <div className="rounded-[15px] bg-white/90 p-0.5 border border-slate-200/75 grid grid-cols-4 gap-0.5">
-            {[
-              { id: 'today', label: 'برنامه روز', count: appointments.filter((a) => a.dateKey === ribbonDateKey).length },
-              { id: 'all', label: 'همه', count: appointments.length },
-              { id: 'waitlist', label: 'انتظار', count: waitlistAppointments.length },
-              { id: 'settings', label: 'شیفت' },
-            ].map((tab) => {
-              const active = activeChip === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setActiveChip(tab.id);
-                  }}
-                  className={`py-1.5 px-1 rounded-[11px] text-[11px] font-black transition flex items-center justify-center gap-1 whitespace-nowrap ${
-                    active
-                      ? 'bg-[#0066FF] text-white shadow-2xs'
-                      : 'text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  {tab.count !== undefined && (
-                    <span
-                      className={`text-[9.5px] tabular-nums px-1 py-0.5 rounded-full leading-none ${
-                        active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {toPersianDigits(tab.count)}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          {/* 3. UNIFIED iOS 27 LIQUID GLASS SEGMENTED CHIP BAR (Unique Colors + Icons + Live Counts) */}
+          <IOS27ChipBar
+            size="sm"
+            stretch
+            layoutNamespace="appointments-main-tabs"
+            activeId={activeChip}
+            onSelect={setActiveChip}
+            items={[
+              {
+                id: 'today',
+                label: 'برنامه روز',
+                count: appointments.filter((a) => a.dateKey === ribbonDateKey).length,
+                icon: <CalendarDays className="w-3.5 h-3.5" />,
+                color: '#0284C7',
+              },
+              {
+                id: 'all',
+                label: 'همه',
+                count: appointments.length,
+                icon: <List className="w-3.5 h-3.5" />,
+                color: '#4F46E5',
+              },
+              {
+                id: 'waitlist',
+                label: 'انتظار',
+                count: waitlistAppointments.length,
+                icon: <Clock className="w-3.5 h-3.5" />,
+                color: '#D97706',
+              },
+              {
+                id: 'settings',
+                label: 'شیفت',
+                count: doctors.length,
+                icon: <Settings className="w-3.5 h-3.5" />,
+                color: '#64748B',
+              },
+            ]}
+          />
 
           {/* Compact Single-Line Utility Row (View Switch · Filter · Tomorrow SMS) — Uncluttered */}
           {(activeChip === 'today' || activeChip === 'all') && (
@@ -4842,11 +4845,19 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   // ============================================================================
   // MODE 2: FULL IRANIAN JALALI CALENDAR (Edge-to-Edge Clean Architecture)
   // ============================================================================
+  const selectedDayTotalEvents =
+    selectedDayApts.length +
+    selectedDayFins.length +
+    selectedDayLabs.length +
+    selectedDayImps.length;
+  const openFinanceCalCount = financials.filter(
+    (f) => f.kind !== 'payment' && f.kind !== 'expense' && f.status !== 'paid'
+  ).length;
   const calendarChips: ModuleChip[] = [
-    { id: 'month', label: 'ماهانه' },
-    { id: 'day', label: 'روزانه' },
+    { id: 'month', label: 'ماهانه', count: appointments.length + openFinanceCalCount },
+    { id: 'day', label: 'روزانه', count: selectedDayTotalEvents },
     ...(canWriteAppointments ? [{ id: 'quick_add', label: 'ثبت سریع' }] : []),
-    { id: 'finance_cal', label: 'چک و اقساط' },
+    { id: 'finance_cal', label: 'چک و اقساط', count: openFinanceCalCount },
     { id: 'settings', label: 'تنظیمات' },
   ];
 

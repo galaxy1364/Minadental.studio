@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  Activity,
   AlertCircle,
   AlertTriangle,
+  Anchor,
   ArchiveRestore,
   ArrowUpDown,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -35,6 +38,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { IOSWheelPickerModal } from '../components/IOSWheelPickerModal';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
@@ -154,6 +158,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     loadingMorePatients,
     loadMorePatientsCloud,
     searchPatientsCloud,
+    hydratePatientDossier,
     getPatientDebtInfo,
     hasPermission,
     canEditLockedPrices,
@@ -338,20 +343,27 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         patientId?: string;
         patientName?: string;
         targetModule?: ModuleId;
+        openDossier?: boolean;
+        initialTab?: PatientHubTab;
       };
       if (payload.targetModule && payload.targetModule !== mode) return;
       sessionStorage.removeItem('minadental_focus_patient_module');
-      if (payload.patientName) {
+      if (payload.patientName && !payload.openDossier) {
         setSearchQuery(payload.patientName);
       }
       if (payload.patientId) {
         setSelectedPatientId(payload.patientId);
         setTrtPatientId(payload.patientId);
+        if (payload.openDossier && mode === 'patients') {
+          setActiveDetailTab(payload.initialTab || 'info');
+          setActiveDetailPatientId(payload.patientId);
+          void hydratePatientDossier(payload.patientId);
+        }
       }
     } catch {
       sessionStorage.removeItem('minadental_focus_patient_module');
     }
-  }, [mode]);
+  }, [mode, hydratePatientDossier]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -375,18 +387,41 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     return false;
   };
 
+  const activeWorkflowCount =
+    labOrders.length +
+    implants.length +
+    treatments.filter((t) => t.status !== 'completed').length;
+  const palmerRecordCount = useMemo(() => {
+    const teethSet = new Set<string>();
+    treatments.forEach((t) => {
+      if (t.toothPalmer) teethSet.add(`${t.patientId}:${t.toothPalmer}`);
+    });
+    implants.forEach((i) => {
+      if (i.toothPalmer) teethSet.add(`${i.patientId}:${i.toothPalmer}`);
+    });
+    labOrders.forEach((l) => {
+      if (l.toothPalmer) teethSet.add(`${l.patientId}:${l.toothPalmer}`);
+    });
+    patients.forEach((p) => {
+      if (p.toothStatuses) {
+        Object.keys(p.toothStatuses).forEach((code) => teethSet.add(`${p.id}:${code}`));
+      }
+    });
+    return teethSet.size;
+  }, [treatments, implants, labOrders, patients]);
+
   const chips: ModuleChip[] =
     mode === 'patients'
       ? [
           { id: 'list', label: 'بیماران', count: totalCloudPatients ?? patients.length },
-          { id: 'palmer', label: 'چارت پالمر' },
-          { id: 'timeline', label: 'روندها' },
+          { id: 'palmer', label: 'چارت پالمر', count: palmerRecordCount },
+          { id: 'timeline', label: 'روندها', count: activeWorkflowCount },
           ...(isAdminUser
             ? [
                 {
                   id: 'archive',
                   label: 'بایگانی',
-                  count: archivedPatients.length > 0 ? archivedPatients.length : undefined,
+                  count: archivedPatients.length,
                 },
               ]
             : []),
@@ -1267,17 +1302,27 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     <span className="relative z-10" style={isActive ? { color: flt.color } : undefined}>
                       {flt.label}
                     </span>
-                    {flt.count > 0 && (
-                      <span
-                        className="relative z-10 text-[10px] font-black tabular-nums min-w-[19px] h-[19px] px-1.5 rounded-full flex items-center justify-center"
-                        style={{
-                          backgroundColor: isActive ? flt.color : `${flt.color}1F`,
-                          color: isActive ? '#FFFFFF' : flt.color,
-                        }}
-                      >
-                        {toPersianDigits(flt.count)}
-                      </span>
-                    )}
+                    <span
+                      className="relative z-10 text-[10px] font-black tabular-nums min-w-[19px] h-[19px] px-1.5 rounded-full flex items-center justify-center transition-colors"
+                      style={{
+                        backgroundColor: isActive
+                          ? flt.count > 0
+                            ? flt.color
+                            : `${flt.color}1E`
+                          : flt.count > 0
+                          ? `${flt.color}1D`
+                          : `${flt.color}12`,
+                        color: isActive
+                          ? flt.count > 0
+                            ? '#FFFFFF'
+                            : flt.color
+                          : flt.count > 0
+                          ? flt.color
+                          : `${flt.color}B8`,
+                      }}
+                    >
+                      {toPersianDigits(flt.count)}
+                    </span>
                   </motion.button>
                 );
               })}
@@ -1857,30 +1902,52 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       {/* ==================== UNIFIED CLINICAL TIMELINE TAB ==================== */}
       {mode === 'patients' && activeChip === 'timeline' && (
         <div className="space-y-2.5">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {(
-              [
-                { id: 'all', label: 'همه روندها' },
-                { id: 'lab', label: 'لابراتوار' },
-                { id: 'implant', label: 'ایمپلنت' },
-                { id: 'treatment', label: 'درمان‌های فعال' },
-                { id: 'appointment', label: 'نوبت‌ها' },
-              ] as const
-            ).map((tf) => (
-              <button
-                key={tf.id}
-                type="button"
-                onClick={() => setTimelineFilter(tf.id)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap transition ${
-                  timelineFilter === tf.id
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200/80'
-                }`}
-              >
-                {tf.label}
-              </button>
-            ))}
-          </div>
+          {/* Unified iOS 27 Workflow Timeline Sub-Chips (Unique Color + Live Count per Chip) */}
+          <IOS27ChipBar
+            size="sm"
+            layoutNamespace="patients-timeline-filter"
+            activeId={timelineFilter}
+            onSelect={(id) =>
+              setTimelineFilter(id as 'all' | 'lab' | 'implant' | 'treatment' | 'appointment')
+            }
+            items={[
+              {
+                id: 'all',
+                label: 'همه روندها',
+                count: activeWorkflowCount,
+                icon: <Activity className="w-3.5 h-3.5" />,
+                color: '#059669',
+              },
+              {
+                id: 'lab',
+                label: 'لابراتوار',
+                count: labOrders.length,
+                icon: <FlaskConical className="w-3.5 h-3.5" />,
+                color: '#DB2777',
+              },
+              {
+                id: 'implant',
+                label: 'ایمپلنت',
+                count: implants.length,
+                icon: <Anchor className="w-3.5 h-3.5" />,
+                color: '#0891B2',
+              },
+              {
+                id: 'treatment',
+                label: 'درمان‌های فعال',
+                count: treatments.filter((t) => t.status !== 'completed').length,
+                icon: <Stethoscope className="w-3.5 h-3.5" />,
+                color: '#7C3AED',
+              },
+              {
+                id: 'appointment',
+                label: 'نوبت‌ها',
+                count: appointments.length,
+                icon: <Calendar className="w-3.5 h-3.5" />,
+                color: '#2563EB',
+              },
+            ]}
+          />
 
           {(() => {
             const labStagesOrder: LabStage[] = ['impression', 'sent', 'try_in', 'received', 'delivered'];
@@ -2139,30 +2206,43 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
           </div>
 
-          {/* Status Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {(
-              [
-                { id: 'all', label: 'همه' },
-                { id: 'planned', label: 'برنامه‌ریزی' },
-                { id: 'in_progress', label: 'در حال انجام' },
-                { id: 'completed', label: 'تکمیل‌شده' },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setTrtStatusFilter(f.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-black whitespace-nowrap transition ${
-                  trtStatusFilter === f.id
-                    ? 'bg-violet-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200/80'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+          {/* Unified iOS 27 Treatment Status Filter Chips (Unique Color + Live Count per Chip) */}
+          <IOS27ChipBar
+            size="sm"
+            layoutNamespace="treatments-status-filter"
+            activeId={trtStatusFilter}
+            onSelect={(id) => setTrtStatusFilter(id as 'all' | Treatment['status'])}
+            items={[
+              {
+                id: 'all',
+                label: 'همه',
+                count: treatments.length,
+                icon: <Stethoscope className="w-3.5 h-3.5" />,
+                color: '#7C3AED',
+              },
+              {
+                id: 'planned',
+                label: 'برنامه‌ریزی',
+                count: treatments.filter((t) => t.status === 'planned').length,
+                icon: <Clock className="w-3.5 h-3.5" />,
+                color: '#D97706',
+              },
+              {
+                id: 'in_progress',
+                label: 'در حال انجام',
+                count: treatments.filter((t) => t.status === 'in_progress').length,
+                icon: <Activity className="w-3.5 h-3.5" />,
+                color: '#0284C7',
+              },
+              {
+                id: 'completed',
+                label: 'تکمیل‌شده',
+                count: treatments.filter((t) => t.status === 'completed').length,
+                icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                color: '#059669',
+              },
+            ]}
+          />
 
           {/* Expandable Treatment Cards (Matching 023742) */}
           <PaginatedCardList

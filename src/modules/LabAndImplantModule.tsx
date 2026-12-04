@@ -186,7 +186,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({ mode, 
         ]
       : [
           { id: 'cases', label: 'پرونده‌ها', count: implants.length },
-          { id: 'schedule', label: 'زمان‌بندی' },
+          {
+            id: 'schedule',
+            label: 'زمان‌بندی',
+            count: implants.filter((i) => i.stage !== 'delivered').length,
+          },
           { id: 'settings', label: 'تنظیمات' },
         ];
 

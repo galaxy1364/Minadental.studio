@@ -3,7 +3,12 @@ import {
   Camera,
   Columns2,
   Eye,
+  FileText,
   ImagePlus,
+  Images,
+  Layers,
+  Scan,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,6 +25,7 @@ import {
   fetchPatientAttachmentsSql,
   upsertPatientAttachmentSqlApi,
 } from '../utils/sqlSyncClient';
+import { IOS27ChipBar } from './IOS27ChipBar';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PalmerBadge, PalmerInline, PalmerToothPicker } from './PalmerBadge';
 
@@ -191,25 +197,66 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   return (
     <div className="space-y-3">
       {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(['all', 'opg', 'pa_rvg', 'cbct', 'before', 'after', 'document'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setFilterCat(k)}
-              className={`px-2.5 py-1 rounded-xl text-[11px] font-black transition ${
-                filterCat === k
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-white border border-slate-200 text-slate-600'
-              }`}
-            >
-              {k === 'all' ? `همه (${toPersianDigits(items.length)})` : CATEGORY_META[k].label}
-            </button>
-          ))}
-        </div>
+      <div className="space-y-2">
+        <IOS27ChipBar
+          size="sm"
+          layoutNamespace={`patient-imaging-cats-${patient.id}`}
+          activeId={filterCat}
+          onSelect={(id) => setFilterCat(id as 'all' | PatientAttachmentCategory)}
+          items={[
+            {
+              id: 'all',
+              label: 'همه',
+              count: items.length,
+              icon: <Images className="w-3.5 h-3.5" />,
+              color: '#4F46E5',
+            },
+            {
+              id: 'opg',
+              label: CATEGORY_META.opg.label,
+              count: items.filter((i) => i.category === 'opg').length,
+              icon: <Scan className="w-3.5 h-3.5" />,
+              color: '#0284C7',
+            },
+            {
+              id: 'pa_rvg',
+              label: CATEGORY_META.pa_rvg.label,
+              count: items.filter((i) => i.category === 'pa_rvg').length,
+              icon: <Camera className="w-3.5 h-3.5" />,
+              color: '#0891B2',
+            },
+            {
+              id: 'cbct',
+              label: CATEGORY_META.cbct.label,
+              count: items.filter((i) => i.category === 'cbct').length,
+              icon: <Layers className="w-3.5 h-3.5" />,
+              color: '#7C3AED',
+            },
+            {
+              id: 'before',
+              label: CATEGORY_META.before.label,
+              count: items.filter((i) => i.category === 'before').length,
+              icon: <Sparkles className="w-3.5 h-3.5" />,
+              color: '#D97706',
+            },
+            {
+              id: 'after',
+              label: CATEGORY_META.after.label,
+              count: items.filter((i) => i.category === 'after').length,
+              icon: <Sparkles className="w-3.5 h-3.5" />,
+              color: '#059669',
+            },
+            {
+              id: 'document',
+              label: CATEGORY_META.document.label,
+              count: items.filter((i) => i.category === 'document').length,
+              icon: <FileText className="w-3.5 h-3.5" />,
+              color: '#0D9488',
+            },
+          ]}
+        />
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-end gap-1.5">
           {beforeImg && afterImg && (
             <button
               type="button"

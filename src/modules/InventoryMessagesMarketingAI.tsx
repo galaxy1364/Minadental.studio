@@ -129,7 +129,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       : mode === 'messages'
       ? [
           { id: 'history', label: 'پیام‌ها', count: messages.length },
-          { id: 'templates', label: 'قالب‌ها' },
+          { id: 'templates', label: 'قالب‌ها', count: 4 },
           { id: 'settings', label: 'تنظیمات' },
         ]
       : mode === 'marketing'

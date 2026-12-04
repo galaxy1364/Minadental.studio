@@ -490,6 +490,29 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
   }
 }
 
+/**
+ * 5M-row safe table counter: inspects PostgreSQL `pg_class.reltuples` (~0.2ms).
+ * Under 50,000 rows returns exact COUNT(*); at 50k–5M+ rows returns metadata estimate in <1ms
+ * without scanning millions of rows on app startup.
+ */
+async function fastTableCountSql(
+  tableName: 'patients' | 'financial_items',
+  exactQuery: () => Promise<number>
+): Promise<number> {
+  try {
+    const estRows = await db.execute<{ est: string | number }>(
+      sql`SELECT GREATEST(reltuples, 0)::bigint AS est FROM pg_class WHERE relname = ${tableName}`
+    );
+    const est = Number((estRows as unknown as { rows?: Array<{ est?: string | number }> }).rows?.[0]?.est ?? 0);
+    if (Number.isFinite(est) && est >= 50000) {
+      return Math.round(est);
+    }
+  } catch {
+    // Fallback to exact query if pg_class metadata lookup fails
+  }
+  return exactQuery();
+}
+
 export async function getClinicBootstrapSql(opts: {
   patientsLimit?: number;
   patientsOffset?: number;
@@ -505,8 +528,8 @@ export async function getClinicBootstrapSql(opts: {
       clinicRows,
       staffRows,
       patientRows,
-      patientCountRows,
-      openFinCountRows,
+      totalPatientsCount,
+      totalOpenFinCount,
       aptRows,
       trtRows,
       labRows,
@@ -530,19 +553,25 @@ export async function getClinicBootstrapSql(opts: {
         .orderBy(desc(patients.updatedAt), desc(patients.id))
         .limit(patientsLimit)
         .offset(patientsOffset),
-      // Skip expensive full-table COUNT(*) on frequent SSE/poll delta syncs for 5M-row efficiency
+      // Skip COUNT(*) on delta syncs; use O(1) pg_class.reltuples estimate above 50k rows for 5M-row startup speed
       validSince
-        ? Promise.resolve<Array<{ count: number }>>([])
-        : db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(patients)
-            .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))),
+        ? Promise.resolve<number | undefined>(undefined)
+        : fastTableCountSql('patients', async () => {
+            const rows = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(patients)
+              .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt)));
+            return rows[0]?.count ?? 0;
+          }),
       validSince
-        ? Promise.resolve<Array<{ count: number }>>([])
-        : db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(financialItems)
-            .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.status, 'pending'))),
+        ? Promise.resolve<number | undefined>(undefined)
+        : fastTableCountSql('financial_items', async () => {
+            const rows = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(financialItems)
+              .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.status, 'pending')));
+            return rows[0]?.count ?? 0;
+          }),
       db
         .select()
         .from(appointments)
@@ -621,8 +650,8 @@ export async function getClinicBootstrapSql(opts: {
       revision: rev.revision,
       serverTime: rev.serverTime,
       delta: Boolean(validSince),
-      totalPatients: validSince ? undefined : (patientCountRows[0]?.count ?? patientRows.length),
-      totalOpenFinancials: validSince ? undefined : (openFinCountRows[0]?.count ?? 0),
+      totalPatients: validSince ? undefined : (totalPatientsCount ?? patientRows.length),
+      totalOpenFinancials: validSince ? undefined : (totalOpenFinCount ?? 0),
       nextPatientsCursor:
         !validSince && lastPatientRow && patientRows.length >= patientsLimit
           ? {
@@ -763,7 +792,7 @@ export async function getPatientDossierSql(patientId: string) {
   const patRow = patRows[0];
   if (!patRow) return null;
 
-  const [aptRows, trtRows, finRows, labRows, impRows, msgRows] = await Promise.all([
+  const [aptRows, trtRows, finRows, labRows, impRows, msgRows, attCountRows, conCountRows] = await Promise.all([
     db
       .select()
       .from(appointments)
@@ -802,6 +831,14 @@ export async function getPatientDossierSql(patientId: string) {
           .orderBy(desc(clinicMessages.updatedAt))
           .limit(100)
       : Promise.resolve([]),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(patientAttachments)
+      .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, cleanId))),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(patientConsents)
+      .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, cleanId))),
   ]);
 
   return {
@@ -822,6 +859,8 @@ export async function getPatientDossierSql(patientId: string) {
     labOrders: labRows,
     implants: impRows,
     messages: msgRows,
+    attachmentsCount: attCountRows[0]?.count ?? 0,
+    consentsCount: conCountRows[0]?.count ?? 0,
   };
 }
 

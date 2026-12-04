@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
@@ -9,6 +9,9 @@ import {
   Bell,
   Building2,
   Calendar,
+  CalendarClock,
+  CalendarDays,
+  CalendarPlus,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -30,6 +33,7 @@ import {
   Smartphone,
   Sparkles,
   Stethoscope,
+  TrendingUp,
   Type,
   Users,
   Wallet,
@@ -38,8 +42,8 @@ import {
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { ModuleTheme } from '../theme/moduleThemes';
 import { triggerHaptic } from '../utils/haptics';
-import { toPersianDigits } from '../utils/jalali';
 import { ClinicModuleIcon } from './ClinicModuleIcons';
+import { IOS27ChipBar, IOS27ChipItem } from './IOS27ChipBar';
 
 export interface ModuleChip {
   id: string;
@@ -57,19 +61,22 @@ interface ChipVisualPreset {
 function getDefaultChipVisual(chipId: string, fallbackHex: string): ChipVisualPreset {
   const cls = 'w-3.5 h-3.5 shrink-0';
   switch (chipId) {
+    // Patients & Treatments
     case 'list':
-      return { icon: <Users className={cls} />, color: '#10B981' };
+      return { icon: <Users className={cls} />, color: '#059669' };
     case 'palmer':
       return { icon: <Activity className={cls} />, color: '#E11D48' };
     case 'timeline':
-      return { icon: <History className={cls} />, color: '#0284C7' };
+      return { icon: <History className={cls} />, color: '#4F46E5' };
     case 'archive':
       return { icon: <Archive className={cls} />, color: '#64748B' };
     case 'records':
-      return { icon: <Stethoscope className={cls} />, color: '#8B5CF6' };
+      return { icon: <Stethoscope className={cls} />, color: '#7C3AED' };
     case 'catalog':
     case 'services':
       return { icon: <ListChecks className={cls} />, color: '#0D9488' };
+
+    // Finance
     case 'overview':
       return { icon: <Wallet className={cls} />, color: '#16A34A' };
     case 'installments':
@@ -78,34 +85,67 @@ function getDefaultChipVisual(chipId: string, fallbackHex: string): ChipVisualPr
       return { icon: <ScrollText className={cls} />, color: '#D97706' };
     case 'guarantee':
       return { icon: <ShieldCheck className={cls} />, color: '#7C3AED' };
+    case 'promissory':
+      return { icon: <FileCheck2 className={cls} />, color: '#DB2777' };
     case 'debtors':
       return { icon: <AlertTriangle className={cls} />, color: '#E11D48' };
     case 'shares':
       return { icon: <Percent className={cls} />, color: '#0891B2' };
-    case 'today':
-    case 'day':
+
+    // Reminders
+    case 'all_rem':
+      return { icon: <Bell className={cls} />, color: '#4F46E5' };
+    case 'today_rem':
+      return { icon: <Calendar className={cls} />, color: '#0284C7' };
+    case 'overdue_rem':
+      return { icon: <AlertTriangle className={cls} />, color: '#E11D48' };
+    case 'pending_rem':
+      return { icon: <Clock className={cls} />, color: '#D97706' };
+    case 'fin_rem':
+      return { icon: <Wallet className={cls} />, color: '#059669' };
+    case 'clin_rem':
+      return { icon: <Stethoscope className={cls} />, color: '#7C3AED' };
+    case 'rem_settings':
+      return { icon: <Settings className={cls} />, color: '#64748B' };
+
+    // Calendar & Appointments
     case 'month':
-    case 'calendar':
+      return { icon: <CalendarDays className={cls} />, color: '#2563EB' };
+    case 'day':
+      return { icon: <Calendar className={cls} />, color: '#0D9488' };
+    case 'quick_add':
+      return { icon: <CalendarPlus className={cls} />, color: '#059669' };
+    case 'finance_cal':
+      return { icon: <ScrollText className={cls} />, color: '#D97706' };
+    case 'today':
       return { icon: <Calendar className={cls} />, color: '#0284C7' };
     case 'upcoming':
     case 'waitlist':
       return { icon: <Clock className={cls} />, color: '#F59E0B' };
+
+    // Lab & Implant
     case 'all':
-      return { icon: <FlaskConical className={cls} />, color: fallbackHex };
+      return { icon: <FlaskConical className={cls} />, color: '#DB2777' };
     case 'sent':
       return { icon: <Send className={cls} />, color: '#0284C7' };
     case 'try_in':
       return { icon: <Clock className={cls} />, color: '#D97706' };
     case 'received':
-      return { icon: <CheckCircle2 className={cls} />, color: '#10B981' };
+      return { icon: <CheckCircle2 className={cls} />, color: '#059669' };
     case 'delivered':
       return { icon: <FileCheck2 className={cls} />, color: '#7C3AED' };
+    case 'labs_dir':
     case 'labs':
-      return { icon: <Building2 className={cls} />, color: '#EC4899' };
+      return { icon: <Building2 className={cls} />, color: '#EA580C' };
+    case 'cases':
     case 'active':
     case 'surgery':
     case 'healing':
-      return { icon: <Anchor className={cls} />, color: '#06B6D4' };
+      return { icon: <Anchor className={cls} />, color: '#0891B2' };
+    case 'schedule':
+      return { icon: <CalendarClock className={cls} />, color: '#7C3AED' };
+
+    // Inventory, Messages, Marketing, AI
     case 'stock':
       return { icon: <Package className={cls} />, color: '#0D9488' };
     case 'low':
@@ -113,11 +153,23 @@ function getDefaultChipVisual(chipId: string, fallbackHex: string): ChipVisualPr
     case 'expiring':
       return { icon: <Clock className={cls} />, color: '#D97706' };
     case 'history':
-      return { icon: <MessageSquareText className={cls} />, color: '#F97316' };
+      return { icon: <MessageSquareText className={cls} />, color: '#EA580C' };
     case 'templates':
-      return { icon: <FileSpreadsheet className={cls} />, color: '#6366F1' };
+      return { icon: <FileSpreadsheet className={cls} />, color: '#4F46E5' };
     case 'campaigns':
-      return { icon: <Megaphone className={cls} />, color: '#EC4899' };
+      return { icon: <Megaphone className={cls} />, color: '#DB2777' };
+    case 'inactive_patients':
+      return { icon: <Users className={cls} />, color: '#D97706' };
+    case 'clinical':
+      return { icon: <Sparkles className={cls} />, color: '#7C3AED' };
+    case 'palmer_ai':
+      return { icon: <Activity className={cls} />, color: '#0891B2' };
+    case 'sms_ai':
+      return { icon: <MessageSquareText className={cls} />, color: '#EA580C' };
+    case 'finance_ai':
+      return { icon: <TrendingUp className={cls} />, color: '#059669' };
+
+    // Settings
     case 'staff':
       return { icon: <Users className={cls} />, color: '#2563EB' };
     case 'security':
@@ -125,11 +177,11 @@ function getDefaultChipVisual(chipId: string, fallbackHex: string): ChipVisualPr
     case 'display':
       return { icon: <Type className={cls} />, color: '#7C3AED' };
     case 'backup':
-      return { icon: <DatabaseBackup className={cls} />, color: '#0D9488' };
+      return { icon: <DatabaseBackup className={cls} />, color: '#059669' };
     case 'pwa':
       return { icon: <Smartphone className={cls} />, color: '#0284C7' };
     case 'clinic':
-      return { icon: <Building2 className={cls} />, color: '#10B981' };
+      return { icon: <Building2 className={cls} />, color: '#D97706' };
     case 'reminders':
     case 'alerts':
       return { icon: <Bell className={cls} />, color: '#EF4444' };
@@ -156,8 +208,8 @@ interface ModulePageShellProps {
 
 /**
  * Full iOS 27 Liquid Glass Module Header Shell:
- * - Specular glass container with distinct vibrant colored icon + count badge per chip
- * - Smooth spring-physics sliding active pill (`layoutId`) & tactile keyboard-key tap feedback
+ * - Specular glass container with unified IOS27ChipBar (distinct vibrant colored icon + live count per chip)
+ * - Smooth spring-physics sliding active pill & tactile keyboard-key tap feedback
  * - Expandable animated search bar
  */
 export const ModulePageShell: React.FC<ModulePageShellProps> = ({
@@ -174,8 +226,22 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
   children,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
-  const chipGroupId = useId();
   const { isKeyboardOpen } = useMobileKeyboard();
+
+  const resolvedChips: IOS27ChipItem[] = useMemo(
+    () =>
+      chips.map((chip) => {
+        const preset = getDefaultChipVisual(chip.id, theme.primaryHex);
+        return {
+          id: chip.id,
+          label: chip.label,
+          count: chip.count,
+          icon: chip.icon ?? preset.icon,
+          color: chip.color || preset.color,
+        };
+      }),
+    [chips, theme.primaryHex]
+  );
 
   return (
     <div
@@ -283,64 +349,15 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
             )}
           </AnimatePresence>
 
-          {/* iOS 27 Liquid Glass Horizontal Chip Track with Unique Colored Icons & Live Counts */}
-          {chips.length > 0 && (
-            <div className="overflow-x-auto no-scrollbar ios-momentum-scroll rounded-[16px] ios27-chip-track p-1">
-              <div className="flex items-center gap-1 w-max min-w-full">
-                {chips.map((chip) => {
-                  const isActive = chip.id === activeChip;
-                  const preset = getDefaultChipVisual(chip.id, theme.primaryHex);
-                  const chipColor = chip.color || preset.color;
-                  const chipIcon = chip.icon ?? preset.icon;
-                  return (
-                    <motion.button
-                      key={chip.id}
-                      type="button"
-                      whileTap={{ scale: 0.95, y: 1 }}
-                      transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        onSelectChip(chip.id);
-                      }}
-                      className={`relative flex-1 px-3 py-1.5 rounded-[13px] text-[11.5px] font-extrabold whitespace-nowrap shrink-0 transition-colors min-h-[36px] flex items-center justify-center gap-1.5 ${
-                        isActive ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId={`active-chip-${chipGroupId}`}
-                          transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.78 }}
-                          className="absolute inset-0 rounded-[13px] ios27-active-pill"
-                        />
-                      )}
-                      <span
-                        className="relative z-10 flex items-center justify-center"
-                        style={{ color: chipColor }}
-                      >
-                        {chipIcon}
-                      </span>
-                      <span
-                        className="relative z-10"
-                        style={isActive ? { color: chipColor } : undefined}
-                      >
-                        {chip.label}
-                      </span>
-                      {chip.count !== undefined && chip.count > 0 && (
-                        <span
-                          className="relative z-10 text-[10px] font-black tabular-nums min-w-[20px] h-[20px] px-1.5 rounded-full flex items-center justify-center"
-                          style={{
-                            backgroundColor: isActive ? chipColor : `${chipColor}1F`,
-                            color: isActive ? '#FFFFFF' : chipColor,
-                          }}
-                        >
-                          {toPersianDigits(chip.count)}
-                        </span>
-                      )}
-                    </motion.button>
-                  );
-                })}
-              </div>
-            </div>
+          {/* Unified Global iOS 27 Liquid Glass Horizontal Chip Track */}
+          {resolvedChips.length > 0 && (
+            <IOS27ChipBar
+              items={resolvedChips}
+              activeId={activeChip}
+              onSelect={onSelectChip}
+              stretch
+              layoutNamespace={`module-${theme.id}`}
+            />
           )}
         </section>
 

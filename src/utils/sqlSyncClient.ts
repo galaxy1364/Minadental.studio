@@ -136,6 +136,8 @@ export interface PatientDossierResponse {
   labOrders: LabOrder[];
   implants: ImplantCase[];
   messages: ClinicMessage[];
+  attachmentsCount?: number;
+  consentsCount?: number;
 }
 
 export async function fetchPatientDossierSql(patientId: string): Promise<PatientDossierResponse> {

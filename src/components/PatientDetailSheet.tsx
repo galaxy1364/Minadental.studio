@@ -80,6 +80,7 @@ import {
   POST_OP_PROTOCOLS,
   PostOpProtocolId,
 } from '../utils/postOpProtocols';
+import { IOS27ChipBar } from './IOS27ChipBar';
 import {
   createPatientIntakeSqlApi,
   fetchPatientAuditLogsSql,
@@ -376,10 +377,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [remPriority, setRemPriority] = useState<'high' | 'medium' | 'low'>('medium');
   const [remNotes, setRemNotes] = useState('');
 
+  const [dossierCounts, setDossierCounts] = useState<{ imaging?: number; consents?: number }>({});
+
   // Reset tab, open drawers, and drafts cleanly whenever a different patient or initialTab opens
   useEffect(() => {
     if (!patient) return;
-    void hydratePatientDossier(patient.id);
+    let cancelled = false;
+    setDossierCounts({});
+    void hydratePatientDossier(patient.id).then((counts) => {
+      if (cancelled || !counts) return;
+      setDossierCounts({
+        imaging: counts.attachmentsCount,
+        consents: counts.consentsCount,
+      });
+    });
     setActiveTab(initialTab);
     setShowAddTrt(false);
     setEditingTrtId(undefined);
@@ -416,6 +427,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setRemDate(today);
     setRemTitle('');
     setRemNotes('');
+    return () => {
+      cancelled = true;
+    };
   }, [patient?.id, initialTab]);
 
   // Load server-side audit history when viewing the History tab
@@ -745,7 +759,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       count: pAppointments.length,
       color: '#0284C7',
     },
-    { id: 'chart', label: 'چارت', icon: <Activity className="w-3.5 h-3.5" />, color: '#E11D48' },
+    {
+      id: 'chart',
+      label: 'چارت',
+      icon: <Activity className="w-3.5 h-3.5" />,
+      count: Object.keys(treatedTeethMap).length,
+      color: '#E11D48',
+    },
     {
       id: 'treatments',
       label: 'درمان',
@@ -757,12 +777,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       id: 'imaging',
       label: 'تصاویر و گرافی',
       icon: <Camera className="w-3.5 h-3.5" />,
+      count: dossierCounts.imaging,
       color: '#4F46E5',
     },
     {
       id: 'consents',
       label: 'رضایت‌نامه',
       icon: <FileCheck2 className="w-3.5 h-3.5" />,
+      count: dossierCounts.consents,
       color: '#0D9488',
     },
     {
@@ -1186,59 +1208,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         </div>
 
         {/* Horizontal 16-Tab iOS 27 Liquid Glass Bar (Always-Colored Distinct Icons + Live Counts) */}
-        <div className="overflow-x-auto no-scrollbar ios-momentum-scroll rounded-[18px] ios27-chip-track p-1">
-          <div className="flex items-center gap-1 w-max">
-            {tabs.map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <motion.button
-                  key={tab.id}
-                  type="button"
-                  whileTap={{ scale: 0.95, y: 1 }}
-                  transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setActiveTab(tab.id);
-                  }}
-                  className={`relative px-3 py-2 rounded-[14px] text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 transition-colors ${
-                    active ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="patient-hub-active-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.78 }}
-                      className="absolute inset-0 rounded-[14px] ios27-active-pill"
-                    />
-                  )}
-                  <span
-                    className="relative z-10 flex items-center justify-center shrink-0"
-                    style={{ color: tab.color }}
-                  >
-                    {tab.icon}
-                  </span>
-                  <span
-                    className="relative z-10"
-                    style={active ? { color: tab.color } : undefined}
-                  >
-                    {tab.label}
-                  </span>
-                  {tab.count !== undefined && tab.count > 0 && (
-                    <span
-                      className="relative z-10 text-[10px] font-black tabular-nums min-w-[20px] h-[20px] px-1.5 rounded-full flex items-center justify-center"
-                      style={{
-                        backgroundColor: active ? tab.color : `${tab.color}1F`,
-                        color: active ? '#FFFFFF' : tab.color,
-                      }}
-                    >
-                      {toPersianDigits(tab.count)}
-                    </span>
-                  )}
-                </motion.button>
-              );
-            })}
-          </div>
-        </div>
+        <IOS27ChipBar
+          items={tabs}
+          activeId={activeTab}
+          onSelect={(id) => setActiveTab(id as PatientHubTab)}
+          layoutNamespace={`patient-hub-${patient.id}`}
+        />
 
         {/* TAB 1: اطلاعات */}
         {activeTab === 'info' && (
@@ -1653,34 +1628,71 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </button>
             </div>
 
-            {/* History Category Filters */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar ios-momentum-scroll pb-0.5">
-              {(
-                [
-                  { id: 'ledger', label: `کاردکس لحظه‌ای (${toPersianDigits(patientLedger.chronological.length)})` },
-                  { id: 'all', label: `همه رویدادها (${toPersianDigits(unifiedTimeline.length)})` },
-                  { id: 'treatment', label: 'درمان' },
-                  { id: 'appointment', label: 'نوبت‌ها' },
-                  { id: 'finance', label: 'مالی' },
-                  { id: 'lab_implant', label: 'لب و ایمپلنت' },
-                  { id: 'message', label: 'پیامک' },
-                  { id: 'audit', label: `گزارش تغییرات${auditLogs.length > 0 ? ` (${toPersianDigits(auditLogs.length)})` : ''}` },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setHistoryFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap transition ${
-                    historyFilter === f.id
-                      ? 'bg-teal-700 text-white shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200/80'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            {/* Unified iOS 27 History & Workflow Category Chips (Unique Color + Live Count per Chip) */}
+            <IOS27ChipBar
+              size="sm"
+              layoutNamespace={`patient-history-${patient.id}`}
+              activeId={historyFilter}
+              onSelect={(id) => setHistoryFilter(id as HistoryCategory)}
+              items={[
+                {
+                  id: 'ledger',
+                  label: 'کاردکس لحظه‌ای',
+                  count: patientLedger.chronological.length,
+                  icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                  color: '#0D9488',
+                },
+                {
+                  id: 'all',
+                  label: 'همه رویدادها',
+                  count: unifiedTimeline.length,
+                  icon: <History className="w-3.5 h-3.5" />,
+                  color: '#4F46E5',
+                },
+                {
+                  id: 'treatment',
+                  label: 'درمان',
+                  count: unifiedTimeline.filter((e) => e.category === 'treatment').length,
+                  icon: <Stethoscope className="w-3.5 h-3.5" />,
+                  color: '#7C3AED',
+                },
+                {
+                  id: 'appointment',
+                  label: 'نوبت‌ها',
+                  count: unifiedTimeline.filter((e) => e.category === 'appointment').length,
+                  icon: <CalendarClock className="w-3.5 h-3.5" />,
+                  color: '#0284C7',
+                },
+                {
+                  id: 'finance',
+                  label: 'مالی',
+                  count: unifiedTimeline.filter((e) => e.category === 'finance').length,
+                  icon: <Wallet className="w-3.5 h-3.5" />,
+                  color: '#16A34A',
+                },
+                {
+                  id: 'lab_implant',
+                  label: 'لب و ایمپلنت',
+                  count: unifiedTimeline.filter((e) => e.category === 'lab_implant').length,
+                  icon: <FlaskConical className="w-3.5 h-3.5" />,
+                  color: '#DB2777',
+                },
+                {
+                  id: 'message',
+                  label: 'پیامک',
+                  count: unifiedTimeline.filter((e) => e.category === 'message').length,
+                  icon: <MessageSquareText className="w-3.5 h-3.5" />,
+                  color: '#EA580C',
+                },
+                {
+                  id: 'audit',
+                  label: 'گزارش تغییرات',
+                  count: auditLogs.length,
+                  icon: <ShieldCheck className="w-3.5 h-3.5" />,
+                  color: '#E11D48',
+                },
+              ]}
+            />
 
             {historyFilter === 'ledger' ? (
               <div className="space-y-2.5">
@@ -4416,29 +4428,25 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           >
             {postOpModal && activeProto && (
               <div className="space-y-3">
-                {/* Protocol Switcher Chips */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar ios-momentum-scroll pb-0.5">
-                  {POST_OP_PROTOCOLS.map((pr) => {
-                    const sel = pr.id === activeProto.id;
-                    return (
-                      <button
-                        key={pr.id}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setPostOpModal({ ...postOpModal, protocolId: pr.id });
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap shrink-0 transition ${
-                          sel
-                            ? 'bg-teal-600 text-white shadow-xs'
-                            : 'bg-white text-slate-600 border border-slate-200/80'
-                        }`}
-                      >
-                        {pr.shortLabel}
-                      </button>
-                    );
+                {/* Unified iOS 27 Protocol Switcher Chips */}
+                <IOS27ChipBar
+                  size="sm"
+                  layoutNamespace="post-op-protocols"
+                  activeId={activeProto.id}
+                  onSelect={(id) =>
+                    setPostOpModal({ ...postOpModal, protocolId: id as PostOpProtocolId })
+                  }
+                  items={POST_OP_PROTOCOLS.map((pr, idx) => {
+                    const colors = ['#0891B2', '#E11D48', '#7C3AED', '#DB2777', '#059669', '#D97706'];
+                    return {
+                      id: pr.id,
+                      label: pr.shortLabel,
+                      count: pr.instructions.length,
+                      icon: <HeartPulse className="w-3.5 h-3.5" />,
+                      color: colors[idx % colors.length],
+                    };
                   })}
-                </div>
+                />
 
                 {postOpSavedMsg && (
                   <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-black text-emerald-800 flex items-center gap-1.5">

@@ -229,7 +229,9 @@ interface ClinicContextValue {
   deleteFromGoogleDriveFile: (fileId: string) => Promise<void>;
   loadMorePatientsCloud: () => Promise<void>;
   searchPatientsCloud: (term: string) => Promise<Patient[]>;
-  hydratePatientDossier: (patientId: string) => Promise<void>;
+  hydratePatientDossier: (
+    patientId: string
+  ) => Promise<{ attachmentsCount?: number; consentsCount?: number } | null>;
   upsertPatient: (p: Omit<Patient, 'id' | 'createdByUid'> & { id?: string }) => Promise<Patient>;
   deletePatient: (id: string) => Promise<void>;
   upsertAppointment: (
@@ -353,6 +355,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lastPatientDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const sqlPatientsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const hydratedDossierAtRef = useRef<Map<string, number>>(new Map());
+  const hydratedDossierCountsRef = useRef<
+    Map<string, { attachmentsCount?: number; consentsCount?: number }>
+  >(new Map());
   const lastSqlRevisionRef = useRef<string>('');
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
@@ -1693,12 +1698,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // On-demand full patient dossier hydration for 5M+ patient scale (loads all checks/installments/treatments/labs/implants for an opened patient)
   const hydratePatientDossier = useCallback(
-    async (patientId: string): Promise<void> => {
+    async (
+      patientId: string
+    ): Promise<{ attachmentsCount?: number; consentsCount?: number } | null> => {
       const cleanId = patientId.trim();
-      if (!cleanId || !firebaseUser || !firebaseUser.emailVerified) return;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (!cleanId || !firebaseUser || !firebaseUser.emailVerified) return null;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
+      }
       const lastFetched = hydratedDossierAtRef.current.get(cleanId) || 0;
-      if (Date.now() - lastFetched < 12000) return;
+      if (Date.now() - lastFetched < 12000) {
+        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
+      }
       hydratedDossierAtRef.current.set(cleanId, Date.now());
       try {
         const dossier = await fetchPatientDossierSql(cleanId);
@@ -1728,8 +1739,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (dossier.messages.length) {
           setMessages((prev) => mergeById(prev, dossier.messages));
         }
+        const counts = {
+          attachmentsCount: dossier.attachmentsCount,
+          consentsCount: dossier.consentsCount,
+        };
+        hydratedDossierCountsRef.current.set(cleanId, counts);
+        return counts;
       } catch {
         // silently ignore offline/unavailable dossier hydration
+        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
       }
     },
     [firebaseUser]
@@ -3779,7 +3797,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     >();
 
     treatments.forEach((t) => {
-      const rem = Math.max(0, t.finalPrice - t.paidAmount);
+      // Exclude unperformed treatment plans and insurer share from urgent patient debt alerts
+      if (t.status === 'planned') return;
+      const insurerPart = Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0));
+      const patientShare = Math.max(0, t.finalPrice - insurerPart);
+      const rem = Math.max(0, patientShare - t.paidAmount);
       if (rem <= 0) return;
       const key = t.patientId || t.patientName.trim();
       const existing = debtByPatient.get(key);
@@ -3820,6 +3842,34 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         procedureTag: debt.latestTitle,
         amount: debt.amount,
       });
+    });
+
+    // 2b. Patient Periodic Recall Reminders (یادآوری خودکار چکاپ دوره‌ای ۳/۶/۱۲ ماهه بیماران)
+    patients.forEach((p) => {
+      if (!p.recallDateKey) return;
+      const daysLeft = diffJalaliDays(today, p.recallDateKey);
+      const lead = Math.max(reminderPrefs.appointmentDaysBefore || 3, 7);
+      // Surface upcoming recalls within 30 days and any overdue recalls
+      if (daysLeft <= 30) {
+        list.push({
+          id: `not-recall-${p.id}`,
+          category: 'appointment',
+          title: `چکاپ دوره‌ای ${p.fullName}`,
+          subtitle: p.recallMonths
+            ? `فراخوان چکاپ دوره‌ای ${toPersianDigits(p.recallMonths)} ماهه · پرونده ${p.fileNumber}`
+            : `زمان فراخوان چکاپ دوره‌ای بیمار · پرونده ${p.fileNumber}`,
+          dueDateKey: p.recallDateKey,
+          triggerDateKey: addDaysToJalaliKey(p.recallDateKey, -lead),
+          reminderDaysBefore: lead,
+          daysLeft,
+          urgency: daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
+          targetModule: 'patients',
+          patientId: p.id,
+          patientName: p.fullName,
+          patientPhone: p.phone,
+          procedureTag: 'چکاپ دوره‌ای',
+        });
+      }
     });
 
     // 3. Appointments (یادآوری هوشمند نوبت‌ها — متصل به چند پزشک، چند یونیت و تقویم شمسی)
@@ -3980,7 +4030,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? 'implant'
           : cr.category === 'inventory'
           ? 'inventory'
-          : 'finance';
+          : cr.category === 'check' || cr.category === 'installment'
+          ? 'finance'
+          : cr.patientId || cr.patientName
+          ? 'patients'
+          : 'reminders';
       list.push({
         id: `not-custom-${cr.id}`,
         category: cr.category,
