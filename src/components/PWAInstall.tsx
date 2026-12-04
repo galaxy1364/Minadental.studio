@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, Share, Smartphone, WifiOff, X } from 'lucide-react';
+import { getSavedToothMood, ToothMood } from '../utils/clinicMood';
+import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -204,6 +206,16 @@ export const PWAInstallAutoModal: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const { buildInfo, clearUpdateNotice } = useLiveBuildVersion();
   const [open, setOpen] = useState(false);
+  const [liveMood, setLiveMood] = useState<ToothMood>(() => getSavedToothMood());
+
+  useEffect(() => {
+    const onMood = (ev: Event) => {
+      const m = (ev as CustomEvent<{ mood?: ToothMood }>).detail?.mood;
+      if (m) setLiveMood(m);
+    };
+    window.addEventListener('minadental:mood-changed', onMood);
+    return () => window.removeEventListener('minadental:mood-changed', onMood);
+  }, []);
 
   useEffect(() => {
     if (isInstalled) {
@@ -268,10 +280,12 @@ export const PWAInstallAutoModal: React.FC = () => {
           <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl border-2 border-violet-200 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <img
-                  src={`${import.meta.env.BASE_URL || './'}pwa-192x192.png?v=3`}
-                  alt="مینادنتال"
-                  className="w-12 h-12 object-contain shrink-0 drop-shadow-sm"
+                <ExpressiveToothMascot
+                  mood={liveMood}
+                  size={48}
+                  showSparkles={false}
+                  className="shrink-0 drop-shadow-sm"
+                  label="مینادنتال"
                 />
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -371,6 +385,16 @@ export const PWAInstallAutoModal: React.FC = () => {
 export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+  const [liveMood, setLiveMood] = useState<ToothMood>(() => getSavedToothMood());
+
+  useEffect(() => {
+    const onMood = (ev: Event) => {
+      const m = (ev as CustomEvent<{ mood?: ToothMood }>).detail?.mood;
+      if (m) setLiveMood(m);
+    };
+    window.addEventListener('minadental:mood-changed', onMood);
+    return () => window.removeEventListener('minadental:mood-changed', onMood);
+  }, []);
 
   if (isInstalled) return null;
 
@@ -400,10 +424,12 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-violet-100 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <img
-                  src={`${import.meta.env.BASE_URL || './'}pwa-192x192.png?v=3`}
-                  alt="مینادنتال"
-                  className="w-11 h-11 object-contain shrink-0 drop-shadow-sm"
+                <ExpressiveToothMascot
+                  mood={liveMood}
+                  size={44}
+                  showSparkles={false}
+                  className="shrink-0 drop-shadow-sm"
+                  label="مینادنتال"
                 />
                 <div>
                   <h3 className="text-base font-bold text-slate-900">

@@ -590,6 +590,67 @@ function runRealUserDataClinicalE2ETests() {
   for (let i = 0; i < statusFlow.length - 1; i++) {
     assert.notEqual(statusFlow[i], statusFlow[i + 1], `Step progression ${statusFlow[i]} -> ${statusFlow[i + 1]} advances`);
   }
+
+  // Test 1O: Unified Tooth Mood Synchronization (App + A2HS + Notifications) & Standardized Font/Icon Scale Settings
+  const displayScalePath = path.resolve(root, 'src/utils/displayScale.ts');
+  assert.ok(fs.existsSync(displayScalePath), 'src/utils/displayScale.ts must exist inside existing src/utils folder');
+  const displayScaleSrc = fs.readFileSync(displayScalePath, 'utf-8');
+  const mainTsxSrc = fs.readFileSync(path.resolve(root, 'src/main.tsx'), 'utf-8');
+  const pwaInstallSrc = fs.readFileSync(path.resolve(root, 'src/components/PWAInstall.tsx'), 'utf-8');
+  const viteConfigSrc = fs.readFileSync(path.resolve(root, 'vite.config.ts'), 'utf-8');
+
+  assert.ok(
+    moodUtilSrc.includes("caches.open('minadental-widget-v2')") &&
+      !moodUtilSrc.includes('minadental-widget-v1') &&
+      moodUtilSrc.includes('syncAppToothMoodEverywhere') &&
+      moodUtilSrc.includes('getSavedToothMood') &&
+      moodUtilSrc.includes('minadental:mood-changed'),
+    'clinicMood.ts must share minadental-widget-v2 cache with SW and sync DOM apple-touch-icon, favicon, dynamic manifest, and native icon bridges'
+  );
+  assert.ok(
+    globalRemSource.includes('explicitMood ?? (item.daysLeft < 0 ? \'crying\' : mood)') &&
+      globalRemSource.includes('getSavedToothMood()') &&
+      !globalRemSource.includes("const notifMood: ToothMood = item.urgency === 'urgent' ? 'crying' : mood"),
+    'globalReminders.ts must keep same-day surprised notifications synced with clinic mood rather than overriding them to crying'
+  );
+  assert.ok(
+    dockSrc.includes('mood={clinicMood.mood}') &&
+      pwaInstallSrc.includes('minadental:mood-changed') &&
+      pwaInstallSrc.includes('<ExpressiveToothMascot') &&
+      serverSource.includes('apple-touch-icon${moodSuffix}.png'),
+    'In-app drawer, PWA install prompts, and iOS WebClip endpoint must dynamically reflect live tooth mood'
+  );
+  assert.ok(
+    displayScaleSrc.includes('FONT_SCALE_OPTIONS') &&
+      displayScaleSrc.includes('ICON_SCALE_OPTIONS') &&
+      displayScaleSrc.includes('FONT_FAMILY_OPTIONS') &&
+      mainTsxSrc.includes('applyDisplayPrefsToDom(getDisplayPrefs())') &&
+      indexCssSrc.includes('[data-font-scale="standard"]') &&
+      indexCssSrc.includes('[data-icon-scale="large"]') &&
+      indexCssSrc.includes('--md-icon-scale') &&
+      moduleIconsSrc.includes('md-scalable-icon') &&
+      staffModSource.includes('فونت و نما') &&
+      staffModSource.includes('resetDisplayPrefs'),
+    'Standardized font size, icon scale, and font family settings must be wired from Settings UI to root CSS without moving folders'
+  );
+  for (const moodId of ['happy', 'surprised', 'crying']) {
+    for (const file of [
+      `tooth-${moodId}.svg`,
+      `tooth-${moodId}-192x192.png`,
+      `tooth-${moodId}-512x512.png`,
+      `tooth-${moodId}-maskable-512x512.png`,
+      `apple-touch-icon-${moodId}.png`,
+    ]) {
+      assert.ok(
+        fs.existsSync(path.resolve(root, 'public', file)),
+        `Public mood-synced icon asset ${file} must exist`
+      );
+      assert.ok(
+        viteConfigSrc.includes(file),
+        `vite.config.ts VitePWA.includeAssets must include ${file}`
+      );
+    }
+  }
 }
 
 /**
@@ -734,6 +795,18 @@ async function runGitHubPagesSubpathLiveTest() {
       'tooth-happy-192x192.png',
       'tooth-surprised-192x192.png',
       'tooth-crying-192x192.png',
+      'tooth-happy-512x512.png',
+      'tooth-surprised-512x512.png',
+      'tooth-crying-512x512.png',
+      'tooth-happy-maskable-512x512.png',
+      'tooth-surprised-maskable-512x512.png',
+      'tooth-crying-maskable-512x512.png',
+      'tooth-happy.svg',
+      'tooth-surprised.svg',
+      'tooth-crying.svg',
+      'apple-touch-icon-happy.png',
+      'apple-touch-icon-surprised.png',
+      'apple-touch-icon-crying.png',
       'tooth-badge-96x96.png',
       'widgets/minadental-mood-2x2.json',
       'widgets/minadental-clinic-2x1.json',
@@ -872,10 +945,11 @@ async function run() {
     const aasa = await aasaRes.json();
     assert.equal(aasa.applinks.details[0].appID, 'MINADENTAL.ir.minadental.ios');
 
-    const mobileconfigRes = await fetch(`http://127.0.0.1:${port}/api/ios/webclip.mobileconfig`);
+    const mobileconfigRes = await fetch(`http://127.0.0.1:${port}/api/ios/webclip.mobileconfig?mood=crying`);
     const mobileconfigXml = await mobileconfigRes.text();
     assert.ok(mobileconfigXml.includes('<key>FullScreen</key>'));
     assert.ok(mobileconfigXml.includes('<string>ir.minadental.ios.webclip</string>'));
+    assert.ok(mobileconfigXml.includes('<key>Icon</key>'));
 
     // Verify Cloud SQL & Widget live endpoints enforce Firebase ID Token (HTTP 401 unauthenticated)
     const revUnauth = await fetch(`http://127.0.0.1:${port}/api/sql/revision`);

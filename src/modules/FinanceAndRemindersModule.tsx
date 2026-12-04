@@ -40,6 +40,7 @@ import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { CustomReminder, FinancialCheckStage, FinancialItem, ModuleId, ShareModel } from '../types/clinic';
+import { getSavedToothMood } from '../utils/clinicMood';
 import {
   getNotificationPermissionState,
   isGlobalRemindersEnabled,
@@ -2253,7 +2254,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <button
                 type="button"
                 onClick={async () => {
-                  const ok = await sendTestGlobalNotification();
+                  const ok = await sendTestGlobalNotification(getSavedToothMood());
                   setNotifPerm(getNotificationPermissionState());
                   setGlobalRemOn(isGlobalRemindersEnabled());
                   setFeedback(ok ? 'اعلان تست ارسال شد.' : 'ابتدا مجوز اعلان را تایید کنید.');

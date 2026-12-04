@@ -521,6 +521,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     doctorName: '',
     unitName: CLINIC_DENTAL_UNITS[1],
   });
+  const [rescheduleTimePickerOpen, setRescheduleTimePickerOpen] = useState(false);
 
   // Calendar & Ribbon state
   const [viewYear, setViewYear] = useState(today.jy);
@@ -1852,10 +1853,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const filteredAppointments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const digitsQ = normalizeIranPhoneDigits(searchQuery);
     return appointments
       .filter((a) => {
         if (mode === 'appointments') {
-          if (activeChip === 'today' && a.dateKey !== ribbonDateKey) return false;
+          if (activeChip === 'today' && !q && a.dateKey !== ribbonDateKey) return false;
           if (activeChip === 'waitlist' && a.status !== 'waitlist') return false;
           if ((activeChip === 'today' || activeChip === 'all') && filterDoctor && a.doctorName !== filterDoctor) {
             return false;
@@ -1875,6 +1877,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return (
           a.patientName.toLowerCase().includes(q) ||
           a.patientPhone.includes(q) ||
+          (digitsQ.length >= 2 && normalizeIranPhoneDigits(a.patientPhone).includes(digitsQ)) ||
           a.doctorName.toLowerCase().includes(q) ||
           a.reason.toLowerCase().includes(q) ||
           (a.toothPalmer && a.toothPalmer.toLowerCase().includes(q))
@@ -3418,6 +3421,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     }
                   />
                 </div>
+                <div className="col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    یادداشت
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editDraft.notes}
+                    onChange={(e) =>
+                      setEditDraft((prev) => ({ ...prev, notes: e.target.value }))
+                    }
+                    placeholder="توضیحات یا نکات جلسه..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:bg-white focus:border-[#0066FF] focus:outline-none resize-none"
+                  />
+                </div>
               </div>
 
               {(editDocConflict || editUnitConflict) && (
@@ -3515,18 +3532,26 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               <JalaliDatePicker
                 label="تاریخ"
                 compact
+                modal
                 disablePast
                 value={rescheduleDraft.dateKey}
                 onChange={(val) => setRescheduleDraft((prev) => ({ ...prev, dateKey: val }))}
               />
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">ساعت</label>
-                <input
-                  type="time"
-                  value={rescheduleDraft.time}
-                  onChange={(e) => setRescheduleDraft((prev) => ({ ...prev, time: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold tabular-nums"
-                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setRescheduleTimePickerOpen(true);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white hover:border-indigo-400 px-2.5 py-2 text-xs font-extrabold tabular-nums text-right flex items-center justify-between gap-1.5"
+                >
+                  <span className="truncate text-slate-900">
+                    {rescheduleDraft.time ? formatPersianTime12(rescheduleDraft.time) : 'انتخاب ساعت...'}
+                  </span>
+                  <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </button>
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">پزشک</label>
@@ -3639,6 +3664,35 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           );
         })()}
       </GlassBottomSheet>
+
+      <ClockTimePickerModal
+        open={rescheduleTimePickerOpen}
+        onClose={() => setRescheduleTimePickerOpen(false)}
+        value={rescheduleDraft.time || '10:30'}
+        onChange={(t) => {
+          if (t) setRescheduleDraft((prev) => ({ ...prev, time: t }));
+        }}
+        quickSlots={
+          reschedulingApt
+            ? STANDARD_CLINIC_SLOTS.map((slot) => {
+                const sStart = timeToMinutes(slot);
+                const sEnd = sStart + (reschedulingApt.durationMin || 45);
+                const busy = rescheduleDayAllApts.some((other) => {
+                  if (
+                    other.doctorName !== rescheduleDraft.doctorName &&
+                    resolveAppointmentUnit(other) !== rescheduleDraft.unitName
+                  ) {
+                    return false;
+                  }
+                  const oStart = timeToMinutes(other.time);
+                  const oEnd = oStart + (other.durationMin || 45);
+                  return sStart < oEnd && sEnd > oStart;
+                });
+                return { slot, isFree: !busy };
+              })
+            : undefined
+        }
+      />
 
       {/* 5-TAB QUICK PATIENT PROFILE FROSTED SHEET */}
       {quickProfile && (() => {
@@ -4456,8 +4510,34 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {/* 4. VERTICAL TIMELINE VIEW OR 4-UNIT SPLIT VIEW */}
-          {activeChip === 'today' && scheduleLayout === 'timeline' && (
+          {/* 4. CROSS-DAY SEARCH RESULTS OR VERTICAL TIMELINE OR 4-UNIT SPLIT VIEW */}
+          {activeChip === 'today' && searchQuery.trim().length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1 text-[11px] font-black text-slate-600">
+                <span>
+                  نتایج جستجو در همه روزها ({toPersianDigits(filteredAppointments.length)})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-[#0066FF] hover:underline"
+                >
+                  نمایش تایم‌لاین روز
+                </button>
+              </div>
+              {filteredAppointments.length === 0 ? (
+                <div className="rounded-[22px] bg-white p-6 text-center border border-slate-200/80 text-xs font-bold text-slate-500">
+                  نوبتی با این عبارت پیدا نشد.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {filteredAppointments.map((apt) => renderPastelAppointmentCard(apt, true))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeChip === 'today' && searchQuery.trim().length === 0 && scheduleLayout === 'timeline' && (
             <div className="rounded-[20px] bg-white/85 border border-slate-200/75 px-2 sm:px-3.5 py-2 shadow-xs">
               <div className="space-y-0">
                 {timelineRows.map(({ hour, items }, idx) => {
@@ -4515,7 +4595,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {activeChip === 'today' && scheduleLayout === 'units' && (
+          {activeChip === 'today' && searchQuery.trim().length === 0 && scheduleLayout === 'units' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {CLINIC_DENTAL_UNITS.map((unitFull) => {
                 const [unitShort, unitRole] = unitFull.split(' (');

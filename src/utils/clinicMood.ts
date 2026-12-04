@@ -191,6 +191,233 @@ export function getNotificationToothAssets(mood: ToothMood): {
   };
 }
 
+export function getMoodHomeScreenAssets(mood: ToothMood): {
+  svgIconFile: string;
+  png192File: string;
+  png512File: string;
+  maskable512File: string;
+  appleTouchFile: string;
+  badgeFile: string;
+} {
+  return {
+    svgIconFile: `tooth-${mood}.svg`,
+    png192File: `tooth-${mood}-192x192.png`,
+    png512File: `tooth-${mood}-512x512.png`,
+    maskable512File: `tooth-${mood}-maskable-512x512.png`,
+    appleTouchFile: `apple-touch-icon-${mood}.png`,
+    badgeFile: 'tooth-badge-96x96.png',
+  };
+}
+
+const LAST_TOOTH_MOOD_KEY = 'minadental_last_tooth_mood_v1';
+
+export function getSavedToothMood(): ToothMood {
+  if (typeof window === 'undefined') return 'happy';
+  try {
+    const raw = localStorage.getItem(LAST_TOOTH_MOOD_KEY);
+    if (raw === 'happy' || raw === 'surprised' || raw === 'crying') {
+      return raw;
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return 'happy';
+}
+
+let activeDynamicManifestBlobUrl: string | null = null;
+let lastSyncedDomMood: ToothMood | null = null;
+
+function resolveAssetHref(file: string, versionSuffix = 'v=3'): string {
+  const baseUrl =
+    (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+  const rel = `${baseUrl}${file}${versionSuffix ? `?${versionSuffix}` : ''}`;
+  if (typeof window === 'undefined') return rel;
+  try {
+    return new URL(rel, window.location.href).href;
+  } catch {
+    return rel;
+  }
+}
+
+function resolvePageHref(relPath: string): string {
+  const baseUrl =
+    (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+  const target = `${baseUrl}${relPath}`;
+  if (typeof window === 'undefined') return target;
+  try {
+    return new URL(target, window.location.href).href;
+  } catch {
+    return target;
+  }
+}
+
+/**
+ * Synchronizes the active tooth mood across:
+ * 1. iOS Safari Add-to-Home-Screen (<link rel="apple-touch-icon">)
+ * 2. Browser Favicon (<link rel="icon">)
+ * 3. Android / Chrome Add-to-Home-Screen dynamic Web App Manifest (<link rel="manifest">)
+ * 4. Native APK / IPA alternate app icon bridges (when running inside Capacitor/native wrapper)
+ */
+export function syncAppToothMoodEverywhere(
+  mood: ToothMood,
+  themeColorHex = '#8B5CF6'
+): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const prevMood = getSavedToothMood();
+  try {
+    localStorage.setItem(LAST_TOOTH_MOOD_KEY, mood);
+  } catch {
+    // ignore storage failures
+  }
+
+  const assets = getMoodHomeScreenAssets(mood);
+
+  if (lastSyncedDomMood !== mood) {
+    lastSyncedDomMood = mood;
+
+    // 1. Update iOS apple-touch-icon
+    const appleHref = resolveAssetHref(assets.appleTouchFile);
+    let appleLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (!appleLink) {
+      appleLink = document.createElement('link');
+      appleLink.rel = 'apple-touch-icon';
+      appleLink.setAttribute('sizes', '180x180');
+      document.head.appendChild(appleLink);
+    }
+    appleLink.href = appleHref;
+
+    // 2. Update SVG & PNG favicons
+    const svgHref = resolveAssetHref(assets.svgIconFile);
+    const png192Href = resolveAssetHref(assets.png192File);
+    let svgIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
+    if (!svgIcon) {
+      svgIcon = document.createElement('link');
+      svgIcon.rel = 'icon';
+      svgIcon.type = 'image/svg+xml';
+      document.head.appendChild(svgIcon);
+    }
+    svgIcon.href = svgHref;
+
+    let pngIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"][sizes="192x192"]');
+    if (!pngIcon) {
+      pngIcon = document.createElement('link');
+      pngIcon.rel = 'icon';
+      pngIcon.type = 'image/png';
+      pngIcon.setAttribute('sizes', '192x192');
+      document.head.appendChild(pngIcon);
+    }
+    pngIcon.href = png192Href;
+
+    // 3. Update dynamic Web App Manifest so Android Chrome A2HS matches active tooth mood
+    try {
+      const manifestObj = {
+        id: resolvePageHref(''),
+        name: 'مینادنتال — مدیریت هوشمند مطب دندانپزشکی',
+        short_name: 'مینادنتال',
+        description:
+          'سیستم جامع مدیریت کلینیک دندانپزشکی، پرونده پالمر، لابراتوار، ایمپلنت، تقویم ایرانی و مالی',
+        theme_color: themeColorHex,
+        background_color: '#F6F5FB',
+        display: 'standalone',
+        display_override: ['fullscreen', 'standalone', 'minimal-ui'],
+        orientation: 'portrait',
+        dir: 'rtl',
+        lang: 'fa',
+        start_url: resolvePageHref(''),
+        scope: resolvePageHref(''),
+        launch_handler: { client_mode: 'focus-existing' },
+        prefer_related_applications: false,
+        categories: ['medical', 'productivity', 'business'],
+        shortcuts: [
+          {
+            name: 'ثبت نوبت جدید',
+            short_name: 'نوبت جدید',
+            url: resolvePageHref('?module=appointments'),
+            icons: [{ src: png192Href, sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: 'پرونده بیماران و پالمر',
+            short_name: 'بیماران',
+            url: resolvePageHref('?module=patients'),
+            icons: [{ src: png192Href, sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: 'چک، اقساط و مالی',
+            short_name: 'مالی',
+            url: resolvePageHref('?module=finance'),
+            icons: [{ src: png192Href, sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: 'تقویم شمسی مطب',
+            short_name: 'تقویم',
+            url: resolvePageHref('?module=calendar'),
+            icons: [{ src: png192Href, sizes: '192x192', type: 'image/png' }],
+          },
+        ],
+        icons: [
+          {
+            src: png192Href,
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: resolveAssetHref(assets.png512File),
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: resolveAssetHref(assets.maskable512File),
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      };
+
+      const blob = new Blob([JSON.stringify(manifestObj)], {
+        type: 'application/manifest+json;charset=utf-8',
+      });
+      const nextBlobUrl = URL.createObjectURL(blob);
+      let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+      if (!manifestLink) {
+        manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        document.head.appendChild(manifestLink);
+      }
+      manifestLink.href = nextBlobUrl;
+      if (activeDynamicManifestBlobUrl) {
+        URL.revokeObjectURL(activeDynamicManifestBlobUrl);
+      }
+      activeDynamicManifestBlobUrl = nextBlobUrl;
+    } catch {
+      // ignore if Blob/URL unavailable
+    }
+
+    // 4. Native Android activity-alias / iOS UIApplication alternate icon bridge
+    try {
+      const win = window as unknown as {
+        AndroidIconBridge?: { setMoodIcon?: (m: string) => void };
+        webkit?: {
+          messageHandlers?: {
+            minaDentalAppIcon?: { postMessage?: (msg: { mood: string }) => void };
+          };
+        };
+      };
+      win.AndroidIconBridge?.setMoodIcon?.(mood);
+      win.webkit?.messageHandlers?.minaDentalAppIcon?.postMessage?.({ mood });
+    } catch {
+      // ignore on pure web
+    }
+  }
+
+  if (prevMood !== mood) {
+    window.dispatchEvent(new CustomEvent('minadental:mood-changed', { detail: { mood } }));
+  }
+}
+
 export function buildLivePhoneWidgetPayload(params: {
   appointments: Appointment[];
   treatments: Treatment[];
@@ -248,12 +475,13 @@ export function buildLivePhoneWidgetPayload(params: {
 }
 
 /**
- * Syncs live automatic status directly to OS-level Home Screen Widgets
- * (PWA Adaptive Widgets via Service Worker, Android AppWidget Bridge, and iOS WidgetKit AppGroup).
- * Zero manual widget options exist.
+ * Syncs live automatic status directly to OS-level Home Screen Widgets, Add-to-Home icons,
+ * Service Worker cache (minadental-widget-v2), Android AppWidget Bridge, and iOS WidgetKit AppGroup.
  */
 export async function syncPhoneHomeWidgets(payload: LivePhoneWidgetPayload): Promise<void> {
   if (typeof window === 'undefined') return;
+
+  syncAppToothMoodEverywhere(payload.mood, payload.themeColorHex);
 
   try {
     localStorage.setItem('minadental_os_widget_state_v1', JSON.stringify(payload));
@@ -261,10 +489,10 @@ export async function syncPhoneHomeWidgets(payload: LivePhoneWidgetPayload): Pro
     // ignore storage quota errors
   }
 
-  // 1. Update PWA Widget Service Worker & Widget Cache
+  // 1. Update PWA Widget Service Worker & Widget Cache (unified with sw-notifications.js WIDGET_CACHE_NAME)
   try {
     if ('caches' in window) {
-      const cache = await caches.open('minadental-widget-v1');
+      const cache = await caches.open('minadental-widget-v2');
       const res = new Response(JSON.stringify(payload), {
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
       });

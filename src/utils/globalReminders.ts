@@ -1,5 +1,5 @@
 import { ClinicNotification } from '../types/clinic';
-import { getNotificationToothAssets, ToothMood } from './clinicMood';
+import { getNotificationToothAssets, getSavedToothMood, ToothMood } from './clinicMood';
 import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from './jalali';
 
 const GLOBAL_REMINDERS_PREF_KEY = 'minadental_global_reminders_enabled_v1';
@@ -220,8 +220,7 @@ export async function dispatchGlobalReminders(
   }
 
   for (const item of unsent) {
-    const itemMood: ToothMood =
-      item.daysLeft < 0 || item.urgency === 'urgent' ? 'crying' : mood;
+    const itemMood: ToothMood = explicitMood ?? (item.daysLeft < 0 ? 'crying' : mood);
     const when =
       item.daysLeft < 0
         ? `${toPersianDigits(Math.abs(item.daysLeft))} روز گذشته`
@@ -243,7 +242,7 @@ export async function dispatchGlobalReminders(
 }
 
 export async function sendTestGlobalNotification(
-  mood: ToothMood = 'happy'
+  mood: ToothMood = getSavedToothMood()
 ): Promise<boolean> {
   const perm = await requestGlobalNotificationPermission();
   if (perm !== 'granted') return false;

@@ -31,6 +31,81 @@
     }
   }
 
+  /* Standardized User-Configurable Font Size Presets (Settings > فونت و نما) */
+  html[data-font-scale="standard"] {
+    font-size: 14.5px;
+  }
+  @media (min-width: 640px) {
+    html[data-font-scale="standard"] {
+      font-size: 15.2px;
+    }
+  }
+  @media (min-width: 1024px) {
+    html[data-font-scale="standard"] {
+      font-size: 16px;
+    }
+  }
+
+  html[data-font-scale="large"] {
+    font-size: 15.5px;
+  }
+  @media (min-width: 640px) {
+    html[data-font-scale="large"] {
+      font-size: 16.2px;
+    }
+  }
+  @media (min-width: 1024px) {
+    html[data-font-scale="large"] {
+      font-size: 17px;
+    }
+  }
+
+  html[data-font-scale="xlarge"] {
+    font-size: 16.5px;
+  }
+  @media (min-width: 640px) {
+    html[data-font-scale="xlarge"] {
+      font-size: 17.2px;
+    }
+  }
+  @media (min-width: 1024px) {
+    html[data-font-scale="xlarge"] {
+      font-size: 18px;
+    }
+  }
+
+  /* Standardized Font Family / Readability Boost */
+  html[data-font-family="vazirmatn_crisp"] body {
+    font-weight: 500;
+    letter-spacing: 0.005em;
+  }
+
+  html[data-font-family="system"],
+  html[data-font-family="system"] body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Vazirmatn', sans-serif;
+  }
+
+  /* Standardized Icon Scaling (keeps QBank tile backgrounds & dental charts untouched) */
+  :root {
+    --md-icon-scale: 1;
+  }
+
+  html[data-icon-scale="standard"] {
+    --md-icon-scale: 1.15;
+  }
+
+  html[data-icon-scale="large"] {
+    --md-icon-scale: 1.3;
+  }
+
+  html[data-icon-scale="standard"] .lucide,
+  html[data-icon-scale="standard"] .md-scalable-icon,
+  html[data-icon-scale="large"] .lucide,
+  html[data-icon-scale="large"] .md-scalable-icon {
+    transform: scale(var(--md-icon-scale));
+    transform-origin: center;
+  }
+
   body {
     min-height: 100dvh;
     height: auto;

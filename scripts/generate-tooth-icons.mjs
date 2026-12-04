@@ -246,22 +246,34 @@ renderSvgToPng(
   'apple-touch-icon.png'
 );
 
-// 5. Mood-specific borderless transparent tooth PNGs for OS notifications
-renderSvgToPng(
-  buildDuolingoToothSvg({ mood: 'happy', scale: 1.06, backgroundType: 'transparent', width: 192, height: 192 }),
-  192,
-  'tooth-happy-192x192.png'
-);
-renderSvgToPng(
-  buildDuolingoToothSvg({ mood: 'surprised', scale: 1.06, backgroundType: 'transparent', width: 192, height: 192 }),
-  192,
-  'tooth-surprised-192x192.png'
-);
-renderSvgToPng(
-  buildDuolingoToothSvg({ mood: 'crying', scale: 1.06, backgroundType: 'transparent', width: 192, height: 192 }),
-  192,
-  'tooth-crying-192x192.png'
-);
+// 5. Mood-specific borderless transparent tooth PNGs, SVGs, maskable icons & iOS apple-touch-icons
+// Keeps OS notifications, Add-to-Home-Screen (iOS/Android), and browser favicon 100% synced to active tooth mood
+for (const m of ['happy', 'surprised', 'crying']) {
+  fs.writeFileSync(
+    path.join(publicDir, `tooth-${m}.svg`),
+    buildDuolingoToothSvg({ mood: m, scale: 1.06, backgroundType: 'transparent', width: 512, height: 512 })
+  );
+  renderSvgToPng(
+    buildDuolingoToothSvg({ mood: m, scale: 1.06, backgroundType: 'transparent', width: 192, height: 192 }),
+    192,
+    `tooth-${m}-192x192.png`
+  );
+  renderSvgToPng(
+    buildDuolingoToothSvg({ mood: m, scale: 1.06, backgroundType: 'transparent', width: 512, height: 512 }),
+    512,
+    `tooth-${m}-512x512.png`
+  );
+  renderSvgToPng(
+    buildDuolingoToothSvg({ mood: m, scale: 0.8, backgroundType: 'maskable', width: 512, height: 512 }),
+    512,
+    `tooth-${m}-maskable-512x512.png`
+  );
+  renderSvgToPng(
+    buildDuolingoToothSvg({ mood: m, scale: 0.94, backgroundType: 'ios', width: 180, height: 180 }),
+    180,
+    `apple-touch-icon-${m}.png`
+  );
+}
 
 // 6. Monochrome white borderless tooth silhouette for Android top status bar notification badge
 renderSvgToPng(buildStatusBadgeSvg(96), 96, 'tooth-badge-96x96.png');

@@ -19,6 +19,7 @@ import {
   Smartphone,
   Stethoscope,
   Trash2,
+  Type,
   Unlock,
   Upload,
   UserPlus,
@@ -26,6 +27,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { ClinicModuleIcon } from '../components/ClinicModuleIcons';
+import { ExpressiveToothMascot } from '../components/ExpressiveToothMascot';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PWAInstallButton } from '../components/PWAInstall';
@@ -39,6 +42,17 @@ import {
   StaffPermission,
   StaffRole,
 } from '../types/clinic';
+import { getSavedToothMood, ToothMood } from '../utils/clinicMood';
+import {
+  DEFAULT_DISPLAY_PREFS,
+  DisplayScalePrefs,
+  FONT_FAMILY_OPTIONS,
+  FONT_SCALE_OPTIONS,
+  getDisplayPrefs,
+  ICON_SCALE_OPTIONS,
+  resetDisplayPrefs,
+  saveDisplayPrefs,
+} from '../utils/displayScale';
 import {
   isHapticsEnabled,
   isTapticSoundEnabled,
@@ -128,6 +142,23 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [feedback, setFeedback] = useState('');
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticsEnabled());
   const [tapticSoundOn, setTapticSoundOn] = useState<boolean>(() => isTapticSoundEnabled());
+  const [displayPrefs, setDisplayPrefs] = useState<DisplayScalePrefs>(() => getDisplayPrefs());
+  const [liveMood, setLiveMood] = useState<ToothMood>(() => getSavedToothMood());
+
+  React.useEffect(() => {
+    const onMood = (ev: Event) => {
+      const m = (ev as CustomEvent<{ mood?: ToothMood }>).detail?.mood;
+      if (m) setLiveMood(m);
+    };
+    window.addEventListener('minadental:mood-changed', onMood);
+    return () => window.removeEventListener('minadental:mood-changed', onMood);
+  }, []);
+
+  const updateDisplayPrefs = (patch: Partial<DisplayScalePrefs>) => {
+    triggerHaptic('selection');
+    const next = saveDisplayPrefs({ ...displayPrefs, ...patch });
+    setDisplayPrefs(next);
+  };
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [runningDiagnostics, setRunningDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState<PlatformCheckItem[] | null>(null);
@@ -185,6 +216,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         ]
       : []),
     { id: 'services', label: 'تعرفه‌ها', count: services.length },
+    { id: 'display', label: 'فونت و نما' },
     ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان‌گیری', count: backups.length }] : []),
     { id: 'pwa', label: 'نصب اپ' },
     { id: 'clinic', label: 'مطب' },
@@ -1226,19 +1258,169 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         </div>
       )}
 
+      {/* ==================== STANDARDIZED FONT & ICON DISPLAY SETTINGS ==================== */}
+      {activeChip === 'display' && (
+        <div className="space-y-3">
+          {/* Live Preview Card */}
+          <div className="rounded-[22px] bg-white/95 border border-indigo-200/80 p-3.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-[13px] bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <ClinicModuleIcon moduleId="appointments" className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-sm font-black text-slate-900 truncate">پیش‌نمایش زنده فونت و آیکون</h4>
+                  <p className="text-[11px] font-bold text-slate-500 truncate tabular-nums">
+                    نوبت ۱۰:۳۰ · درمان ترمیم کامپوزیت · {formatToman(2400000)}
+                  </p>
+                </div>
+              </div>
+              <ExpressiveToothMascot
+                mood={liveMood}
+                size={38}
+                showSparkles={false}
+                className="shrink-0"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <span className="text-[11px] font-bold text-slate-500">
+                تنظیمات انتخابی فوراً در تمام صفحات و منوها اعمال می‌شود
+              </span>
+              {(displayPrefs.fontScale !== DEFAULT_DISPLAY_PREFS.fontScale ||
+                displayPrefs.iconScale !== DEFAULT_DISPLAY_PREFS.iconScale ||
+                displayPrefs.fontFamily !== DEFAULT_DISPLAY_PREFS.fontFamily) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setDisplayPrefs(resetDisplayPrefs());
+                    setFeedback('اندازه فونت و آیکون‌ها به حالت استاندارد عکس‌ها بازگشت.');
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black flex items-center gap-1 shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  پیش‌فرض
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 1. Standardized Font Size */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+            <div className="flex items-center gap-2">
+              <div className="w-8.5 h-8.5 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <Type className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs sm:text-sm font-black text-slate-900">اندازه فونت و متون (استاندارد)</h3>
+                <p className="text-[10.5px] font-bold text-slate-500">
+                  در صورت ریز بودن نوشته‌ها می‌توانید سایز استاندارد خواناتر را انتخاب کنید
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {FONT_SCALE_OPTIONS.map((opt) => {
+                const active = displayPrefs.fontScale === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateDisplayPrefs({ fontScale: opt.id })}
+                    className={`rounded-2xl p-2.5 text-right border transition ${
+                      active
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-950 shadow-xs'
+                        : 'bg-slate-50/80 border-slate-200 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-black">{opt.label}</span>
+                      {active && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                    </div>
+                    <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">{opt.spec}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Standardized Icon Size */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+            <div className="flex items-center gap-2">
+              <div className="w-8.5 h-8.5 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+                <ClinicModuleIcon moduleId="dashboard" className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs sm:text-sm font-black text-slate-900">اندازه آیکون‌ها و دکمه‌ها</h3>
+                <p className="text-[10.5px] font-bold text-slate-500">
+                  بزرگ‌نمایی متناسب آیکون‌های داک پایین، کاشی‌ها و منوها بدون بهم‌ریختگی کادرها
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {ICON_SCALE_OPTIONS.map((opt) => {
+                const active = displayPrefs.iconScale === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateDisplayPrefs({ iconScale: opt.id })}
+                    className={`rounded-2xl p-2.5 text-center border transition ${
+                      active
+                        ? 'bg-violet-50 border-violet-400 text-violet-950 shadow-xs'
+                        : 'bg-slate-50/80 border-slate-200 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <span className="block text-xs font-black">{opt.label}</span>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                      {opt.spec}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Standardized Font Family */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+            <h3 className="text-xs sm:text-sm font-black text-slate-900">نوع فونت و وضوح نمایش</h3>
+            <div className="space-y-1.5">
+              {FONT_FAMILY_OPTIONS.map((opt) => {
+                const active = displayPrefs.fontFamily === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateDisplayPrefs({ fontFamily: opt.id })}
+                    className={`w-full rounded-2xl p-2.5 border flex items-center justify-between gap-2 text-right transition ${
+                      active
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-950'
+                        : 'bg-slate-50/80 border-slate-200 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <div>
+                      <p className="text-xs font-black">{opt.label}</p>
+                      <p className="text-[10.5px] font-bold text-slate-500">{opt.subtitle}</p>
+                    </div>
+                    {active && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ==================== PWA, APK & IPA INSTALL ==================== */}
       {activeChip === 'pwa' && (
         <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <img
-                src={`${import.meta.env.BASE_URL}pwa-192x192.png?v=3`}
-                alt="مینادنتال"
-                referrerPolicy="no-referrer"
-                className="w-13 h-13 object-contain shrink-0 drop-shadow-sm"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = `${import.meta.env.BASE_URL}icon.svg?v=3`;
-                }}
+              <ExpressiveToothMascot
+                mood={liveMood}
+                size={52}
+                showSparkles={false}
+                className="shrink-0 drop-shadow-sm"
+                label="مینادنتال"
               />
               <div>
                 <h3 className="text-sm font-black text-slate-900">
@@ -1298,7 +1480,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           <div className="flex flex-wrap items-center gap-2">
             <PWAInstallButton />
             <a
-              href="/api/ios/webclip.mobileconfig"
+              href={`/api/ios/webclip.mobileconfig?mood=${liveMood}`}
               download="MinaDental-iOS.mobileconfig"
               className="px-3.5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
             >

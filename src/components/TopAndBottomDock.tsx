@@ -434,7 +434,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                 {filteredNotifs.length === 0 ? (
                   <div className="text-center py-10 space-y-2.5">
-                    <ExpressiveToothMascot mood="happy" size={76} className="mx-auto" />
+                    <ExpressiveToothMascot mood={clinicMood.mood} size={76} className="mx-auto" />
                     <p className="text-sm font-black text-slate-800">اعلان جدیدی نیست</p>
                     <p className="text-xs font-semibold text-slate-500">همه کارها مرتب و به‌روز است</p>
                   </div>

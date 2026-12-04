@@ -213,19 +213,19 @@ async function startServer() {
         (f) => f.kind !== 'payment' && f.kind !== 'expense' && (f.status === 'pending' || f.status === 'bounced')
       );
       const bouncedCount = pendingFins.filter((f) => f.status === 'bounced').length;
+      const lowInvCount = (boot.inventory || []).filter((i) => i.quantity <= i.minQuantity).length;
       const activeLabs = (boot.labOrders || []).filter((l) => l.stage !== 'delivered').length;
       const activeImplants = (boot.implants || []).filter((im) => im.stage !== 'delivered').length;
       const mood =
-        bouncedCount > 0 ? 'crying' : activeApts.length + activeLabs + activeImplants > 0 ? 'surprised' : 'happy';
+        bouncedCount + lowInvCount > 0
+          ? 'crying'
+          : activeApts.length + activeLabs + activeImplants > 0
+          ? 'surprised'
+          : 'happy';
       res.json({
         appName: 'مینادنتال',
         mood,
-        iconUrl:
-          mood === 'crying'
-            ? 'tooth-crying-192x192.png'
-            : mood === 'surprised'
-            ? 'tooth-surprised-192x192.png'
-            : 'tooth-happy-192x192.png',
+        iconUrl: `tooth-${mood}-192x192.png`,
         badgeUrl: 'tooth-badge-96x96.png',
         activeAppointmentsCount: activeApts.length,
         openFinancialsCount: pendingFins.length,
@@ -701,7 +701,16 @@ async function startServer() {
     const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
     const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || 'localhost:3000';
     const baseUrl = process.env.APP_URL || `${proto}://${host}`;
+    const rawMood = typeof req.query.mood === 'string' ? req.query.mood : '';
+    const moodSuffix =
+      rawMood === 'happy' || rawMood === 'surprised' || rawMood === 'crying' ? `-${rawMood}` : '';
     const iconCandidates = [
+      ...(moodSuffix
+        ? [
+            path.resolve(__dirname, `public/apple-touch-icon${moodSuffix}.png`),
+            path.resolve(__dirname, `dist/apple-touch-icon${moodSuffix}.png`),
+          ]
+        : []),
       path.resolve(__dirname, 'public/apple-touch-icon.png'),
       path.resolve(__dirname, 'dist/apple-touch-icon.png'),
     ];
