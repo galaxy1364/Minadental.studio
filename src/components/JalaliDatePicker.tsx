@@ -12,7 +12,6 @@ import {
   jalaliToKey,
   parseJalaliKey,
   PERSIAN_MONTHS,
-  PERSIAN_WEEKDAYS_SHORT,
   toPersianDigits,
 } from '../utils/jalali';
 
@@ -22,6 +21,7 @@ interface JalaliDatePickerProps {
   label?: string;
   compact?: boolean;
   modal?: boolean;
+  disablePast?: boolean;
   className?: string;
 }
 
@@ -31,6 +31,7 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
   label,
   compact = false,
   modal = false,
+  disablePast = false,
   className = '',
 }) => {
   const today = useMemo(() => getTodayJalali(), []);
@@ -65,25 +66,29 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
     setOpen((v) => !v);
   };
 
+  const selectedHoliday = valid
+    ? getIranHoliday(parsed.jm, parsed.jd, parsed.jy)
+    : '';
+
   const calendarBox = (
     <div
       className={
         modal
-          ? 'w-full max-w-xs rounded-[24px] bg-white border border-slate-200 shadow-2xl p-4 space-y-3'
-          : 'absolute z-40 mt-1.5 right-0 w-72 rounded-2xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5'
+          ? 'w-full rounded-[28px] bg-white border border-slate-200 shadow-2xl p-4 sm:p-5 space-y-3.5'
+          : 'absolute z-40 mt-1.5 right-0 w-[300px] sm:w-[320px] max-w-[calc(100vw-24px)] rounded-2xl bg-white border border-slate-200 shadow-xl p-3.5 space-y-3'
       }
     >
-      <div className="flex items-center justify-between gap-1">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => stepMonth(-1)}
-          className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-sky-50 text-slate-700 flex items-center justify-center"
+          className="w-10 h-10 rounded-2xl bg-slate-100 hover:bg-sky-50 text-slate-700 flex items-center justify-center shrink-0 transition"
           title="ماه قبل"
         >
-          <ChevronRight className="w-4 h-4" />
+          <ChevronRight className="w-5 h-5" />
         </button>
-        <div className="text-center">
-          <p className="text-xs font-black text-slate-900">
+        <div className="text-center flex-1 min-w-0">
+          <p className="text-base sm:text-lg font-black text-slate-900 leading-tight">
             {PERSIAN_MONTHS[viewMonth - 1]} {toPersianDigits(viewYear)}
           </p>
           <button
@@ -94,36 +99,36 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
               onChange(todayKey);
               setOpen(false);
             }}
-            className="text-[10.5px] font-extrabold text-sky-600 hover:underline"
+            className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-50 text-[11px] font-extrabold text-sky-700 hover:bg-sky-100 transition"
           >
             برو به امروز
           </button>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => stepMonth(1)}
-            className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-sky-50 text-slate-700 flex items-center justify-center"
+            className="w-10 h-10 rounded-2xl bg-slate-100 hover:bg-sky-50 text-slate-700 flex items-center justify-center transition"
             title="ماه بعد"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-5 h-5" />
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 flex items-center justify-center"
+            className="w-10 h-10 rounded-2xl bg-slate-100 hover:bg-rose-50 text-slate-600 flex items-center justify-center transition"
             title="بستن"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4.5 h-4.5" />
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-0.5 text-center">
-        {PERSIAN_WEEKDAYS_SHORT.map((wd, idx) => (
+      <div className="grid grid-cols-7 gap-1.5 text-center border-b border-slate-100 pb-1.5">
+        {['شنبه', '۱ش', '۲ش', '۳ش', '۴ش', '۵ش', 'جمعه'].map((wd, idx) => (
           <span
             key={wd}
-            className={`text-[10px] font-black py-0.5 ${
+            className={`text-[11px] font-black py-0.5 ${
               idx === 6 ? 'text-rose-600' : 'text-slate-500'
             }`}
           >
@@ -132,9 +137,9 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
         ))}
       </div>
 
-      <div className="grid grid-cols-7 gap-1">
+      <div className="grid grid-cols-7 gap-1.5">
         {Array.from({ length: firstWeekday }).map((_, i) => (
-          <div key={`pad-${i}`} className="h-8" />
+          <div key={`pad-${i}`} className={modal ? 'h-11 sm:h-12' : 'h-9'} />
         ))}
         {Array.from({ length: monthDays }).map((_, idx) => {
           const day = idx + 1;
@@ -143,31 +148,58 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
           const holiday = getIranHoliday(viewMonth, day, viewYear);
           const isSelected = dKey === value;
           const isToday = dKey === todayKey;
+          const isPast = disablePast && dKey < todayKey;
 
           return (
             <button
               key={dKey}
               type="button"
+              disabled={isPast}
               onClick={() => {
+                if (isPast) return;
                 onChange(dKey);
                 setOpen(false);
               }}
-              title={holiday || undefined}
-              className={`h-8 rounded-xl text-[11px] font-black tabular-nums transition flex items-center justify-center ${
-                isSelected
-                  ? 'bg-[#0066FF] text-white shadow-xs'
+              title={isPast ? 'تاریخ گذشته (نوبت‌دهی غیرمجاز)' : holiday || undefined}
+              className={`${
+                modal ? 'h-11 sm:h-12 rounded-2xl text-sm sm:text-base' : 'h-9 rounded-xl text-xs'
+              } font-black tabular-nums transition flex flex-col items-center justify-center relative ${
+                isPast
+                  ? 'bg-slate-200/80 text-slate-400 opacity-55 cursor-not-allowed'
+                  : isSelected
+                  ? 'bg-[#0066FF] text-white shadow-md shadow-blue-500/25'
                   : isToday
-                  ? 'bg-sky-50 text-sky-900 border border-sky-300'
+                  ? 'bg-sky-50 text-sky-900 border-2 border-sky-400'
                   : holiday || weekday === 6
                   ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
-                  : 'bg-slate-50 text-slate-800 hover:bg-slate-100'
+                  : 'bg-slate-50 text-slate-800 hover:bg-sky-50 hover:text-sky-900'
               }`}
             >
-              {toPersianDigits(day)}
+              <span>{toPersianDigits(day)}</span>
+              {holiday && !isPast && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
+                    isSelected ? 'bg-white' : 'bg-rose-500'
+                  }`}
+                />
+              )}
             </button>
           );
         })}
       </div>
+
+      {modal && valid && (
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+          <span className="font-extrabold text-slate-600 truncate">
+            انتخاب فعلی: <span className="text-slate-900 font-black">{formatJalaliDisplay(value, true)}</span>
+          </span>
+          {selectedHoliday && (
+            <span className="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 font-extrabold text-[10.5px] shrink-0">
+              {selectedHoliday}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -197,10 +229,15 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
         (modal && typeof document !== 'undefined'
           ? createPortal(
               <div
-                className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
+                className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-4 bg-slate-950/55 backdrop-blur-[2px]"
                 onClick={() => setOpen(false)}
               >
-                <div onClick={(e) => e.stopPropagation()}>{calendarBox}</div>
+                <div
+                  className="w-full max-w-[390px] sm:max-w-[420px]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {calendarBox}
+                </div>
               </div>,
               document.body
             )

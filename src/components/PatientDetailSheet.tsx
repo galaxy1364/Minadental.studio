@@ -26,9 +26,15 @@ import {
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { ImplantStage, LabStage, Patient } from '../types/clinic';
+import {
+  evaluatePatientGuaranteeCoverage,
+  maxWorkCeilingForGuarantee,
+  validateNewCommitmentAgainstGuarantee,
+} from '../utils/guaranteeValidation';
 import { triggerHaptic } from '../utils/haptics';
 import {
   addDaysToJalaliKey,
+  addJalaliMonths,
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
@@ -301,7 +307,37 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     },
   ];
 
+  const [instError, setInstError] = useState('');
+
   const handlePayInstallmentStep = async (item: typeof pInstallments[number]) => {
+    if (item.installmentPlanId) {
+      await upsertFinancial({
+        ...item,
+        installmentPaidCount: 1,
+        status: 'paid',
+      });
+      await upsertFinancial(
+        {
+          patientId: patient.id,
+          patientName: patient.fullName,
+          doctorName: item.doctorName || doctors[0]?.name || 'دکتر مهدی امیری',
+          toothPalmer: item.toothPalmer || '',
+          kind: 'payment',
+          title: `پرداخت ${item.title}`,
+          amount: item.amount,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: 'card',
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: `سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
+        },
+        { skipConfirmation: true }
+      );
+      return;
+    }
+
     const totalSteps = item.installmentTotalCount || 1;
     const paidSteps = item.installmentPaidCount || 0;
     const stepAmt =
@@ -948,37 +984,69 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   placeholder="یادداشت..."
                   className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
                 />
+                {instError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800">
+                    {instError}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={async () => {
+                    setInstError('');
                     if (instTotal <= 0) return;
-                    const each = Math.round(instTotal / Math.max(1, instCount));
-                    await upsertFinancial({
+                    const months = Math.max(1, Math.min(48, Math.round(instCount)));
+                    const cov = evaluatePatientGuaranteeCoverage({
                       patientId: patient.id,
                       patientName: patient.fullName,
-                      doctorName: doctors[0]?.name || 'دکتر مهدی امیری',
-                      toothPalmer: '',
-                      kind: 'installment',
-                      title: `پلن اقساطی ${toPersianDigits(instCount)} ماهه`,
-                      amount: instTotal,
-                      issueDateKey: today,
-                      dueDateKey: instStart,
-                      status: 'pending',
-                      bankName: '',
-                      checkNumber: '',
-                      installmentTotalCount: instCount,
-                      installmentPaidCount: 0,
-                      installmentAmountEach: each,
-                      reminderDaysBefore: 3,
-                      notes: instNotes.trim(),
+                      financials,
+                      treatments,
                     });
+                    if (cov.heldGuaranteeTotal > 0) {
+                      const checkRes = validateNewCommitmentAgainstGuarantee({
+                        coverage: cov,
+                        addedDebtOrInstallment: instTotal,
+                      });
+                      if (!checkRes.ok) {
+                        setInstError(checkRes.error);
+                        return;
+                      }
+                    }
+                    const planId = `plan_${Date.now().toString(36)}`;
+                    const baseEach = Math.floor(instTotal / months);
+                    const remainder = instTotal - baseEach * months;
+                    for (let i = 0; i < months; i += 1) {
+                      const amt = i === 0 ? baseEach + remainder : baseEach;
+                      await upsertFinancial(
+                        {
+                          patientId: patient.id,
+                          patientName: patient.fullName,
+                          doctorName: doctors[0]?.name || 'دکتر مهدی امیری',
+                          toothPalmer: '',
+                          kind: 'installment',
+                          title: `قسط ${toPersianDigits(i + 1)} از ${toPersianDigits(months)} (${toPersianDigits(months)} ماهه)`,
+                          amount: amt,
+                          issueDateKey: today,
+                          dueDateKey: addJalaliMonths(instStart, i),
+                          status: 'pending',
+                          bankName: '',
+                          checkNumber: '',
+                          installmentPlanId: planId,
+                          installmentTotalCount: months,
+                          installmentPaidCount: 0,
+                          installmentAmountEach: amt,
+                          reminderDaysBefore: 3,
+                          notes: instNotes.trim() || 'تقسیط خودکار ماهانه',
+                        },
+                        { skipConfirmation: i > 0 }
+                      );
+                    }
                     setShowAddInst(false);
                     setInstTotal(0);
                     setInstNotes('');
                   }}
                   className="w-full py-2.5 rounded-2xl bg-blue-600 text-white text-xs font-black"
                 >
-                  ثبت پلن اقساطی
+                  ثبت خودکار {toPersianDigits(Math.max(1, instCount))} قسط ماهانه
                 </button>
               </div>
             )}
@@ -1159,13 +1227,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-sm font-black text-slate-900">
-                        چک {c.checkNumber ? toPersianDigits(c.checkNumber) : c.title}
+                        {c.kind === 'guarantee_check' ? 'چک ضمانت' : 'چک پاس‌شدنی'}{' '}
+                        {c.checkNumber ? toPersianDigits(c.checkNumber) : c.title}
                       </p>
                       <p className="text-xs font-black text-amber-600 tabular-nums mt-0.5">
                         {formatToman(c.amount)}
+                        {c.kind === 'guarantee_check' && (
+                          <span className="text-[10.5px] font-bold text-indigo-600 mr-1.5">
+                            (سقف کار: {formatToman(maxWorkCeilingForGuarantee(c.amount))})
+                          </span>
+                        )}
                       </p>
                       <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                         بانک: {c.bankName || '—'} · سررسید: {formatJalaliDisplay(c.dueDateKey)}
+                        {c.endorsedTo ? ` · خرج‌شده به: ${c.endorsedTo}` : ''}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1173,12 +1248,24 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         className={`px-2.5 py-1 rounded-xl text-[10.5px] font-extrabold ${
                           c.status === 'paid'
                             ? 'bg-emerald-100 text-emerald-700'
+                            : c.status === 'returned'
+                            ? 'bg-sky-100 text-sky-700'
                             : c.status === 'bounced'
                             ? 'bg-rose-100 text-rose-700'
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {c.status === 'paid' ? 'وصول‌شده' : c.status === 'bounced' ? 'برگشتی' : 'در جریان'}
+                        {c.status === 'paid'
+                          ? c.endorsedTo
+                            ? 'خرج‌شده'
+                            : 'وصول‌شده'
+                          : c.status === 'returned'
+                          ? 'عودت‌شده'
+                          : c.status === 'bounced'
+                          ? 'برگشتی'
+                          : c.kind === 'guarantee_check'
+                          ? 'نزد مطب'
+                          : 'در جریان'}
                       </span>
                       {isAdminUser && (
                         <button
@@ -1192,7 +1279,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       )}
                     </div>
                   </div>
-                  {c.status === 'pending' && (
+                  {c.status === 'pending' && c.kind !== 'guarantee_check' && (
                     <div className="grid grid-cols-2 gap-2 pt-1">
                       <button
                         type="button"

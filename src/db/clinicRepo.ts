@@ -30,6 +30,7 @@ import type {
   StaffPermission,
   Treatment,
 } from '../types/clinic.ts';
+import { packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
 
 export const CLINIC_ID = 'minadental_main';
 export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
@@ -432,7 +433,12 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
       for (const f of payload.financials || []) {
         await tx
           .insert(financialItems)
-          .values({ ...f, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .values({
+            ...f,
+            notes: packFinancialNotesForSql(f),
+            clinicId: CLINIC_ID,
+            updatedAt: new Date(),
+          })
           .onConflictDoNothing();
       }
 
@@ -625,7 +631,7 @@ export async function getClinicBootstrapSql(opts: {
       treatments: trtRows,
       labOrders: labRows,
       implants: impRows,
-      financials: finRows,
+      financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
       inventory: invRows,
       messages: msgRows,
       backups: bkpRows.map((b) => ({
@@ -1027,7 +1033,7 @@ export async function upsertEntitySql(params: {
           bankName: String(f.bankName || ''),
           checkNumber: String(f.checkNumber || ''),
           reminderDaysBefore: Number(f.reminderDaysBefore ?? 3),
-          notes: String(f.notes || ''),
+          notes: packFinancialNotesForSql(f),
           updatedAt: new Date(),
         };
         await tx
@@ -1627,7 +1633,7 @@ export async function restoreSnapshotSql(params: {
           bankName: String(f.bankName || ''),
           checkNumber: String(f.checkNumber || ''),
           reminderDaysBefore: Number(f.reminderDaysBefore ?? 3),
-          notes: String(f.notes || ''),
+          notes: packFinancialNotesForSql(f),
           updatedAt: new Date(),
         };
         await tx

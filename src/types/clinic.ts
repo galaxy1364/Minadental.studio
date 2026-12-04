@@ -238,6 +238,8 @@ export interface ImplantCase {
   notes: string;
 }
 
+export type FinancialCheckStage = 'before_work' | 'during_work' | 'on_account' | 'settlement';
+
 export interface FinancialItem {
   id: string;
   patientId: string;
@@ -253,6 +255,12 @@ export interface FinancialItem {
   paymentMethod?: 'card' | 'cash' | 'transfer' | 'pos';
   bankName: string;
   checkNumber: string;
+  checkStage?: FinancialCheckStage;
+  isOnAccount?: boolean;
+  endorsedTo?: string;
+  spentDateKey?: string;
+  backedTotalAmount?: number;
+  guaranteeCheckId?: string;
   guarantorName?: string;
   guarantorPhone?: string;
   installmentTotalCount?: number;

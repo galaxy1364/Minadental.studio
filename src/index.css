@@ -4,6 +4,9 @@
 @layer base {
   html {
     font-family: 'Vazirmatn', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 13.5px;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     direction: rtl;
     height: auto;
     min-height: 100dvh;
@@ -14,6 +17,18 @@
     -webkit-touch-callout: none;
     scroll-behavior: smooth;
     background-color: #eef5fb;
+  }
+
+  @media (min-width: 640px) {
+    html {
+      font-size: 14.5px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    html {
+      font-size: 15px;
+    }
   }
 
   body {

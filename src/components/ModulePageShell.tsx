@@ -52,36 +52,36 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
 
   return (
     <div
-      className={`relative px-1.5 sm:px-3 pt-1.5 ${
-        isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[calc(100dvh-64px)] pb-24'
+      className={`relative px-1.5 sm:px-3 pt-1 ${
+        isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[calc(100dvh-56px)] pb-20'
       }`}
     >
-      <div className="max-w-6xl mx-auto space-y-2.5">
+      <div className="max-w-6xl mx-auto space-y-2">
         {/* Clean Edge-to-Edge Frosted Module Header Card */}
         <section
-          className={`glass-surface rounded-[22px] ${
-            isKeyboardOpen ? 'p-2.5 space-y-2' : 'p-3 sm:p-3.5 space-y-2.5'
+          className={`glass-surface rounded-[20px] ${
+            isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'
           }`}
         >
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div
                 className={`${
-                  isKeyboardOpen ? 'w-9 h-9 rounded-[13px]' : 'w-11 h-11 rounded-[16px]'
+                  isKeyboardOpen ? 'w-8.5 h-8.5 rounded-[11px]' : 'w-9.5 h-9.5 rounded-[13px]'
                 } text-white flex items-center justify-center shrink-0 transition-all`}
                 style={{
                   backgroundColor: theme.primaryHex,
-                  boxShadow: `0 6px 18px ${theme.primaryHex}44`,
+                  boxShadow: `0 5px 14px ${theme.primaryHex}40`,
                 }}
               >
-                <ClinicModuleIcon moduleId={theme.id} className={isKeyboardOpen ? 'w-4.5 h-4.5' : 'w-5.5 h-5.5'} />
+                <ClinicModuleIcon moduleId={theme.id} className={isKeyboardOpen ? 'w-4 h-4' : 'w-4.5 h-4.5'} />
               </div>
               <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-black text-slate-900 truncate leading-tight">
+                <h1 className="text-[15px] sm:text-base font-black text-slate-900 truncate leading-tight">
                   {theme.title}
                 </h1>
                 {!isKeyboardOpen && (
-                  <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
+                  <p className="text-[10.5px] font-bold text-slate-500 truncate">
                     {theme.subtitle}
                   </p>
                 )}
@@ -143,7 +143,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     value={searchQuery}
                     onChange={(e) => onSearchChange(e.target.value)}
                     placeholder={searchPlaceholder}
-                    className="w-full rounded-2xl bg-white py-2.5 pr-10 pl-4 text-sm font-semibold text-slate-800 border border-slate-200/80 focus:outline-none focus:border-slate-400"
+                    className="w-full rounded-2xl bg-white py-2 pr-9.5 pl-4 text-xs sm:text-sm font-semibold text-slate-800 border border-slate-200/80 focus:outline-none focus:border-slate-400"
                   />
                 </div>
               </motion.div>
@@ -152,8 +152,8 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
 
           {/* Segmented Horizontal Tab Track */}
           {chips.length > 0 && (
-            <div className="overflow-x-auto no-scrollbar rounded-[18px] bg-slate-200/75 p-1">
-              <div className="flex items-center gap-1 w-max min-w-full">
+            <div className="overflow-x-auto no-scrollbar rounded-[15px] bg-slate-200/75 p-0.5">
+              <div className="flex items-center gap-0.5 w-max min-w-full">
                 {chips.map((chip) => {
                   const isActive = chip.id === activeChip;
                   return (
@@ -165,7 +165,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                         triggerHaptic('selection');
                         onSelectChip(chip.id);
                       }}
-                      className={`relative flex-1 px-3.5 py-2 rounded-[14px] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors min-h-[38px] flex items-center justify-center gap-1.5 ${
+                      className={`relative flex-1 px-3 py-1.5 rounded-[12px] text-[11.5px] font-extrabold whitespace-nowrap shrink-0 transition-colors min-h-[33px] flex items-center justify-center gap-1.5 ${
                         isActive ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
@@ -173,7 +173,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                         <motion.span
                           layoutId={`active-chip-${chipGroupId}`}
                           transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-[14px] bg-white shadow-sm"
+                          className="absolute inset-0 rounded-[12px] bg-white shadow-sm"
                         />
                       )}
                       <span
@@ -184,7 +184,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                       </span>
                       {chip.count !== undefined && (
                         <span
-                          className={`relative z-10 text-[10.5px] font-black tabular-nums px-1.5 py-0.5 rounded-full ${
+                          className={`relative z-10 text-[10px] font-black tabular-nums px-1.5 py-0.5 rounded-full ${
                             isActive
                               ? 'text-white'
                               : 'bg-slate-300/60 text-slate-600'

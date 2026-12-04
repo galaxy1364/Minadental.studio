@@ -36,6 +36,10 @@ import {
   CLINICAL_PROCEDURE_PRESETS,
   inferClinicalProcedureTag,
 } from '../utils/clinicalProcedures';
+import {
+  evaluatePatientGuaranteeCoverage,
+  validateNewCommitmentAgainstGuarantee,
+} from '../utils/guaranteeValidation';
 import { triggerHaptic } from '../utils/haptics';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 
@@ -416,6 +420,24 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
     const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
     const finalPrice = Math.max(0, grossTotal - trtDiscount);
+    const addedUnpaid = Math.max(0, finalPrice - trtPaidAmount);
+    const trtCoverage = evaluatePatientGuaranteeCoverage({
+      patientId: patient.id,
+      patientName: patient.fullName,
+      financials,
+      treatments,
+      excludeTreatmentId: editingTreatmentId,
+    });
+    if (trtCoverage.heldGuaranteeTotal > 0 && addedUnpaid > 0) {
+      const checkRes = validateNewCommitmentAgainstGuarantee({
+        coverage: trtCoverage,
+        addedDebtOrInstallment: addedUnpaid,
+      });
+      if (!checkRes.ok) {
+        setFeedbackMsg(checkRes.error);
+        return;
+      }
+    }
 
     await upsertTreatment({
       id: editingTreatmentId,
@@ -1501,6 +1523,33 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             placeholder="یادداشت..."
             className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs"
           />
+
+          {(() => {
+            const pat = patients.find((p) => p.id === trtPatientId);
+            if (!pat) return null;
+            const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
+            const finalPrice = Math.max(0, grossTotal - trtDiscount);
+            const addedUnpaid = Math.max(0, finalPrice - trtPaidAmount);
+            const cov = evaluatePatientGuaranteeCoverage({
+              patientId: pat.id,
+              patientName: pat.fullName,
+              financials,
+              treatments,
+              excludeTreatmentId: editingTreatmentId,
+            });
+            if (cov.heldGuaranteeTotal <= 0) return null;
+            const res = validateNewCommitmentAgainstGuarantee({
+              coverage: cov,
+              addedDebtOrInstallment: addedUnpaid,
+            });
+            if (res.ok) return null;
+            return (
+              <div className="rounded-2xl bg-rose-50 border border-rose-300 px-3 py-2.5 text-xs font-black text-rose-800 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{res.error}</span>
+              </div>
+            );
+          })()}
 
           <button
             type="submit"

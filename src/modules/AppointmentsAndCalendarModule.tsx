@@ -1211,7 +1211,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const openBookingModal = (prefillDate?: string, prefillSlot?: string, prefillUnit?: string) => {
     triggerHaptic('selection');
-    setAptDateKey(prefillDate || ribbonDateKey || todayKey);
+    const rawDate = prefillDate || ribbonDateKey || todayKey;
+    setAptDateKey(rawDate < todayKey ? todayKey : rawDate);
     if (prefillSlot) setAptTime(prefillSlot);
     if (prefillUnit) setAptUnit(prefillUnit);
     setBookingSheetOpen(true);
@@ -1224,6 +1225,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       return;
     }
     const finalStatus = aptStatus as Appointment['status'];
+    if (aptDateKey < todayKey) {
+      setFeedback('ثبت نوبت در تاریخ گذشته تقویم ممنوع است.');
+      return;
+    }
     const finalTime = aptTime || firstFreeSlot;
     const finalDuration = aptDurationMin > 0 ? aptDurationMin : 45;
     const finalFullName =
@@ -1670,6 +1675,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       setFeedback('تاریخ نامعتبر است.');
       return;
     }
+    if (quickKind === 'appointment' && selectedDayKey < todayKey) {
+      setFeedback('ثبت نوبت در تاریخ گذشته تقویم ممنوع است.');
+      return;
+    }
     const pat = patients.find((p) => p.id === aptPatientId) ?? patients[0];
     const quickDoctor = aptDoctor || doctors[0]?.name || 'دکتر مهدی امیری';
     const quickUnit = aptUnit || CLINIC_DENTAL_UNITS[0];
@@ -2067,51 +2076,46 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         className="rounded-[20px] border transition-all overflow-hidden"
         style={{ backgroundColor: style.bg, borderColor: style.border }}
       >
-        {/* Main Scannable Pastel Row matching Screenshot_20261203_235019_Chrome_18cf1864.jpg */}
+        {/* Main Scannable Pastel Row matching reference mobile layout */}
         <button
           type="button"
           onClick={() => {
             triggerHaptic('selection');
             setExpandedAptId(isExpanded ? null : a.id);
           }}
-          className="w-full px-3 py-3 flex items-center justify-between gap-2.5 text-right active:scale-[0.992] transition-transform"
+          className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-right active:scale-[0.992] transition-transform"
         >
-          {/* Right (RTL Start): Chevron + Circular Pastel Icon + Name & Reason */}
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <ChevronLeft
-              className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                isExpanded ? '-rotate-90 text-slate-700' : ''
-              }`}
-            />
+          {/* Right (RTL Start): Compact Pastel Icon + Full Unclipped Patient Name & Status */}
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <div
-              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
               style={{ backgroundColor: style.iconBg }}
             >
               <ToothSilhouetteIcon color={style.accent} variant={style.iconType} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">
-                <p className="text-[14px] font-black text-slate-900 truncate leading-tight">
+                <p className="text-[13px] font-black text-slate-900 truncate leading-tight">
                   {a.patientName}
                 </p>
                 {a.toothPalmer && (
-                  <span className="text-[10px] font-black text-slate-600 bg-white/75 px-1.5 py-0.5 rounded-md shrink-0 tabular-nums">
+                  <span className="text-[9.5px] font-black text-slate-600 bg-white/80 px-1 py-0.5 rounded shrink-0 tabular-nums leading-none">
                     {formatPalmerUnicode(a.toothPalmer)}
                   </span>
                 )}
               </div>
-              <p className="text-xs font-bold text-slate-600 truncate mt-0.5">
+              <p className="text-[11px] font-bold text-slate-600 truncate mt-0.5 leading-tight">
                 {a.reason}
                 {showDateBadge ? ` · ${formatJalaliDisplay(a.dateKey)}` : ''}
               </p>
               {(pBalance > 0 || a.status !== 'scheduled') && (
-                <div className="flex items-center gap-2 mt-1 text-[10.5px] font-extrabold">
-                  <span className={`px-1.5 py-0.5 rounded-md ${style.statusBg}`}>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-extrabold leading-none">
+                  <span className={`px-1.5 py-0.5 rounded-md whitespace-nowrap ${style.statusBg}`}>
                     {APT_STATUS_LABELS[a.status]}
                   </span>
                   {pBalance > 0 && (
-                    <span className="text-rose-700 tabular-nums">
-                      مانده: {formatToman(pBalance)}
+                    <span className="text-rose-700 tabular-nums whitespace-nowrap">
+                      مانده {formatToman(pBalance)}
                     </span>
                   )}
                 </div>
@@ -2122,17 +2126,24 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           {/* Hairline Vertical Divider */}
           <div className="w-px self-stretch bg-slate-900/10 my-0.5 shrink-0" />
 
-          {/* Left (RTL End): Colored Time + Duration */}
-          <div className="text-left shrink-0 min-w-[64px]">
-            <p
-              className="text-[15px] font-black tabular-nums leading-tight"
-              style={{ color: style.accent }}
-            >
-              {toPersianDigits(a.time)}
-            </p>
-            <p className="text-[11px] font-bold text-slate-500 tabular-nums mt-0.5 whitespace-nowrap">
-              {toPersianDigits(a.durationMin || 45)} دقیقه
-            </p>
+          {/* Left (RTL End): Colored Time + Duration + Expand Chevron */}
+          <div className="flex items-center gap-1 shrink-0">
+            <div className="text-left min-w-[46px]">
+              <p
+                className="text-[13.5px] font-black tabular-nums leading-tight"
+                style={{ color: style.accent }}
+              >
+                {toPersianDigits(a.time)}
+              </p>
+              <p className="text-[10px] font-bold text-slate-500 tabular-nums mt-0.5 whitespace-nowrap leading-none">
+                {toPersianDigits(a.durationMin || 45)} دقیقه
+              </p>
+            </div>
+            <ChevronLeft
+              className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+                isExpanded ? '-rotate-90 text-slate-700' : ''
+              }`}
+            />
           </div>
         </button>
 
@@ -2418,12 +2429,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             disabled={
               bookingMissingFields.length > 0 ||
               (aptStatus !== 'waitlist' &&
-                Boolean(
-                  activeTimeConflict ||
-                    activeUnitConflict ||
-                    activePatientConflict ||
-                    (activeHolidayConflict.isClosed && !allowHolidayOverride)
-                ))
+                (aptDateKey < todayKey ||
+                  Boolean(
+                    activeTimeConflict ||
+                      activeUnitConflict ||
+                      activePatientConflict ||
+                      (activeHolidayConflict.isClosed && !allowHolidayOverride)
+                  )))
             }
             className="w-full py-3.5 rounded-2xl bg-[#0066FF] disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm hover:bg-blue-700 shadow-sm transition active:scale-[0.99]"
           >
@@ -2617,6 +2629,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               label={`تاریخ (${activeHolidayConflict.weekdayName})`}
               value={aptDateKey}
               onChange={setAptDateKey}
+              disablePast
               modal
             />
 
@@ -2798,6 +2811,21 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           )}
 
           {/* Contextual Guard Warnings (only rendered when triggered) */}
+          {aptStatus !== 'waitlist' && aptDateKey < todayKey && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-300 p-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="font-black text-rose-800">
+                نوبت‌دهی در تاریخ گذشته مجاز نیست.
+              </span>
+              <button
+                type="button"
+                onClick={() => setAptDateKey(todayKey)}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold shrink-0"
+              >
+                انتخاب امروز
+              </button>
+            </div>
+          )}
+
           {activeHolidayConflict.isClosed && (
             <div className="rounded-2xl bg-amber-50 border border-amber-300 p-2.5 space-y-1.5 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -3424,10 +3452,17 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           reschedulingApt && (
             <button
               type="button"
-              disabled={Boolean(rescheduleDocConflict || rescheduleUnitConflict)}
+              disabled={
+                rescheduleDraft.dateKey < todayKey ||
+                Boolean(rescheduleDocConflict || rescheduleUnitConflict)
+              }
               onClick={async () => {
                 if (!isValidJalaliKey(rescheduleDraft.dateKey)) {
                   setFeedback('تاریخ نامعتبر است.');
+                  return;
+                }
+                if (rescheduleDraft.dateKey < todayKey) {
+                  setFeedback('انتقال نوبت به تاریخ گذشته مجاز نیست.');
                   return;
                 }
                 await upsertAppointment({
@@ -3450,14 +3485,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           )
         }
       >
-        {reschedulingApt && (
+        {reschedulingApt && (() => {
+          const offsetBase = reschedulingApt.dateKey >= todayKey ? reschedulingApt.dateKey : todayKey;
+          return (
           <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-3">
             <div className="grid grid-cols-4 gap-1.5">
               {[
                 { label: 'امروز', dateKey: todayKey },
-                { label: 'فردا', dateKey: addJalaliDays(reschedulingApt.dateKey, 1) },
-                { label: '+۳ روز', dateKey: addJalaliDays(reschedulingApt.dateKey, 3) },
-                { label: 'هفته بعد', dateKey: addJalaliDays(reschedulingApt.dateKey, 7) },
+                { label: 'فردا', dateKey: addJalaliDays(offsetBase, 1) },
+                { label: '+۳ روز', dateKey: addJalaliDays(offsetBase, 3) },
+                { label: 'هفته بعد', dateKey: addJalaliDays(offsetBase, 7) },
               ].map((q) => (
                 <button
                   key={q.label}
@@ -3478,6 +3515,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               <JalaliDatePicker
                 label="تاریخ"
                 compact
+                disablePast
                 value={rescheduleDraft.dateKey}
                 onChange={(val) => setRescheduleDraft((prev) => ({ ...prev, dateKey: val }))}
               />
@@ -3598,7 +3636,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               })}
             </div>
           </div>
-        )}
+          );
+        })()}
       </GlassBottomSheet>
 
       {/* 5-TAB QUICK PATIENT PROFILE FROSTED SHEET */}
@@ -3977,20 +4016,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   // ============================================================================
   if (mode === 'appointments') {
     return (
-      <div className="relative min-h-[calc(100vh-64px)] pb-32 px-1.5 sm:px-3 pt-2">
-        <div className="max-w-6xl mx-auto space-y-2.5">
-          {/* 1. CLEAN SCREENSHOT HEADER (Right: نوبت‌ها + Subtitle · Left: Month Pill + Calendar Icon + Search) */}
-          <div className="px-1.5 pt-1 flex items-start justify-between gap-2">
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
+      <div className="relative min-h-[calc(100vh-56px)] pb-24 px-1.5 sm:px-3 pt-1">
+        <div className="max-w-6xl mx-auto space-y-2">
+          {/* 1. CLEAN COMPACT HEADER */}
+          <div className="px-1 pt-0.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="text-[17px] sm:text-xl font-black text-slate-900 leading-tight">
                 نوبت‌ها
               </h1>
-              <p className="text-xs font-bold text-slate-500 mt-0.5">
+              <p className="text-[10.5px] font-bold text-slate-500 leading-tight">
                 برنامه امروز و نوبت‌های پیش رو
               </p>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -3998,10 +4037,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   setRibbonStartOffset(0);
                   setRibbonDateKey(todayKey);
                 }}
-                className="flex items-center gap-1 px-2.5 py-2 rounded-2xl text-xs sm:text-sm font-black text-slate-800 hover:bg-white/80 transition"
+                className="flex items-center gap-0.5 px-2 py-1.5 rounded-xl text-xs font-black text-slate-800 hover:bg-white/80 transition"
                 title="بازگشت به امروز"
               >
-                <ChevronDown className="w-4 h-4 text-slate-500" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
                 <span>{ribbonHeaderMonth}</span>
               </button>
 
@@ -4037,6 +4076,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               >
                 <CalendarDays className="w-4.5 h-4.5" />
               </motion.button>
+
+              {canWriteAppointments && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  onClick={() => openBookingModal(ribbonDateKey)}
+                  aria-label="ثبت نوبت جدید"
+                  className="w-10 h-10 rounded-full bg-[#0066FF] hover:bg-blue-700 text-white shadow-sm flex items-center justify-center transition"
+                >
+                  <Plus className="w-5 h-5" />
+                </motion.button>
+              )}
             </div>
           </div>
 
@@ -4065,9 +4116,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             )}
           </AnimatePresence>
 
-          {/* 2. ROUNDED WHITE 5-DAY RIBBON CARD (EXACT MATCH TO SCREENSHOT) */}
-          <div className="rounded-[22px] bg-white p-1.5 border border-slate-200/75 shadow-xs">
-            <div className="flex items-center gap-1">
+          {/* 2. COMPACT ROUNDED WHITE 5-DAY RIBBON CARD */}
+          <div className="rounded-[18px] bg-white p-1 border border-slate-200/75 shadow-xs">
+            <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 aria-label="روزهای قبل"
@@ -4075,14 +4126,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   triggerHaptic('light');
                   setRibbonStartOffset((o) => o - 3);
                 }}
-                className="w-7 h-14 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 flex items-center justify-center shrink-0"
+                className="w-5.5 h-11 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-50 flex items-center justify-center shrink-0"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
 
-              <div className="flex-1 grid grid-cols-5 gap-1.5">
+              <div className="flex-1 grid grid-cols-5 gap-1">
                 {upcomingRibbonDays.map((d) => {
                   const active = d.key === ribbonDateKey;
+                  const isPastDay = d.key < todayKey;
                   return (
                     <button
                       key={d.key}
@@ -4092,29 +4144,40 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         setRibbonDateKey(d.key);
                         setActiveChip('today');
                       }}
-                      className={`rounded-2xl py-2 px-1 text-center transition-all ${
+                      title={isPastDay ? 'سوابق روز گذشته (فقط مشاهده)' : undefined}
+                      className={`rounded-xl py-1.5 px-0.5 text-center transition-all ${
                         active
-                          ? 'bg-[#0066FF] text-white shadow-md shadow-blue-500/25'
+                          ? isPastDay
+                            ? 'bg-slate-700 text-white shadow-sm'
+                            : 'bg-[#0066FF] text-white shadow-sm shadow-blue-500/25'
+                          : isPastDay
+                          ? 'bg-slate-200/80 text-slate-500 opacity-75 hover:bg-slate-200'
                           : 'bg-slate-50/90 text-slate-800 hover:bg-blue-50/60'
                       }`}
                     >
                       <span
-                        className={`block text-[10.5px] font-bold truncate ${
-                          active ? 'text-blue-100' : 'text-slate-500'
+                        className={`block text-[9.5px] font-bold truncate ${
+                          active
+                            ? isPastDay
+                              ? 'text-slate-200'
+                              : 'text-blue-100'
+                            : isPastDay
+                            ? 'text-slate-400'
+                            : 'text-slate-500'
                         }`}
                       >
                         {d.weekday}
                       </span>
-                      <span className="block text-sm sm:text-base font-black tabular-nums mt-0.5 leading-tight">
+                      <span className="block text-[13px] sm:text-sm font-black tabular-nums mt-0.5 leading-tight">
                         {toPersianDigits(d.dayNum)}
                         {active ? (
-                          <span className="text-[11px] font-extrabold mr-0.5">{d.monthName}</span>
+                          <span className="text-[10px] font-extrabold mr-0.5">{d.monthName}</span>
                         ) : null}
                       </span>
                       {d.count > 0 && (
                         <span
-                          className={`inline-block mt-1 w-1.5 h-1.5 rounded-full ${
-                            active ? 'bg-white' : 'bg-[#0066FF]'
+                          className={`inline-block mt-0.5 w-1.5 h-1.5 rounded-full ${
+                            active ? 'bg-white' : isPastDay ? 'bg-slate-500' : 'bg-[#0066FF]'
                           }`}
                         />
                       )}
@@ -4130,15 +4193,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   triggerHaptic('light');
                   setRibbonStartOffset((o) => o + 3);
                 }}
-                className="w-7 h-14 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 flex items-center justify-center shrink-0"
+                className="w-5.5 h-11 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-50 flex items-center justify-center shrink-0"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
           {/* 3. COMPACT SEGMENTED FILTER BAR (برنامه روز · همه · لیست انتظار · شیفت) */}
-          <div className="rounded-[18px] bg-white/90 p-1 border border-slate-200/75 grid grid-cols-4 gap-1">
+          <div className="rounded-[15px] bg-white/90 p-0.5 border border-slate-200/75 grid grid-cols-4 gap-0.5">
             {[
               { id: 'today', label: 'برنامه روز', count: appointments.filter((a) => a.dateKey === ribbonDateKey).length },
               { id: 'all', label: 'همه', count: appointments.length },
@@ -4154,7 +4217,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     triggerHaptic('selection');
                     setActiveChip(tab.id);
                   }}
-                  className={`py-2 px-1.5 rounded-[13px] text-[11.5px] font-black transition flex items-center justify-center gap-1 whitespace-nowrap ${
+                  className={`py-1.5 px-1 rounded-[11px] text-[11px] font-black transition flex items-center justify-center gap-1 whitespace-nowrap ${
                     active
                       ? 'bg-[#0066FF] text-white shadow-2xs'
                       : 'text-slate-600 hover:bg-slate-100'
@@ -4163,7 +4226,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <span>{tab.label}</span>
                   {tab.count !== undefined && (
                     <span
-                      className={`text-[10px] tabular-nums px-1.5 py-0.5 rounded-full ${
+                      className={`text-[9.5px] tabular-nums px-1 py-0.5 rounded-full leading-none ${
                         active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
                       }`}
                     >
@@ -4376,38 +4439,60 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
+          {/* Past Date Permanent Archive Banner */}
+          {activeChip === 'today' && ribbonDateKey < todayKey && (
+            <div className="rounded-2xl bg-slate-800 text-slate-100 px-3.5 py-2 text-[11.5px] font-extrabold flex items-center justify-between gap-2">
+              <span>سوابق {formatJalaliDisplay(ribbonDateKey)} (ثبت نوبت جدید در گذشته ممنوع است)</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRibbonStartOffset(0);
+                  setRibbonDateKey(todayKey);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-black shrink-0"
+              >
+                برو به امروز
+              </button>
+            </div>
+          )}
+
           {/* 4. VERTICAL TIMELINE VIEW OR 4-UNIT SPLIT VIEW */}
           {activeChip === 'today' && scheduleLayout === 'timeline' && (
-            <div className="rounded-[24px] bg-white/85 border border-slate-200/75 px-2.5 sm:px-4 py-3 shadow-xs">
+            <div className="rounded-[20px] bg-white/85 border border-slate-200/75 px-2 sm:px-3.5 py-2 shadow-xs">
               <div className="space-y-0">
                 {timelineRows.map(({ hour, items }, idx) => {
                   const hasItems = items.length > 0;
+                  const canBookSlot = canWriteAppointments && ribbonDateKey >= todayKey;
                   return (
                     <div
                       key={`${hour}-${idx}`}
-                      className="flex items-stretch gap-2.5 sm:gap-3 min-h-[54px]"
+                      className="flex items-stretch gap-1.5 sm:gap-2.5 min-h-[40px]"
                     >
                       {/* Right: Appointment Cards or Empty Dashed Tap Slot */}
-                      <div className="flex-1 min-w-0 py-1.5 flex flex-col justify-center">
+                      <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
                         {hasItems ? (
-                          <div className="space-y-2">
+                          <div className="space-y-1.5">
                             {items.map((apt) => renderPastelAppointmentCard(apt, false))}
                           </div>
-                        ) : (
+                        ) : canBookSlot ? (
                           <button
                             type="button"
-                            onClick={() => canWriteAppointments && openBookingModal(ribbonDateKey, hour)}
-                            className="w-full py-3 group flex items-center"
+                            onClick={() => openBookingModal(ribbonDateKey, hour)}
+                            className="w-full py-2 group flex items-center"
                             aria-label={`ثبت نوبت ساعت ${toPersianDigits(hour)}`}
                           >
                             <span className="w-full border-t border-dashed border-slate-200/95 group-hover:border-[#0066FF]/50 transition-colors" />
                           </button>
+                        ) : (
+                          <div className="w-full py-2 flex items-center opacity-50">
+                            <span className="w-full border-t border-dashed border-slate-200" />
+                          </div>
                         )}
                       </div>
 
-                      {/* Left Axis: Vertical Rail + Dot + Tabular Hour Label */}
-                      <div className="flex items-center gap-2 shrink-0 w-[64px] justify-end">
-                        <div className="relative self-stretch flex flex-col items-center justify-center w-3">
+                      {/* Left Axis: Slim Vertical Rail + Dot + Tabular Hour Label */}
+                      <div className="flex items-center gap-1 shrink-0 w-[48px] justify-end">
+                        <div className="relative self-stretch flex flex-col items-center justify-center w-2.5">
                           <span className="absolute top-0 bottom-0 w-px bg-slate-200/90" />
                           <span
                             className={`relative z-10 w-2 h-2 rounded-full transition-colors ${
@@ -4416,7 +4501,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           />
                         </div>
                         <span
-                          className={`text-xs font-bold tabular-nums w-11 text-left ${
+                          className={`text-[11px] font-bold tabular-nums w-9 text-left ${
                             hasItems ? 'text-slate-900 font-black' : 'text-slate-400'
                           }`}
                         >
@@ -4438,6 +4523,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 const unitItems = filteredAppointments.filter(
                   (a) => resolveAppointmentUnit(a) === unitFull
                 );
+                const canBookUnit = canWriteAppointments && ribbonDateKey >= todayKey;
                 return (
                   <div
                     key={unitFull}
@@ -4454,7 +4540,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           </p>
                         )}
                       </div>
-                      {canWriteAppointments && (
+                      {canBookUnit && (
                         <button
                           type="button"
                           onClick={() => openBookingModal(ribbonDateKey, undefined, unitFull)}
@@ -4467,13 +4553,19 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     </div>
 
                     {unitItems.length === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => canWriteAppointments && openBookingModal(ribbonDateKey, undefined, unitFull)}
-                        className="py-5 rounded-2xl border border-dashed border-slate-200 text-[11px] font-bold text-slate-400 hover:border-[#0066FF]/50 hover:text-[#0066FF] transition"
-                      >
-                        آزاد · ثبت نوبت
-                      </button>
+                      canBookUnit ? (
+                        <button
+                          type="button"
+                          onClick={() => openBookingModal(ribbonDateKey, undefined, unitFull)}
+                          className="py-5 rounded-2xl border border-dashed border-slate-200 text-[11px] font-bold text-slate-400 hover:border-[#0066FF]/50 hover:text-[#0066FF] transition"
+                        >
+                          آزاد · ثبت نوبت
+                        </button>
+                      ) : (
+                        <div className="py-5 rounded-2xl border border-dashed border-slate-200 bg-slate-100/60 text-center text-[11px] font-bold text-slate-400">
+                          سوابق گذشته
+                        </div>
+                      )
                     ) : (
                       <div className="space-y-2">
                         {unitItems.map((apt) => renderPastelAppointmentCard(apt, false))}
@@ -4637,19 +4729,6 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           )}
         </div>
 
-        {/* FLOATING CIRCULAR BLUE '+' FAB (EXACT MATCH TO Screenshot_20261203_235019_Chrome_18cf1864.jpg) */}
-        {canWriteAppointments && (
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.9 }}
-            onClick={() => openBookingModal(ribbonDateKey)}
-            aria-label="ثبت نوبت جدید"
-            className="fixed bottom-24 left-4 z-25 w-14 h-14 rounded-full bg-[#0066FF] hover:bg-blue-700 text-white shadow-[0_10px_28px_rgba(0,102,255,0.42)] flex items-center justify-center transition hide-on-keyboard"
-          >
-            <Plus className="w-7 h-7 stroke-[2.5]" />
-          </motion.button>
-        )}
-
         {renderSharedModals()}
       </div>
     );
@@ -4680,12 +4759,19 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         canWriteAppointments ? (
           <button
             type="button"
-            onClick={() => setActiveChip('quick_add')}
-            className="px-3 py-2 rounded-2xl text-white text-xs font-black flex items-center gap-1 shadow-xs"
+            onClick={() => {
+              triggerHaptic('selection');
+              if (selectedDayKey < todayKey) {
+                setSelectedDayKey(todayKey);
+                setAptDateKey(todayKey);
+              }
+              setActiveChip('quick_add');
+            }}
+            aria-label="ثبت سریع"
+            className="w-10 h-10 rounded-full text-white flex items-center justify-center shadow-sm active:scale-95 transition"
             style={{ backgroundColor: theme.primaryHex }}
           >
-            <Plus className="w-4 h-4" />
-            ثبت سریع
+            <Plus className="w-5 h-5" />
           </button>
         ) : undefined
       }
@@ -4742,9 +4828,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid grid-cols-7 gap-1.5">
               {Array.from({ length: firstDayWeekday }).map((_, i) => (
-                <div key={`empty-${i}`} className="h-13 sm:h-15" />
+                <div key={`empty-${i}`} className="h-14 sm:h-16" />
               ))}
               {Array.from({ length: monthDaysCount }).map((_, idx) => {
                 const day = idx + 1;
@@ -4753,6 +4839,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 const holiday = getIranHoliday(viewMonth, day, viewYear);
                 const isToday = dKey === todayKey;
                 const isSelected = dKey === selectedDayKey;
+                const isPast = dKey < todayKey;
                 const ev = dayEventsMap[dKey];
 
                 return (
@@ -4761,11 +4848,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     type="button"
                     onClick={() => {
                       setSelectedDayKey(dKey);
-                      setAptDateKey(dKey);
+                      setAptDateKey(dKey >= todayKey ? dKey : todayKey);
                     }}
-                    className={`h-13 sm:h-15 rounded-2xl border p-1 flex flex-col items-center justify-between transition ${
+                    title={isPast ? 'تاریخ گذشته (فقط مشاهده سوابق)' : holiday || undefined}
+                    className={`h-14 sm:h-16 rounded-2xl border p-1 flex flex-col items-center justify-between transition ${
                       isSelected
-                        ? 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-sm'
+                        ? isPast
+                          ? 'bg-slate-700 text-white border-slate-700 shadow-sm'
+                          : 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-sm'
+                        : isPast
+                        ? 'bg-slate-200/80 text-slate-500 border-slate-300/60 opacity-75 hover:opacity-95'
                         : isToday
                         ? 'bg-fuchsia-50 text-fuchsia-900 border-fuchsia-300'
                         : holiday || weekday === 6
@@ -4773,18 +4865,34 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         : 'bg-slate-50/70 text-slate-800 border-slate-100 hover:bg-white'
                     }`}
                   >
-                    <span className="text-xs sm:text-sm font-black tabular-nums">
+                    <span className="text-sm sm:text-base font-black tabular-nums">
                       {toPersianDigits(day)}
                     </span>
                     {ev && (
                       <div className="flex items-center gap-0.5 text-[9px] font-black">
                         {ev.apts > 0 && (
-                          <span className={`px-1 rounded ${isSelected ? 'bg-white/25' : 'bg-blue-100 text-blue-700'}`}>
+                          <span
+                            className={`px-1 rounded ${
+                              isSelected
+                                ? 'bg-white/25'
+                                : isPast
+                                ? 'bg-slate-300 text-slate-700'
+                                : 'bg-blue-100 text-blue-700'
+                            }`}
+                          >
                             {toPersianDigits(ev.apts)}
                           </span>
                         )}
                         {ev.fins > 0 && (
-                          <span className={`px-1 rounded ${isSelected ? 'bg-white/25' : 'bg-emerald-100 text-emerald-700'}`}>
+                          <span
+                            className={`px-1 rounded ${
+                              isSelected
+                                ? 'bg-white/25'
+                                : isPast
+                                ? 'bg-slate-300 text-slate-700'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
                             {toPersianDigits(ev.fins)}
                           </span>
                         )}
@@ -4798,18 +4906,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
           {/* Selected Day Summary */}
           <div className="rounded-[22px] bg-white p-3.5 border border-slate-200/80 space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h4 className="text-sm font-black text-slate-900">
                 {formatJalaliDisplay(selectedDayKey, true)}
               </h4>
-              {canWriteAppointments && (
-                <button
-                  type="button"
-                  onClick={() => setActiveChip('quick_add')}
-                  className="px-3 py-1.5 rounded-xl bg-fuchsia-600 text-white text-xs font-black"
-                >
-                  + ثبت
-                </button>
+              {selectedDayKey < todayKey ? (
+                <span className="px-2.5 py-1 rounded-xl bg-slate-200 text-slate-700 text-[10.5px] font-black">
+                  سوابق گذشته · ثبت نوبت ممنوع
+                </span>
+              ) : (
+                canWriteAppointments && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveChip('quick_add')}
+                    className="w-8 h-8 rounded-full bg-fuchsia-600 text-white flex items-center justify-center shadow-xs"
+                    aria-label="ثبت سریع در این روز"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                )
               )}
             </div>
 
@@ -4896,6 +5011,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <div className="flex-1 space-y-1.5">
                     {matches.length > 0 ? (
                       matches.map((m) => renderPastelAppointmentCard(m, false))
+                    ) : selectedDayKey < todayKey ? (
+                      <div className="w-full text-right rounded-2xl border border-dashed border-slate-200 bg-slate-100/70 px-3 py-2 text-xs text-slate-400">
+                        تاریخ گذشته
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -4922,9 +5041,28 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           onSubmit={handleQuickCalendarCreate}
           className="rounded-[22px] bg-white p-4 border border-slate-200/80 space-y-3"
         >
-          <h3 className="text-sm font-black text-slate-900">
-            ثبت سریع · {formatJalaliDisplay(selectedDayKey)}
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-black text-slate-900">
+              ثبت سریع · {formatJalaliDisplay(selectedDayKey)}
+            </h3>
+            {selectedDayKey < todayKey && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDayKey(todayKey);
+                  setAptDateKey(todayKey);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-fuchsia-50 text-fuchsia-700 text-[11px] font-black"
+              >
+                برو به امروز
+              </button>
+            )}
+          </div>
+          {quickKind === 'appointment' && selectedDayKey < todayKey && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-black text-rose-800">
+              نوبت‌دهی در گذشته تقویم ممنوع است. لطفاً تاریخ امروز یا آینده را انتخاب کنید.
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-1.5">
             {[
               { id: 'appointment', label: 'نوبت' },
@@ -5003,7 +5141,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
           <button
             type="submit"
-            className="w-full py-3 rounded-2xl bg-fuchsia-600 text-white text-sm font-black"
+            disabled={quickKind === 'appointment' && selectedDayKey < todayKey}
+            className="w-full py-3 rounded-2xl bg-fuchsia-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black"
           >
             ثبت
           </button>

@@ -145,10 +145,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         className={
           isKeyboardOpen
             ? 'hidden'
-            : 'sticky top-0 z-30 px-1.5 sm:px-3 pt-1.5 pb-1'
+            : 'sticky top-0 z-30 px-1.5 sm:px-3 pt-1 pb-0.5'
         }
       >
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
+        <header className="max-w-6xl mx-auto glass-top-bar rounded-[18px] px-2.5 sm:px-3.5 py-1 flex items-center justify-between gap-2">
           {/* Right (RTL Start): Compact Borderless 3D Tooth Mascot + MinaDental + Jalali Date */}
           <motion.button
             type="button"
@@ -157,20 +157,20 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               triggerHaptic('light');
               onNavigate('dashboard');
             }}
-            className="flex items-center gap-2 min-w-0 focus-visible:outline-none"
+            className="flex items-center gap-1.5 min-w-0 focus-visible:outline-none"
           >
             <ExpressiveToothMascot
               mood={clinicMood.mood}
-              size={36}
+              size={32}
               showSparkles={false}
               className="shrink-0 drop-shadow-xs"
               label="مینادنتال"
             />
             <div className="text-right min-w-0">
-              <span className="block text-[15px] sm:text-[17px] font-black text-slate-900 leading-tight truncate">
+              <span className="block text-[14px] sm:text-[15px] font-black text-slate-900 leading-tight truncate">
                 مینادنتال
               </span>
-              <span className="block text-[10px] font-bold text-slate-500 leading-tight truncate mt-0.5 tabular-nums">
+              <span className="block text-[9.5px] font-bold text-slate-500 leading-tight truncate tabular-nums">
                 {formatJalaliDisplay(getTodayJalaliKey())}
               </span>
             </div>
@@ -187,7 +187,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 triggerHaptic('selection');
                 onNavigate('ai');
               }}
-              className={`w-9.5 h-9.5 rounded-2xl flex items-center justify-center transition ${
+              className={`w-8.5 h-8.5 rounded-xl flex items-center justify-center transition ${
                 activeModule === 'ai'
                   ? 'bg-violet-600 text-white shadow-sm'
                   : 'bg-violet-50 text-violet-600 hover:bg-violet-100'
@@ -195,7 +195,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               aria-label="هوش مصنوعی"
               title="هوش مصنوعی"
             >
-              <Sparkles className="w-4.5 h-4.5" />
+              <Sparkles className="w-4 h-4" />
             </motion.button>
 
             <motion.button
@@ -205,7 +205,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 triggerHaptic('light');
                 setAccountOpen(true);
               }}
-              className="relative w-9.5 h-9.5 rounded-2xl bg-sky-50 hover:bg-sky-100 text-sky-700 flex items-center justify-center transition"
+              className="relative w-8.5 h-8.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 flex items-center justify-center transition"
               aria-label="حساب کاربری"
               title={
                 pendingSyncCount > 0
@@ -213,7 +213,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   : activeStaff.name
               }
             >
-              <UserRound className="w-4.5 h-4.5" />
+              <UserRound className="w-4 h-4" />
               {(firebaseUser || pendingSyncCount > 0) && (
                 <span
                   className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ring-2 ring-white ${
@@ -234,13 +234,13 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 triggerHaptic('medium');
                 setNotifOpen(true);
               }}
-              className="relative w-9.5 h-9.5 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-500 flex items-center justify-center transition"
+              className="relative w-8.5 h-8.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-500 flex items-center justify-center transition"
               aria-label="اعلان‌ها"
               title="اعلان‌ها"
             >
-              <Bell className={`w-4.5 h-4.5 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
+              <Bell className={`w-4 h-4 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
               {notifications.length > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center tabular-nums shadow">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-black flex items-center justify-center tabular-nums shadow">
                   {toPersianDigits(notifications.length)}
                 </span>
               )}
@@ -286,10 +286,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         className={
           isKeyboardOpen
             ? 'hidden'
-            : 'fixed bottom-2 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
+            : 'fixed bottom-1.5 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
         }
       >
-        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-full px-2 py-1.5">
+        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-full px-1.5 py-1">
           <div className="grid grid-cols-5 items-center gap-1">
             {dockItems.map((item) => {
               const isActive = item.activeModules.includes(activeModule);
@@ -312,20 +312,20 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         }
                       : undefined
                   }
-                  className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-colors min-h-[48px] focus-visible:outline-none ${
+                  className={`relative flex flex-col items-center justify-center py-1 px-1 rounded-full transition-colors min-h-[40px] focus-visible:outline-none ${
                     isActive ? 'shadow-xs' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
                   <span className="flex items-center justify-center">
                     <ClinicModuleIcon
                       moduleId={item.id}
-                      className="w-5 h-5"
+                      className="w-4.5 h-4.5"
                       strokeWidth={isActive ? 2.2 : 1.9}
                     />
                   </span>
                   <span
                     style={isActive ? { color: pillTheme.textDarkHex } : undefined}
-                    className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
+                    className={`text-[10px] leading-none mt-0.5 whitespace-nowrap ${
                       isActive ? 'font-black' : 'font-bold text-slate-500'
                     }`}
                   >

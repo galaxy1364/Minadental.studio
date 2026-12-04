@@ -39,7 +39,7 @@ import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
-import { CustomReminder, FinancialItem, ModuleId, ShareModel } from '../types/clinic';
+import { CustomReminder, FinancialCheckStage, FinancialItem, ModuleId, ShareModel } from '../types/clinic';
 import {
   getNotificationPermissionState,
   isGlobalRemindersEnabled,
@@ -47,9 +47,16 @@ import {
   sendTestGlobalNotification,
   setGlobalRemindersEnabled,
 } from '../utils/globalReminders';
+import {
+  evaluatePatientGuaranteeCoverage,
+  maxWorkCeilingForGuarantee,
+  requiredGuaranteeForAmount,
+  validateNewCommitmentAgainstGuarantee,
+} from '../utils/guaranteeValidation';
 import { triggerHaptic } from '../utils/haptics';
 import {
   addDaysToJalaliKey,
+  addJalaliMonths,
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
@@ -65,9 +72,9 @@ interface FinanceAndRemindersModuleProps {
 }
 
 const FIN_KIND_LABELS: Record<FinancialItem['kind'], string> = {
-  installment: 'قسط بیمار',
-  check: 'چک عادی',
-  guarantee_check: 'چک ضمانت',
+  installment: 'قسط ماهانه بیمار',
+  check: 'چک پاس‌شدنی',
+  guarantee_check: 'چک ضمانت (۱۲۰٪)',
   promissory_note: 'سفته',
   payment: 'پرداخت بیمار',
   expense: 'هزینه مطب',
@@ -78,6 +85,13 @@ const FIN_STATUS_LABELS: Record<FinancialItem['status'], string> = {
   paid: 'تسویه شد',
   bounced: 'برگشتی',
   returned: 'عودت داده شد',
+};
+
+const CHECK_STAGE_LABELS: Record<FinancialCheckStage, string> = {
+  before_work: 'قبل از کار',
+  during_work: 'حین کار',
+  on_account: 'علی‌الحساب',
+  settlement: 'تسویه نهایی',
 };
 
 const SHARE_MODEL_LABELS: Record<ShareModel, string> = {
@@ -158,6 +172,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [finKind, setFinKind] = useState<FinancialItem['kind']>('installment');
   const [finTitle, setFinTitle] = useState('قسط درمان');
   const [finAmount, setFinAmount] = useState(3000000);
+  const [finDownPayment, setFinDownPayment] = useState(0);
+  const [finBackedTotal, setFinBackedTotal] = useState(0);
+  const [finCheckStage, setFinCheckStage] = useState<FinancialCheckStage>('before_work');
+  const [finIsOnAccount, setFinIsOnAccount] = useState(false);
+  const [finRequireGuaranteeCheck, setFinRequireGuaranteeCheck] = useState(false);
+  const [finFormError, setFinFormError] = useState('');
   const [finDueDate, setFinDueDate] = useState(addDaysToJalaliKey(today, 7));
   const [finBank, setFinBank] = useState('ملت');
   const [finCheckNo, setFinCheckNo] = useState('');
@@ -166,6 +186,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [finInstTotal, setFinInstTotal] = useState(4);
   const [finTooth, setFinTooth] = useState('UR 1');
   const [finRemDays, setFinRemDays] = useState(reminderPrefs.checkDaysBefore);
+
+  // Spendable Check Endorse (خرج کردن چک) Sheet + Installment Plan Expand State
+  const [endorsingCheck, setEndorsingCheck] = useState<FinancialItem | null>(null);
+  const [endorseRecipient, setEndorseRecipient] = useState('لابراتوار');
+  const [expandedPlans, setExpandedPlans] = useState<Record<string, boolean>>({});
 
   // New Custom Reminder Sheet State
   const [remModalOpen, setRemModalOpen] = useState(false);
@@ -192,7 +217,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           },
           {
             id: 'checks',
-            label: 'چک‌ها',
+            label: 'چک پاس‌شدنی',
             count: financials.filter((f) => f.kind === 'check').length,
           },
           {
@@ -474,6 +499,167 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     };
   }, [financials, activeChip, today]);
 
+  const selectedFinPatient = useMemo(
+    () => patients.find((p) => p.id === finPatientId) ?? patients[0],
+    [patients, finPatientId]
+  );
+
+  const selectedPatientCoverage = useMemo(() => {
+    if (!selectedFinPatient) return null;
+    return evaluatePatientGuaranteeCoverage({
+      patientId: selectedFinPatient.id,
+      patientName: selectedFinPatient.fullName,
+      financials,
+      treatments,
+    });
+  }, [selectedFinPatient, financials, treatments]);
+
+  const netInstallmentPrincipal = useMemo(
+    () => Math.max(0, finAmount - finDownPayment),
+    [finAmount, finDownPayment]
+  );
+
+  const autoMonthlySchedule = useMemo(() => {
+    if (finKind !== 'installment') return [];
+    const months = Math.max(1, Math.min(48, Math.round(finInstTotal || 1)));
+    const net = netInstallmentPrincipal;
+    const baseEach = Math.floor(net / months);
+    const remainder = net - baseEach * months;
+    return Array.from({ length: months }).map((_, idx) => ({
+      index: idx + 1,
+      dueDateKey: addJalaliMonths(finDueDate, idx),
+      amount: idx === 0 ? baseEach + remainder : baseEach,
+    }));
+  }, [finKind, finInstTotal, netInstallmentPrincipal, finDueDate]);
+
+  const liveFinValidationError = useMemo(() => {
+    if (finKind === 'expense' || !selectedPatientCoverage) return '';
+    if (finKind === 'guarantee_check') {
+      if (finBackedTotal > 0) {
+        const minReq = requiredGuaranteeForAmount(finBackedTotal);
+        if (finAmount < minReq) {
+          return `مبلغ چک ضمانت باید حداقل ۱۲۰٪ کل مبلغ کار (${formatToman(minReq)}) باشد.`;
+        }
+      }
+      return '';
+    }
+    if (finKind === 'installment') {
+      const checkRes = validateNewCommitmentAgainstGuarantee({
+        coverage: selectedPatientCoverage,
+        addedDebtOrInstallment: netInstallmentPrincipal,
+        requireGuarantee: finRequireGuaranteeCheck || finIsOnAccount,
+      });
+      return checkRes.ok ? '' : checkRes.error;
+    }
+    if (finKind === 'check' && finIsOnAccount && selectedPatientCoverage.heldGuaranteeTotal > 0) {
+      if (selectedPatientCoverage.isExceeded) {
+        return `هشدار ضمانت: مانده بدهی فعلی بیمار (${formatToman(selectedPatientCoverage.activeCommitment)}) از سقف چک ضمانت (${formatToman(selectedPatientCoverage.maxCoveredPrincipal)}) بیشتر است.`;
+      }
+    }
+    return '';
+  }, [
+    finKind,
+    selectedPatientCoverage,
+    finBackedTotal,
+    finAmount,
+    netInstallmentPrincipal,
+    finRequireGuaranteeCheck,
+    finIsOnAccount,
+  ]);
+
+  const groupedInstallmentPlans = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const allInst = financials.filter((f) => f.kind === 'installment');
+    const byPlan = new Map<string, FinancialItem[]>();
+    const standalone: FinancialItem[] = [];
+
+    allInst.forEach((f) => {
+      if (f.installmentPlanId) {
+        const arr = byPlan.get(f.installmentPlanId) || [];
+        arr.push(f);
+        byPlan.set(f.installmentPlanId, arr);
+      } else {
+        standalone.push(f);
+      }
+    });
+
+    type InstallmentPlanGroup = {
+      id: string;
+      isPlanGroup: boolean;
+      items: FinancialItem[];
+      primary: FinancialItem;
+      totalAmount: number;
+      paidAmount: number;
+      remainingAmount: number;
+      paidSteps: number;
+      totalSteps: number;
+      nextDueItem: FinancialItem | null;
+      hasOverdue: boolean;
+    };
+
+    const groups: InstallmentPlanGroup[] = [];
+
+    byPlan.forEach((items, planId) => {
+      const sorted = [...items].sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey));
+      const primary = sorted[0];
+      const totalAmount = sorted.reduce((s, x) => s + x.amount, 0);
+      const paidAmount = sorted.filter((x) => x.status === 'paid').reduce((s, x) => s + x.amount, 0);
+      const remainingAmount = Math.max(0, totalAmount - paidAmount);
+      const paidSteps = sorted.filter((x) => x.status === 'paid').length;
+      const nextDueItem = sorted.find((x) => x.status !== 'paid') ?? null;
+      const hasOverdue = sorted.some((x) => x.status !== 'paid' && x.dueDateKey < today);
+      groups.push({
+        id: planId,
+        isPlanGroup: true,
+        items: sorted,
+        primary,
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paidSteps,
+        totalSteps: sorted.length,
+        nextDueItem,
+        hasOverdue,
+      });
+    });
+
+    standalone.forEach((f) => {
+      const totalSteps = f.installmentTotalCount ?? 1;
+      const paidSteps = f.status === 'paid' ? totalSteps : f.installmentPaidCount ?? 0;
+      const paidAmount = Math.round((paidSteps / Math.max(1, totalSteps)) * f.amount);
+      groups.push({
+        id: f.id,
+        isPlanGroup: false,
+        items: [f],
+        primary: f,
+        totalAmount: f.amount,
+        paidAmount,
+        remainingAmount: Math.max(0, f.amount - paidAmount),
+        paidSteps,
+        totalSteps,
+        nextDueItem: f.status === 'paid' ? null : f,
+        hasOverdue: f.status !== 'paid' && f.dueDateKey < today,
+      });
+    });
+
+    return groups
+      .filter((g) => {
+        if (!q) return true;
+        return (
+          g.primary.patientName.toLowerCase().includes(q) ||
+          g.primary.title.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aDone = a.remainingAmount <= 0 ? 1 : 0;
+        const bDone = b.remainingAmount <= 0 ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        return (a.nextDueItem?.dueDateKey || a.primary.dueDateKey).localeCompare(
+          b.nextDueItem?.dueDateKey || b.primary.dueDateKey
+        );
+      });
+  }, [financials, searchQuery, today]);
+
   const openNewFinancialSheet = (presetKind?: FinancialItem['kind']) => {
     const k: FinancialItem['kind'] =
       presetKind ??
@@ -487,14 +673,144 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         ? 'promissory_note'
         : 'payment');
     setFinKind(k);
-    setFinTitle(FIN_KIND_LABELS[k]);
+    setFinTitle(
+      k === 'installment'
+        ? 'طرح اقساط ماهانه'
+        : k === 'check'
+        ? 'چک پاس‌شدنی'
+        : k === 'guarantee_check'
+        ? 'چک ضمانت ۱۲۰٪'
+        : FIN_KIND_LABELS[k]
+    );
+    setFinFormError('');
+    setFinDownPayment(0);
+    setFinIsOnAccount(false);
+    setFinCheckStage('before_work');
+    const pat = patients.find((p) => p.id === finPatientId) ?? patients[0];
+    if (pat) {
+      const cov = evaluatePatientGuaranteeCoverage({
+        patientId: pat.id,
+        patientName: pat.fullName,
+        financials,
+        treatments,
+      });
+      if (k === 'guarantee_check') {
+        const base = cov.activeCommitment > 0 ? cov.activeCommitment : 10000000;
+        setFinBackedTotal(base);
+        setFinAmount(requiredGuaranteeForAmount(base));
+      } else if (k === 'installment' && cov.unpaidTreatmentDebt > 0) {
+        setFinAmount(cov.unpaidTreatmentDebt);
+        setFinRequireGuaranteeCheck(cov.heldGuaranteeTotal > 0);
+      }
+    }
     setFinModalOpen(true);
   };
 
   const handleSaveFinancial = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFinFormError('');
     const pat = patients.find((p) => p.id === finPatientId) ?? patients[0];
     if (!pat && finKind !== 'expense') return;
+
+    if (finKind !== 'expense' && finAmount <= 0) {
+      setFinFormError('مبلغ سند باید بیشتر از صفر باشد.');
+      return;
+    }
+
+    if (finKind === 'guarantee_check' && finBackedTotal > 0) {
+      const minRequired = requiredGuaranteeForAmount(finBackedTotal);
+      if (finAmount < minRequired) {
+        setFinFormError(
+          `خطای چک ضمانت: مبلغ چک ضمانت باید حداقل ۱۲۰٪ مبلغ برآورد اولیه (${formatToman(minRequired)}) باشد.`
+        );
+        return;
+      }
+    }
+
+    if (finKind === 'installment') {
+      if (netInstallmentPrincipal <= 0) {
+        setFinFormError('مبلغ خالص تقسیط (پس از کسر پیش‌پرداخت) باید بیشتر از صفر باشد.');
+        return;
+      }
+      if (selectedPatientCoverage) {
+        const checkRes = validateNewCommitmentAgainstGuarantee({
+          coverage: selectedPatientCoverage,
+          addedDebtOrInstallment: netInstallmentPrincipal,
+          requireGuarantee: finRequireGuaranteeCheck || finIsOnAccount,
+        });
+        if (!checkRes.ok) {
+          setFinFormError(checkRes.error);
+          return;
+        }
+      }
+
+      const planId = `plan_${Date.now().toString(36)}`;
+      const totalMonths = autoMonthlySchedule.length;
+      const baseTitle = finTitle.trim() || 'قسط درمان';
+
+      if (finDownPayment > 0 && pat) {
+        await upsertFinancial(
+          {
+            patientId: pat.id,
+            patientName: pat.fullName,
+            doctorName: 'دکتر مهدی امیری',
+            toothPalmer: finTooth,
+            kind: 'payment',
+            title: `پیش‌پرداخت / علی‌الحساب: ${baseTitle}`,
+            amount: finDownPayment,
+            issueDateKey: today,
+            dueDateKey: today,
+            status: 'paid',
+            paymentMethod: 'card',
+            bankName: '',
+            checkNumber: '',
+            isOnAccount: finIsOnAccount || undefined,
+            reminderDaysBefore: 0,
+            notes: `پیش‌پرداخت طرح ${toPersianDigits(totalMonths)} ماهه`,
+          },
+          { skipConfirmation: true }
+        );
+      }
+
+      const activeGuaranteeId = selectedPatientCoverage?.heldGuarantees[0]?.id;
+      for (let i = 0; i < autoMonthlySchedule.length; i += 1) {
+        const item = autoMonthlySchedule[i];
+        await upsertFinancial(
+          {
+            patientId: pat?.id ?? '',
+            patientName: pat?.fullName ?? '',
+            doctorName: 'دکتر مهدی امیری',
+            toothPalmer: finTooth,
+            kind: 'installment',
+            title: `${baseTitle} — قسط ${toPersianDigits(item.index)} از ${toPersianDigits(totalMonths)}`,
+            amount: item.amount,
+            issueDateKey: today,
+            dueDateKey: item.dueDateKey,
+            status: 'pending',
+            bankName: '',
+            checkNumber: '',
+            isOnAccount: finIsOnAccount || undefined,
+            guaranteeCheckId: activeGuaranteeId,
+            installmentPlanId: planId,
+            installmentTotalCount: totalMonths,
+            installmentPaidCount: 0,
+            installmentAmountEach: item.amount,
+            reminderDaysBefore: finRemDays,
+            notes: finIsOnAccount ? 'تقسیط علی‌الحساب ماهانه' : 'تقسیط خودکار ماهانه',
+          },
+          { skipConfirmation: i > 0 }
+        );
+      }
+
+      setFinModalOpen(false);
+      setFeedback(
+        `${toPersianDigits(totalMonths)} قسط ماهانه به صورت خودکار برای ${pat?.fullName} ثبت شد.`
+      );
+      setFinDownPayment(0);
+      setFinIsOnAccount(false);
+      return;
+    }
+
     await upsertFinancial({
       patientId: finKind === 'expense' ? '' : pat?.id ?? '',
       patientName: finKind === 'expense' ? 'هزینه مطب' : pat?.fullName ?? '',
@@ -503,6 +819,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       kind: finKind,
       title: finTitle.trim() || FIN_KIND_LABELS[finKind],
       amount: finAmount,
+      issueDateKey: today,
       dueDateKey: finDueDate,
       status: finKind === 'payment' || finKind === 'expense' ? 'paid' : 'pending',
       bankName: finKind === 'check' || finKind === 'guarantee_check' ? finBank : '',
@@ -510,14 +827,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         finKind === 'check' || finKind === 'guarantee_check' || finKind === 'promissory_note'
           ? finCheckNo
           : '',
+      checkStage:
+        finKind === 'check' || finKind === 'guarantee_check' ? finCheckStage : undefined,
+      isOnAccount:
+        finKind === 'check' && (finIsOnAccount || finCheckStage === 'on_account')
+          ? true
+          : undefined,
+      backedTotalAmount:
+        finKind === 'guarantee_check' && finBackedTotal > 0 ? finBackedTotal : undefined,
       guarantorName: finKind === 'promissory_note' ? finGuarantorName.trim() : undefined,
       guarantorPhone: finKind === 'promissory_note' ? finGuarantorPhone.trim() : undefined,
-      installmentTotalCount: finKind === 'installment' ? Math.max(1, finInstTotal) : undefined,
-      installmentPaidCount: finKind === 'installment' ? 0 : undefined,
-      installmentAmountEach:
-        finKind === 'installment'
-          ? Math.round(finAmount / Math.max(1, finInstTotal))
-          : undefined,
       reminderDaysBefore: finRemDays,
       notes: '',
     });
@@ -525,9 +844,40 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setFeedback(`${FIN_KIND_LABELS[finKind]} ثبت شد.`);
     setFinGuarantorName('');
     setFinGuarantorPhone('');
+    setFinIsOnAccount(false);
   };
 
   const handlePayOneInstallment = async (f: FinancialItem) => {
+    if (f.installmentPlanId) {
+      await upsertFinancial({
+        ...f,
+        installmentPaidCount: 1,
+        status: 'paid',
+      });
+      await upsertFinancial(
+        {
+          patientId: f.patientId,
+          patientName: f.patientName,
+          doctorName: f.doctorName || 'دکتر مهدی امیری',
+          toothPalmer: f.toothPalmer || '',
+          kind: 'payment',
+          title: `پرداخت ${f.title}`,
+          amount: f.amount,
+          issueDateKey: today,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: 'card',
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: `وصول قسط سررسید ${formatJalaliDisplay(f.dueDateKey)}`,
+        },
+        { skipConfirmation: true }
+      );
+      setFeedback(`${f.title} برای ${f.patientName} تسویه و در درآمد ثبت شد.`);
+      return;
+    }
+
     const totalCount = f.installmentTotalCount ?? 1;
     const paidCount = f.installmentPaidCount ?? 0;
     const nextPaid = Math.min(totalCount, paidCount + 1);
@@ -543,6 +893,39 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         ? `تمام اقساط ${f.patientName} تسویه شد.`
         : `قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} برای ${f.patientName} ثبت شد.`
     );
+  };
+
+  const handleConfirmSpendCheck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!endorsingCheck || !endorseRecipient.trim()) return;
+    await upsertFinancial({
+      ...endorsingCheck,
+      status: 'paid',
+      endorsedTo: endorseRecipient.trim(),
+      spentDateKey: today,
+      notes: endorsingCheck.notes
+        ? `${endorsingCheck.notes} · خرج‌شده به ${endorseRecipient.trim()}`
+        : `خرج‌شده به ${endorseRecipient.trim()}`,
+    });
+    setFeedback(`چک ${endorsingCheck.patientName} به «${endorseRecipient.trim()}» خرج و ثبت شد.`);
+    setEndorsingCheck(null);
+  };
+
+  const handleReturnGuaranteeCheck = async (f: FinancialItem) => {
+    const cov = evaluatePatientGuaranteeCoverage({
+      patientId: f.patientId,
+      patientName: f.patientName,
+      financials,
+      treatments,
+    });
+    if (!cov.canReturnGuarantee) {
+      setFeedback(
+        `امکان عودت نیست: ${f.patientName} هنوز بدهی/قسط تسویه‌نشده دارد و چک ضمانت باید نزد مطب بماند.`
+      );
+      return;
+    }
+    await upsertFinancial({ ...f, status: 'returned' });
+    setFeedback(`چک ضمانت ${f.patientName} پس از تسویه کامل عودت داده شد.`);
   };
 
   const handleSaveCustomReminder = async (e: React.FormEvent) => {
@@ -785,7 +1168,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         </div>
       )}
 
-      {/* ==================== INSTALLMENTS / CHECKS / GUARANTEE / PROMISSORY NOTES (001518, 001523, 001528) ==================== */}
+      {/* ==================== INSTALLMENTS / CHECKS / GUARANTEE / PROMISSORY NOTES ==================== */}
       {mode === 'finance' &&
         (activeChip === 'installments' ||
           activeChip === 'checks' ||
@@ -799,6 +1182,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   ? 'border-t-emerald-500'
                   : activeChip === 'promissory'
                   ? 'border-t-violet-500'
+                  : activeChip === 'guarantee'
+                  ? 'border-t-indigo-500'
                   : 'border-t-amber-500'
               }`}
             >
@@ -809,8 +1194,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     : activeChip === 'promissory'
                     ? 'سفته‌های در جریان'
                     : activeChip === 'guarantee'
-                    ? 'چک‌های ضمانت در جریان'
-                    : 'چک‌های در جریان'}
+                    ? 'چک‌های ضمانت نزد مطب (۱۲۰٪)'
+                    : 'چک‌های پاس‌شدنی در جریان'}
                 </span>
                 <p
                   className={`text-xl font-black tabular-nums mt-0.5 ${
@@ -818,11 +1203,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       ? 'text-emerald-600'
                       : activeChip === 'promissory'
                       ? 'text-violet-600'
+                      : activeChip === 'guarantee'
+                      ? 'text-indigo-600'
                       : 'text-amber-600'
                   }`}
                 >
                   {shortToman(activeKindSummary.remaining)}
                 </p>
+                {activeChip === 'guarantee' && activeKindSummary.remaining > 0 && (
+                  <p className="text-[11px] font-extrabold text-indigo-700 mt-0.5 tabular-nums">
+                    سقف پوشش کار/اقساط: {shortToman(maxWorkCeilingForGuarantee(activeKindSummary.remaining))}
+                  </p>
+                )}
               </div>
               <div className="text-left text-[11px] font-bold space-y-1 tabular-nums">
                 <span className="block text-slate-500">
@@ -841,12 +1233,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <div className="flex items-center justify-between px-1">
               <span className="text-xs font-black text-slate-700">
                 {activeChip === 'installments'
-                  ? 'طرح‌های اقساطی'
+                  ? 'طرح‌های اقساطی ماهانه'
                   : activeChip === 'promissory'
                   ? 'سفته‌های دریافتی'
                   : activeChip === 'guarantee'
-                  ? 'چک‌های ضمانت'
-                  : 'چک‌های دریافتی'}
+                  ? 'چک‌های ضمانت (نگهداری تا پایان اقساط)'
+                  : 'چک‌های پاس‌شدنی و قابل خرج'}
               </span>
               {canManageFinance && (
                 <button
@@ -857,6 +1249,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       ? 'bg-green-600'
                       : activeChip === 'promissory'
                       ? 'bg-violet-600'
+                      : activeChip === 'guarantee'
+                      ? 'bg-indigo-600'
                       : 'bg-amber-500'
                   }`}
                   aria-label="ثبت مورد جدید"
@@ -866,179 +1260,432 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               )}
             </div>
 
-            <PaginatedCardList
-              items={filteredFinancials}
-              pageSize={30}
-              renderItem={(f) => {
-                const instTotal = f.installmentTotalCount ?? 1;
-                const instPaid = f.status === 'paid' ? instTotal : f.installmentPaidCount ?? 0;
-                const instPct = Math.round((instPaid / Math.max(1, instTotal)) * 100);
-                const monthly = f.installmentAmountEach ?? Math.round(f.amount / Math.max(1, instTotal));
-                const stBadgeCls =
-                  f.status === 'paid'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : f.status === 'bounced'
-                    ? 'bg-rose-100 text-rose-700'
-                    : 'bg-amber-100 text-amber-800';
-                const statusText =
-                  f.kind === 'installment' && f.status === 'pending'
-                    ? 'فعال'
-                    : f.kind === 'check' && f.status === 'paid'
-                    ? 'پاس‌شده'
-                    : FIN_STATUS_LABELS[f.status];
+            {activeChip === 'installments' ? (
+              <PaginatedCardList
+                items={groupedInstallmentPlans}
+                pageSize={30}
+                renderItem={(grp) => {
+                  const f = grp.primary;
+                  const pct = Math.min(100, Math.round((grp.paidSteps / Math.max(1, grp.totalSteps)) * 100));
+                  const cov = evaluatePatientGuaranteeCoverage({
+                    patientId: f.patientId,
+                    patientName: f.patientName,
+                    financials,
+                    treatments,
+                  });
+                  const isCompleted = grp.remainingAmount <= 0 || grp.paidSteps >= grp.totalSteps;
+                  const isExpanded = expandedPlans[grp.id] ?? false;
+                  const nextInst = grp.nextDueItem;
 
-                return (
-                  <div
-                    key={f.id}
-                    className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
-                  >
-                    {/* Header Row */}
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {f.kind !== 'installment' && (
-                          <div
-                            className={`w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0 ${
-                              f.kind === 'promissory_note'
-                                ? 'bg-violet-50 text-violet-600'
-                                : 'bg-amber-50 text-amber-600'
-                            }`}
-                          >
-                            {f.kind === 'promissory_note' ? (
-                              <ScrollText className="w-5 h-5" />
-                            ) : (
-                              <FileCheck2 className="w-5 h-5" />
-                            )}
-                          </div>
-                        )}
+                  return (
+                    <div
+                      key={grp.id}
+                      className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <h4 className="text-sm font-black text-slate-900 truncate">
                               {f.patientName}
                             </h4>
                             {f.toothPalmer && f.toothPalmer !== 'مطب' && (
                               <PalmerBadge code={f.toothPalmer} accentHex={theme.primaryHex} size="xs" />
                             )}
+                            {grp.isPlanGroup && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black">
+                                خودکار {toPersianDigits(grp.totalSteps)} ماهه
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5 tabular-nums">
-                            {f.checkNumber ? `#${toPersianDigits(f.checkNumber)} · ` : ''}
-                            {f.bankName ? `بانک ${f.bankName} · ` : ''}
-                            سررسید: {formatJalaliDisplay(f.dueDateKey)}
+                          <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5">
+                            {f.title}
                           </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${
+                              isCompleted
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : grp.hasOverdue
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {isCompleted ? 'تسویه کامل' : grp.hasOverdue ? 'سررسید گذشته' : 'فعال'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openFinancialReceipt(nextInst ?? f)}
+                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
+                            title="چاپ قبض"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                          {canManageFinance && isAdminUser && (
+                            <button
+                              type="button"
+                              onClick={() => void deleteFinancial((nextInst ?? f).id)}
+                              className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center"
+                              aria-label="حذف"
+                              title="حذف (قفل رمز مدیر)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${stBadgeCls}`}>
-                          {statusText}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openFinancialReceipt(f)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
-                          title="چاپ قبض"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-                        {canManageFinance && isAdminUser && (
-                          <button
-                            type="button"
-                            onClick={() => void deleteFinancial(f.id)}
-                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center"
-                            aria-label="حذف"
-                            title="حذف (قفل رمز مدیر)"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                      {/* 120% Guarantee Ceiling Warning on Patient Plan */}
+                      {cov.isExceeded && (
+                        <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800 flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                          <span>
+                            هشدار سقف چک ضمانت: بدهی ({shortToman(cov.activeCommitment)}) از سقف پوشش ({shortToman(cov.maxCoveredPrincipal)}) بیشتر است!
+                          </span>
+                        </div>
+                      )}
 
-                    {/* Installment Progress Bar (001518) */}
-                    {f.kind === 'installment' && (
+                      {/* Progress Bar */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs font-bold tabular-nums">
                           <span className="text-slate-500">
-                            پرداخت‌شده: {toPersianDigits(Math.round((instPaid / Math.max(1, instTotal)) * f.amount).toLocaleString('en-US'))} / {toPersianDigits(f.amount.toLocaleString('en-US'))}
+                            پرداخت‌شده: {toPersianDigits(grp.paidAmount.toLocaleString('en-US'))} /{' '}
+                            {toPersianDigits(grp.totalAmount.toLocaleString('en-US'))}
                           </span>
-                          <span className="text-emerald-600 font-black">{toPersianDigits(instPct)}٪</span>
+                          <span className="text-emerald-600 font-black">{toPersianDigits(pct)}٪</span>
                         </div>
                         <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                           <div
                             className="h-full rounded-full bg-emerald-500 transition-all"
-                            style={{ width: `${instPct}%` }}
+                            style={{ width: `${pct}%` }}
                           />
                         </div>
                         <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 tabular-nums">
                           <span>
-                            {toPersianDigits(instPaid)} / {toPersianDigits(instTotal)} قسط
+                            {toPersianDigits(grp.paidSteps)} / {toPersianDigits(grp.totalSteps)} قسط
                           </span>
-                          <span>ماهانه: {shortToman(monthly)}</span>
-                          <span className={f.dueDateKey < today && f.status !== 'paid' ? 'text-rose-600 font-black' : ''}>
-                            سررسید: {formatJalaliDisplay(f.dueDateKey)}
-                          </span>
+                          {nextInst && (
+                            <span className={nextInst.dueDateKey < today ? 'text-rose-600 font-black' : ''}>
+                              قسط بعدی: {formatJalaliDisplay(nextInst.dueDateKey)} ({shortToman(nextInst.amount)})
+                            </span>
+                          )}
                         </div>
                       </div>
-                    )}
 
-                    {/* Guarantor Info for Promissory Note (001528) */}
-                    {f.kind === 'promissory_note' && f.guarantorName && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
-                        <UserCheck className="w-3.5 h-3.5 text-violet-500" />
-                        <span>
-                          ضامن: {f.guarantorName}
-                          {f.guarantorPhone ? ` (${toPersianDigits(f.guarantorPhone)})` : ''}
-                        </span>
-                      </div>
-                    )}
+                      {/* Monthly Breakdown Expandable List for Auto-Generated Plans */}
+                      {grp.isPlanGroup && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedPlans((prev) => ({ ...prev, [grp.id]: !isExpanded }))
+                            }
+                            className="w-full py-1.5 px-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-[11px] font-black text-slate-700 flex items-center justify-between"
+                          >
+                            <span>جدول سررسید ماهانه ({toPersianDigits(grp.items.length)} قسط)</span>
+                            {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          </button>
 
-                    {/* Amount & Action Buttons */}
-                    {f.kind === 'installment' ? (
+                          {isExpanded && (
+                            <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
+                              {grp.items.map((step, sIdx) => {
+                                const stepDone = step.status === 'paid';
+                                const stepOverdue = !stepDone && step.dueDateKey < today;
+                                return (
+                                  <div
+                                    key={step.id}
+                                    className="rounded-xl bg-slate-50/90 border border-slate-200/70 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="font-black text-slate-800 block">
+                                        قسط {toPersianDigits(sIdx + 1)} · {formatJalaliDisplay(step.dueDateKey)}
+                                      </span>
+                                      <span className="font-bold text-slate-500 tabular-nums">
+                                        {shortToman(step.amount)}
+                                      </span>
+                                    </div>
+                                    {stepDone ? (
+                                      <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 font-black">
+                                        پرداخت شد
+                                      </span>
+                                    ) : (
+                                      <div className="flex items-center gap-1.5">
+                                        {stepOverdue && (
+                                          <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-700 font-black">
+                                            معوق
+                                          </span>
+                                        )}
+                                        {canManageFinance && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              triggerHaptic('success');
+                                              void handlePayOneInstallment(step);
+                                            }}
+                                            className="px-2.5 py-1 rounded-lg bg-green-600 text-white font-black"
+                                          >
+                                            پرداخت
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Primary Next Installment Pay Button */}
                       <div className="flex items-center gap-2">
-                        {canManageFinance && f.status !== 'paid' && (
+                        {canManageFinance && nextInst && (
                           <button
                             type="button"
                             onClick={() => {
                               triggerHaptic('success');
-                              void handlePayOneInstallment(f);
+                              void handlePayOneInstallment(nextInst);
                             }}
                             className="flex-1 py-2.5 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs"
                           >
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>ثبت پرداخت قسط ({shortToman(monthly)})</span>
+                            <span>
+                              ثبت پرداخت قسط (
+                              {shortToman(
+                                grp.isPlanGroup
+                                  ? nextInst.amount
+                                  : nextInst.installmentAmountEach ??
+                                      Math.round(nextInst.amount / Math.max(1, grp.totalSteps))
+                              )}
+                              )
+                            </span>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => openFinancialReceipt(f)}
-                          className="px-3 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>چاپ قبض</span>
-                        </button>
                       </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                        <div className="flex items-center gap-1.5">
-                          {canManageFinance && f.status === 'pending' && (
+                    </div>
+                  );
+                }}
+              />
+            ) : (
+              <PaginatedCardList
+                items={filteredFinancials}
+                pageSize={30}
+                renderItem={(f) => {
+                  const isGuarantee = f.kind === 'guarantee_check';
+                  const isCheck = f.kind === 'check';
+                  const cov = isGuarantee
+                    ? evaluatePatientGuaranteeCoverage({
+                        patientId: f.patientId,
+                        patientName: f.patientName,
+                        financials,
+                        treatments,
+                      })
+                    : null;
+
+                  const stBadgeCls =
+                    f.status === 'paid'
+                      ? f.endorsedTo
+                        ? 'bg-teal-100 text-teal-800'
+                        : 'bg-emerald-100 text-emerald-700'
+                      : f.status === 'returned'
+                      ? 'bg-sky-100 text-sky-700'
+                      : f.status === 'bounced'
+                      ? 'bg-rose-100 text-rose-700'
+                      : isGuarantee
+                      ? 'bg-indigo-100 text-indigo-800'
+                      : 'bg-amber-100 text-amber-800';
+
+                  const statusText =
+                    isCheck && f.status === 'paid'
+                      ? f.endorsedTo
+                        ? `خرج‌شده به ${f.endorsedTo}`
+                        : 'پاس‌شده'
+                      : isGuarantee && f.status === 'pending'
+                      ? 'نزد مطب تا پایان اقساط'
+                      : FIN_STATUS_LABELS[f.status];
+
+                  return (
+                    <div
+                      key={f.id}
+                      className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+                    >
+                      {/* Header Row */}
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0 ${
+                              f.kind === 'promissory_note'
+                                ? 'bg-violet-50 text-violet-600'
+                                : isGuarantee
+                                ? 'bg-indigo-50 text-indigo-600'
+                                : 'bg-amber-50 text-amber-600'
+                            }`}
+                          >
+                            {f.kind === 'promissory_note' ? (
+                              <ScrollText className="w-5 h-5" />
+                            ) : isGuarantee ? (
+                              <ShieldCheck className="w-5 h-5" />
+                            ) : (
+                              <FileCheck2 className="w-5 h-5" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h4 className="text-sm font-black text-slate-900 truncate">
+                                {f.patientName}
+                              </h4>
+                              {f.toothPalmer && f.toothPalmer !== 'مطب' && (
+                                <PalmerBadge code={f.toothPalmer} accentHex={theme.primaryHex} size="xs" />
+                              )}
+                              {f.checkStage && (
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-extrabold">
+                                  {CHECK_STAGE_LABELS[f.checkStage]}
+                                </span>
+                              )}
+                              {f.isOnAccount && f.checkStage !== 'on_account' && (
+                                <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[10px] font-black">
+                                  علی‌الحساب
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5 tabular-nums">
+                              {f.checkNumber ? `#${toPersianDigits(f.checkNumber)} · ` : ''}
+                              {f.bankName ? `بانک ${f.bankName} · ` : ''}
+                              سررسید: {formatJalaliDisplay(f.dueDateKey)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${stBadgeCls}`}>
+                            {statusText}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openFinancialReceipt(f)}
+                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
+                            title="چاپ قبض"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                          {canManageFinance && isAdminUser && (
+                            <button
+                              type="button"
+                              onClick={() => void deleteFinancial(f.id)}
+                              className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center"
+                              aria-label="حذف"
+                              title="حذف (قفل رمز مدیر)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 120% Guarantee Coverage Metrics & Alerts */}
+                      {isGuarantee && cov && (
+                        <div className="space-y-1.5">
+                          <div className="rounded-xl bg-indigo-50/70 border border-indigo-100 px-3 py-2 flex items-center justify-between text-[11px] tabular-nums">
+                            <span className="font-bold text-indigo-900">
+                              سقف مجاز کار / اقساط (ضمانت ÷ ۱٫۲):
+                            </span>
+                            <strong className="font-black text-indigo-700">
+                              {shortToman(maxWorkCeilingForGuarantee(f.amount))}
+                            </strong>
+                          </div>
+
+                          {f.status === 'pending' && cov.isExceeded && (
+                            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800 flex items-center gap-1.5">
+                              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                              <span>
+                                خطای سقف ضمانت: مبلغ کار/بدهی بیمار ({shortToman(cov.activeCommitment)}) از سقف پوشش ۱۲۰٪ بیشتر است! کسری ضمانت: {shortToman(cov.shortfallGuarantee)}
+                              </span>
+                            </div>
+                          )}
+
+                          {f.status === 'pending' && cov.canReturnGuarantee && (
+                            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-black text-emerald-800 flex items-center gap-1.5">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span>اقساط و بدهی بیمار کامل تسویه شد — چک ضمانت آماده عودت است</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Guarantor Info for Promissory Note */}
+                      {f.kind === 'promissory_note' && f.guarantorName && (
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                          <UserCheck className="w-3.5 h-3.5 text-violet-500" />
+                          <span>
+                            ضامن: {f.guarantorName}
+                            {f.guarantorPhone ? ` (${toPersianDigits(f.guarantorPhone)})` : ''}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Action Buttons */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canManageFinance && f.status === 'pending' && !isGuarantee && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => void upsertFinancial({ ...f, status: 'paid' })}
-                                className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black flex items-center gap-1"
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black flex items-center gap-1"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                تسویه
+                                {isCheck ? 'پاس شد' : 'تسویه'}
                               </button>
+                              {isCheck && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEndorseRecipient('لابراتوار');
+                                    setEndorsingCheck(f);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 text-[11px] font-black flex items-center gap-1"
+                                >
+                                  <ArrowUpRight className="w-3.5 h-3.5" />
+                                  خرج کردن
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => void upsertFinancial({ ...f, status: 'bounced' })}
-                                className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black flex items-center gap-1"
+                                className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black flex items-center gap-1"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
                                 برگشت
                               </button>
                             </>
                           )}
+
+                          {canManageFinance && f.status === 'pending' && isGuarantee && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleReturnGuaranteeCheck(f)}
+                                className={`px-3 py-1.5 rounded-xl border text-[11px] font-black flex items-center gap-1 ${
+                                  cov?.canReturnGuarantee
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                عودت به بیمار
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void upsertFinancial({ ...f, status: 'bounced' })}
+                                className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black flex items-center gap-1"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                برگشت
+                              </button>
+                            </>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => openFinancialReceipt(f)}
@@ -1051,17 +1698,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
                         <span
                           className={`text-sm font-black tabular-nums ${
-                            f.kind === 'promissory_note' ? 'text-violet-600' : 'text-amber-600'
+                            f.kind === 'promissory_note'
+                              ? 'text-violet-600'
+                              : isGuarantee
+                              ? 'text-indigo-600'
+                              : 'text-amber-600'
                           }`}
                         >
                           {shortToman(f.amount)}
                         </span>
                       </div>
-                    )}
-                  </div>
-                );
-              }}
-            />
+                    </div>
+                  );
+                }}
+              />
+            )}
           </div>
         )}
 
@@ -1646,13 +2297,30 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 onChange={(e) => {
                   const k = e.target.value as FinancialItem['kind'];
                   setFinKind(k);
-                  setFinTitle(FIN_KIND_LABELS[k]);
+                  setFinFormError('');
+                  setFinTitle(
+                    k === 'installment'
+                      ? 'طرح اقساط ماهانه'
+                      : k === 'check'
+                      ? 'چک پاس‌شدنی'
+                      : k === 'guarantee_check'
+                      ? 'چک ضمانت ۱۲۰٪'
+                      : FIN_KIND_LABELS[k]
+                  );
+                  if (k === 'guarantee_check' && selectedPatientCoverage) {
+                    const base =
+                      selectedPatientCoverage.activeCommitment > 0
+                        ? selectedPatientCoverage.activeCommitment
+                        : 10000000;
+                    setFinBackedTotal(base);
+                    setFinAmount(requiredGuaranteeForAmount(base));
+                  }
                 }}
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
               >
-                <option value="installment">قسط بیمار</option>
-                <option value="check">چک عادی</option>
-                <option value="guarantee_check">چک ضمانت</option>
+                <option value="installment">قسط ماهانه (اتوماتیک)</option>
+                <option value="check">چک پاس‌شدنی (قابل خرج)</option>
+                <option value="guarantee_check">چک ضمانت (۱۲۰٪ · نزد مطب)</option>
                 <option value="promissory_note">سفته</option>
                 <option value="payment">دریافتی نقدی / کارتخوان</option>
                 <option value="expense">هزینه مطب</option>
@@ -1663,7 +2331,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
                 <select
                   value={finPatientId}
-                  onChange={(e) => setFinPatientId(e.target.value)}
+                  onChange={(e) => {
+                    setFinPatientId(e.target.value);
+                    setFinFormError('');
+                  }}
                   className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
                 >
                   {patients.map((p) => (
@@ -1693,6 +2364,91 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             ))}
           </div>
 
+          {/* 120% Guarantee Check Calculator (when creating Guarantee Check) */}
+          {finKind === 'guarantee_check' && (
+            <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-indigo-950">
+                  محاسبه ۱۲۰٪ چک ضمانت (نزد مطب تا پایان اقساط)
+                </span>
+                <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+                  مبلغ کل برآورد اولیه کار / اقساط (تومان)
+                </label>
+                <TomanAmountInput
+                  value={finBackedTotal}
+                  onChange={(val) => {
+                    setFinBackedTotal(val);
+                    if (val > 0) setFinAmount(requiredGuaranteeForAmount(val));
+                  }}
+                  inputClassName="rounded-xl py-2 text-sm bg-white"
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800 tabular-nums">
+                <span>حداقل چک ضمانت الزامی (۱۲۰٪):</span>
+                <strong className="font-black text-indigo-950">
+                  {formatToman(requiredGuaranteeForAmount(finBackedTotal))}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800 tabular-nums">
+                <span>سقف مجاز کار با چک واردشده:</span>
+                <strong className="font-black text-emerald-700">
+                  {formatToman(maxWorkCeilingForGuarantee(finAmount))}
+                </strong>
+              </div>
+            </div>
+          )}
+
+          {/* Stage & On-Account options for Spendable & Guarantee Checks */}
+          {(finKind === 'check' || finKind === 'guarantee_check') && (
+            <div className="rounded-2xl bg-white border border-slate-200 p-2.5 space-y-2">
+              <span className="block text-[11px] font-bold text-slate-600">زمان و نوع دریافت</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'before_work', label: 'قبل از کار' },
+                    { id: 'during_work', label: 'حین کار' },
+                    ...(finKind === 'check'
+                      ? [
+                          { id: 'on_account', label: 'علی‌الحساب' },
+                          { id: 'settlement', label: 'تسویه' },
+                        ]
+                      : []),
+                  ] as { id: FinancialCheckStage; label: string }[]
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => {
+                      setFinCheckStage(st.id);
+                      if (st.id === 'on_account') setFinIsOnAccount(true);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border transition ${
+                      finCheckStage === st.id
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+              {finKind === 'check' && (
+                <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={finIsOnAccount || finCheckStage === 'on_account'}
+                    onChange={(e) => setFinIsOnAccount(e.target.checked)}
+                    className="rounded accent-amber-600"
+                  />
+                  <span>دریافت به صورت علی‌الحساب (چک پاس‌شدنی و قابل خرج)</span>
+                </label>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
@@ -1704,15 +2460,26 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {finKind === 'installment'
+                  ? 'مبلغ کل اقساط (تومان)'
+                  : finKind === 'guarantee_check'
+                  ? 'مبلغ چک ضمانت (۱۲۰٪)'
+                  : 'مبلغ (تومان)'}
+              </label>
               <TomanAmountInput
                 value={finAmount}
-                onChange={setFinAmount}
+                onChange={(v) => {
+                  setFinAmount(v);
+                  setFinFormError('');
+                }}
                 inputClassName="rounded-2xl py-2.5 text-sm bg-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">سررسید</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                {finKind === 'installment' ? 'تاریخ اولین قسط' : 'سررسید'}
+              </label>
               <JalaliDatePicker value={finDueDate} onChange={setFinDueDate} />
             </div>
             <div>
@@ -1739,16 +2506,118 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           )}
 
           {finKind === 'installment' && (
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تعداد کل اقساط</label>
-              <input
-                type="number"
-                min={1}
-                max={48}
-                value={finInstTotal}
-                onChange={(e) => setFinInstTotal(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
-              />
+            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-emerald-950">تقسیط خودکار ماهانه</span>
+                <span className="text-[11px] font-extrabold text-emerald-700 tabular-nums">
+                  {toPersianDigits(autoMonthlySchedule.length)} ماه متوالی
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[2, 3, 4, 6, 9, 12].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setFinInstTotal(m)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-black transition ${
+                      finInstTotal === m
+                        ? 'bg-green-600 text-white'
+                        : 'bg-white text-slate-700 border border-emerald-200'
+                    }`}
+                  >
+                    {toPersianDigits(m)} ماهه
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">تعداد ماه</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={48}
+                    value={finInstTotal}
+                    onChange={(e) => setFinInstTotal(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    پیش‌پرداخت نقدی (اختیاری)
+                  </label>
+                  <TomanAmountInput
+                    value={finDownPayment}
+                    onChange={setFinDownPayment}
+                    inputClassName="rounded-xl py-2 text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-700">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={finIsOnAccount}
+                    onChange={(e) => setFinIsOnAccount(e.target.checked)}
+                    className="rounded accent-green-600"
+                  />
+                  <span>علی‌الحساب</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={finRequireGuaranteeCheck}
+                    onChange={(e) => setFinRequireGuaranteeCheck(e.target.checked)}
+                    className="rounded accent-indigo-600"
+                  />
+                  <span>الزام چک ضمانت ۱۲۰٪</span>
+                </label>
+              </div>
+
+              {selectedPatientCoverage && (
+                <div className="rounded-xl bg-white/90 border border-slate-200 px-2.5 py-2 text-[11px] space-y-0.5 tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">چک ضمانت نزد مطب:</span>
+                    <strong className="text-indigo-700">
+                      {formatToman(selectedPatientCoverage.heldGuaranteeTotal)}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">سقف پوشش ۱۲۰٪:</span>
+                    <strong className="text-slate-900">
+                      {formatToman(selectedPatientCoverage.maxCoveredPrincipal)}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">ضمانت مورد نیاز (۱۲۰٪ کل):</span>
+                    <strong className="text-amber-700">
+                      {formatToman(
+                        requiredGuaranteeForAmount(
+                          Math.max(
+                            selectedPatientCoverage.unpaidTreatmentDebt + netInstallmentPrincipal,
+                            selectedPatientCoverage.openInstallmentTotal + netInstallmentPrincipal
+                          )
+                        )
+                      )}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              {autoMonthlySchedule.length > 0 && (
+                <div className="rounded-xl bg-white border border-emerald-200/80 p-2 max-h-32 overflow-y-auto space-y-1 text-[11px] tabular-nums">
+                  {autoMonthlySchedule.map((row) => (
+                    <div key={row.index} className="flex items-center justify-between">
+                      <span className="font-bold text-slate-700">
+                        قسط {toPersianDigits(row.index)} · {formatJalaliDisplay(row.dueDateKey)}
+                      </span>
+                      <span className="font-black text-emerald-700">{shortToman(row.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1797,11 +2666,75 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
           )}
 
+          {(finFormError || liveFinValidationError) && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-300 px-3 py-2.5 text-xs font-black text-rose-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{finFormError || liveFinValidationError}</span>
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-3 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-sm font-black shadow-md"
+            disabled={Boolean(liveFinValidationError)}
+            className="w-full py-3 rounded-2xl bg-green-600 hover:bg-green-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
           >
-            ذخیره سند
+            {finKind === 'installment'
+              ? `ثبت خودکار ${toPersianDigits(autoMonthlySchedule.length)} قسط ماهانه`
+              : 'ذخیره سند'}
+          </button>
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== ENDORSE / SPEND CHECK SHEET ==================== */}
+      <GlassBottomSheet
+        open={Boolean(endorsingCheck)}
+        onClose={() => setEndorsingCheck(null)}
+        title="خرج کردن چک پاس‌شدنی"
+        subtitle={
+          endorsingCheck
+            ? `${endorsingCheck.patientName} · ${formatToman(endorsingCheck.amount)}`
+            : ''
+        }
+        accentHex="#0D9488"
+        icon={<ArrowUpRight className="w-5 h-5" />}
+      >
+        <form onSubmit={handleConfirmSpendCheck} className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {['لابراتوار', 'تامین تجهیزات دندانپزشکی', 'پزشک همکار', 'اجاره / هزینه مطب'].map(
+              (preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setEndorseRecipient(preset)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black border ${
+                    endorseRecipient === preset
+                      ? 'bg-teal-600 text-white border-teal-600'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {preset}
+                </button>
+              )
+            )}
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              خرج‌شده در وجه / تحویل به
+            </label>
+            <input
+              type="text"
+              required
+              value={endorseRecipient}
+              onChange={(e) => setEndorseRecipient(e.target.value)}
+              placeholder="نام شخص یا مرکز..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+            />
+          </div>
+          <button
+            type="submit"
+            className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black shadow-md"
+          >
+            تایید و ثبت خرج چک
           </button>
         </form>
       </GlassBottomSheet>

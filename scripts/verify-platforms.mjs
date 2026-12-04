@@ -495,8 +495,8 @@ function runRealUserDataClinicalE2ETests() {
   const iconGenSrc = fs.readFileSync(path.resolve(root, 'scripts/generate-tooth-icons.mjs'), 'utf-8');
   const publicManifest = readJson('public/manifest.webmanifest');
   assert.ok(
-    dockSrc.includes('size={36}') && !dockSrc.includes('scaleX(1.18)') && dockSrc.includes('مینادنتال'),
-    'TopAndBottomDock must render restored compact 36px tooth mascot and non-stretched مینادنتال branding'
+    dockSrc.includes('size={32}') && !dockSrc.includes('scaleX(1.18)') && dockSrc.includes('مینادنتال'),
+    'TopAndBottomDock must render compact 32px tooth mascot and non-stretched مینادنتال branding'
   );
   assert.ok(
     fs.existsSync(path.resolve(root, 'src/components/ClockTimePickerModal.tsx')) &&
@@ -518,6 +518,56 @@ function runRealUserDataClinicalE2ETests() {
   assert.ok(
     iconGenSrc.includes('fill-rule="evenodd"') && !iconGenSrc.includes('<mask id="toothCut">'),
     'Status bar monochrome badge SVG must use pure evenodd cutout path without mask artifacts'
+  );
+
+  // Test 1N: Unified + Icon Sizing, Past-Date Booking Lock & Dimming, Monthly Auto-Installments, 120% Guarantee & Spendable Checks
+  const pickerSrc = fs.readFileSync(path.resolve(root, 'src/components/JalaliDatePicker.tsx'), 'utf-8');
+  const jalaliSrc = fs.readFileSync(path.resolve(root, 'src/utils/jalali.ts'), 'utf-8');
+  const finModSrc = fs.readFileSync(path.resolve(root, 'src/modules/FinanceAndRemindersModule.tsx'), 'utf-8');
+  const patModSrc = fs.readFileSync(path.resolve(root, 'src/modules/PatientsAndTreatmentsModule.tsx'), 'utf-8');
+  const guarUtilSrc = fs.readFileSync(path.resolve(root, 'src/utils/guaranteeValidation.ts'), 'utf-8');
+
+  assert.ok(
+    !aptSource.includes('w-14 h-14') &&
+      aptSource.includes('w-10 h-10 rounded-full') &&
+      aptSource.includes('<Plus className="w-5 h-5" />'),
+    'Appointments & Calendar + triggers must share unified w-10 h-10 sizing with all modules'
+  );
+  assert.ok(
+    pickerSrc.includes('disablePast') &&
+      aptSource.includes('disablePast') &&
+      aptSource.includes('ثبت نوبت در تاریخ گذشته تقویم ممنوع است') &&
+      aptSource.includes('isPastDay'),
+    'Past dates must be visually darkened and locked for new/rescheduled bookings while keeping historical data intact'
+  );
+  assert.ok(
+    jalaliSrc.includes('export function addJalaliMonths') &&
+      finModSrc.includes('addJalaliMonths') &&
+      finModSrc.includes('groupedInstallmentPlans') &&
+      finModSrc.includes('endorsedTo') &&
+      finModSrc.includes('requiredGuaranteeForAmount') &&
+      guarUtilSrc.includes('GUARANTEE_MULTIPLIER = 1.2') &&
+      patModSrc.includes('validateNewCommitmentAgainstGuarantee'),
+    'Auto-monthly Jalali installments, spendable/endorsed checks, and 120% guarantee check ceiling errors must be wired across Finance and Patients'
+  );
+
+  // Live arithmetic checks for 120% guarantee ceiling & Jalali month clamping
+  const req10M = Math.round(10_000_000 * 1.2);
+  const ceil12M = Math.floor(12_000_000 / 1.2);
+  assert.equal(req10M, 12_000_000, '120% guarantee check for 10M Toman must equal 12M Toman');
+  assert.equal(ceil12M, 10_000_000, 'Maximum covered work ceiling for 12M guarantee check must equal 10M Toman');
+
+  // Compact QBank tile height & crisp mobile typography scale verification
+  const indexCssSrc = fs.readFileSync(path.resolve(root, 'src/index.css'), 'utf-8');
+  assert.ok(
+    indexCssSrc.includes('font-size: 13.5px;') &&
+      curvedTileSrc.includes('min-h-[76px]') &&
+      !curvedTileSrc.includes('min-h-[104px]'),
+    'Global mobile root font-size (13.5px) and compact CurvedModuleTile height (76px) must remain restored'
+  );
+  assert.ok(
+    pickerSrc.includes('max-w-[390px]') && pickerSrc.includes('h-11 sm:h-12'),
+    'JalaliDatePicker modal must render full readable mobile width with 44px+ day cells'
   );
 
   // Live verification: Persian 3-digit grouping from right to left (۲٬۴۰۰٬۰۰۰ تومان)

@@ -356,6 +356,17 @@ export function addDaysToJalaliKey(key: string, offsetDays: number): string {
 
 export const addJalaliDays = addDaysToJalaliKey;
 
+/** Adds exact Jalali calendar months, clamping day to month length (e.g. 31 Shahrivar -> 30 Mehr / 29 Esfand) */
+export function addJalaliMonths(key: string, offsetMonths: number): string {
+  const { jy, jm, jd } = parseJalaliKey(key);
+  const totalMonths = jy * 12 + (jm - 1) + offsetMonths;
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = (((totalMonths % 12) + 12) % 12) + 1;
+  const maxDays = getJalaliMonthDays(nextYear, nextMonth);
+  const clampedDay = Math.min(jd, maxDays);
+  return jalaliToKey(nextYear, nextMonth, clampedDay);
+}
+
 export function diffJalaliDays(fromKey: string, toKey: string): number {
   const a = parseJalaliKey(fromKey);
   const b = parseJalaliKey(toKey);

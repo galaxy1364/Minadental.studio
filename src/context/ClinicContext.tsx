@@ -107,6 +107,7 @@ import {
 } from '../utils/sqlSyncClient';
 import { dispatchGlobalReminders } from '../utils/globalReminders';
 import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } from '../utils/clinicMood';
+import { unpackFinancialItem } from '../utils/financialMeta';
 import {
   addDaysToJalaliKey,
   diffJalaliDays,
@@ -1124,22 +1125,43 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         notes: String(d.notes ?? ''),
       }));
 
-      const mapFinancialDoc = (id: string, d: Record<string, unknown>): FinancialItem => ({
-        id,
-        patientId: String(d.patientId ?? ''),
-        patientName: String(d.patientName ?? ''),
-        doctorName: String(d.doctorName ?? ''),
-        toothPalmer: String(d.toothPalmer ?? ''),
-        kind: (d.kind as FinancialItem['kind']) ?? 'installment',
-        title: String(d.title ?? ''),
-        amount: Number(d.amount ?? 0),
-        dueDateKey: String(d.dueDateKey ?? ''),
-        status: (d.status as FinancialItem['status']) ?? 'pending',
-        bankName: String(d.bankName ?? ''),
-        checkNumber: String(d.checkNumber ?? ''),
-        reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
-        notes: String(d.notes ?? ''),
-      });
+      const mapFinancialDoc = (id: string, d: Record<string, unknown>): FinancialItem =>
+        unpackFinancialItem({
+          id,
+          patientId: String(d.patientId ?? ''),
+          patientName: String(d.patientName ?? ''),
+          doctorName: String(d.doctorName ?? ''),
+          toothPalmer: String(d.toothPalmer ?? ''),
+          kind: (d.kind as FinancialItem['kind']) ?? 'installment',
+          title: String(d.title ?? ''),
+          amount: Number(d.amount ?? 0),
+          issueDateKey: typeof d.issueDateKey === 'string' ? d.issueDateKey : undefined,
+          dueDateKey: String(d.dueDateKey ?? ''),
+          status: (d.status as FinancialItem['status']) ?? 'pending',
+          paymentMethod: d.paymentMethod as FinancialItem['paymentMethod'] | undefined,
+          bankName: String(d.bankName ?? ''),
+          checkNumber: String(d.checkNumber ?? ''),
+          checkStage: d.checkStage as FinancialItem['checkStage'] | undefined,
+          isOnAccount: typeof d.isOnAccount === 'boolean' ? d.isOnAccount : undefined,
+          endorsedTo: typeof d.endorsedTo === 'string' ? d.endorsedTo : undefined,
+          spentDateKey: typeof d.spentDateKey === 'string' ? d.spentDateKey : undefined,
+          backedTotalAmount:
+            typeof d.backedTotalAmount === 'number' ? d.backedTotalAmount : undefined,
+          guaranteeCheckId:
+            typeof d.guaranteeCheckId === 'string' ? d.guaranteeCheckId : undefined,
+          guarantorName: typeof d.guarantorName === 'string' ? d.guarantorName : undefined,
+          guarantorPhone: typeof d.guarantorPhone === 'string' ? d.guarantorPhone : undefined,
+          installmentTotalCount:
+            typeof d.installmentTotalCount === 'number' ? d.installmentTotalCount : undefined,
+          installmentPaidCount:
+            typeof d.installmentPaidCount === 'number' ? d.installmentPaidCount : undefined,
+          installmentAmountEach:
+            typeof d.installmentAmountEach === 'number' ? d.installmentAmountEach : undefined,
+          installmentPlanId:
+            typeof d.installmentPlanId === 'string' ? d.installmentPlanId : undefined,
+          reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
+          notes: String(d.notes ?? ''),
+        });
 
       // Dual-window financials: always keep ALL open checks & installments (up to 1000) + recent 300 settled
       let recentFinancialDocs: FinancialItem[] = [];
@@ -1281,7 +1303,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (boot.treatments.length) setTreatments((prev) => mergeById(prev, boot.treatments));
         if (boot.labOrders.length) setLabOrders((prev) => mergeById(prev, boot.labOrders));
         if (boot.implants.length) setImplants((prev) => mergeById(prev, boot.implants));
-        if (boot.financials.length) setFinancials((prev) => mergeById(prev, boot.financials));
+        if (boot.financials.length) {
+          setFinancials((prev) =>
+            mergeById(prev, boot.financials.map((f) => unpackFinancialItem(f)))
+          );
+        }
         if (boot.inventory.length) setInventory((prev) => mergeById(prev, boot.inventory));
         if (boot.messages.length) setMessages((prev) => mergeById(prev, boot.messages));
       } else {
@@ -1291,7 +1317,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTreatments(mergeById(boot.treatments, pendingUpserts('treatment') as Treatment[]));
         setLabOrders(mergeById(boot.labOrders, pendingUpserts('labOrder') as LabOrder[]));
         setImplants(mergeById(boot.implants, pendingUpserts('implant') as ImplantCase[]));
-        setFinancials(mergeById(boot.financials, pendingUpserts('financial') as FinancialItem[]));
+        setFinancials(
+          mergeById(
+            boot.financials.map((f) => unpackFinancialItem(f)),
+            pendingUpserts('financial') as FinancialItem[]
+          )
+        );
         setInventory(mergeById(boot.inventory, pendingUpserts('inventory') as InventoryItem[]));
         setMessages(mergeById(boot.messages, pendingUpserts('message') as ClinicMessage[]));
       }
