@@ -43,6 +43,10 @@ import { MODULE_THEMES } from '../theme/moduleThemes';
 import { CustomReminder, FinancialCheckStage, FinancialItem, ModuleId, ShareModel } from '../types/clinic';
 import { getSavedToothMood } from '../utils/clinicMood';
 import {
+  computeImplantCaseEconomics,
+  computePerDoctorLabLedger,
+} from '../utils/implantShareCalc';
+import {
   getNotificationPermissionState,
   isGlobalRemindersEnabled,
   requestGlobalNotificationPermission,
@@ -124,6 +128,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const {
     patients,
     treatments,
+    labOrders,
+    implants,
     financials,
     staff,
     reminderPrefs,
@@ -153,6 +159,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const canManageFinance = hasPermission('finance_manage');
   const canViewShares = hasPermission('doctor_shares_view');
   const [fixedFeeDrafts, setFixedFeeDrafts] = useState<Record<string, number>>({});
+  const [expandedDocLabInShares, setExpandedDocLabInShares] = useState<Record<string, boolean>>({});
 
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalaliKey();
@@ -422,8 +429,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       });
   }, [patients, treatments, searchQuery]);
 
+  const perDoctorLabLedger = useMemo(
+    () => computePerDoctorLabLedger(labOrders, implants, treatments, staff),
+    [labOrders, implants, treatments, staff]
+  );
+
   const doctorShares = useMemo(() => {
     const docs = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
+    const allImplantEconomics = implants.map((im) => ({
+      im,
+      econ: computeImplantCaseEconomics(im, staff),
+    }));
+
     return docs.map((doc) => {
       const allDocTrts = treatments.filter(
         (t) => t.doctorId === doc.id || t.doctorName === doc.name
@@ -433,42 +450,120 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         return p.jy === perfYear && p.jm === perfMonth;
       });
       const activeTrts = monthTrts.length > 0 ? monthTrts : allDocTrts;
-      const completedCount = activeTrts.filter((t) => t.status === 'completed').length;
-      const inProgressCount = activeTrts.filter((t) => t.status !== 'completed').length;
 
-      const gross = activeTrts.reduce((s, t) => s + t.finalPrice, 0);
-      const lab = activeTrts.reduce((s, t) => s + t.labCost, 0);
-      const materials = activeTrts.reduce((s, t) => s + (t.materialCost ?? 0), 0);
-      const other = activeTrts.reduce((s, t) => s + (t.otherCost ?? 0), 0);
-      const discount = activeTrts.reduce((s, t) => s + t.discount, 0);
-      const net = Math.max(0, gross - lab - materials - other);
+      // CRITICAL RULE: Doctor share is calculated STRICTLY from performed/completed work (status === 'completed')
+      // and is 100% independent of patient paidAmount, checks, installments, or debt to the clinic!
+      const completedTrts = activeTrts.filter((t) => t.status === 'completed');
+      const inProgressTrts = activeTrts.filter((t) => t.status !== 'completed');
 
-      let doctorShare = 0;
+      const trtGross = completedTrts.reduce((s, t) => s + t.finalPrice, 0);
+      const inProgressGross = inProgressTrts.reduce((s, t) => s + t.finalPrice, 0);
+      const trtLab = completedTrts.reduce((s, t) => s + t.labCost, 0);
+      const materials = completedTrts.reduce((s, t) => s + (t.materialCost ?? 0), 0);
+      const other = completedTrts.reduce((s, t) => s + (t.otherCost ?? 0), 0);
+      const discount = completedTrts.reduce((s, t) => s + t.discount, 0);
+
+      // Patient debt on this doctor's completed treatments (clinic collects this; does NOT affect doctor share!)
+      const patientDebtToClinicOnDocWorks = completedTrts.reduce(
+        (s, t) => s + Math.max(0, t.finalPrice - t.paidAmount),
+        0
+      );
+
+      // Per-Doctor Lab Ledger entry (explicit lab orders + implant lab works)
+      const docLabRow = perDoctorLabLedger.find((r) => r.doctorName === doc.name);
+      const standaloneLabCost = docLabRow ? docLabRow.totalLabSettlementCost : 0;
+      const lab = Math.max(trtLab, standaloneLabCost);
+      const trtNet = Math.max(0, trtGross - lab - materials - other);
+
+      let trtDoctorShare = 0;
       if (doc.shareModel === 'owner_full') {
-        doctorShare = Math.round(net);
+        trtDoctorShare = Math.round(trtNet);
       } else if (doc.shareModel === 'net_half') {
-        doctorShare = Math.round(net / 2);
+        trtDoctorShare = Math.round(trtNet / 2);
       } else if (doc.shareModel === 'fixed') {
-        doctorShare = Math.round(activeTrts.length * doc.fixedSurgeryFee);
+        trtDoctorShare = Math.round(completedTrts.length * doc.fixedSurgeryFee);
       } else if (doc.shareModel === 'percent') {
-        doctorShare = Math.round((net * doc.sharePercent) / 100);
+        trtDoctorShare = Math.round((trtNet * doc.sharePercent) / 100);
       }
+
+      // Multi-doctor Implant stage rows assigned to this doctor
+      // Remember:
+      // 1) ONLY Fixture cost is borne by the Clinic Owner (دکتر مهدی امیری) and NOT deducted from surgeon's share base!
+      // 2) ONLY performed items (row.isPerformed) count toward earned doctor share!
+      const docImplantItems = allImplantEconomics.flatMap(({ im, econ }) =>
+        econ.itemRows
+          .filter((r) => r.item.doctorName === doc.name)
+          .map((r) => ({
+            caseId: im.id,
+            patientName: im.patientName,
+            toothPalmer: im.toothPalmer,
+            brand: im.brand,
+            row: r,
+          }))
+      );
+
+      const performedImplantItems = docImplantItems.filter((x) => x.row.isPerformed);
+      const pendingImplantItems = docImplantItems.filter((x) => !x.row.isPerformed);
+
+      const implantGross = performedImplantItems.reduce((s, x) => s + x.row.patientFee, 0);
+      const pendingImplantGross = pendingImplantItems.reduce((s, x) => s + x.row.patientFee, 0);
+      const implantLab = performedImplantItems.reduce((s, x) => s + x.row.labCost, 0);
+      const implantDoctorShare = performedImplantItems.reduce((s, x) => s + x.row.doctorShare, 0);
+
+      // If this doctor is the Clinic Owner (owner_full), they pay the fixture costs across all implants
+      // and also receive the owner net share from associate doctors' performed implant stages
+      const isOwnerDoc = doc.shareModel === 'owner_full' || doc.role === 'admin';
+      const ownerFixtureCostBorne = isOwnerDoc
+        ? allImplantEconomics.reduce((s, x) => s + x.econ.totalFixtureOwnerCost, 0)
+        : 0;
+      const ownerShareFromAssociateImplants = isOwnerDoc
+        ? allImplantEconomics.reduce(
+            (s, { econ }) =>
+              s +
+              econ.itemRows
+                .filter((r) => r.isPerformed && r.item.doctorName !== doc.name)
+                .reduce((sub, r) => sub + r.ownerNetShare, 0),
+            0
+          )
+        : 0;
+
+      const completedCount = completedTrts.length + performedImplantItems.length;
+      const inProgressCount = inProgressTrts.length + pendingImplantItems.length;
+
+      const gross = trtGross + implantGross;
+      const pendingGross = inProgressGross + pendingImplantGross;
+      const net = Math.max(0, trtNet + implantGross - implantLab - ownerFixtureCostBorne);
+      const doctorShare = Math.max(
+        0,
+        trtDoctorShare +
+          implantDoctorShare +
+          ownerShareFromAssociateImplants -
+          (isOwnerDoc ? performedImplantItems.reduce((s, x) => s + x.row.fixtureOwnerCost, 0) : 0)
+      );
 
       return {
         doc,
-        count: activeTrts.length,
+        count: activeTrts.length + docImplantItems.length,
         completedCount,
         inProgressCount,
         gross,
+        pendingGross,
+        patientDebtToClinicOnDocWorks,
         lab,
         materials,
         other,
         discount,
         net,
         doctorShare,
+        implantGross,
+        implantDoctorShare,
+        ownerFixtureCostBorne,
+        ownerShareFromAssociateImplants,
+        docImplantItems,
+        docLabRow,
       };
     });
-  }, [staff, treatments, perfYear, perfMonth]);
+  }, [staff, treatments, implants, perDoctorLabLedger, perfYear, perfMonth]);
 
   const activePerfSummary = useMemo(() => {
     const list =
@@ -478,8 +573,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     return {
       totalShare: Math.round(list.reduce((s, x) => s + x.doctorShare, 0)),
       totalGross: Math.round(list.reduce((s, x) => s + x.gross, 0)),
+      totalPendingGross: Math.round(list.reduce((s, x) => s + x.pendingGross, 0)),
+      totalPatientDebtToClinic: Math.round(
+        list.reduce((s, x) => s + x.patientDebtToClinicOnDocWorks, 0)
+      ),
       totalLab: Math.round(list.reduce((s, x) => s + x.lab, 0)),
       totalMaterials: Math.round(list.reduce((s, x) => s + x.materials, 0)),
+      totalFixtureOwner: Math.round(list.reduce((s, x) => s + x.ownerFixtureCostBorne, 0)),
       totalOther: Math.round(list.reduce((s, x) => s + x.other, 0)),
       totalDiscount: Math.round(list.reduce((s, x) => s + x.discount, 0)),
       count: list.reduce((s, x) => s + x.count, 0),
@@ -1903,15 +2003,32 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </select>
           </div>
 
+          {/* Core Rule Banner: Performed-Work-Only Doctor Share + Complete Separation from Patient Checks/Installments/Debt */}
+          <div className="rounded-[20px] bg-gradient-to-l from-emerald-50 via-white to-amber-50 border border-emerald-200/80 p-3 space-y-1">
+            <h4 className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                قانون قطعی محاسبه کارکرد پزشک: فقط از روی کار انجام‌شده (۱۰۰٪ جدا از چک، اقساط و بدهی بیمار به مطب)
+              </span>
+            </h4>
+            <p className="text-[10.5px] font-bold text-slate-600 leading-relaxed">
+              سهم هر پزشک منحصراً بر اساس درمان‌ها و مراحل ایمپلنتی که <strong>انجام و تکمیل شده‌اند</strong> محاسبه می‌شود و هیچ ارتباطی با نحوه پرداخت بیمار (چک، اقساط یا مانده بدهی بیمار به مطب) ندارد؛ طرف حساب مالی بیمار، مطب است و در ایمپلنت نیز <strong>فقط هزینه فیکسچر با مطب (دکتر مهدی امیری)</strong> است.
+            </p>
+          </div>
+
           {/* Purple Gradient Doctor Earnings Hero Card */}
           <div className="rounded-[24px] bg-gradient-to-br from-violet-600 via-purple-600 to-indigo-700 p-4 text-white shadow-md space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <span className="text-[11px] font-bold text-violet-100">دستمزد پزشک این ماه</span>
+                <span className="text-[11px] font-bold text-violet-100">
+                  دستمزد قطعی پزشک (فقط کارهای انجام‌شده این ماه)
+                </span>
                 <p className="text-2xl font-black tabular-nums mt-0.5">
                   {toPersianDigits(activePerfSummary.totalShare.toLocaleString('en-US'))}
                 </p>
-                <span className="text-[11px] font-bold text-violet-200">تومان</span>
+                <span className="text-[11px] font-bold text-violet-200">
+                  تومان · مستقل از چک و اقساط بیماران نزد مطب
+                </span>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center">
                 <Stethoscope className="w-5.5 h-5.5 text-white" />
@@ -1920,15 +2037,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-center tabular-nums">
               <div>
-                <span className="text-[10.5px] text-violet-200 block">تعداد درمان</span>
+                <span className="text-[10.5px] text-violet-200 block">کل موارد ثبت‌شده</span>
                 <strong className="text-sm font-black">{toPersianDigits(activePerfSummary.count)}</strong>
               </div>
               <div>
-                <span className="text-[10.5px] text-violet-200 block">تکمیل‌شده</span>
-                <strong className="text-sm font-black">{toPersianDigits(activePerfSummary.completedCount)}</strong>
+                <span className="text-[10.5px] text-emerald-200 block">انجام‌شده (مبنای سهم)</span>
+                <strong className="text-sm font-black text-emerald-100">
+                  {toPersianDigits(activePerfSummary.completedCount)}
+                </strong>
               </div>
               <div>
-                <span className="text-[10.5px] text-violet-200 block">در حال انجام</span>
+                <span className="text-[10.5px] text-violet-200 block">در حال انجام (آتی)</span>
                 <strong className="text-sm font-black">{toPersianDigits(activePerfSummary.inProgressCount)}</strong>
               </div>
             </div>
@@ -1936,20 +2055,29 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
           {/* Itemized Monthly Breakdown Card */}
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-2.5 text-xs">
-            <span className="block font-black text-slate-800">تفکیک هزینه‌های ماه</span>
+            <span className="block font-black text-slate-800">
+              تفکیک کارکرد انجام‌شده پزشکان، لابراتوار و فیکسچر مطب
+            </span>
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-bold text-violet-700">
                 <Stethoscope className="w-3.5 h-3.5" />
-                دستمزد پزشک
+                دستمزد و سهم خالص پزشکان (از کارهای انجام‌شده)
               </span>
               <span className="font-black text-violet-700 tabular-nums">{shortToman(activePerfSummary.totalShare)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-bold text-pink-600">
                 <FlaskConical className="w-3.5 h-3.5" />
-                لابراتوار
+                هزینه ساخت لابراتوار (تسویه با لب)
               </span>
               <span className="font-black text-pink-600 tabular-nums">{shortToman(activePerfSummary.totalLab)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 font-bold text-amber-700">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                فقط هزینه خرید فیکسچر ایمپلنت (با مطب / دکتر مهدی امیری)
+              </span>
+              <span className="font-black text-amber-700 tabular-nums">{shortToman(activePerfSummary.totalFixtureOwner)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-bold text-orange-600">
@@ -1973,97 +2101,334 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <span className="font-black text-emerald-600 tabular-nums">−{shortToman(activePerfSummary.totalDiscount)}</span>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 font-black">
-              <span className="text-slate-900">درآمد کل درمان‌ها</span>
+              <span className="text-slate-900">جمع کل کارکرد انجام‌شده (مبنای سهم)</span>
               <span className="text-slate-900 tabular-nums">{shortToman(activePerfSummary.totalGross)}</span>
+            </div>
+            {activePerfSummary.totalPendingGross > 0 && (
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                <span>درمان‌ها و مراحل آتی (انجام‌نشده — خارج از سهم فعلی)</span>
+                <span className="tabular-nums">{shortToman(activePerfSummary.totalPendingGross)}</span>
+              </div>
+            )}
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-bold text-slate-600 tabular-nums">
+              <span>
+                بدهی/چک/اقساط بیماران به مطب بابت این درمان‌ها (طرف حساب: مطب):
+              </span>
+              <span className="font-black text-rose-600">
+                {shortToman(activePerfSummary.totalPatientDebtToClinic)} (بی‌تاثیر بر سهم پزشک ✓)
+              </span>
             </div>
           </div>
 
-          {/* Per-Doctor Share Cards */}
+          {/* Per-Doctor Share Cards (With Expandable Per-Doctor Lab Cost Ledger & Implant Stage Shares) */}
           {doctorShares
             .filter((x) => selectedDoctorId === 'all' || x.doc.id === selectedDoctorId)
-            .map(({ doc, count, gross, lab, net, doctorShare }) => (
-              <div
-                key={doc.id}
-                className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-black text-slate-900">{doc.name}</h4>
-                    <p className="text-[11px] font-bold text-violet-600">
-                      {SHARE_MODEL_LABELS[doc.shareModel]}
-                    </p>
-                  </div>
-                  <div className="text-left tabular-nums">
-                    <span className="block text-[10px] font-bold text-slate-400">سهم خالص</span>
-                    <span className="text-sm font-black text-emerald-600">{shortToman(doctorShare)}</span>
-                  </div>
-                </div>
+            .map(
+              ({
+                doc,
+                completedCount,
+                inProgressCount,
+                gross,
+                pendingGross,
+                patientDebtToClinicOnDocWorks,
+                lab,
+                net,
+                doctorShare,
+                implantDoctorShare,
+                ownerFixtureCostBorne,
+                ownerShareFromAssociateImplants,
+                docImplantItems,
+                docLabRow,
+              }) => {
+                const isDocLabOpen = expandedDocLabInShares[doc.id] ?? false;
+                const labRowCount =
+                  (docLabRow?.orders.length || 0) + (docLabRow?.implantLabItems.length || 0);
 
-                <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums bg-slate-50 p-2.5 rounded-xl">
-                  <div>
-                    <span className="text-slate-400 block">درمان</span>
-                    <strong className="font-black text-slate-800">{toPersianDigits(count)}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block">کارکرد</span>
-                    <strong className="font-black text-slate-800">{shortToman(gross)}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block">لب: {shortToman(lab)}</span>
-                    <strong className="font-black text-slate-800">{shortToman(net)}</strong>
-                  </div>
-                </div>
+                return (
+                  <div
+                    key={doc.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.035)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h4 className="text-sm font-black text-slate-900">{doc.name}</h4>
+                          {doc.shareModel === 'owner_full' && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[9.5px] font-black">
+                              مالک کلینیک (فقط هزینه فیکسچر با مطب)
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-bold text-violet-600">
+                          {SHARE_MODEL_LABELS[doc.shareModel]}
+                        </p>
+                      </div>
+                      <div className="text-left tabular-nums">
+                        <span className="block text-[10px] font-bold text-slate-400">
+                          سهم قطعی (کار انجام‌شده)
+                        </span>
+                        <span className="text-sm font-black text-emerald-600">{shortToman(doctorShare)}</span>
+                      </div>
+                    </div>
 
-                {(isAdminUser || canEditLockedPrices) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
-                      value={doc.shareModel}
-                      onChange={(e) =>
-                        void upsertStaff({ ...doc, shareModel: e.target.value as ShareModel })
-                      }
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-white"
-                    >
-                      <option value="net_half">تقسیم به دو (کارکرد − لب ÷ ۲)</option>
-                      <option value="fixed">دستمزد ثابت هر درمان</option>
-                      <option value="percent">درصدی اختصاصی</option>
-                      <option value="owner_full">مدیر کل مطب</option>
-                    </select>
-                    {doc.shareModel === 'percent' && (
-                      <input
-                        key={`pct-${doc.id}-${doc.sharePercent}`}
-                        type="number"
-                        min={0}
-                        max={100}
-                        defaultValue={doc.sharePercent}
-                        onBlur={(e) => {
-                          const v = Number(e.target.value);
-                          if (!Number.isNaN(v) && v !== doc.sharePercent) {
-                            void upsertStaff({ ...doc, sharePercent: v });
-                          }
-                        }}
-                        placeholder="درصد سهم"
-                        className="rounded-xl border border-slate-200 px-3 py-2 text-xs tabular-nums bg-white"
-                      />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums bg-slate-50 p-2.5 rounded-xl">
+                      <div>
+                        <span className="text-slate-400 block">انجام‌شده / آتی</span>
+                        <strong className="font-black text-slate-800">
+                          {toPersianDigits(completedCount)} انجام‌شده
+                          {inProgressCount > 0 ? ` (${toPersianDigits(inProgressCount)} آتی)` : ''}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">کارکرد انجام‌شده</span>
+                        <strong className="font-black text-slate-800">{shortToman(gross)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-pink-600 font-bold block">هزینه لب این پزشک</span>
+                        <strong className="font-black text-pink-700">{shortToman(lab)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">خالص پس از کسورات</span>
+                        <strong className="font-black text-slate-800">{shortToman(net)}</strong>
+                      </div>
+                    </div>
+
+                    {/* Separation Note for Patient Debt/Checks/Installments vs Doctor Performed Work */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-emerald-50/60 border border-emerald-200/70 px-2.5 py-1.5 text-[10px] font-bold text-emerald-900 tabular-nums">
+                      <span>
+                        ✓ سهم پزشک فقط از روی {toPersianDigits(completedCount)} کار انجام‌شده محاسبه شده است
+                        {pendingGross > 0 ? ` (کارهای آتی انجام‌نشده: ${shortToman(pendingGross)})` : ''}
+                      </span>
+                      <span className="text-slate-600">
+                        {patientDebtToClinicOnDocWorks > 0
+                          ? `مانده چک/اقساط بیمار نزد مطب: ${shortToman(patientDebtToClinicOnDocWorks)} (مجزا از سهم پزشک)`
+                          : 'تسویه بیمار با مطب کامل'}
+                      </span>
+                    </div>
+
+                    {/* Implant & Owner Fixture Rule Highlights */}
+                    {(implantDoctorShare > 0 || ownerFixtureCostBorne > 0 || ownerShareFromAssociateImplants > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums">
+                        {implantDoctorShare > 0 && (
+                          <span className="px-2 py-1 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200 font-black">
+                            سهم از مراحل انجام‌شده ایمپلنت: {shortToman(implantDoctorShare)}
+                          </span>
+                        )}
+                        {ownerFixtureCostBorne > 0 && (
+                          <span className="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-black">
+                            کسر هزینه خرید فیکسچر (فقط با مطب): −{shortToman(ownerFixtureCostBorne)}
+                          </span>
+                        )}
+                        {ownerShareFromAssociateImplants > 0 && (
+                          <span className="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 font-black">
+                            سهم مطب از ایمپلنت سایر پزشکان: +{shortToman(ownerShareFromAssociateImplants)}
+                          </span>
+                        )}
+                      </div>
                     )}
-                    {doc.shareModel === 'fixed' && (
-                      <TomanAmountInput
-                        value={fixedFeeDrafts[doc.id] ?? doc.fixedSurgeryFee}
-                        onChange={(amount) =>
-                          setFixedFeeDrafts((prev) => ({ ...prev, [doc.id]: amount }))
+
+                    {/* Expandable Per-Doctor Lab Cost & Implant Audit Button */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedDocLabInShares((p) => ({ ...p, [doc.id]: !isDocLabOpen }))
                         }
-                        onBlur={(amount) => {
-                          if (amount !== doc.fixedSurgeryFee) {
-                            void upsertStaff({ ...doc, fixedSurgeryFee: amount });
+                        className="px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-800 border border-pink-200 text-[11px] font-black flex items-center gap-1.5 transition"
+                      >
+                        <FlaskConical className="w-3.5 h-3.5" />
+                        <span>
+                          لیست و چک کردن هزینه لابراتوار و ایمپلنت پزشک ({toPersianDigits(labRowCount)} لب ·{' '}
+                          {toPersianDigits(docImplantItems.length)} ایمپلنت)
+                        </span>
+                        {isDocLabOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      {docLabRow && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums">
+                          <span className="text-amber-700 font-black">
+                            اثر لب بر سهم پزشک: −{shortToman(docLabRow.doctorShareDeductionImpact)}
+                          </span>
+                          <span className="text-slate-300">|</span>
+                          <span className="text-indigo-700 font-black">
+                            اثر لب بر سهم مالک: −{shortToman(docLabRow.ownerShareDeductionImpact)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {isDocLabOpen && (
+                      <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2 text-[10.5px]">
+                        {/* 1) Doctor's Lab Orders List */}
+                        <div className="space-y-1">
+                          <span className="block font-black text-pink-800">
+                            ۱. ریز کارهای لابراتواری این پزشک (تفکیک هزینه تسویه لب از تعرفه بیمار)
+                          </span>
+                          {(!docLabRow ||
+                            (docLabRow.orders.length === 0 && docLabRow.implantLabItems.length === 0)) ? (
+                            <p className="text-slate-400 font-bold">
+                              سفارش لابراتواری جداگانه‌ای برای این پزشک ثبت نشده است.
+                            </p>
+                          ) : (
+                            <>
+                              {docLabRow.orders.map((ord) => (
+                                <div
+                                  key={ord.id}
+                                  className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 tabular-nums"
+                                >
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-black text-slate-900">{ord.patientName}</span>
+                                    <span className="font-bold text-slate-600">({ord.workType})</span>
+                                    <PalmerBadge code={ord.toothPalmer} accentHex="#EC4899" size="xs" />
+                                    <span className="text-[9.5px] font-bold text-slate-400">
+                                      {ord.labName} · {formatJalaliDisplay(ord.sendDateKey)}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded bg-pink-50 text-pink-700 font-black">
+                                      هزینه لب: {shortToman(ord.cost)}
+                                    </span>
+                                    {ord.patientCharge ? (
+                                      <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-black">
+                                        تعرفه بیمار: {shortToman(ord.patientCharge)}
+                                      </span>
+                                    ) : null}
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-black ${
+                                        ord.paymentStatus === 'paid'
+                                          ? 'bg-emerald-50 text-emerald-700'
+                                          : 'bg-amber-50 text-amber-800'
+                                      }`}
+                                    >
+                                      {ord.paymentStatus === 'paid' ? 'تسویه با لب ✓' : 'بدهکار به لب'}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                              {docLabRow.implantLabItems.map((il, idx) => (
+                                <div
+                                  key={`${il.caseId}-${idx}`}
+                                  className="rounded-xl bg-white border border-cyan-200/80 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 tabular-nums"
+                                >
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="px-1.5 py-0.5 rounded bg-cyan-600 text-white text-[9px] font-black">
+                                      روکش ایمپلنت
+                                    </span>
+                                    <span className="font-black text-slate-900">{il.patientName}</span>
+                                    <span className="font-bold text-slate-600">{il.title}</span>
+                                    <PalmerBadge code={il.toothPalmer} accentHex="#0891B2" size="xs" />
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded bg-pink-50 text-pink-700 font-black">
+                                      هزینه لب: {shortToman(il.labCost)}
+                                    </span>
+                                    {il.patientFee > 0 && (
+                                      <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-black">
+                                        تعرفه بیمار: {shortToman(il.patientFee)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+
+                        {/* 2) Doctor's Implant Surgeries & Stages List */}
+                        {docImplantItems.length > 0 && (
+                          <div className="space-y-1 pt-1.5 border-t border-slate-200/70">
+                            <span className="block font-black text-cyan-800">
+                              ۲. ریز مراحل ایمپلنت انجام‌شده توسط این پزشک (فیکسچر با مالک است و کسر نشده)
+                            </span>
+                            {docImplantItems.map((impItem) => (
+                              <div
+                                key={impItem.row.item.id}
+                                className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 tabular-nums"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-black text-slate-900">{impItem.patientName}</span>
+                                  <span className="font-bold text-slate-700">— {impItem.row.item.title}</span>
+                                  <PalmerBadge code={impItem.toothPalmer} accentHex="#06B6D4" size="xs" />
+                                  <span className="text-[9.5px] font-bold text-slate-400">
+                                    {formatJalaliDisplay(impItem.row.item.dateKey)}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
+                                    تعرفه: {shortToman(impItem.row.patientFee)}
+                                  </span>
+                                  {impItem.row.fixtureOwnerCost > 0 && (
+                                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-black">
+                                      فیکسچر مالک: {shortToman(impItem.row.fixtureOwnerCost)}
+                                    </span>
+                                  )}
+                                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-black">
+                                    سهم پزشک: {shortToman(impItem.row.doctorShare)}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {(isAdminUser || canEditLockedPrices) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={doc.shareModel}
+                          onChange={(e) =>
+                            void upsertStaff({ ...doc, shareModel: e.target.value as ShareModel })
                           }
-                        }}
-                        placeholder="مبلغ ثابت"
-                        inputClassName="rounded-xl py-2 text-xs"
-                      />
+                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-white"
+                        >
+                          <option value="net_half">تقسیم به دو (کارکرد − لب ÷ ۲)</option>
+                          <option value="fixed">دستمزد ثابت هر درمان</option>
+                          <option value="percent">درصدی اختصاصی</option>
+                          <option value="owner_full">مدیر کل مطب</option>
+                        </select>
+                        {doc.shareModel === 'percent' && (
+                          <input
+                            key={`pct-${doc.id}-${doc.sharePercent}`}
+                            type="number"
+                            min={0}
+                            max={100}
+                            defaultValue={doc.sharePercent}
+                            onBlur={(e) => {
+                              const v = Number(e.target.value);
+                              if (!Number.isNaN(v) && v !== doc.sharePercent) {
+                                void upsertStaff({ ...doc, sharePercent: v });
+                              }
+                            }}
+                            placeholder="درصد سهم"
+                            className="rounded-xl border border-slate-200 px-3 py-2 text-xs tabular-nums bg-white"
+                          />
+                        )}
+                        {doc.shareModel === 'fixed' && (
+                          <TomanAmountInput
+                            value={fixedFeeDrafts[doc.id] ?? doc.fixedSurgeryFee}
+                            onChange={(amount) =>
+                              setFixedFeeDrafts((prev) => ({ ...prev, [doc.id]: amount }))
+                            }
+                            onBlur={(amount) => {
+                              if (amount !== doc.fixedSurgeryFee) {
+                                void upsertStaff({ ...doc, fixedSurgeryFee: amount });
+                              }
+                            }}
+                            placeholder="مبلغ ثابت"
+                            inputClassName="rounded-xl py-2 text-xs"
+                          />
+                        )}
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
-            ))}
+                );
+              }
+            )}
         </div>
       )}
 

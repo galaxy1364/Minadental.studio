@@ -265,14 +265,20 @@ interface ClinicContextValue {
     options?: { skipConfirmation?: boolean }
   ) => Promise<LabOrder>;
   deleteLabOrder: (id: string) => Promise<void>;
-  upsertImplant: (i: Omit<ImplantCase, 'id'> & { id?: string }) => Promise<ImplantCase>;
+  upsertImplant: (
+    i: Omit<ImplantCase, 'id'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<ImplantCase>;
   deleteImplant: (id: string) => Promise<void>;
   upsertFinancial: (
     f: Omit<FinancialItem, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
   ) => Promise<FinancialItem>;
   deleteFinancial: (id: string) => Promise<void>;
-  upsertInventory: (i: Omit<InventoryItem, 'id'> & { id?: string }) => Promise<InventoryItem>;
+  upsertInventory: (
+    i: Omit<InventoryItem, 'id'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<InventoryItem>;
   deleteInventory: (id: string) => Promise<void>;
   upsertMessage: (
     m: Omit<ClinicMessage, 'id'> & { id?: string },
@@ -2780,7 +2786,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertImplant = useCallback(
-    async (input: Omit<ImplantCase, 'id'> & { id?: string }) => {
+    async (
+      input: Omit<ImplantCase, 'id'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش پرونده ایمپلنت')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
@@ -2797,59 +2806,71 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         delivered: 'تحویل نهایی روکش',
       };
 
-      await requestTwoStepConfirmation({
-        kind: isNew ? 'create' : 'update',
-        moduleLabel: 'ایمپلنت',
-        actionTitle: isNew
-          ? `ثبت پرونده ایمپلنت جدید (${record.patientName})`
-          : `تغییر مرحله / ویرایش ایمپلنت ${record.patientName}`,
-        summaryText: `برند ${record.brand} · مرحله: ${impStages[record.stage]}`,
-        fields: [
-          {
-            label: 'نام بیمار',
-            beforeValue: existing?.patientName,
-            afterValue: record.patientName,
-            isChanged: Boolean(existing && existing.patientName !== record.patientName),
-          },
-          {
-            label: 'دندان پالمر',
-            beforeValue: existing?.toothPalmer,
-            afterValue: record.toothPalmer,
-            isChanged: Boolean(existing && existing.toothPalmer !== record.toothPalmer),
-            isToothPalmer: true,
-          },
-          {
-            label: 'برند فیکسچر',
-            beforeValue: existing?.brand,
-            afterValue: record.brand,
-            isChanged: Boolean(existing && existing.brand !== record.brand),
-          },
-          {
-            label: 'پزشک جراح',
-            beforeValue: existing?.doctorName,
-            afterValue: record.doctorName,
-            isChanged: Boolean(existing && existing.doctorName !== record.doctorName),
-          },
-          {
-            label: 'مرحله فعلی ایمپلنت',
-            beforeValue: existing ? impStages[existing.stage] : undefined,
-            afterValue: impStages[record.stage],
-            isChanged: Boolean(existing && existing.stage !== record.stage),
-          },
-          {
-            label: 'تاریخ هیلینگ / قالب‌گیری',
-            beforeValue: existing
-              ? `${formatJalaliDisplay(existing.healingDateKey)} / ${formatJalaliDisplay(existing.impressionDateKey)}`
-              : undefined,
-            afterValue: `${formatJalaliDisplay(record.healingDateKey)} / ${formatJalaliDisplay(record.impressionDateKey)}`,
-            isChanged: Boolean(
-              existing &&
-                (existing.healingDateKey !== record.healingDateKey ||
-                  existing.impressionDateKey !== record.impressionDateKey)
-            ),
-          },
-        ],
-      });
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
+          kind: isNew ? 'create' : 'update',
+          moduleLabel: 'ایمپلنت',
+          actionTitle: isNew
+            ? `ثبت پرونده ایمپلنت جدید (${record.patientName})`
+            : `تغییر مرحله / ویرایش ایمپلنت ${record.patientName}`,
+          summaryText: `برند ${record.brand} · مرحله: ${impStages[record.stage]}`,
+          fields: [
+            {
+              label: 'نام بیمار',
+              beforeValue: existing?.patientName,
+              afterValue: record.patientName,
+              isChanged: Boolean(existing && existing.patientName !== record.patientName),
+            },
+            {
+              label: 'دندان پالمر',
+              beforeValue: existing?.toothPalmer,
+              afterValue: record.toothPalmer,
+              isChanged: Boolean(existing && existing.toothPalmer !== record.toothPalmer),
+              isToothPalmer: true,
+            },
+            {
+              label: 'برند فیکسچر',
+              beforeValue: existing?.brand,
+              afterValue: record.brand,
+              isChanged: Boolean(existing && existing.brand !== record.brand),
+            },
+            ...(record.fixtureBarcode
+              ? [
+                  {
+                    label: 'بارکد فیکسچر',
+                    beforeValue: existing?.fixtureBarcode,
+                    afterValue: `${record.fixtureBarcode}${record.barcodeCheckedOut ? ' (ثبت خروجی پس از کاشت ✓)' : ''}`,
+                    isChanged: Boolean(existing?.fixtureBarcode !== record.fixtureBarcode),
+                  },
+                ]
+              : []),
+            {
+              label: 'پزشک جراح',
+              beforeValue: existing?.doctorName,
+              afterValue: record.doctorName,
+              isChanged: Boolean(existing && existing.doctorName !== record.doctorName),
+            },
+            {
+              label: 'مرحله فعلی ایمپلنت',
+              beforeValue: existing ? impStages[existing.stage] : undefined,
+              afterValue: impStages[record.stage],
+              isChanged: Boolean(existing && existing.stage !== record.stage),
+            },
+            {
+              label: 'تاریخ هیلینگ / قالب‌گیری',
+              beforeValue: existing
+                ? `${formatJalaliDisplay(existing.healingDateKey)} / ${formatJalaliDisplay(existing.impressionDateKey)}`
+                : undefined,
+              afterValue: `${formatJalaliDisplay(record.healingDateKey)} / ${formatJalaliDisplay(record.impressionDateKey)}`,
+              isChanged: Boolean(
+                existing &&
+                  (existing.healingDateKey !== record.healingDateKey ||
+                    existing.impressionDateKey !== record.impressionDateKey)
+              ),
+            },
+          ],
+        });
+      }
 
       setImplants((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
@@ -3003,7 +3024,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertInventory = useCallback(
-    async (input: Omit<InventoryItem, 'id'> & { id?: string }) => {
+    async (
+      input: Omit<InventoryItem, 'id'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش کالای انبار')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
@@ -3011,40 +3035,42 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const existing = inventory.find((i) => i.id === input.id);
       const record: InventoryItem = { ...input, id: input.id ?? genId('inv') };
 
-      await requestTwoStepConfirmation({
-        kind: isNew ? 'create' : 'update',
-        moduleLabel: 'انبار و متریال',
-        actionTitle: isNew
-          ? `ثبت کالای جدید در انبار (${record.name})`
-          : `تغییر موجودی / ویرایش کالای انبار (${record.name})`,
-        summaryText: `موجودی جدید: ${toPersianDigits(record.quantity)} ${record.unit} (حداقل مجاز: ${toPersianDigits(record.minQuantity)})`,
-        fields: [
-          {
-            label: 'نام کالا / متریال',
-            beforeValue: existing?.name,
-            afterValue: record.name,
-            isChanged: Boolean(existing && existing.name !== record.name),
-          },
-          {
-            label: 'دسته‌بندی',
-            beforeValue: existing?.category,
-            afterValue: record.category,
-            isChanged: Boolean(existing && existing.category !== record.category),
-          },
-          {
-            label: 'موجودی فعلی',
-            beforeValue: existing ? `${toPersianDigits(existing.quantity)} ${existing.unit}` : undefined,
-            afterValue: `${toPersianDigits(record.quantity)} ${record.unit}`,
-            isChanged: Boolean(existing && existing.quantity !== record.quantity),
-          },
-          {
-            label: 'حداقل موجودی (خط آلارم)',
-            beforeValue: existing ? toPersianDigits(existing.minQuantity) : undefined,
-            afterValue: toPersianDigits(record.minQuantity),
-            isChanged: Boolean(existing && existing.minQuantity !== record.minQuantity),
-          },
-        ],
-      });
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
+          kind: isNew ? 'create' : 'update',
+          moduleLabel: 'انبار و متریال',
+          actionTitle: isNew
+            ? `ثبت کالای جدید در انبار (${record.name})`
+            : `تغییر موجودی / ویرایش کالای انبار (${record.name})`,
+          summaryText: `موجودی جدید: ${toPersianDigits(record.quantity)} ${record.unit} (حداقل مجاز: ${toPersianDigits(record.minQuantity)})`,
+          fields: [
+            {
+              label: 'نام کالا / متریال',
+              beforeValue: existing?.name,
+              afterValue: record.name,
+              isChanged: Boolean(existing && existing.name !== record.name),
+            },
+            {
+              label: 'دسته‌بندی',
+              beforeValue: existing?.category,
+              afterValue: record.category,
+              isChanged: Boolean(existing && existing.category !== record.category),
+            },
+            {
+              label: 'موجودی فعلی',
+              beforeValue: existing ? `${toPersianDigits(existing.quantity)} ${existing.unit}` : undefined,
+              afterValue: `${toPersianDigits(record.quantity)} ${record.unit}`,
+              isChanged: Boolean(existing && existing.quantity !== record.quantity),
+            },
+            {
+              label: 'حداقل موجودی (خط آلارم)',
+              beforeValue: existing ? toPersianDigits(existing.minQuantity) : undefined,
+              afterValue: toPersianDigits(record.minQuantity),
+              isChanged: Boolean(existing && existing.minQuantity !== record.minQuantity),
+            },
+          ],
+        });
+      }
 
       setInventory((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))

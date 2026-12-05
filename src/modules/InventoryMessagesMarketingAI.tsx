@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Barcode,
   Bot,
   Calendar,
+  Camera,
   Check,
   Edit3,
   Lock,
@@ -13,16 +15,22 @@ import {
   Package,
   Phone,
   Plus,
+  QrCode,
   Send,
   Share2,
   Trash2,
 } from 'lucide-react';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
+import {
+  LiveBarcodeScannerModal,
+  ScannedImplantBarcodeResult,
+} from '../components/LiveBarcodeScannerModal';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge } from '../components/PalmerBadge';
 import { useClinic } from '../context/ClinicContext';
+import { IMPLANT_BRAND_PRESETS } from '../data/implantCatalog';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ClinicMessage, InventoryItem } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
@@ -98,6 +106,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [invUnit, setInvUnit] = useState('عدد');
   const [invExp, setInvExp] = useState('1407-01-01');
   const [invSupplier, setInvSupplier] = useState('تامین‌کننده مطب');
+  const [invBarcode, setInvBarcode] = useState('');
+  const [invRefCode, setInvRefCode] = useState('');
+  const [invLotNumber, setInvLotNumber] = useState('');
+  const [invBrand, setInvBrand] = useState('');
+  const [invSizeSpec, setInvSizeSpec] = useState('');
+  const [invScannerMode, setInvScannerMode] = useState<'checkout' | 'restock' | 'form' | null>(null);
 
   // Message / Marketing form
   const [msgTargetName, setMsgTargetName] = useState(patients[0]?.fullName ?? '');
@@ -114,6 +128,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [aiError, setAiError] = useState('');
 
   const lowStockItems = inventory.filter((i) => i.quantity <= i.minQuantity);
+  const barcodedItems = inventory.filter((i) => Boolean(i.barcode));
   const isExpiringSoon = (i: InventoryItem) =>
     Boolean(i.expiryKey && i.expiryKey.trim() && i.expiryKey <= expiryCutoffKey);
   const expiringItems = inventory.filter(isExpiringSoon);
@@ -122,6 +137,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     mode === 'inventory'
       ? [
           { id: 'stock', label: 'موجودی', count: inventory.length },
+          { id: 'fixtures', label: 'فیکسچر بارکددار', count: barcodedItems.length },
           { id: 'low', label: 'کمبود', count: lowStockItems.length },
           { id: 'expiring', label: 'نزدیک انقضا', count: expiringItems.length },
           { id: 'settings', label: 'تنظیمات' },
@@ -156,10 +172,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const filteredInventory = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return inventory.filter((i) => {
+      if (activeChip === 'fixtures' && !i.barcode) return false;
       if (activeChip === 'low' && i.quantity > i.minQuantity) return false;
       if (activeChip === 'expiring' && (!i.expiryKey || i.expiryKey > expiryCutoffKey)) return false;
       if (!q) return true;
-      return i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q);
+      return (
+        i.name.toLowerCase().includes(q) ||
+        i.category.toLowerCase().includes(q) ||
+        (i.barcode && i.barcode.toLowerCase().includes(q)) ||
+        (i.refCode && i.refCode.toLowerCase().includes(q)) ||
+        (i.brand && i.brand.toLowerCase().includes(q))
+      );
     });
   }, [inventory, activeChip, searchQuery, expiryCutoffKey]);
 
@@ -172,6 +195,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setInvUnit('عدد');
     setInvExp('1407-01-01');
     setInvSupplier('تامین‌کننده مطب');
+    setInvBarcode('');
+    setInvRefCode('');
+    setInvLotNumber('');
+    setInvBrand('');
+    setInvSizeSpec('');
     setInvModalOpen(true);
   };
 
@@ -184,6 +212,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setInvUnit(item.unit);
     setInvExp(item.expiryKey || '1407-01-01');
     setInvSupplier(item.supplier || 'تامین‌کننده مطب');
+    setInvBarcode(item.barcode || '');
+    setInvRefCode(item.refCode || '');
+    setInvLotNumber(item.lotNumber || '');
+    setInvBrand(item.brand || '');
+    setInvSizeSpec(item.sizeSpec || '');
     setInvModalOpen(true);
   };
 
@@ -199,11 +232,104 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       unit: invUnit,
       expiryKey: invExp,
       supplier: invSupplier.trim() || 'تامین‌کننده مطب',
+      barcode: invBarcode.trim() || undefined,
+      refCode: invRefCode.trim() || undefined,
+      lotNumber: invLotNumber.trim() || undefined,
+      brand: invBrand.trim() || undefined,
+      sizeSpec: invSizeSpec.trim() || undefined,
     });
     setInvName('');
     setEditingInvId(undefined);
     setInvModalOpen(false);
     setFeedback(editingInvId ? 'مشخصات کالای انبار ویرایش شد.' : 'کالا به انبار اضافه شد.');
+  };
+
+  const handleInventoryBarcodeDetected = async (res: ScannedImplantBarcodeResult) => {
+    const modeNow = invScannerMode;
+    setInvScannerMode(null);
+    if (modeNow === 'form') {
+      setInvBarcode(res.barcode);
+      if (res.refCode) setInvRefCode(res.refCode);
+      if (res.lotNumber) setInvLotNumber(res.lotNumber);
+      if (res.brand) setInvBrand(res.brand);
+      if (res.size) setInvSizeSpec(res.size);
+      setInvCat('جراحی و ایمپلنت');
+      if (!invName.trim() && res.brand) {
+        setInvName(`فیکسچر ایمپلنت ${res.brand} سایز ${res.size || '4.0×10mm'}`);
+      }
+      setFeedback(`بارکد ${res.barcode} روی فرم کالای انبار ثبت شد.`);
+      return;
+    }
+
+    const existing = inventory.find(
+      (it) =>
+        (it.barcode && it.barcode.trim() === res.barcode.trim()) ||
+        (res.refCode && it.refCode && it.refCode.trim().toLowerCase() === res.refCode.trim().toLowerCase()) ||
+        (res.brand && it.name.toLowerCase().includes(res.brand.toLowerCase()))
+    );
+
+    if (modeNow === 'checkout') {
+      if (existing) {
+        const nextQty = Math.max(0, existing.quantity - 1);
+        await upsertInventory(
+          {
+            ...existing,
+            quantity: nextQty,
+            barcode: existing.barcode || res.barcode,
+            refCode: existing.refCode || res.refCode,
+            lotNumber: existing.lotNumber || res.lotNumber,
+          },
+          { skipConfirmation: true }
+        );
+        setFeedback(
+          `خروجی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
+        );
+      } else {
+        setFeedback(`بارکد ${res.barcode} اسکن شد، اما کالای متناظر در انبار یافت نشد.`);
+      }
+      return;
+    }
+
+    if (modeNow === 'restock') {
+      if (existing) {
+        const nextQty = existing.quantity + 1;
+        await upsertInventory(
+          {
+            ...existing,
+            quantity: nextQty,
+            barcode: existing.barcode || res.barcode,
+            refCode: existing.refCode || res.refCode,
+            lotNumber: existing.lotNumber || res.lotNumber,
+          },
+          { skipConfirmation: true }
+        );
+        setFeedback(
+          `ورودی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
+        );
+      } else {
+        const newName = res.brand
+          ? `فیکسچر ایمپلنت ${res.brand} سایز ${res.size || '4.0×10mm'}`
+          : `فیکسچر ایمپلنت بارکد ${res.barcode}`;
+        await upsertInventory(
+          {
+            name: newName,
+            category: 'جراحی و ایمپلنت',
+            quantity: 5,
+            minQuantity: 2,
+            unit: 'عدد',
+            expiryKey: '1408-06-01',
+            supplier: res.brand ? `نمایندگی رسمی ${res.brand}` : 'تامین‌کننده ایمپلنت',
+            barcode: res.barcode,
+            refCode: res.refCode,
+            lotNumber: res.lotNumber,
+            brand: res.brand,
+            sizeSpec: res.size,
+          },
+          { skipConfirmation: true }
+        );
+        setFeedback(`فیکسچر جدید «${newName}» با بارکد ${res.barcode} به انبار اضافه شد.`);
+      }
+    }
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -333,97 +459,177 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       )}
 
       {/* ==================== INVENTORY ==================== */}
-      {mode === 'inventory' && (activeChip === 'stock' || activeChip === 'low' || activeChip === 'expiring') && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-bold text-slate-500">کل اقلام انبار</span>
-                <p className="text-lg font-black text-slate-900 tabular-nums mt-0.5">
-                  {toPersianDigits(inventory.length)}
-                </p>
+      {mode === 'inventory' &&
+        (activeChip === 'stock' ||
+          activeChip === 'fixtures' ||
+          activeChip === 'low' ||
+          activeChip === 'expiring') && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-bold text-slate-500">کل اقلام انبار</span>
+                  <p className="text-lg font-black text-slate-900 tabular-nums mt-0.5">
+                    {toPersianDigits(inventory.length)}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <Package className="w-5 h-5" />
+                </div>
               </div>
-              <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                <Package className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-bold text-slate-500">کمبود / نزدیک انقضا</span>
-                <p
-                  className={`text-lg font-black tabular-nums mt-0.5 ${
-                    lowStockItems.length + expiringItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'
+              <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-bold text-slate-500">کمبود / نزدیک انقضا</span>
+                  <p
+                    className={`text-lg font-black tabular-nums mt-0.5 ${
+                      lowStockItems.length + expiringItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'
+                    }`}
+                  >
+                    {toPersianDigits(lowStockItems.length)} / {toPersianDigits(expiringItems.length)}
+                  </p>
+                </div>
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
+                    lowStockItems.length + expiringItems.length > 0
+                      ? 'bg-rose-50 text-rose-600'
+                      : 'bg-emerald-50 text-emerald-600'
                   }`}
                 >
-                  {toPersianDigits(lowStockItems.length)} / {toPersianDigits(expiringItems.length)}
-                </p>
-              </div>
-              <div
-                className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
-                  lowStockItems.length + expiringItems.length > 0
-                    ? 'bg-rose-50 text-rose-600'
-                    : 'bg-emerald-50 text-emerald-600'
-                }`}
-              >
-                <AlertTriangle className="w-5 h-5" />
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
               </div>
             </div>
-          </div>
 
-          <PaginatedCardList
-            items={filteredInventory}
-            pageSize={30}
-            renderItem={(item) => {
-              const isLow = item.quantity <= item.minQuantity;
-              const expiring = isExpiringSoon(item);
-              const expDaysLeft = item.expiryKey ? diffJalaliDays(today, item.expiryKey) : 999;
-              return (
-                <div
-                  key={item.id}
-                  className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className={`w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0 ${
-                          isLow || expiring ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600'
-                        }`}
-                      >
-                        <Package className="w-5 h-5" />
+            {canManageInventory && (
+              <div className="rounded-[22px] bg-gradient-to-l from-amber-50/90 via-white to-cyan-50/90 border border-amber-200/80 p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <QrCode className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-900">
+                      اسکن زنده بارکد فیکسچرهای ایمپلنت (Biotem / AnyOne / Osstem / SIC / B&B)
+                    </p>
+                    <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">
+                      ثبت خروجی پس از کاشت یا ورود سریع بارکددار به انبار با دوربین زنده یا کد دستی
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setInvScannerMode('checkout');
+                    }}
+                    className="flex-1 sm:flex-initial px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-xs"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>ثبت خروجی بعد کاشت (-۱)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setInvScannerMode('restock');
+                    }}
+                    className="flex-1 sm:flex-initial px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-xs"
+                  >
+                    <Barcode className="w-3.5 h-3.5" />
+                    <span>ورود با بارکد (+۱)</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <PaginatedCardList
+              items={filteredInventory}
+              pageSize={30}
+              renderItem={(item) => {
+                const isLow = item.quantity <= item.minQuantity;
+                const expiring = isExpiringSoon(item);
+                const expDaysLeft = item.expiryKey ? diffJalaliDays(today, item.expiryKey) : 999;
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0 ${
+                            isLow || expiring ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600'
+                          }`}
+                        >
+                          <Package className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-black text-slate-900 truncate">{item.name}</h3>
+                          <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5">
+                            {item.category}
+                            {item.supplier ? ` · ${item.supplier}` : ''}
+                          </p>
+                          {(item.barcode || item.refCode || item.lotNumber || item.brand) && (
+                            <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                              {item.barcode && (
+                                <span
+                                  dir="ltr"
+                                  className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-mono font-bold flex items-center gap-1"
+                                >
+                                  <Barcode className="w-3 h-3 text-amber-400" />
+                                  {item.barcode}
+                                </span>
+                              )}
+                              {item.brand && (
+                                <span className="px-2 py-0.5 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] font-black">
+                                  {item.brand} {item.sizeSpec ? `(${item.sizeSpec})` : ''}
+                                </span>
+                              )}
+                              {item.refCode && (
+                                <span
+                                  dir="ltr"
+                                  className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-mono font-bold"
+                                >
+                                  REF: {item.refCode}
+                                </span>
+                              )}
+                              {item.lotNumber && (
+                                <span
+                                  dir="ltr"
+                                  className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-mono font-bold"
+                                >
+                                  LOT: {item.lotNumber}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-black text-slate-900 truncate">{item.name}</h3>
-                        <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5">
-                          {item.category}
-                          {item.supplier ? ` · ${item.supplier}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${
-                          isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
-                        }`}
-                      >
-                        {isLow ? 'آلارم کمبود' : 'موجود'}
-                      </span>
-                      {expiring && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
-                          {expDaysLeft <= 0 ? 'منقضی شده' : 'نزدیک انقضا'}
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${
+                            isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {isLow ? 'آلارم کمبود' : 'موجود'}
                         </span>
-                      )}
+                        {expiring && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                            {expDaysLeft <= 0 ? 'منقضی شده' : 'نزدیک انقضا'}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-bold text-slate-500 tabular-nums">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                      انقضا: {item.expiryKey ? formatJalaliDisplay(item.expiryKey) : '—'}
-                    </span>
-                    <span>
-                      حداقل: {toPersianDigits(item.minQuantity)} {item.unit}
-                    </span>
-                  </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-bold text-slate-500 tabular-nums">
+                      <span className="flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                        انقضا: {item.expiryKey ? formatJalaliDisplay(item.expiryKey) : '—'}
+                      </span>
+                      <span>
+                        حداقل: {toPersianDigits(item.minQuantity)} {item.unit}
+                      </span>
+                    </div>
 
                   {canManageInventory && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -878,6 +1084,45 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         icon={editingInvId ? <Edit3 className="w-5 h-5" /> : <Package className="w-5 h-5" />}
       >
         <form onSubmit={handleSaveInventory} className="space-y-3">
+          <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-black text-amber-950">اسکن بارکد جعبه فیکسچر / انتخاب از بانک ایمپلنت</p>
+              <p className="text-[10.5px] font-bold text-amber-800 mt-0.5">
+                بارکد، REF، LOT و برند را با اسکن زنده یا انتخاب برند خودکار پر کنید
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInvScannerMode('form')}
+              className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black flex items-center gap-1 shrink-0"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>اسکن زنده</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {IMPLANT_BRAND_PRESETS.slice(0, 7).map((preset) => (
+              <button
+                key={preset.brand}
+                type="button"
+                onClick={() => {
+                  setInvBrand(preset.brand);
+                  setInvSizeSpec(preset.defaultSize);
+                  setInvBarcode(preset.defaultBarcode);
+                  setInvRefCode(preset.defaultRefCode);
+                  setInvLotNumber(preset.defaultLotNumber);
+                  setInvCat('جراحی و ایمپلنت');
+                  setInvName(`فیکسچر ایمپلنت ${preset.brand} (${preset.country}) سایز ${preset.defaultSize}`);
+                  setInvSupplier(`نمایندگی رسمی ${preset.brand}`);
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-amber-100 text-slate-800 text-[11px] font-black shrink-0"
+              >
+                {preset.brand}
+              </button>
+            ))}
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">نام کالا / متریال</label>
             <input
@@ -885,11 +1130,43 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               required
               value={invName}
               onChange={(e) => setInvName(e.target.value)}
-              placeholder="مثلاً کامپوزیت A2"
+              placeholder="مثلاً فیکسچر ایمپلنت Biotem سایز 4.0×10mm"
               className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">بارکد فیکسچر (EAN / GS1)</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={invBarcode}
+                onChange={(e) => setInvBarcode(e.target.value)}
+                placeholder="8809412004010"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">کد رفرنس و لات (REF / LOT)</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={invRefCode}
+                  onChange={(e) => setInvRefCode(e.target.value)}
+                  placeholder="REF"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono font-bold"
+                />
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={invLotNumber}
+                  onChange={(e) => setInvLotNumber(e.target.value)}
+                  placeholder="LOT"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono font-bold"
+                />
+              </div>
+            </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
               <input
@@ -951,6 +1228,22 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </button>
         </form>
       </GlassBottomSheet>
+
+      <LiveBarcodeScannerModal
+        open={invScannerMode !== null}
+        onClose={() => setInvScannerMode(null)}
+        title={
+          invScannerMode === 'checkout'
+            ? 'اسکن بارکد خروجی فیکسچر پس از کاشت (-۱)'
+            : invScannerMode === 'restock'
+            ? 'اسکن بارکد ورود فیکسچر به انبار (+۱)'
+            : 'اسکن بارکد فیکسچر برای فرم انبار'
+        }
+        subtitle="دوربین زنده را مقابل بارکد جعبه ایمپلنت (Biotem / AnyOne / Osstem / SIC / B&B) بگیرید یا کد را دستی وارد کنید"
+        onDetected={(res) => {
+          void handleInventoryBarcodeDetected(res);
+        }}
+      />
 
       {/* ==================== NEW MESSAGE / CAMPAIGN MODAL SHEET ==================== */}
       <GlassBottomSheet

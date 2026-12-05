@@ -419,26 +419,35 @@ export type ImplantStage =
   | 'lab'
   | 'delivered';
 
+export type ImplantSurgeryCategory =
+  | 'fixture_surgery'
+  | 'immediate_extraction'
+  | 'wisdom_surgery'
+  | 'sinus_lift'
+  | 'bone_graft'
+  | 'membrane'
+  | 'block_graft'
+  | 'gbr_block'
+  | 'soft_tissue'
+  | 'healing_stage'
+  | 'healing_uncover'
+  | 'prosthetic_stage'
+  | 'prosthetic_crown'
+  | 'custom'
+  | 'other';
+
 export interface ImplantSurgeryItem {
   id: string;
-  presetId: string;
-  category:
-    | 'fixture_surgery'
-    | 'sinus_lift'
-    | 'bone_graft'
-    | 'membrane'
-    | 'block_graft'
-    | 'soft_tissue'
-    | 'healing_stage'
-    | 'prosthetic_stage'
-    | 'custom';
+  presetId?: string;
+  category: ImplantSurgeryCategory;
   title: string;
   brandOrSpec?: string;
-  quantity: number;
-  unit: string;
+  brandOrDetail?: string;
+  quantity?: number;
+  unit?: string;
   /** تعرفه بیمار بابت این جراحی/آیتم (دستی قابل تغییر) */
   patientFee: number;
-  /** هزینه ماده/فیکسچر/مواد مصرفی (در جراحی کاشت، هزینه فیکسچر با مالک است) */
+  /** هزینه خرید فیکسچر که ۱۰۰٪ با مطب/مالک است (فقط روی ردیف فیکسچر؛ روی جراحی‌های جانبی ۰ است) */
   materialOwnerCost: number;
   /** هزینه لابراتوار مرتبط با این مرحله (مثلاً روکش ایمپلنت) */
   labCost?: number;
@@ -447,18 +456,22 @@ export interface ImplantSurgeryItem {
   /** دستمزد ثابت اختیاری پزشک برای این جراحی (اگر مدل پزشک ثابت یا توافقی باشد) */
   fixedDoctorFeeOverride?: number;
   dateKey: string;
-  stageTag: ImplantStage;
-  done: boolean;
+  stageTag?: ImplantStage;
+  stage?: ImplantStage;
+  /** آیا این جراحی/مرحله عملاً انجام شده است؟ (مبنای محاسبه کارکرد پزشک فقط کارهای انجام‌شده است) */
+  done?: boolean;
   note?: string;
 }
 
 export interface ImplantSessionPayment {
   id: string;
-  stageTag: ImplantStage;
-  sessionTitle: string;
+  stageTag?: ImplantStage;
+  stage?: ImplantStage;
+  sessionTitle?: string;
   amount: number;
   dateKey: string;
-  paymentMethod: 'card' | 'cash' | 'transfer' | 'pos';
+  paymentMethod?: 'card' | 'cash' | 'transfer' | 'pos';
+  method?: 'card' | 'cash' | 'transfer' | 'pos';
   doctorName: string;
   linkedFinancialId?: string;
   note?: string;
@@ -479,16 +492,29 @@ export interface ImplantCase {
   doctorName: string;
   brand: string;
   implantSize?: string;
+  /** بارکد فیکسچر ایمپلنت (GS1 / UDI / EAN-13 / Code-128) */
+  fixtureBarcode?: string;
+  /** کد رفرنس کاتالوگ فیکسچر (REF) */
+  fixtureRefCode?: string;
+  /** شماره سری ساخت فیکسچر (LOT) */
+  fixtureLotNumber?: string;
+  /** تاریخ انقضای فیکسچر روی جعبه */
+  fixtureExpiryKey?: string;
+  /** آیا فیکسچر پس از کاشت با اسکن بارکد ثبت خروجی شده و از انبار کسر شده است؟ */
+  barcodeCheckedOut?: boolean;
+  barcodeCheckedOutAt?: string;
+  barcodeCheckedOutBy?: string;
+  linkedInventoryId?: string;
   surgeryDateKey: string;
   healingDateKey: string;
   impressionDateKey: string;
   labOrderDateKey: string;
   deliveryDateKey: string;
-  /** جمع کل هزینه بیمار (جراحی کاشت + سینوس‌لیفت/پودر/ممبران/گرفت + هیلینگ + روکش) */
+  /** جمع کل هزینه بیمار (جراحی کاشت + کشیدن همزمان/GBR/سینوس‌لیفت/پودر/ممبران/گرفت + هیلینگ + روکش) */
   totalCost?: number;
   /** مجموع دریافتی‌های جلسات از بیمار */
   paidAmount?: number;
-  /** هزینه خرید فیکسچر که ۱۰۰٪ بر عهده مالک (مهدی امیری) است و از کارکرد پزشک کسر نمی‌شود */
+  /** هزینه خرید فیکسچر که ۱۰۰٪ بر عهده مطب/مالک (مهدی امیری) است و از کارکرد پزشک کسر نمی‌شود */
   fixtureCost?: number;
   /** هزینه لابراتوار روکش ایمپلنت (در مرحله قالب‌گیری/روکش در فرمول پزشک مرحله پروتز لحاظ می‌شود) */
   labCost?: number;
@@ -501,7 +527,7 @@ export interface ImplantCase {
   crownShade?: string;
   /** پزشک اختصاصی هر مرحله (جراحی، سینوس‌لیفت/جوش‌خوردن، هیلینگ، قالب‌گیری، روکش) */
   stageDoctors?: Partial<Record<ImplantStage, string>>;
-  /** ریز جراحی‌ها و بیومواد (فیکسچر، سینوس‌لیفت، پودر استخوان، ممبران، گرفت، هیلینگ، روکش) با مبلغ دستی و پزشک مجزا */
+  /** ریز جراحی‌ها و بیومواد (فیکسچر، کشیدن همزمان، GBR، سینوس‌لیفت، پودر استخوان، ممبران، گرفت، هیلینگ، روکش) با مبلغ دستی و پزشک مجزا */
   surgeryItems?: ImplantSurgeryItem[];
   /** لیست دریافتی‌های هر جلسه از بیمار */
   sessionPayments?: ImplantSessionPayment[];
@@ -554,6 +580,11 @@ export interface InventoryItem {
   unit: string;
   expiryKey: string;
   supplier: string;
+  barcode?: string;
+  refCode?: string;
+  lotNumber?: string;
+  brand?: string;
+  sizeSpec?: string;
 }
 
 export interface ClinicMessage {
