@@ -484,6 +484,30 @@ export interface ImplantStageHistoryEntry {
   note?: string;
 }
 
+export interface ImplantPreOpChecklist {
+  cbctVerified?: boolean;
+  cbctBoneVerified?: boolean;
+  boneWidthHeightMm?: string;
+  nerveSinusSafe?: boolean;
+  nerveSinusClearance?: boolean;
+  anticoagulantChecked?: boolean;
+  glycemicControlled?: boolean;
+  diabetesHbA1cControlled?: boolean;
+  antibioticProphylaxis?: boolean;
+  prophylacticAntibiotic?: boolean;
+}
+
+export interface ImplantExtraUnit {
+  id: string;
+  toothPalmer: string;
+  brand?: string;
+  implantSize: string;
+  fixtureBarcode?: string;
+  fixtureRefCode?: string;
+  fixtureLotNumber?: string;
+  fixtureOwnerCost: number;
+}
+
 export interface ImplantCase {
   id: string;
   patientId: string;
@@ -505,6 +529,35 @@ export interface ImplantCase {
   barcodeCheckedOutAt?: string;
   barcodeCheckedOutBy?: string;
   linkedInventoryId?: string;
+  /** ۱. پارامترهای اتاق جراحی و ثبات اولیه */
+  boneDensity?: 'D1' | 'D2' | 'D3' | 'D4';
+  insertionTorqueNcm?: number;
+  isqValue?: number;
+  loadingProtocol?:
+    | 'two_stage'
+    | 'one_stage'
+    | 'one_stage_healing'
+    | 'immediate_load'
+    | 'immediate_loading';
+  sutureRemovalDateKey?: string;
+  sutureRemoved?: boolean;
+  /** ۲. قطعات پروتزی، سایز هیلینگ، روش قالب‌گیری و اتصال به ماژول لابراتوار */
+  healingCuffSpec?: string;
+  impressionTechnique?: 'open_tray' | 'closed_tray' | 'digital_scan' | 'digital_scan_body';
+  crownRetentionType?: 'screw_retained' | 'cement_retained';
+  linkedLabOrderId?: string;
+  /** ۳. کاشت چندواحدی همزمان و بریج ایمپلنت */
+  bridgeSpanTeeth?: string;
+  extraUnits?: ImplantExtraUnit[];
+  /** ۴. مدیریت عدم جوش‌خوردن (شکست ایمپلنت) و گارانتی تعویض فیکسچر */
+  warrantyStatus?: 'active' | 'failed_warranty_claim' | 'reimplanted_warranty';
+  failureReason?: string;
+  failureDateKey?: string;
+  replacedFixtureBarcode?: string;
+  replacedFixtureLot?: string;
+  reimplantDateKey?: string;
+  /** ۶. چک‌لیست کلینیکی و CBCT قبل از جراحی */
+  preOpChecklist?: ImplantPreOpChecklist;
   surgeryDateKey: string;
   healingDateKey: string;
   impressionDateKey: string;

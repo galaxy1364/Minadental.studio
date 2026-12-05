@@ -245,11 +245,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     () =>
       patients.filter((p) => {
         const pTrts = treatments.filter((t) => t.patientId === p.id);
-        const total = pTrts.reduce((s, t) => s + t.finalPrice, 0);
-        const paid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
-        return total - paid > 0;
+        const pImps = implants.filter(
+          (im) =>
+            im.patientId === p.id &&
+            !pTrts.some((t) => t.toothPalmer === im.toothPalmer && t.title.includes('ایمپلنت'))
+        );
+        const trtTotal = pTrts.reduce((s, t) => s + t.finalPrice, 0);
+        const trtPaid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
+        const impRem = pImps.reduce(
+          (s, im) => s + computeImplantCaseEconomics(im, staff).remainingPatientBalance,
+          0
+        );
+        return Math.max(0, trtTotal - trtPaid) + impRem > 0;
       }).length,
-    [patients, treatments]
+    [patients, treatments, implants, staff]
   );
   const activeDoctorsCount = staff.filter((s) => s.role === 'admin' || s.role === 'doctor').length;
 
@@ -413,10 +422,25 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     return patients
       .map((p) => {
         const pTrts = treatments.filter((t) => t.patientId === p.id);
-        const total = pTrts.reduce((s, t) => s + t.finalPrice, 0);
-        const paid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
+        const pImps = implants.filter(
+          (im) =>
+            im.patientId === p.id &&
+            !pTrts.some((t) => t.toothPalmer === im.toothPalmer && t.title.includes('ایمپلنت'))
+        );
+        const trtTotal = pTrts.reduce((s, t) => s + t.finalPrice, 0);
+        const trtPaid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
+        const impTotal = pImps.reduce(
+          (s, im) => s + computeImplantCaseEconomics(im, staff).totalPatientFee,
+          0
+        );
+        const impPaid = pImps.reduce(
+          (s, im) => s + computeImplantCaseEconomics(im, staff).totalPaidByPatient,
+          0
+        );
+        const total = trtTotal + impTotal;
+        const paid = trtPaid + impPaid;
         const remaining = Math.max(0, total - paid);
-        return { patient: p, treatments: pTrts, total, paid, remaining };
+        return { patient: p, treatments: pTrts, implants: pImps, total, paid, remaining };
       })
       .filter((d) => {
         if (d.remaining <= 0) return false;
@@ -427,7 +451,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           d.patient.fileNumber.toLowerCase().includes(q)
         );
       });
-  }, [patients, treatments, searchQuery]);
+  }, [patients, treatments, implants, staff, searchQuery]);
 
   const perDoctorLabLedger = useMemo(
     () => computePerDoctorLabLedger(labOrders, implants, treatments, staff),
@@ -1926,9 +1950,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       </span>
                     </div>
                   </div>
-                  {/* COMPACT LINE 2: Phone & Treatments Count */}
+                  {/* COMPACT LINE 2: Phone & Treatments + Implants Count */}
                   <p className="text-[10.5px] font-bold text-slate-400 tabular-nums leading-tight break-words">
                     {toPersianDigits(d.patient.phone)} · {toPersianDigits(d.treatments.length)} درمان
+                    {d.implants.length > 0 ? ` · ${toPersianDigits(d.implants.length)} پرونده ایمپلنت` : ''}
                   </p>
                 </button>
                 {isOpen && (
@@ -1951,6 +1976,32 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           </div>
                           <span className={`font-black tabular-nums shrink-0 ${tRem > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                             {tRem > 0 ? shortToman(tRem) : 'تسویه'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {d.implants.map((im) => {
+                      const econ = computeImplantCaseEconomics(im, staff);
+                      const imRem = econ.remainingPatientBalance;
+                      return (
+                        <div
+                          key={im.id}
+                          className="rounded-xl bg-cyan-50/50 p-2.5 border border-cyan-200/80 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs"
+                        >
+                          <div className="flex items-start gap-2 min-w-0">
+                            <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-black text-slate-800 leading-snug break-words">
+                                پرونده ایمپلنت {im.brand} ({im.implantSize || 'استاندارد'})
+                              </p>
+                              <p className="text-[10.5px] font-bold text-slate-400 mt-0.5 leading-snug break-words">
+                                {formatJalaliDisplay(im.surgeryDateKey)} · {im.doctorName} · دریافتی:{' '}
+                                {shortToman(econ.totalPaidByPatient)} از {shortToman(econ.totalPatientFee)}
+                              </p>
+                            </div>
+                          </div>
+                          <span className={`font-black tabular-nums shrink-0 ${imRem > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                            {imRem > 0 ? shortToman(imRem) : 'تسویه'}
                           </span>
                         </div>
                       );

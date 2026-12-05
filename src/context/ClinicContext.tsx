@@ -4222,6 +4222,62 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     implants.forEach((im) => {
+      const patPhone = findPatientPhone(im.patientId, im.patientName);
+
+      // 5a. Suture Removal Reminder (7-10 days post-surgery if not yet removed)
+      if (
+        im.stage !== 'planned' &&
+        im.stage !== 'delivered' &&
+        !im.sutureRemoved &&
+        im.sutureRemovalDateKey
+      ) {
+        const sutureDaysLeft = diffJalaliDays(today, im.sutureRemovalDateKey);
+        const sutureLead = 1;
+        if (sutureDaysLeft <= 3) {
+          list.push({
+            id: `not-imp-suture-${im.id}`,
+            category: 'implant',
+            title: `موعد کشیدن بخیه ایمپلنت ${im.patientName}`,
+            subtitle: `کشیدن بخیه جراحی کاشت · دندان ${formatPalmerUnicode(im.toothPalmer)} · ${im.brand} · جراح: ${im.stageDoctors?.surgery || im.doctorName}`,
+            dueDateKey: im.sutureRemovalDateKey,
+            triggerDateKey: addDaysToJalaliKey(im.sutureRemovalDateKey, -sutureLead),
+            reminderDaysBefore: sutureLead,
+            daysLeft: sutureDaysLeft,
+            urgency: sutureDaysLeft <= 0 ? 'urgent' : 'soon',
+            targetModule: 'implant',
+            patientId: im.patientId,
+            patientName: im.patientName,
+            patientPhone: patPhone,
+            doctorName: im.stageDoctors?.surgery || im.doctorName,
+            toothPalmer: im.toothPalmer,
+            procedureTag: 'کشیدن بخیه',
+          });
+        }
+      }
+
+      // 5b. Warranty Replacement Follow-up Alert
+      if (im.warrantyStatus === 'failed_warranty_claim') {
+        list.push({
+          id: `not-imp-war-${im.id}`,
+          category: 'implant',
+          title: `پیگیری گارانتی تعویض فیکسچر ${im.patientName}`,
+          subtitle: `تعویض گارانتی شرکت ${im.brand} · دندان ${formatPalmerUnicode(im.toothPalmer)} · علت: ${im.failureReason || 'عدم استئواینتگریشن'}`,
+          dueDateKey: im.reimplantDateKey || today,
+          triggerDateKey: today,
+          reminderDaysBefore: 0,
+          daysLeft: im.reimplantDateKey ? diffJalaliDays(today, im.reimplantDateKey) : 0,
+          urgency: 'urgent',
+          targetModule: 'implant',
+          patientId: im.patientId,
+          patientName: im.patientName,
+          patientPhone: patPhone,
+          doctorName: im.doctorName,
+          toothPalmer: im.toothPalmer,
+          procedureTag: 'گارانتی فیکسچر',
+        });
+      }
+
+      // 5c. Main 7-Stage Implant Milestone Reminder
       if (im.stage === 'delivered') return;
       const targetDate =
         im.stage === 'planned'
@@ -4238,7 +4294,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const lead = im.reminderDaysBefore ?? reminderPrefs.implantDaysBefore;
       const stageDoc = im.stageDoctors?.[im.stage] || im.doctorName;
       const osseoTag = im.osseoMonths ? ` · پروتکل ${toPersianDigits(im.osseoMonths)} ماهه` : '';
-      const remBalance = Math.max(0, (im.totalCost || 0) - (im.paidAmount || 0));
+      const sumSurgeryItems = (im.surgeryItems || []).reduce((s, it) => s + (it.patientFee || 0), 0);
+      const sumSessionPaid = (im.sessionPayments || []).reduce((s, sp) => s + (sp.amount || 0), 0);
+      const effTotal = sumSurgeryItems > 0 ? sumSurgeryItems : im.totalCost || 0;
+      const effPaid = Math.max(im.paidAmount || 0, sumSessionPaid);
+      const remBalance = Math.max(0, effTotal - effPaid);
       list.push({
         id: `not-imp-${im.id}`,
         category: 'implant',
@@ -4252,7 +4312,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         targetModule: 'implant',
         patientId: im.patientId,
         patientName: im.patientName,
-        patientPhone: findPatientPhone(im.patientId, im.patientName),
+        patientPhone: patPhone,
         doctorName: stageDoc,
         toothPalmer: im.toothPalmer,
         procedureTag: implantStageShortTags[im.stage],

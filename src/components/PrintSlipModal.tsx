@@ -25,7 +25,7 @@ export interface PrintSlipLedgerRow {
 import { PrescriptionLine } from '../types/clinic';
 
 export interface PrintSlipData {
-  kind: 'receipt' | 'lab_order' | 'pre_invoice' | 'prescription' | 'consent';
+  kind: 'receipt' | 'lab_order' | 'pre_invoice' | 'prescription' | 'consent' | 'implant_passport';
   title: string;
   slipNumber: string;
   dateKey?: string;
@@ -97,6 +97,8 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
     lh?.subtitle?.trim() ||
     (slip.kind === 'lab_order'
       ? 'حواله رسمی سفارش لابراتوار دندانسازی'
+      : slip.kind === 'implant_passport'
+      ? 'شناسنامه بین‌المللی و کارت گارانتی مادام‌العمر ایمپلنت دندانی (Implant Passport)'
       : slip.kind === 'prescription'
       ? 'نسخه رسمی دارویی و درخواست رادیوگرافی'
       : slip.kind === 'consent'
@@ -108,6 +110,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
   const hasLedger = Boolean(slip.ledgerRows && slip.ledgerRows.length > 0);
   const hasRichDoc = Boolean(
     hasLedger ||
+      slip.kind === 'implant_passport' ||
       (slip.rxLines && slip.rxLines.length > 0) ||
       (slip.legalClauses && slip.legalClauses.length > 0)
   );

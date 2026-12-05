@@ -657,11 +657,116 @@ export const IMPLANT_CROWN_MATERIALS = [
   'سایر (دلخواه)',
 ];
 
+export const IMPLANT_BONE_DENSITY_OPTIONS: Array<{
+  id: 'D1' | 'D2' | 'D3' | 'D4';
+  label: string;
+  description: string;
+  suggestedProtocolId: string;
+  suggestedMonths: number;
+}> = [
+  {
+    id: 'D1',
+    label: 'D1 — استخوان کورتیکال متراکم',
+    description: 'قشر ضخیم استخوان (اغلب قدام فک پایین) · ثبات اولیه بسیار بالا',
+    suggestedProtocolId: 'mandible_3m',
+    suggestedMonths: 3,
+  },
+  {
+    id: 'D2',
+    label: 'D2 — کورتیکال متخلخل و ترابکولار متراکم',
+    description: 'استاندارد ایده‌آل فک پایین و قدام فک بالا · جوش‌خوردن ۳ ماهه',
+    suggestedProtocolId: 'mandible_3m',
+    suggestedMonths: 3,
+  },
+  {
+    id: 'D3',
+    label: 'D3 — کورتیکال نازک و ترابکولار ظریف',
+    description: 'اغلب خلف و قدام فک بالا · نیازمند ۴ ماه استئواینتگریشن',
+    suggestedProtocolId: 'maxilla_4m',
+    suggestedMonths: 4,
+  },
+  {
+    id: 'D4',
+    label: 'D4 — استخوان اسفنجی کم‌تراکم (خلف فک بالا)',
+    description: 'تراکم پایین (همراه سینوس‌لیفت / GBR) · نیازمند ۵ تا ۶ ماه جوش‌خوردن',
+    suggestedProtocolId: 'sinus_gbr_6m',
+    suggestedMonths: 6,
+  },
+];
+
+export const IMPLANT_LOADING_PROTOCOLS: Array<{
+  id: 'two_stage' | 'one_stage' | 'immediate_load';
+  label: string;
+  shortLabel: string;
+  minTorqueNcm: number;
+}> = [
+  {
+    id: 'two_stage',
+    label: 'دومرحله‌ای استاندارد (بستن Cover Screw + جراحی دوم هیلینگ)',
+    shortLabel: 'دومرحله‌ای (Cover Screw)',
+    minTorqueNcm: 15,
+  },
+  {
+    id: 'one_stage',
+    label: 'تک‌مرحله‌ای (بستن همزمان هیلینگ در روز جراحی — تورک ≥ ۳۵)',
+    shortLabel: 'تک‌مرحله‌ای (Healing همزمان)',
+    minTorqueNcm: 35,
+  },
+  {
+    id: 'immediate_load',
+    label: 'بارگذاری فوری (Immediate Loading — روکش موقت فوری، تورک ≥ ۴۵)',
+    shortLabel: 'بارگذاری فوری (روکش موقت)',
+    minTorqueNcm: 45,
+  },
+];
+
+export const IMPLANT_HEALING_CUFF_OPTIONS = [
+  'Ø4.0 × GH 2mm (لثه نازک)',
+  'Ø4.5 × GH 3mm (استاندارد قدام/پرمولر)',
+  'Ø4.5 × GH 4mm (لثه متوسط)',
+  'Ø5.0 × GH 3mm (پروفایل مولر)',
+  'Ø5.0 × GH 5mm (لثه ضخیم خلفی)',
+  'Ø5.5 × GH 4mm (واید مولر)',
+  'Ø6.0 × GH 3mm (واید پلتفرم)',
+];
+
+export const IMPLANT_IMPRESSION_TECHNIQUES: Array<{
+  id: 'open_tray' | 'closed_tray' | 'digital_scan';
+  label: string;
+  shortLabel: string;
+}> = [
+  {
+    id: 'open_tray',
+    label: 'قالب‌گیری تری باز (Open Tray Impression Coping + Analog)',
+    shortLabel: 'تری باز (Open Tray)',
+  },
+  {
+    id: 'closed_tray',
+    label: 'قالب‌گیری تری بسته (Closed Tray Transfer + Analog)',
+    shortLabel: 'تری بسته (Closed Tray)',
+  },
+  {
+    id: 'digital_scan',
+    label: 'اسکن دیجیتال داخل دهانی (Scan Body + Intraoral Scanner)',
+    shortLabel: 'اسکن دیجیتال (Scan Body)',
+  },
+];
+
+export const IMPLANT_FAILURE_REASONS = [
+  'عدم استئواینتگریشن اولیه (Early Mobility)',
+  'پری‌ایمپلنتایتیس / تحلیل استخوان کرستال',
+  'عفونت حاد ناحیه جراحی یا سینوس',
+  'فشار اکلوزال زودرس / براکسیسم شدید',
+  'شکستگی مکانیکی پیچ یا فیکسچر',
+  'سایر (ثبت در توضیحات گارانتی)',
+];
+
 export function computeImplantTimelineDates(
   surgeryDateKey: string,
   protocolOrIdOrMonths: string | number | OsseointegrationProtocol,
   _customAddDaysFn?: (dateKey: string, days: number) => string
 ): {
+  sutureRemovalDateKey: string;
   healingDateKey: string;
   impressionDateKey: string;
   labOrderDateKey: string;
@@ -685,6 +790,7 @@ export function computeImplantTimelineDates(
   const daysToDelivery = daysToLab + (protocol?.daysLabToDelivery ?? 10);
 
   return {
+    sutureRemovalDateKey: addFn(surgeryDateKey, 8),
     healingDateKey: addFn(surgeryDateKey, daysToHealing),
     impressionDateKey: addFn(surgeryDateKey, daysToImpression),
     labOrderDateKey: addFn(surgeryDateKey, daysToLab),

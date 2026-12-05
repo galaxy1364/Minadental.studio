@@ -226,10 +226,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     hydratePatientDossier,
     labOrders,
     implants,
+    inventory,
     messages,
     notifications,
     customReminders,
     staff,
+    activeStaff,
     labs,
     services,
     upsertTreatment,
@@ -240,6 +242,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     deleteLabOrder,
     upsertImplant,
     deleteImplant,
+    upsertInventory,
     upsertCustomReminder,
     deleteCustomReminder,
     toggleCustomReminderDone,
@@ -682,12 +685,30 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     .filter((t) => (t.insuranceShare || 0) > 0 && t.insuranceClaimStatus !== 'settled')
     .reduce((s, t) => s + Math.min(Math.max(0, t.finalPrice), Math.max(0, t.insuranceShare || 0)), 0);
 
-  const totalCost = activeTreatments.reduce((s, t) => {
-    const gross = Math.max(0, t.finalPrice);
-    const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-    return s + Math.max(0, gross - ins);
+  // Standalone implant cases not already duplicated as an implant treatment row on the same tooth
+  const standaloneImplants = pImplants.filter(
+    (im) =>
+      !activeTreatments.some(
+        (t) => t.toothPalmer === im.toothPalmer && t.title.includes('ایمپلنت')
+      )
+  );
+  const implantCostTotal = standaloneImplants.reduce((s, im) => {
+    const itemsSum = (im.surgeryItems || []).reduce((acc, it) => acc + (it.patientFee || 0), 0);
+    return s + (itemsSum > 0 ? itemsSum : Math.max(0, im.totalCost || 0));
   }, 0);
-  const paidFromTreatments = activeTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0);
+  const paidFromImplants = standaloneImplants.reduce((s, im) => {
+    const sessionSum = (im.sessionPayments || []).reduce((acc, sp) => acc + (sp.amount || 0), 0);
+    return s + Math.max(im.paidAmount || 0, sessionSum);
+  }, 0);
+
+  const totalCost =
+    activeTreatments.reduce((s, t) => {
+      const gross = Math.max(0, t.finalPrice);
+      const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+      return s + Math.max(0, gross - ins);
+    }, 0) + implantCostTotal;
+  const paidFromTreatments =
+    activeTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0) + paidFromImplants;
   const paidFromReceipts = pPayments
     .filter((p) => p.status === 'paid')
     .reduce((s, p) => s + Math.max(0, p.amount), 0);
@@ -4160,6 +4181,40 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     };
                     const allItems = [fixtureRow, ...impAdjunctItems];
                     const combinedTotalCost = allItems.reduce((s, r) => s + (r.patientFee || 0), 0);
+                    const hasBarcode = Boolean(impBarcode.trim());
+                    let matchedInvId: string | undefined;
+                    if (hasBarcode) {
+                      const matchedInv =
+                        inventory.find(
+                          (inv) =>
+                            inv.barcode &&
+                            inv.barcode.replace(/\s+/g, '') === impBarcode.replace(/\s+/g, '')
+                        ) ||
+                        inventory.find(
+                          (inv) =>
+                            inv.brand &&
+                            inv.brand
+                              .toLowerCase()
+                              .includes((impBrand.trim() || 'Biotem').toLowerCase())
+                        );
+                      if (matchedInv && matchedInv.quantity > 0) {
+                        matchedInvId = matchedInv.id;
+                        try {
+                          await upsertInventory(
+                            {
+                              ...matchedInv,
+                              quantity: Math.max(0, matchedInv.quantity - 1),
+                              barcode: matchedInv.barcode || impBarcode.trim(),
+                              refCode: matchedInv.refCode || impRefCode.trim(),
+                              lotNumber: matchedInv.lotNumber || impLotNumber.trim(),
+                            },
+                            { skipConfirmation: true }
+                          );
+                        } catch {
+                          // non-blocking inventory sync
+                        }
+                      }
+                    }
                     await upsertImplant({
                       patientId: patient.id,
                       patientName: patient.fullName,
@@ -4170,9 +4225,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       fixtureBarcode: impBarcode.trim() || undefined,
                       fixtureRefCode: impRefCode.trim() || undefined,
                       fixtureLotNumber: impLotNumber.trim() || undefined,
+                      barcodeCheckedOut: hasBarcode,
+                      barcodeCheckedOutAt: hasBarcode ? today : undefined,
+                      barcodeCheckedOutBy: hasBarcode ? activeStaff.name : undefined,
+                      linkedInventoryId: matchedInvId,
                       fixtureCost: impFixtureOwnerCost,
                       surgeryItems: allItems,
                       surgeryDateKey: impSurgeryDate,
+                      sutureRemovalDateKey: addDaysToJalaliKey(impSurgeryDate, 8),
                       healingDateKey: impHealingDate,
                       impressionDateKey: impImpressionDate,
                       labOrderDateKey: impLabOrderDate,
@@ -4822,6 +4882,31 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           }
           const targetImp = pImplants.find((x) => x.id === target);
           if (targetImp) {
+            const matchedInv =
+              inventory.find(
+                (inv) =>
+                  inv.barcode &&
+                  inv.barcode.replace(/\s+/g, '') === res.barcode.replace(/\s+/g, '')
+              ) ||
+              inventory.find(
+                (inv) =>
+                  inv.brand &&
+                  inv.brand
+                    .toLowerCase()
+                    .includes((res.brand || targetImp.brand || '').toLowerCase())
+              );
+            if (!targetImp.barcodeCheckedOut && matchedInv && matchedInv.quantity > 0) {
+              void upsertInventory(
+                {
+                  ...matchedInv,
+                  quantity: Math.max(0, matchedInv.quantity - 1),
+                  barcode: matchedInv.barcode || res.barcode,
+                  refCode: matchedInv.refCode || res.refCode,
+                  lotNumber: matchedInv.lotNumber || res.lotNumber,
+                },
+                { skipConfirmation: true }
+              );
+            }
             void upsertImplant(
               {
                 ...targetImp,
@@ -4832,6 +4917,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 implantSize: res.size || targetImp.implantSize,
                 barcodeCheckedOut: true,
                 barcodeCheckedOutAt: `${today} ${new Date().toTimeString().slice(0, 5)}`,
+                barcodeCheckedOutBy: activeStaff.name,
+                linkedInventoryId: matchedInv?.id || targetImp.linkedInventoryId,
               },
               { skipConfirmation: true }
             );

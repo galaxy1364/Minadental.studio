@@ -1807,6 +1807,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     implants.forEach((im) => {
       if (im.stage === 'delivered') return;
       bump(im.surgeryDateKey, 'imps');
+      if (!im.sutureRemoved && im.sutureRemovalDateKey) bump(im.sutureRemovalDateKey, 'imps');
       bump(im.healingDateKey, 'imps');
       bump(im.impressionDateKey, 'imps');
       bump(im.labOrderDateKey, 'imps');
@@ -1821,8 +1822,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const selectedDayImps = implants.filter(
     (im) =>
       im.surgeryDateKey === selectedDayKey ||
+      (!im.sutureRemoved && im.sutureRemovalDateKey === selectedDayKey) ||
       im.healingDateKey === selectedDayKey ||
       im.impressionDateKey === selectedDayKey ||
+      im.labOrderDateKey === selectedDayKey ||
       im.deliveryDateKey === selectedDayKey
   );
 

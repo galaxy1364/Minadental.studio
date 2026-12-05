@@ -52,8 +52,13 @@ import {
   computeImplantTimelineDates,
   IMPLANT_ABUTMENT_OPTIONS,
   IMPLANT_ADJUNCT_PRESETS,
+  IMPLANT_BONE_DENSITY_OPTIONS,
   IMPLANT_BRAND_PRESETS,
   IMPLANT_CROWN_MATERIALS,
+  IMPLANT_FAILURE_REASONS,
+  IMPLANT_HEALING_CUFF_OPTIONS,
+  IMPLANT_IMPRESSION_TECHNIQUES,
+  IMPLANT_LOADING_PROTOCOLS,
   ImplantAdjunctPreset,
   matchBarcodeToImplantPreset,
   OSSEOINTEGRATION_PROTOCOLS,
@@ -76,7 +81,10 @@ import {
 } from '../data/labCatalog';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
+  FinancialItem,
   ImplantCase,
+  ImplantExtraUnit,
+  ImplantPreOpChecklist,
   ImplantSessionPayment,
   ImplantStage,
   ImplantSurgeryItem,
@@ -165,6 +173,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     activeStaff,
     patients,
     treatments,
+    financials,
     staff,
     labs,
     labOrders,
@@ -214,13 +223,21 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [implantSheetOpen, setImplantSheetOpen] = useState(false);
   const [editingImplantId, setEditingImplantId] = useState<string | undefined>(undefined);
 
-  // Per-Session Patient Payment Modal for Implant Cases
+  // Per-Session Patient Payment / Check / Installment / Guarantee Check Modal for Implant Cases
   const [sessionPayModalCase, setSessionPayModalCase] = useState<ImplantCase | null>(null);
+  const [sessionPayDocKind, setSessionPayDocKind] = useState<
+    'payment' | 'check' | 'installment' | 'guarantee_check'
+  >('payment');
   const [sessionPayStage, setSessionPayStage] = useState<ImplantStage>('surgery');
   const [sessionPayTitle, setSessionPayTitle] = useState('دریافتی جلسه جراحی ایمپلنت');
   const [sessionPayAmount, setSessionPayAmount] = useState(0);
   const [sessionPayDate, setSessionPayDate] = useState(today);
+  const [sessionPayDueDate, setSessionPayDueDate] = useState(addDaysToJalaliKey(today, 30));
   const [sessionPayMethod, setSessionPayMethod] = useState<'pos' | 'card' | 'cash' | 'transfer'>('pos');
+  const [sessionPayBankName, setSessionPayBankName] = useState('ملت');
+  const [sessionPayCheckNumber, setSessionPayCheckNumber] = useState('');
+  const [sessionPayInstallmentMonths, setSessionPayInstallmentMonths] = useState(3);
+  const [sessionPayReminderDays, setSessionPayReminderDays] = useState(3);
   const [sessionPayDoctor, setSessionPayDoctor] = useState(defaultDoctorNameForStaff);
   const [sessionPayNote, setSessionPayNote] = useState('');
 
@@ -371,6 +388,41 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [barcodeCheckoutTargetCase, setBarcodeCheckoutTargetCase] = useState<ImplantCase | null>(
     null
   );
+
+  // 6 Clinical & Operational Implant Upgrades State (Bone Density, Torque/ISQ, Suture, Healing Cuff/Impression, Multi-Unit/Bridge, Warranty, Pre-Op CBCT)
+  const [impBoneDensity, setImpBoneDensity] = useState<'D1' | 'D2' | 'D3' | 'D4'>('D2');
+  const [impTorqueNcm, setImpTorqueNcm] = useState<number>(35);
+  const [impIsqValue, setImpIsqValue] = useState<number>(72);
+  const [impLoadingProtocol, setImpLoadingProtocol] = useState<
+    'two_stage' | 'one_stage' | 'one_stage_healing' | 'immediate_load' | 'immediate_loading'
+  >('two_stage');
+  const [impSutureDate, setImpSutureDate] = useState(addDaysToJalaliKey(today, 8));
+  const [impSutureRemoved, setImpSutureRemoved] = useState(false);
+  const [impHealingCuff, setImpHealingCuff] = useState(IMPLANT_HEALING_CUFF_OPTIONS[1]);
+  const [impImpressionTech, setImpImpressionTech] = useState<
+    'open_tray' | 'closed_tray' | 'digital_scan' | 'digital_scan_body'
+  >('open_tray');
+  const [impCrownRetention, setImpCrownRetention] = useState<'screw_retained' | 'cement_retained'>(
+    'screw_retained'
+  );
+  const [impBridgeSpan, setImpBridgeSpan] = useState('');
+  const [impExtraUnits, setImpExtraUnits] = useState<ImplantExtraUnit[]>([]);
+  const [impExtraToothDraft, setImpExtraToothDraft] = useState('UR 5');
+  const [impCreateSeparateCases, setImpCreateSeparateCases] = useState(false);
+  const [impWarrantyStatus, setImpWarrantyStatus] = useState<
+    'active' | 'failed_warranty_claim' | 'reimplanted_warranty'
+  >('active');
+  const [impFailureReason, setImpFailureReason] = useState('');
+  const [impReplacedBarcode, setImpReplacedBarcode] = useState('');
+  const [impReplacedLot, setImpReplacedLot] = useState('');
+  const [impReimplantDate, setImpReimplantDate] = useState('');
+  const [impPreOpChecklist, setImpPreOpChecklist] = useState<ImplantPreOpChecklist>({
+    cbctBoneVerified: true,
+    nerveSinusClearance: true,
+    anticoagulantChecked: true,
+    diabetesHbA1cControlled: true,
+    prophylacticAntibiotic: true,
+  });
 
   const resolvedImpBrand =
     impBrandChoice === CUSTOM_OTHER_VALUE ? impCustomBrand.trim() : impBrandChoice.trim();
@@ -985,6 +1037,31 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     recalcImplantFormTotals(defaultItems);
     setImpPaidAmount(0);
     setImpSessionPayments([]);
+    setImpBoneDensity(isUpperJaw ? 'D3' : 'D2');
+    setImpTorqueNcm(35);
+    setImpIsqValue(72);
+    setImpLoadingProtocol('two_stage');
+    setImpSutureDate(dates.sutureRemovalDateKey || addDaysToJalaliKey(today, 8));
+    setImpSutureRemoved(false);
+    setImpHealingCuff(IMPLANT_HEALING_CUFF_OPTIONS[1]);
+    setImpImpressionTech('open_tray');
+    setImpCrownRetention('screw_retained');
+    setImpBridgeSpan('');
+    setImpExtraUnits([]);
+    setImpExtraToothDraft('UR 5');
+    setImpCreateSeparateCases(false);
+    setImpWarrantyStatus('active');
+    setImpFailureReason('');
+    setImpReplacedBarcode('');
+    setImpReplacedLot('');
+    setImpReimplantDate('');
+    setImpPreOpChecklist({
+      cbctBoneVerified: true,
+      nerveSinusClearance: true,
+      anticoagulantChecked: true,
+      diabetesHbA1cControlled: true,
+      prophylacticAntibiotic: true,
+    });
     setImpNotes('');
     setImplantSheetOpen(true);
   };
@@ -1042,6 +1119,32 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setImpTotalCost(im.totalCost ?? items.reduce((s, x) => s + x.patientFee, 0));
     setImpPaidAmount(im.paidAmount ?? 0);
     setImpSessionPayments(im.sessionPayments ?? []);
+    setImpBoneDensity(im.boneDensity || 'D2');
+    setImpTorqueNcm(im.insertionTorqueNcm ?? 35);
+    setImpIsqValue(im.isqValue ?? 72);
+    setImpLoadingProtocol(im.loadingProtocol || 'two_stage');
+    setImpSutureDate(im.sutureRemovalDateKey || addDaysToJalaliKey(im.surgeryDateKey, 8));
+    setImpSutureRemoved(Boolean(im.sutureRemoved));
+    setImpHealingCuff(im.healingCuffSpec || IMPLANT_HEALING_CUFF_OPTIONS[1]);
+    setImpImpressionTech(im.impressionTechnique || 'open_tray');
+    setImpCrownRetention(im.crownRetentionType || 'screw_retained');
+    setImpBridgeSpan(im.bridgeSpanTeeth || '');
+    setImpExtraUnits(im.extraUnits || []);
+    setImpCreateSeparateCases(false);
+    setImpWarrantyStatus(im.warrantyStatus || 'active');
+    setImpFailureReason(im.failureReason || '');
+    setImpReplacedBarcode(im.replacedFixtureBarcode || '');
+    setImpReplacedLot(im.replacedFixtureLot || '');
+    setImpReimplantDate(im.reimplantDateKey || '');
+    setImpPreOpChecklist(
+      im.preOpChecklist || {
+        cbctBoneVerified: true,
+        nerveSinusClearance: true,
+        anticoagulantChecked: true,
+        diabetesHbA1cControlled: true,
+        prophylacticAntibiotic: true,
+      }
+    );
     setImpNotes(im.notes);
     setImplantSheetOpen(true);
   };
@@ -1116,7 +1219,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     targetCase: ImplantCase,
     scanRes: ScannedImplantBarcodeResult
   ) => {
-    const matchedInv =
+    let matchedInv =
       inventory.find(
         (inv) => inv.barcode && inv.barcode.replace(/\s+/g, '') === scanRes.barcode.replace(/\s+/g, '')
       ) ||
@@ -1128,7 +1231,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       );
 
     let inventoryDeductedMsg = '';
-    if (matchedInv && matchedInv.quantity > 0) {
+    if (matchedInv) {
       try {
         await upsertInventory(
           {
@@ -1143,6 +1246,31 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         inventoryDeductedMsg = ` و ۱ عدد از موجودی انبار (${matchedInv.name}) کسر شد`;
       } catch {
         // non-blocking inventory update
+      }
+    } else if (scanRes.matchedPreset) {
+      // Auto-register preset barcode in inventory if not yet present, with 1 unit deducted
+      try {
+        const createdInv = await upsertInventory(
+          {
+            name: `فیکسچر ایمپلنت ${scanRes.matchedPreset.brand} (${scanRes.size || scanRes.matchedPreset.defaultSize})`,
+            category: 'ایمپلنت و قطعات',
+            brand: scanRes.matchedPreset.brand,
+            sizeSpec: scanRes.size || scanRes.matchedPreset.defaultSize,
+            barcode: scanRes.barcode,
+            refCode: scanRes.refCode || scanRes.matchedPreset.defaultRefCode,
+            lotNumber: scanRes.lotNumber || scanRes.matchedPreset.defaultLotNumber,
+            quantity: 9,
+            minQuantity: 3,
+            unit: 'عدد',
+            expiryKey: '1407/12/29',
+            supplier: `نمایندگی ${scanRes.matchedPreset.brand}`,
+          },
+          { skipConfirmation: true }
+        );
+        matchedInv = createdInv;
+        inventoryDeductedMsg = ` و قلم بارکد در انبار تعریف و ۱ عدد خروجی ثبت شد`;
+      } catch {
+        // non-blocking
       }
     }
 
@@ -1241,7 +1369,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     recalcImplantFormTotals(next);
   };
 
-  const openSessionPaymentModal = (im: ImplantCase, defaultStage?: ImplantStage) => {
+  const openSessionPaymentModal = (
+    im: ImplantCase,
+    defaultStage?: ImplantStage,
+    defaultKind: 'payment' | 'check' | 'installment' | 'guarantee_check' = 'payment'
+  ) => {
     const stageToUse = defaultStage || im.stage;
     const stageLabel =
       IMPLANT_STEPS.find((s) => s.id === stageToUse)?.label || 'جراحی ایمپلنت';
@@ -1250,17 +1382,35 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     const stageItemsFee = econ.itemRows
       .filter((r) => r.stageTag === stageToUse)
       .reduce((s, r) => s + r.patientFee, 0);
-    const suggestedAmount =
+    const baseRemaining =
       stageItemsFee > 0 && stageItemsFee <= econ.remainingPatientBalance
         ? stageItemsFee
         : econ.remainingPatientBalance;
+    const suggestedAmount =
+      defaultKind === 'guarantee_check'
+        ? Math.round(Math.max(econ.remainingPatientBalance, 10000000) * 1.2)
+        : baseRemaining;
 
     setSessionPayModalCase(im);
+    setSessionPayDocKind(defaultKind);
     setSessionPayStage(stageToUse);
-    setSessionPayTitle(`دریافتی جلسه ${stageLabel} (${im.brand})`);
+    setSessionPayTitle(
+      defaultKind === 'check'
+        ? `چک مرحله ${stageLabel} ایمپلنت (${im.brand})`
+        : defaultKind === 'installment'
+        ? `قسط مرحله ${stageLabel} ایمپلنت (${im.brand})`
+        : defaultKind === 'guarantee_check'
+        ? `چک ضمانت ۱۲۰٪ ایمپلنت (${im.brand})`
+        : `دریافتی جلسه ${stageLabel} (${im.brand})`
+    );
     setSessionPayAmount(suggestedAmount);
     setSessionPayDate(today);
+    setSessionPayDueDate(addDaysToJalaliKey(today, 30));
     setSessionPayMethod('pos');
+    setSessionPayBankName('ملت');
+    setSessionPayCheckNumber('');
+    setSessionPayInstallmentMonths(3);
+    setSessionPayReminderDays(3);
     setSessionPayDoctor(stageDoc);
     setSessionPayNote('');
   };
@@ -1269,6 +1419,110 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     e.preventDefault();
     if (!sessionPayModalCase || sessionPayAmount <= 0) return;
 
+    // 1) If Check, Guarantee Check, or Multi-Month Installment Plan was chosen:
+    // Record directly in clinic financials with smart due-date reminders.
+    // Remember: Doctor share is 100% based on performed work and NEVER affected by patient checks/installments!
+    if (sessionPayDocKind !== 'payment') {
+      if (sessionPayDocKind === 'installment' && sessionPayInstallmentMonths > 1) {
+        const planId = `plan-imp-${Date.now().toString(36)}`;
+        const perMonth = Math.round(sessionPayAmount / sessionPayInstallmentMonths);
+        for (let i = 0; i < sessionPayInstallmentMonths; i++) {
+          const isLast = i === sessionPayInstallmentMonths - 1;
+          const stepAmount = isLast
+            ? Math.max(0, sessionPayAmount - perMonth * (sessionPayInstallmentMonths - 1))
+            : perMonth;
+          const stepDue = addDaysToJalaliKey(sessionPayDueDate, i * 30);
+          await upsertFinancial(
+            {
+              patientId: sessionPayModalCase.patientId,
+              patientName: sessionPayModalCase.patientName,
+              doctorName: sessionPayDoctor || sessionPayModalCase.doctorName,
+              toothPalmer: sessionPayModalCase.toothPalmer,
+              kind: 'installment',
+              title: `قسط ${toPersianDigits(i + 1)} از ${toPersianDigits(
+                sessionPayInstallmentMonths
+              )} — ایمپلنت دندان ${formatPalmerUnicode(sessionPayModalCase.toothPalmer)} (${
+                sessionPayModalCase.brand
+              })`,
+              amount: stepAmount,
+              issueDateKey: sessionPayDate,
+              dueDateKey: stepDue,
+              status: 'pending',
+              bankName: '',
+              checkNumber: '',
+              installmentPlanId: planId,
+              installmentAmountEach: perMonth,
+              installmentTotalCount: sessionPayInstallmentMonths,
+              installmentPaidCount: 0,
+              reminderDaysBefore: sessionPayReminderDays,
+              notes:
+                sessionPayNote.trim() ||
+                `تقسیط مرحله ایمپلنت ${sessionPayModalCase.brand} (کارکرد پزشک مستقل از اقساط بیمار است)`,
+            },
+            { skipConfirmation: true }
+          );
+        }
+        triggerHaptic('success');
+        setFeedback(
+          `${toPersianDigits(sessionPayInstallmentMonths)} قسط ماهانه ایمپلنت (جمعاً ${formatToman(
+            sessionPayAmount
+          )}) با یادآور هوشمند سررسید در بخش مالی ثبت شد.`
+        );
+        setSessionPayModalCase(null);
+        return;
+      }
+
+      await upsertFinancial(
+        {
+          patientId: sessionPayModalCase.patientId,
+          patientName: sessionPayModalCase.patientName,
+          doctorName: sessionPayDoctor || sessionPayModalCase.doctorName,
+          toothPalmer: sessionPayModalCase.toothPalmer,
+          kind: sessionPayDocKind,
+          title: `${sessionPayTitle.trim() || 'سند مرحله ایمپلنت'} · دندان ${formatPalmerUnicode(
+            sessionPayModalCase.toothPalmer
+          )}`,
+          amount: sessionPayAmount,
+          issueDateKey: sessionPayDate,
+          dueDateKey: sessionPayDueDate,
+          status: 'pending',
+          bankName:
+            sessionPayDocKind === 'check' || sessionPayDocKind === 'guarantee_check'
+              ? sessionPayBankName.trim() || 'ملت'
+              : '',
+          checkNumber:
+            sessionPayDocKind === 'check' || sessionPayDocKind === 'guarantee_check'
+              ? sessionPayCheckNumber.trim()
+              : '',
+          backedTotalAmount:
+            sessionPayDocKind === 'guarantee_check'
+              ? Math.round(sessionPayAmount / 1.2)
+              : undefined,
+          reminderDaysBefore: sessionPayReminderDays,
+          notes:
+            sessionPayNote.trim() ||
+            `ثبت‌شده از مرحله ایمپلنت ${sessionPayModalCase.brand} (کارکرد پزشک صرفاً بر اساس کار انجام‌شده است)`,
+        },
+        { skipConfirmation: true }
+      );
+
+      triggerHaptic('success');
+      setFeedback(
+        `${
+          sessionPayDocKind === 'check'
+            ? 'چک صیادی مرحله ایمپلنت'
+            : sessionPayDocKind === 'guarantee_check'
+            ? 'چک ضمانت ۱۲۰٪ ایمپلنت'
+            : 'قسط مرحله ایمپلنت'
+        } (${formatToman(sessionPayAmount)}) با یادآور سررسید ${formatJalaliDisplay(
+          sessionPayDueDate
+        )} در مالی ثبت شد.`
+      );
+      setSessionPayModalCase(null);
+      return;
+    }
+
+    // 2) Immediate Cash / Card / POS / Transfer Payment
     let linkedFinId: string | undefined;
     if (canManageFinance) {
       try {
@@ -1324,6 +1578,49 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       `دریافتی جلسه (${formatToman(sessionPayAmount)}) برای ${sessionPayModalCase.patientName} ثبت و در مالی همگام‌سازی شد.`
     );
     setSessionPayModalCase(null);
+  };
+
+  const handleClearImplantFinancialItem = async (im: ImplantCase, fin: FinancialItem) => {
+    if (fin.status === 'paid') return;
+    await upsertFinancial(
+      {
+        ...fin,
+        status: 'paid',
+        installmentPaidCount: fin.installmentTotalCount || 1,
+      },
+      { skipConfirmation: true }
+    );
+
+    // If it's a check or installment (not a guarantee check), clearing it settles patient debt on this implant case
+    if (fin.kind === 'check' || fin.kind === 'installment') {
+      const newSessionPay: ImplantSessionPayment = {
+        id: `pay-clr-${Date.now().toString(36)}`,
+        stageTag: im.stage,
+        sessionTitle: `وصول ${fin.kind === 'check' ? 'چک صیادی' : 'قسط'}: ${fin.title}`,
+        amount: fin.amount,
+        dateKey: today,
+        paymentMethod: 'transfer',
+        doctorName: fin.doctorName || im.doctorName,
+        linkedFinancialId: fin.id,
+        note: fin.checkNumber ? `شماره سند: ${fin.checkNumber}` : 'وصول شده در مالی',
+      };
+      const nextPayments = [...(im.sessionPayments || []), newSessionPay];
+      const sumSessions = nextPayments.reduce((s, p) => s + p.amount, 0);
+      const nextPaid = Math.max((im.paidAmount || 0) + fin.amount, sumSessions);
+      await upsertImplant(
+        {
+          ...im,
+          paidAmount: nextPaid,
+          sessionPayments: nextPayments,
+        },
+        { skipConfirmation: true }
+      );
+    }
+
+    triggerHaptic('success');
+    setFeedback(
+      `${fin.title} (${formatToman(fin.amount)}) وصول شد و در دریافتی پرونده ایمپلنت ${im.patientName} منظور گردید.`
+    );
   };
 
   const handleLabFormNextStep = (e: React.FormEvent) => {
@@ -1784,6 +2081,248 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setNewLabCourierPhone('');
   };
 
+  const handleAddExtraImplantUnit = () => {
+    const matchedPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === resolvedImpBrand);
+    const unitId = `exu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const unitFixtureCost = matchedPreset?.defaultFixtureOwnerCost ?? impFixtureOwnerCost ?? 4200000;
+    const unitSurgeryFee = matchedPreset?.defaultSurgeryPatientFee ?? 11000000;
+    const newUnit: ImplantExtraUnit = {
+      id: unitId,
+      toothPalmer: impExtraToothDraft || 'UR 5',
+      implantSize: impSize || matchedPreset?.defaultSize || '4.0 × 10 mm',
+      fixtureBarcode: matchedPreset?.defaultBarcode || impFixtureBarcode,
+      fixtureRefCode: matchedPreset?.defaultRefCode || impFixtureRef,
+      fixtureLotNumber: matchedPreset?.defaultLotNumber || impFixtureLot,
+      fixtureOwnerCost: unitFixtureCost,
+    };
+    const nextExtra = [...impExtraUnits, newUnit];
+    setImpExtraUnits(nextExtra);
+
+    // If keeping bundled in one multi-unit case, also add the extra fixture surgery row so doctor share & owner fixture cost are calculated accurately
+    if (!impCreateSeparateCases) {
+      const srgRow: ImplantSurgeryItem = {
+        id: `srg-${unitId}`,
+        presetId: 'adj-fixture-surgery',
+        category: 'fixture_surgery',
+        title: `جراحی کاشت پایه همزمان دندان ${formatPalmerUnicode(newUnit.toothPalmer)} (${resolvedImpBrand})`,
+        brandOrSpec: `${newUnit.implantSize} — فقط فیکسچر با مطب`,
+        quantity: 1,
+        unit: 'واحد',
+        patientFee: unitSurgeryFee,
+        materialOwnerCost: unitFixtureCost,
+        labCost: 0,
+        doctorName: impStageDoctors.surgery || impDoctor,
+        dateKey: surgeryDate || today,
+        stageTag: 'surgery',
+        done: true,
+      };
+      const nextItems = [...impSurgeryItems, srgRow];
+      setImpSurgeryItems(nextItems);
+      recalcImplantFormTotals(nextItems);
+    }
+    triggerHaptic('selection');
+  };
+
+  const handleRemoveExtraImplantUnit = (unitId: string) => {
+    setImpExtraUnits((prev) => prev.filter((u) => u.id !== unitId));
+    const nextItems = impSurgeryItems.filter((it) => it.id !== `srg-${unitId}`);
+    setImpSurgeryItems(nextItems);
+    recalcImplantFormTotals(nextItems);
+  };
+
+  const handleSyncImplantToLabOrder = async (im: ImplantCase) => {
+    if (!canManageLab && !canManageImplant) return;
+    const items = ensureImplantSurgeryItems(im);
+    const prosthoRow = items.find((it) => it.category === 'prosthetic_stage');
+    const prosthoDoc =
+      prosthoRow?.doctorName ||
+      im.stageDoctors?.impression ||
+      im.stageDoctors?.lab ||
+      im.doctorName;
+    const labSettlementCost = prosthoRow?.labCost || im.labCost || 3200000;
+    const patientCrownCharge = prosthoRow?.patientFee || 9500000;
+    const targetLabName = im.labName || activeLabs[0]?.name || 'لابراتوار تخصصی ایمپلنت نوین';
+    const existingLabOrder = im.linkedLabOrderId
+      ? labOrders.find((l) => l.id === im.linkedLabOrderId)
+      : labOrders.find(
+          (l) => l.patientId === im.patientId && l.toothPalmer === im.toothPalmer
+        );
+
+    const impTechLabel =
+      IMPLANT_IMPRESSION_TECHNIQUES.find((t) => t.id === (im.impressionTechnique || 'open_tray'))
+        ?.shortLabel || 'تری باز (Open Tray)';
+    const retentionLabel =
+      im.crownRetentionType === 'cement_retained' ? 'سمان‌شونده' : 'پیچ‌شونده (Screw-Retained)';
+    const unitCount = 1 + (im.extraUnits?.length || 0);
+    const toothDisplay =
+      im.extraUnits && im.extraUnits.length > 0
+        ? [im.toothPalmer, ...im.extraUnits.map((u) => u.toothPalmer)].join(' + ')
+        : im.toothPalmer;
+
+    const savedLab = await upsertLabOrder(
+      {
+        id: existingLabOrder?.id,
+        patientId: im.patientId,
+        patientName: im.patientName,
+        toothPalmer: toothDisplay,
+        doctorName: prosthoDoc,
+        labName: targetLabName,
+        labType: 'fixed',
+        workType: `روکش ایمپلنت ${retentionLabel} (${im.brand})`,
+        material: im.crownMaterial || 'زیرکونیا مالتی‌لیر ایمپلنت',
+        shade: im.crownShade || 'A2',
+        shadeSystem: 'VITA Classical',
+        unitCount,
+        pipelineId: 'implant_prosthesis',
+        subStepIndex: 1,
+        trackingCode: existingLabOrder?.trackingCode || generateLabTrackingCode(),
+        sendDateKey: im.labOrderDateKey || today,
+        dueDateKey: im.deliveryDateKey || addDaysToJalaliKey(today, 6),
+        receivedDateKey: '',
+        cost: labSettlementCost,
+        patientCharge: patientCrownCharge,
+        stage: 'sent',
+        reminderDaysBefore: im.reminderDaysBefore || 2,
+        paymentStatus: existingLabOrder?.paymentStatus || 'unpaid',
+        notes: `سفارش مستقیم از ماژول ایمپلنت · تکنیک قالب‌گیری: ${impTechLabel} · اباتمنت: ${
+          im.abutmentType || 'Ti-Base'
+        } · سایز فیکسچر: ${im.implantSize || 'استاندارد'}${
+          im.bridgeSpanTeeth ? ` · ${im.bridgeSpanTeeth}` : ''
+        }`,
+      },
+      { skipConfirmation: true }
+    );
+
+    const nextStage: ImplantStage =
+      im.stage === 'impression' || im.stage === 'healing' ? 'lab' : im.stage;
+    await upsertImplant(
+      {
+        ...im,
+        linkedLabOrderId: savedLab.id,
+        stage: nextStage,
+      },
+      { skipConfirmation: true }
+    );
+
+    triggerHaptic('success');
+    setFeedback(
+      `سفارش روکش ایمپلنت ${im.patientName} با کد رهگیری ${savedLab.trackingCode} مستقیماً در ماژول لابراتوار (${targetLabName}) ثبت و همگام‌سازی شد.`
+    );
+  };
+
+  const openImplantPassportSlip = (im: ImplantCase) => {
+    const pat = patients.find((p) => p.id === im.patientId);
+    const econ = computeImplantCaseEconomics(im, doctorShareRules);
+    const presetMeta = IMPLANT_BRAND_PRESETS.find((b) => b.brand === im.brand);
+    const boneMeta = IMPLANT_BONE_DENSITY_OPTIONS.find((d) => d.id === (im.boneDensity || 'D2'));
+    const loadMeta = IMPLANT_LOADING_PROTOCOLS.find(
+      (l) => l.id === (im.loadingProtocol || 'two_stage')
+    );
+    const impTechMeta = IMPLANT_IMPRESSION_TECHNIQUES.find(
+      (t) => t.id === (im.impressionTechnique || 'open_tray')
+    );
+    const prosthoDoc =
+      im.stageDoctors?.impression ||
+      im.stageDoctors?.delivered ||
+      im.doctorName;
+
+    setPrintSlip({
+      kind: 'implant_passport',
+      title: 'شناسنامه بین‌المللی و کارت گارانتی ایمپلنت (Implant Passport)',
+      slipNumber: `PASS-${im.id.slice(-5).toUpperCase()}`,
+      dateKey: im.surgeryDateKey,
+      patientName: im.patientName,
+      patientPhone: pat?.phone,
+      patientNationalId: pat?.nationalId,
+      fileNumber: pat?.fileNumber,
+      doctorName: im.doctorName,
+      rows: [
+        {
+          label: 'برند، کشور سازنده و سیستم فیکسچر',
+          value: `${im.brand}${presetMeta ? ` — ساخت ${presetMeta.country}` : ''} · سایز: ${
+            im.implantSize || 'استاندارد'
+          }`,
+          highlight: 'primary',
+        },
+        {
+          label: 'شماره دندان پالمر (و پایه‌های همزمان / بریج)',
+          value: `${formatPalmerUnicode(im.toothPalmer)}${
+            im.extraUnits && im.extraUnits.length > 0
+              ? ` + پایه‌های همزمان: ${im.extraUnits
+                  .map((u) => formatPalmerUnicode(u.toothPalmer))
+                  .join('، ')}`
+              : ''
+          }${im.bridgeSpanTeeth ? ` (${im.bridgeSpanTeeth})` : ''}`,
+          toothPalmer: im.toothPalmer,
+        },
+        {
+          label: 'بارکد اصالت فیکسچر (EAN / GS1 / REF / LOT)',
+          value: `EAN: ${im.fixtureBarcode || 'ثبت‌نشده'} | REF: ${
+            im.fixtureRefCode || '—'
+          } | LOT: ${im.fixtureLotNumber || '—'}`,
+          highlight: 'success',
+        },
+        {
+          label: 'پارامترهای جراحی و ثبات اولیه (Primary Stability)',
+          value: `تراکم استخوان: ${boneMeta?.label || im.boneDensity || 'D2'} | تورک کاشت: ${toPersianDigits(
+            im.insertionTorqueNcm ?? 35
+          )} Ncm | عدد ثبات ISQ: ${toPersianDigits(im.isqValue ?? 72)}`,
+        },
+        {
+          label: 'پروتکل جراحی و وضعیت بخیه',
+          value: `${loadMeta?.label || 'دومرحله‌ای استاندارد'} | موعد کشیدن بخیه: ${formatJalaliDisplay(
+            im.sutureRemovalDateKey || addDaysToJalaliKey(im.surgeryDateKey, 8)
+          )} (${im.sutureRemoved ? 'بخیه کشیده شد ✓' : 'در انتظار'})`,
+        },
+        {
+          label: 'مشخصات هیلینگ، قالب‌گیری و پروتز روکش',
+          value: `هیلینگ: ${im.healingCuffSpec || 'استاندارد'} | قالب‌گیری: ${
+            impTechMeta?.shortLabel || 'Open Tray'
+          } | اباتمنت: ${im.abutmentType || 'Ti-Base'} | روکش: ${
+            im.crownMaterial || 'زیرکونیا'
+          } (${im.crownRetentionType === 'cement_retained' ? 'سمان‌شونده' : 'پیچ‌شونده'} · رنگ ${
+            im.crownShade || 'A2'
+          })`,
+        },
+        {
+          label: 'جراح ایمپلنت و متخصص/پزشک پروتز',
+          value: `جراح کاشت: ${im.doctorName} | پزشک پروتز و روکش: ${prosthoDoc} | لابراتوار: ${
+            im.labName || 'تخصصی ایمپلنت'
+          }`,
+        },
+        {
+          label: 'تقویم کامل مراحل درمان (صفر تا صد)',
+          value: `جراحی: ${formatJalaliDisplay(im.surgeryDateKey)} ← هیلینگ (${toPersianDigits(
+            im.osseoMonths || 3
+          )} ماه): ${formatJalaliDisplay(im.healingDateKey)} ← قالب‌گیری: ${formatJalaliDisplay(
+            im.impressionDateKey
+          )} ← تحویل روکش: ${formatJalaliDisplay(im.deliveryDateKey)}`,
+        },
+        {
+          label: 'وضعیت گارانتی شرکتی فیکسچر',
+          value:
+            im.warrantyStatus === 'reimplanted_warranty'
+              ? `کاشت مجدد تحت گارانتی شرکتی انجام شد ✓ (بارکد قبلی: ${
+                  im.replacedFixtureBarcode || '—'
+                } · تاریخ کاشت مجدد: ${
+                  im.reimplantDateKey ? formatJalaliDisplay(im.reimplantDateKey) : '—'
+                })`
+              : im.warrantyStatus === 'failed_warranty_claim'
+              ? `درخواست تعویض گارانتی شرکت (${im.failureReason || 'عدم استئواینتگریشن'})`
+              : 'گارانتی اصالت و سلامت فیکسچر فعال و معتبر است ✓',
+          highlight:
+            im.warrantyStatus === 'failed_warranty_claim' ? 'danger' : 'success',
+        },
+      ],
+      totalAmount: econ.totalPatientFee,
+      paidAmount: econ.totalPaidByPatient,
+      balanceAmount: econ.remainingPatientBalance,
+      notes:
+        im.notes ||
+        'این شناسنامه (Implant Passport) گواهی اصالت بارکد، سری ساخت (LOT) و مشخصات فنی فیکسچر کاشته‌شده برای بیمار است. رعایت بهداشت دهان و مراجعات دوره‌ای ۶ ماهه الزامی است.',
+    });
+  };
+
   const handleSaveImplant = async (e: React.FormEvent) => {
     e.preventDefault();
     const p =
@@ -1796,9 +2335,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     }
 
     // Enforce: ONLY the fixture_surgery row has materialOwnerCost ("فقط فیکسچر با من یعنی مطب است")
+    // Also if warrantyStatus === 'reimplanted_warranty', the replacement fixture from the company is free (0 extra fixture cost).
     const normalizedItems = impSurgeryItems.map((it) =>
       it.category === 'fixture_surgery'
-        ? it
+        ? {
+            ...it,
+            materialOwnerCost:
+              impWarrantyStatus === 'reimplanted_warranty'
+                ? 0
+                : Math.max(0, Number(it.materialOwnerCost || 0)),
+          }
         : { ...it, materialOwnerCost: 0 }
     );
 
@@ -1815,6 +2361,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     const finalPaidAmount = impSessionPayments.length > 0 ? sessionSumPaid : impPaidAmount;
 
     const prevCase = editingImplantId ? implants.find((x) => x.id === editingImplantId) : undefined;
+    const unitsToDeduct = 1 + (impExtraUnits?.length || 0);
     const shouldDeductInventoryNow =
       impBarcodeCheckedOut &&
       !prevCase?.barcodeCheckedOut &&
@@ -1839,7 +2386,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           await upsertInventory(
             {
               ...matchedInv,
-              quantity: Math.max(0, matchedInv.quantity - 1),
+              quantity: Math.max(0, matchedInv.quantity - unitsToDeduct),
               barcode: matchedInv.barcode || impFixtureBarcode.trim(),
               refCode: matchedInv.refCode || impFixtureRef.trim(),
               lotNumber: matchedInv.lotNumber || impFixtureLot.trim(),
@@ -1890,9 +2437,99 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       labOrderDateKey: labOrderDate,
       deliveryDateKey: deliveryDate,
       stage: impStage,
+      boneDensity: impBoneDensity,
+      insertionTorqueNcm: impTorqueNcm,
+      isqValue: impIsqValue,
+      loadingProtocol: impLoadingProtocol,
+      sutureRemovalDateKey: impSutureDate || addDaysToJalaliKey(surgeryDate, 8),
+      sutureRemoved: impSutureRemoved,
+      healingCuffSpec: impHealingCuff,
+      impressionTechnique: impImpressionTech,
+      crownRetentionType: impCrownRetention,
+      linkedLabOrderId: prevCase?.linkedLabOrderId,
+      bridgeSpanTeeth: impBridgeSpan.trim() || undefined,
+      extraUnits: !impCreateSeparateCases && impExtraUnits.length > 0 ? impExtraUnits : undefined,
+      warrantyStatus: impWarrantyStatus,
+      failureReason: impWarrantyStatus !== 'active' ? impFailureReason.trim() || undefined : undefined,
+      replacedFixtureBarcode:
+        impWarrantyStatus !== 'active' ? impReplacedBarcode.trim() || undefined : undefined,
+      replacedFixtureLot:
+        impWarrantyStatus !== 'active' ? impReplacedLot.trim() || undefined : undefined,
+      reimplantDateKey:
+        impWarrantyStatus === 'reimplanted_warranty' ? impReimplantDate || today : undefined,
+      preOpChecklist: impPreOpChecklist,
       reminderDaysBefore: impRemDays,
       notes: impNotes.trim(),
     });
+
+    // If user chose to create separate implant cases for each extra simultaneous tooth unit
+    if (!editingImplantId && impCreateSeparateCases && impExtraUnits.length > 0) {
+      const matchedPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === resolvedImpBrand);
+      for (const exUnit of impExtraUnits) {
+        const unitItems = buildDefaultSurgeryItemsForBrand(
+          resolvedImpBrand.trim(),
+          exUnit.implantSize,
+          impDoctor,
+          surgeryDate,
+          healingDate,
+          impressionDate,
+          exUnit.fixtureOwnerCost,
+          matchedPreset?.defaultSurgeryPatientFee ?? 11000000,
+          matchedPreset?.defaultCrownPatientFee ?? 8500000,
+          matchedPreset?.defaultLabCost ?? 3000000
+        );
+        await upsertImplant(
+          {
+            patientId: p.id,
+            patientName: p.fullName,
+            toothPalmer: exUnit.toothPalmer,
+            doctorName: impDoctor,
+            brand: resolvedImpBrand.trim(),
+            implantSize: exUnit.implantSize,
+            fixtureBarcode: exUnit.fixtureBarcode,
+            fixtureRefCode: exUnit.fixtureRefCode,
+            fixtureLotNumber: exUnit.fixtureLotNumber,
+            barcodeCheckedOut: impBarcodeCheckedOut,
+            barcodeCheckedOutAt: impBarcodeCheckedOut ? today : undefined,
+            barcodeCheckedOutBy: impBarcodeCheckedOut ? activeStaff.name : undefined,
+            abutmentType: impAbutmentType.trim() || undefined,
+            crownMaterial: impCrownMaterial.trim() || undefined,
+            crownShade: impCrownShade.trim() || undefined,
+            labName: impLabName.trim() || undefined,
+            osseoMonths: impOsseoMonths,
+            protocolId: impProtocolId,
+            fixtureCost: exUnit.fixtureOwnerCost,
+            labCost: matchedPreset?.defaultLabCost ?? 3000000,
+            totalCost: unitItems.reduce((s, x) => s + x.patientFee, 0),
+            paidAmount: 0,
+            stageDoctors: Object.keys(impStageDoctors).length > 0 ? impStageDoctors : undefined,
+            surgeryItems: unitItems,
+            surgeryDateKey: surgeryDate,
+            healingDateKey: healingDate,
+            impressionDateKey: impressionDate,
+            labOrderDateKey: labOrderDate,
+            deliveryDateKey: deliveryDate,
+            stage: impStage,
+            boneDensity: impBoneDensity,
+            insertionTorqueNcm: impTorqueNcm,
+            isqValue: impIsqValue,
+            loadingProtocol: impLoadingProtocol,
+            sutureRemovalDateKey: impSutureDate || addDaysToJalaliKey(surgeryDate, 8),
+            sutureRemoved: impSutureRemoved,
+            healingCuffSpec: impHealingCuff,
+            impressionTechnique: impImpressionTech,
+            crownRetentionType: impCrownRetention,
+            bridgeSpanTeeth: impBridgeSpan.trim() || undefined,
+            warrantyStatus: 'active',
+            preOpChecklist: impPreOpChecklist,
+            reminderDaysBefore: impRemDays,
+            notes: impNotes.trim(),
+          },
+          { skipConfirmation: true }
+        );
+      }
+    }
+
     setImplantSheetOpen(false);
     setEditingImplantId(undefined);
     setImpNotes('');
@@ -1900,7 +2537,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       editingImplantId
         ? `ایمپلنت ${p.fullName} ویرایش شد.`
         : shouldDeductInventoryNow
-        ? `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با بارکد خروجی ${impFixtureBarcode} ثبت و از انبار کسر شد.`
+        ? `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با بارکد خروجی ${impFixtureBarcode} ثبت و ${toPersianDigits(unitsToDeduct)} عدد از انبار کسر شد.`
         : `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با خط روند و هزینه فیکسچر مالک ثبت شد.`
     );
   };
@@ -3327,7 +3964,24 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         <span className="break-words text-slate-700 font-black">{im.brand}</span>
                         {im.implantSize && <span className="dir-ltr text-slate-500">({im.implantSize})</span>}
                         <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
+                        {im.extraUnits && im.extraUnits.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-cyan-50 text-cyan-800 border border-cyan-200 text-[9.5px] font-black">
+                            +{toPersianDigits(im.extraUnits.length)} پایه همزمان ({im.extraUnits.map((u) => formatPalmerUnicode(u.toothPalmer)).join('، ')})
+                          </span>
+                        )}
+                        {im.bridgeSpanTeeth && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[9.5px] font-black">
+                            {im.bridgeSpanTeeth}
+                          </span>
+                        )}
                         <span>· جراح: {im.doctorName}</span>
+                        {(im.boneDensity || im.insertionTorqueNcm || im.isqValue) && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[9.5px] font-black dir-ltr tabular-nums">
+                            {im.boneDensity || 'D2'}
+                            {im.insertionTorqueNcm ? ` · ${im.insertionTorqueNcm} Ncm` : ''}
+                            {im.isqValue ? ` · ISQ ${im.isqValue}` : ''}
+                          </span>
+                        )}
                         {im.fixtureBarcode ? (
                           <span
                             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9.5px] font-black dir-ltr ${
@@ -3341,6 +3995,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             {im.barcodeCheckedOut && <span className="dir-rtl">· خروجی ثبت شد ✓</span>}
                           </span>
                         ) : null}
+                        {im.warrantyStatus === 'failed_warranty_claim' && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[9.5px] font-black">
+                            مرجوعی گارانتی شرکت ({im.failureReason || 'عدم جوش‌خوردن'})
+                          </span>
+                        )}
+                        {im.warrantyStatus === 'reimplanted_warranty' && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9.5px] font-black">
+                            کاشت مجدد گارانتی ✓
+                          </span>
+                        )}
                         {pat?.fileNumber && (
                           <span className="tabular-nums">· {toPersianDigits(pat.fileNumber)}</span>
                         )}
@@ -3531,6 +4195,63 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     </button>
                   )}
 
+                  {canManageImplant && canEditExistingRecords && im.stage !== 'planned' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        const nextRemoved = !im.sutureRemoved;
+                        void upsertImplant(
+                          {
+                            ...im,
+                            sutureRemoved: nextRemoved,
+                            sutureRemovalDateKey:
+                              im.sutureRemovalDateKey || addDaysToJalaliKey(im.surgeryDateKey, 8),
+                          },
+                          { skipConfirmation: true }
+                        );
+                        setFeedback(
+                          nextRemoved
+                            ? `کشیدن بخیه ایمپلنت ${im.patientName} ثبت شد ✓`
+                            : `وضعیت بخیه ${im.patientName} به «در انتظار کشیدن بخیه» تغییر یافت.`
+                        );
+                      }}
+                      className={`px-2.5 py-2 rounded-xl border text-[11px] font-black flex items-center gap-1 transition ${
+                        im.sutureRemoved
+                          ? 'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100'
+                          : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>
+                        {im.sutureRemoved
+                          ? 'بخیه کشیده شد ✓'
+                          : `موعد بخیه: ${formatJalaliDisplay(
+                              im.sutureRemovalDateKey || addDaysToJalaliKey(im.surgeryDateKey, 8)
+                            )}`}
+                      </span>
+                    </button>
+                  )}
+
+                  {(canManageImplant || canManageLab) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncImplantToLabOrder(im)}
+                      className={`px-2.5 py-2 rounded-xl border text-[11px] font-black flex items-center gap-1 transition ${
+                        im.linkedLabOrderId
+                          ? 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
+                          : 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200 hover:bg-fuchsia-100'
+                      }`}
+                    >
+                      <FlaskConical className="w-3.5 h-3.5" />
+                      <span>
+                        {im.linkedLabOrderId
+                          ? 'ثبت در لابراتوار ✓ (بروزرسانی سفارش)'
+                          : 'ارسال روکش به لابراتوار'}
+                      </span>
+                    </button>
+                  )}
+
                   {canManageImplant && canEditExistingRecords && (
                     <button
                       type="button"
@@ -3583,6 +4304,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => openImplantPassportSlip(im)}
+                    className="px-2.5 py-2 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-[11px] font-black flex items-center gap-1"
+                    title="چاپ شناسنامه بین‌المللی و کارت گارانتی ایمپلنت بیمار"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>پاسپورت ایمپلنت (گارانتی)</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() =>
                       setPrintSlip({
                         kind: 'pre_invoice',
@@ -3628,7 +4359,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     className="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px] font-black flex items-center gap-1"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span>چاپ</span>
+                    <span>چاپ مالی</span>
                   </button>
 
                   {isAdminUser && (
@@ -3644,9 +4375,74 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   )}
                 </div>
 
-                {/* EXPANDED IMPLANT DRAWER: 7-Stage Dates + Per-Stage Doctor Selector, Surgeries & Biomaterials Breakdown, Session Payments */}
+                {/* EXPANDED IMPLANT DRAWER: 7-Stage Dates + Clinical & Prosthetic Specs + Surgeries Breakdown + Session Payments */}
                 {(isOpen || activeChip === 'schedule') && (
                   <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                    {/* 0) Clinical Room Metrics, Pre-Op CBCT Checklist, Prosthetic Specs & Direct Lab Link Strip */}
+                    <div className="rounded-xl bg-cyan-50/40 border border-cyan-200/70 p-2.5 space-y-1.5 text-[10.5px]">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="font-black text-cyan-950">
+                          شناسنامه جراحی، ثبات اولیه (Torque / ISQ)، مشخصات هیلینگ و پروتز روکش
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {im.preOpChecklist?.cbctBoneVerified !== false && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black">
+                              CBCT و استخوان ✓
+                            </span>
+                          )}
+                          {im.preOpChecklist?.nerveSinusClearance !== false && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black">
+                              فاصله عصب/سینوس ✓
+                            </span>
+                          )}
+                          {im.preOpChecklist?.prophylacticAntibiotic !== false && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black">
+                              پروفیلاکسی ✓
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 tabular-nums">
+                        <div className="rounded-lg bg-white border border-cyan-100 px-2 py-1">
+                          <span className="block text-[9px] font-bold text-slate-400">تراکم استخوان و ثبات</span>
+                          <span className="font-black text-slate-800 dir-ltr inline-block">
+                            {im.boneDensity || 'D2'} · {toPersianDigits(im.insertionTorqueNcm ?? 35)} Ncm · ISQ{' '}
+                            {toPersianDigits(im.isqValue ?? 72)}
+                          </span>
+                        </div>
+                        <div className="rounded-lg bg-white border border-cyan-100 px-2 py-1">
+                          <span className="block text-[9px] font-bold text-slate-400">سایز هیلینگ (GH) و بخیه</span>
+                          <span className="font-black text-slate-800">
+                            {im.healingCuffSpec || 'Ø4.5 × GH 3mm'} ·{' '}
+                            {im.sutureRemoved ? 'بخیه کشیده شد ✓' : 'بخیه در انتظار'}
+                          </span>
+                        </div>
+                        <div className="rounded-lg bg-white border border-cyan-100 px-2 py-1">
+                          <span className="block text-[9px] font-bold text-slate-400">روش قالب‌گیری و اتصال روکش</span>
+                          <span className="font-black text-slate-800">
+                            {IMPLANT_IMPRESSION_TECHNIQUES.find(
+                              (t) => t.id === (im.impressionTechnique || 'open_tray')
+                            )?.shortLabel || 'Open Tray'}{' '}
+                            ·{' '}
+                            {im.crownRetentionType === 'cement_retained'
+                              ? 'سمان‌شونده'
+                              : 'پیچ‌شونده (Screw)'}
+                          </span>
+                        </div>
+                        <div className="rounded-lg bg-white border border-cyan-100 px-2 py-1">
+                          <span className="block text-[9px] font-bold text-slate-400">وضعیت گارانتی و لابراتوار</span>
+                          <span className="font-black text-emerald-800">
+                            {im.warrantyStatus === 'failed_warranty_claim'
+                              ? 'مرجوعی گارانتی شرکت'
+                              : im.warrantyStatus === 'reimplanted_warranty'
+                              ? 'کاشت مجدد گارانتی ✓'
+                              : 'گارانتی فعال ✓'}
+                            {im.linkedLabOrderId ? ' · متصل به لب ✓' : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                     {/* 1) 7-Stage Schedule with Per-Stage Doctor Assignment */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[10.5px] font-black text-slate-600">
@@ -3849,61 +4645,156 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       </div>
                     </div>
 
-                    {/* 3) Per-Session Patient Payments List + 1-Tap Add Session Payment */}
-                    <div className="rounded-xl bg-emerald-50/50 border border-emerald-200/80 p-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10.5px] font-black text-emerald-900">
-                          دریافتی‌های هر جلسه از بیمار (جراحی، هیلینگ، قالب‌گیری، تحویل روکش)
-                        </span>
-                        {canManageImplant && (
-                          <button
-                            type="button"
-                            onClick={() => openSessionPaymentModal(im)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black flex items-center gap-1"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>ثبت دریافتی جلسه جدید</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {(!im.sessionPayments || im.sessionPayments.length === 0) ? (
-                        <p className="text-[10.5px] font-bold text-slate-500">
-                          {econ.totalPaidByPatient > 0
-                            ? `مجموع دریافتی ثبت‌شده: ${formatToman(econ.totalPaidByPatient)} (برای ثبت ریز جلسات بعدی روی «ثبت دریافتی جلسه جدید» کلیک کنید)`
-                            : 'هنوز دریافتی جلسه‌ای برای این ایمپلنت ثبت نشده است.'}
-                        </p>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {im.sessionPayments.map((sp) => {
-                            const stageKey = sp.stageTag || sp.stage || 'surgery';
-                            const methodKey = (sp.paymentMethod || sp.method || 'pos') as PaymentMethod;
-                            const stLabel =
-                              IMPLANT_STEPS.find((s) => s.id === stageKey)?.label || stageKey;
-                            return (
-                              <div
-                                key={sp.id}
-                                className="rounded-lg bg-white border border-emerald-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px] tabular-nums"
-                              >
-                                <div className="min-w-0">
-                                  <span className="font-black text-emerald-800 block">
-                                    {formatToman(sp.amount)} ({PAYMENT_METHOD_LABELS[methodKey]})
-                                  </span>
-                                  <span className="text-[9.5px] font-bold text-slate-500 block truncate">
-                                    مرحله: {stLabel} · {formatJalaliDisplay(sp.dateKey)}
-                                    {sp.doctorName ? ` · ${sp.doctorName}` : ''}
-                                    {sp.note ? ` · ${sp.note}` : ''}
-                                  </span>
-                                </div>
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
-                                  ثبت در مالی ✓
-                                </span>
+                    {/* 3) Per-Session Patient Payments + Linked Checks / Installments / Guarantee Checks */}
+                    {(() => {
+                      const caseChecksAndInst = financials.filter(
+                        (f) =>
+                          f.patientId === im.patientId &&
+                          (f.kind === 'check' ||
+                            f.kind === 'installment' ||
+                            f.kind === 'guarantee_check') &&
+                          (!f.toothPalmer ||
+                            f.toothPalmer === im.toothPalmer ||
+                            f.title.includes('ایمپلنت'))
+                      );
+                      return (
+                        <div className="rounded-xl bg-emerald-50/50 border border-emerald-200/80 p-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-black text-emerald-900">
+                              دریافتی‌های هر جلسه + چک، اقساط و چک ضمانت ایمپلنت (جراحی، هیلینگ، قالب‌گیری، روکش)
+                            </span>
+                            {canManageImplant && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openSessionPaymentModal(im, im.stage, 'payment')}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black flex items-center gap-1"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>دریافتی نقدی/کارت‌خوان</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openSessionPaymentModal(im, im.stage, 'check')}
+                                  className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black"
+                                >
+                                  + چک صیادی مرحله
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openSessionPaymentModal(im, im.stage, 'installment')}
+                                  className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[10px] font-black"
+                                >
+                                  + تقسیط مرحله
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSessionPaymentModal(im, im.stage, 'guarantee_check')
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black"
+                                >
+                                  + چک ضمانت
+                                </button>
                               </div>
-                            );
-                          })}
+                            )}
+                          </div>
+
+                          {(!im.sessionPayments || im.sessionPayments.length === 0) ? (
+                            <p className="text-[10.5px] font-bold text-slate-500">
+                              {econ.totalPaidByPatient > 0
+                                ? `مجموع دریافتی ثبت‌شده: ${formatToman(econ.totalPaidByPatient)} (برای ثبت ریز جلسات بعدی یا چک/قسط از دکمه‌های بالا استفاده کنید)`
+                                : 'هنوز دریافتی جلسه‌ای نقدی/کارت‌خوان برای این ایمپلنت ثبت نشده است.'}
+                            </p>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {im.sessionPayments.map((sp) => {
+                                const stageKey = sp.stageTag || sp.stage || 'surgery';
+                                const methodKey = (sp.paymentMethod || sp.method || 'pos') as PaymentMethod;
+                                const stLabel =
+                                  IMPLANT_STEPS.find((s) => s.id === stageKey)?.label || stageKey;
+                                return (
+                                  <div
+                                    key={sp.id}
+                                    className="rounded-lg bg-white border border-emerald-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px] tabular-nums"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="font-black text-emerald-800 block">
+                                        {formatToman(sp.amount)} ({PAYMENT_METHOD_LABELS[methodKey]})
+                                      </span>
+                                      <span className="text-[9.5px] font-bold text-slate-500 block truncate">
+                                        مرحله: {stLabel} · {formatJalaliDisplay(sp.dateKey)}
+                                        {sp.doctorName ? ` · ${sp.doctorName}` : ''}
+                                        {sp.note ? ` · ${sp.note}` : ''}
+                                      </span>
+                                    </div>
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                                      ثبت در مالی ✓
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Linked Checks, Installments & Guarantee Checks for this Implant Case */}
+                          {caseChecksAndInst.length > 0 && (
+                            <div className="pt-1.5 border-t border-emerald-200/70 space-y-1">
+                              <span className="block text-[10px] font-black text-slate-700">
+                                چک‌ها، اقساط و ضمانت‌های متصل به این بیمار/ایمپلنت (مستقل از سهم کارکرد پزشک):
+                              </span>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                {caseChecksAndInst.map((fin) => {
+                                  const kindBadge =
+                                    fin.kind === 'check'
+                                      ? 'چک صیادی'
+                                      : fin.kind === 'guarantee_check'
+                                      ? 'چک ضمانت ۱۲۰٪'
+                                      : 'قسط ایمپلنت';
+                                  return (
+                                    <div
+                                      key={fin.id}
+                                      className="rounded-lg bg-white border border-amber-200/90 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px] tabular-nums"
+                                    >
+                                      <div className="min-w-0">
+                                        <span className="font-black text-slate-900 block truncate">
+                                          {kindBadge}: {formatToman(fin.amount)}
+                                          {fin.bankName ? ` · بانک ${fin.bankName}` : ''}
+                                          {fin.checkNumber
+                                            ? ` (#${toPersianDigits(fin.checkNumber)})`
+                                            : ''}
+                                        </span>
+                                        <span className="text-[9.5px] font-bold text-slate-500 block truncate">
+                                          سررسید: {formatJalaliDisplay(fin.dueDateKey)} · یادآور:{' '}
+                                          {toPersianDigits(fin.reminderDaysBefore)} روز قبل
+                                        </span>
+                                      </div>
+                                      {fin.status === 'paid' ? (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                                          وصول شد ✓
+                                        </span>
+                                      ) : canManageFinance && fin.kind !== 'guarantee_check' ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleClearImplantFinancialItem(im, fin)}
+                                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[9.5px] font-black shrink-0"
+                                        >
+                                          وصول و کسر از مانده ✓
+                                        </button>
+                                      ) : (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-black shrink-0">
+                                          {fin.kind === 'guarantee_check' ? 'نزد مطب (ضمانت)' : 'در انتظار سررسید'}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -4083,6 +4974,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         بارکد ثبت نشده
                       </span>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => openImplantPassportSlip(im)}
+                      className="px-2.5 py-1.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-[11px] font-black flex items-center gap-1"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>پاسپورت گارانتی</span>
+                    </button>
 
                     <button
                       type="button"
@@ -5342,10 +6242,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             </select>
           </div>
 
-          {/* 2) Palmer Tooth Picker */}
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              شماره دندان (پالمر) <span className="text-rose-600">*</span>
+          {/* 2) Palmer Tooth Picker + Simultaneous Multi-Unit Placement & Bridge Support */}
+          <div className="space-y-2 rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5">
+            <label className="block text-xs font-bold text-slate-600">
+              شماره دندان اصلی (پالمر) <span className="text-rose-600">*</span>
             </label>
             <PalmerToothPicker
               value={impTooth}
@@ -5353,6 +6253,129 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               label=""
               accentHex="#06B6D4"
             />
+
+            {/* Simultaneous Multi-Unit Implant Placement & Implant Bridge */}
+            <div className="pt-2 border-t border-slate-200/80 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-black text-slate-800">
+                  کاشت چندواحدی همزمان در یک جلسه / بریج روی ایمپلنت (اختیاری)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={impExtraToothDraft}
+                    onChange={(e) => setImpExtraToothDraft(e.target.value)}
+                    placeholder="دندان دوم (مثلاً UR 5)"
+                    className="w-28 rounded-xl border border-slate-200 bg-white px-2 py-1 text-[11px] font-black dir-ltr text-center"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddExtraImplantUnit}
+                    className="px-2.5 py-1 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-black flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>+ افزودن پایه همزمان</span>
+                  </button>
+                </div>
+              </div>
+
+              {impExtraUnits.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {impExtraUnits.map((exu, uIdx) => (
+                      <div
+                        key={exu.id}
+                        className="rounded-xl bg-white border border-cyan-200 px-2.5 py-1 flex items-center gap-1.5 text-[10.5px]"
+                      >
+                        <span className="font-black text-cyan-800">
+                          پایه {toPersianDigits(uIdx + 2)}:
+                        </span>
+                        <PalmerBadge code={exu.toothPalmer} accentHex="#06B6D4" size="xs" />
+                        <span className="text-slate-500 dir-ltr">({exu.implantSize})</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveExtraImplantUnit(exu.id)}
+                          className="text-rose-600 hover:text-rose-800 font-black px-1"
+                          title="حذف پایه"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {!editingImplantId && (
+                    <label className="flex items-center gap-1.5 text-[10.5px] font-bold text-cyan-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={impCreateSeparateCases}
+                        onChange={(e) => setImpCreateSeparateCases(e.target.checked)}
+                        className="rounded accent-cyan-600 w-3.5 h-3.5"
+                      />
+                      <span>
+                        ایجاد کارت پرونده جداگانه برای هر یک از پایه‌های همزمان (در غیر این صورت همه روی یک کارت تجمیع می‌شوند)
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              <input
+                type="text"
+                value={impBridgeSpan}
+                onChange={(e) => setImpBridgeSpan(e.target.value)}
+                placeholder="توضیح بریج ایمپلنت در صورت وجود (مثلاً: بریج ۳ واحدی روی ۲ پایه UR 4 تا UR 6)..."
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold"
+              />
+            </div>
+          </div>
+
+          {/* 2.5) Pre-Op CBCT & Medical Readiness Checklist */}
+          <div className="rounded-2xl bg-emerald-50/50 border border-emerald-200/80 p-2.5 space-y-1.5">
+            <span className="block text-xs font-black text-emerald-950">
+              چک‌لیست کلینیکی و CBCT قبل از جراحی ایمپلنت
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px] font-bold text-slate-800">
+              {[
+                {
+                  key: 'cbctBoneVerified' as const,
+                  label: 'تایید CBCT و ابعاد استخوان',
+                },
+                {
+                  key: 'nerveSinusClearance' as const,
+                  label: 'فاصله ایمن از عصب/سینوس',
+                },
+                {
+                  key: 'anticoagulantChecked' as const,
+                  label: 'بررسی داروهای رقیق‌کننده خون',
+                },
+                {
+                  key: 'diabetesHbA1cControlled' as const,
+                  label: 'کنترل قند خون (HbA1c) و فشار',
+                },
+                {
+                  key: 'prophylacticAntibiotic' as const,
+                  label: 'پروفیلاکسی آنتی‌بیوتیک و دهانشویه',
+                },
+              ].map((chk) => (
+                <label
+                  key={chk.key}
+                  className="flex items-center gap-1.5 rounded-xl bg-white border border-emerald-200/70 px-2.5 py-1.5 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={impPreOpChecklist[chk.key] !== false}
+                    onChange={(e) =>
+                      setImpPreOpChecklist((prev) => ({
+                        ...prev,
+                        [chk.key]: e.target.checked,
+                      }))
+                    }
+                    className="rounded accent-emerald-600 w-3.5 h-3.5 shrink-0"
+                  />
+                  <span className="truncate">{chk.label}</span>
+                </label>
+              ))}
+            </div>
           </div>
 
           {/* 3) Complete Implant Brand Catalog (Biotem, AnyOne, Osstem, SIC, B&B / F&B) + Live Barcode Scanner & Post-Surgery Check-Out */}
@@ -5506,8 +6529,155 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             </label>
           </div>
 
-          {/* 4) Prosthetic Details (Abutment, Crown Material, Shade, Lab) */}
+          {/* 3.5) Surgical Room & Primary Stability Metrics (Bone Density D1-D4, Torque Ncm, ISQ, Loading Protocol, Suture Removal) */}
+          <div className="rounded-2xl bg-violet-50/40 border border-violet-200/80 p-2.5 space-y-2">
+            <span className="block text-xs font-black text-violet-950">
+              پارامترهای اتاق جراحی، ثبات اولیه (Torque / ISQ) و یادآوری کشیدن بخیه
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  تراکم استخوان (D1 - D4)
+                </label>
+                <select
+                  value={impBoneDensity}
+                  onChange={(e) => {
+                    const nextD = e.target.value as 'D1' | 'D2' | 'D3' | 'D4';
+                    setImpBoneDensity(nextD);
+                    const opt = IMPLANT_BONE_DENSITY_OPTIONS.find((x) => x.id === nextD);
+                    if (opt) {
+                      handleSelectOsseoProtocol(opt.suggestedProtocolId, surgeryDate);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-black"
+                >
+                  {IMPLANT_BONE_DENSITY_OPTIONS.map((bd) => (
+                    <option key={bd.id} value={bd.id}>
+                      {bd.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  تورک کاشت (Torque Ncm)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={80}
+                  value={impTorqueNcm}
+                  onChange={(e) => setImpTorqueNcm(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-black dir-ltr text-center tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  عدد ثبات اولیه (ISQ)
+                </label>
+                <input
+                  type="number"
+                  min={30}
+                  max={99}
+                  value={impIsqValue}
+                  onChange={(e) => setImpIsqValue(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-black dir-ltr text-center tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  پروتکل کاشت (تک/دومرحله‌ای)
+                </label>
+                <select
+                  value={impLoadingProtocol}
+                  onChange={(e) =>
+                    setImpLoadingProtocol(
+                      e.target.value as 'two_stage' | 'one_stage_healing' | 'immediate_loading'
+                    )
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold"
+                >
+                  {IMPLANT_LOADING_PROTOCOLS.map((lp) => (
+                    <option key={lp.id} value={lp.id}>
+                      {lp.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 items-center">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  تاریخ یادآوری کشیدن بخیه (۷ تا ۱۰ روز پس از جراحی)
+                </label>
+                <JalaliDatePicker value={impSutureDate} onChange={setImpSutureDate} />
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-xl bg-white border border-violet-200 px-3 py-2 text-[11px] font-black text-violet-900 cursor-pointer mt-3 sm:mt-4">
+                <span>بخیه بیمار کشیده شده است ✓</span>
+                <input
+                  type="checkbox"
+                  checked={impSutureRemoved}
+                  onChange={(e) => setImpSutureRemoved(e.target.checked)}
+                  className="rounded accent-violet-600 w-4 h-4"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* 4) Prosthetic Details (Healing Cuff GH, Impression Technique, Retention Type, Abutment, Crown Material, Shade, Lab) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                سایز و ارتفاع لثه هیلینگ (GH)
+              </label>
+              <select
+                value={impHealingCuff}
+                onChange={(e) => setImpHealingCuff(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-bold"
+              >
+                {IMPLANT_HEALING_CUFF_OPTIONS.map((hc) => (
+                  <option key={hc} value={hc}>
+                    {hc}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                تکنیک قالب‌گیری ایمپلنت
+              </label>
+              <select
+                value={impImpressionTech}
+                onChange={(e) =>
+                  setImpImpressionTech(
+                    e.target.value as 'open_tray' | 'closed_tray' | 'digital_scan_body'
+                  )
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-bold"
+              >
+                {IMPLANT_IMPRESSION_TECHNIQUES.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                نوع اتصال روکش ایمپلنت
+              </label>
+              <select
+                value={impCrownRetention}
+                onChange={(e) =>
+                  setImpCrownRetention(e.target.value as 'screw_retained' | 'cement_retained')
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[11px] font-bold"
+              >
+                <option value="screw_retained">پیچ‌شونده (Screw-Retained)</option>
+                <option value="cement_retained">سمان‌شونده (Cement-Retained)</option>
+              </select>
+            </div>
             <div>
               <label className="block text-[10.5px] font-bold text-slate-600 mb-1">نوع اباتمنت</label>
               <select
@@ -5546,7 +6716,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-black dir-ltr text-center"
               />
             </div>
-            <div>
+            <div className="col-span-2">
               <label className="block text-[10.5px] font-bold text-slate-600 mb-1">لابراتوار سازنده روکش</label>
               <select
                 value={impLabName}
@@ -5560,6 +6730,74 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* 4.5) Implant Failure & Company Warranty Replacement Section */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-black text-slate-800">
+                وضعیت جوش‌خوردن و گارانتی تعویض شرکتی فیکسچر
+              </span>
+              <select
+                value={impWarrantyStatus}
+                onChange={(e) =>
+                  setImpWarrantyStatus(
+                    e.target.value as 'active' | 'failed_warranty_claim' | 'reimplanted_warranty'
+                  )
+                }
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-black"
+              >
+                <option value="active">گارانتی فعال و استئواینتگریشن طبیعی ✓</option>
+                <option value="failed_warranty_claim">
+                  عدم جوش‌خوردن (Failure) — ثبت مرجوعی گارانتی شرکت
+                </option>
+                <option value="reimplanted_warranty">
+                  کاشت مجدد رایگان با فیکسچر تعویضی گارانتی شرکت (Re-implant)
+                </option>
+              </select>
+            </div>
+
+            {impWarrantyStatus !== 'active' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-slate-200/70">
+                <div>
+                  <label className="block text-[10px] font-bold text-rose-700 mb-0.5">
+                    علت شکست / عدم جوش‌خوردن فیکسچر
+                  </label>
+                  <select
+                    value={impFailureReason || IMPLANT_FAILURE_REASONS[0]}
+                    onChange={(e) => setImpFailureReason(e.target.value)}
+                    className="w-full rounded-xl border border-rose-200 bg-white px-2 py-1.5 text-[10.5px] font-bold"
+                  >
+                    {IMPLANT_FAILURE_REASONS.map((fr) => (
+                      <option key={fr} value={fr}>
+                        {fr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                    بارکد / LOT فیکسچر خارج‌شده جهت تحویل به شرکت
+                  </label>
+                  <input
+                    type="text"
+                    value={impReplacedBarcode}
+                    onChange={(e) => setImpReplacedBarcode(e.target.value)}
+                    placeholder="بارکد یا LOT فیکسچر قبلی..."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold dir-ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                    تاریخ کاشت مجدد گارانتی
+                  </label>
+                  <JalaliDatePicker
+                    value={impReimplantDate || today}
+                    onChange={setImpReimplantDate}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 5) Smart 2 / 3 / 4 / 6 Month Osseointegration Protocol & Auto Timeline Dates */}
@@ -6090,18 +7328,18 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         </form>
       </GlassBottomSheet>
 
-      {/* ==================== PER-SESSION IMPLANT PATIENT PAYMENT MODAL (ثبت دریافتی هر جلسه ایمپلنت) ==================== */}
+      {/* ==================== PER-SESSION IMPLANT PATIENT PAYMENT / CHECK / INSTALLMENT MODAL ==================== */}
       <GlassBottomSheet
         open={Boolean(sessionPayModalCase)}
         onClose={() => setSessionPayModalCase(null)}
         title={
           sessionPayModalCase
-            ? `ثبت دریافتی جلسه ایمپلنت — ${sessionPayModalCase.patientName}`
-            : 'ثبت دریافتی جلسه ایمپلنت'
+            ? `ثبت مالی مرحله ایمپلنت — ${sessionPayModalCase.patientName}`
+            : 'ثبت مالی مرحله ایمپلنت'
         }
         subtitle={
           sessionPayModalCase
-            ? `دندان ${formatPalmerUnicode(sessionPayModalCase.toothPalmer)} · برند ${sessionPayModalCase.brand}`
+            ? `دندان ${formatPalmerUnicode(sessionPayModalCase.toothPalmer)} · برند ${sessionPayModalCase.brand} · اتصال مستقیم به بخش مالی و یادآور هوشمند`
             : undefined
         }
         accentHex="#10B981"
@@ -6128,6 +7366,50 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 </div>
               );
             })()}
+
+            {/* Document Kind Selector: Cash/Card vs Check vs Installment vs Guarantee Check */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-600">
+                نوع سند مالی مرحله ایمپلنت
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {[
+                  { id: 'payment' as const, label: 'نقدی / کارت‌خوان', color: 'bg-emerald-600' },
+                  { id: 'check' as const, label: 'چک صیادی مرحله', color: 'bg-amber-500' },
+                  { id: 'installment' as const, label: 'تقسیط مرحله‌ای', color: 'bg-cyan-600' },
+                  { id: 'guarantee_check' as const, label: 'چک ضمانت ۱۲۰٪', color: 'bg-indigo-600' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSessionPayDocKind(opt.id);
+                      const stLabel =
+                        IMPLANT_STEPS.find((s) => s.id === sessionPayStage)?.label || 'جراحی ایمپلنت';
+                      setSessionPayTitle(
+                        opt.id === 'check'
+                          ? `چک مرحله ${stLabel} ایمپلنت (${sessionPayModalCase.brand})`
+                          : opt.id === 'installment'
+                          ? `قسط مرحله ${stLabel} ایمپلنت (${sessionPayModalCase.brand})`
+                          : opt.id === 'guarantee_check'
+                          ? `چک ضمانت ۱۲۰٪ ایمپلنت (${sessionPayModalCase.brand})`
+                          : `دریافتی جلسه ${stLabel} (${sessionPayModalCase.brand})`
+                      );
+                    }}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-black transition ${
+                      sessionPayDocKind === opt.id
+                        ? `${opt.color} text-white shadow-xs`
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <span className="block text-[9.5px] font-bold text-amber-800 pt-0.5">
+                قانون مطب: کارکرد و سهم پزشک فقط از روی مراحل انجام‌شده حساب می‌شود و چک، اقساط یا بدهی بیمار هیچ خللی در محاسبه سهم پزشک ایجاد نمی‌کند.
+              </span>
+            </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -6166,7 +7448,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  مبلغ دریافتی این جلسه (تومان) <span className="text-rose-600">*</span>
+                  {sessionPayDocKind === 'installment'
+                    ? 'مبلغ کل تقسیط این مرحله (تومان)'
+                    : sessionPayDocKind === 'guarantee_check'
+                    ? 'مبلغ چک ضمانت (تومان)'
+                    : 'مبلغ این جلسه / چک (تومان)'}{' '}
+                  <span className="text-rose-600">*</span>
                 </label>
                 <TomanAmountInput
                   value={sessionPayAmount}
@@ -6174,31 +7461,108 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   inputClassName="rounded-2xl py-2.5 text-sm bg-white"
                 />
               </div>
+
+              {sessionPayDocKind === 'payment' ? (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+                  <select
+                    value={sessionPayMethod}
+                    onChange={(e) => setSessionPayMethod(e.target.value as PaymentMethod)}
+                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                  >
+                    {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((m) => (
+                      <option key={m} value={m}>
+                        {PAYMENT_METHOD_LABELS[m]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : sessionPayDocKind === 'installment' ? (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    تعداد اقساط ماهانه
+                  </label>
+                  <select
+                    value={sessionPayInstallmentMonths}
+                    onChange={(e) => setSessionPayInstallmentMonths(Number(e.target.value))}
+                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                  >
+                    {[1, 2, 3, 4, 6, 8, 10, 12].map((m) => (
+                      <option key={m} value={m}>
+                        {toPersianDigits(m)} قسط ماهانه (هر قسط:{' '}
+                        {shortToman(Math.round(sessionPayAmount / m))})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">نام بانک صادرکننده</label>
+                  <input
+                    type="text"
+                    value={sessionPayBankName}
+                    onChange={(e) => setSessionPayBankName(e.target.value)}
+                    placeholder="ملت، ملی، سامان، صادرات..."
+                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                  />
+                </div>
+              )}
+
+              {(sessionPayDocKind === 'check' || sessionPayDocKind === 'guarantee_check') && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    شماره چک / شناسه ۱۶ رقمی صیادی
+                  </label>
+                  <input
+                    type="text"
+                    value={sessionPayCheckNumber}
+                    onChange={(e) => setSessionPayCheckNumber(e.target.value)}
+                    placeholder="شماره چک صیادی..."
+                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold dir-ltr"
+                  />
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
-                <select
-                  value={sessionPayMethod}
-                  onChange={(e) => setSessionPayMethod(e.target.value as PaymentMethod)}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-                >
-                  {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((m) => (
-                    <option key={m} value={m}>
-                      {PAYMENT_METHOD_LABELS[m]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ دریافت</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {sessionPayDocKind === 'payment' ? 'تاریخ دریافت' : 'تاریخ ثبت / تحویل سند'}
+                </label>
                 <JalaliDatePicker value={sessionPayDate} onChange={setSessionPayDate} />
               </div>
-              <div>
+
+              {sessionPayDocKind !== 'payment' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      {sessionPayDocKind === 'installment'
+                        ? 'سررسید قسط اول'
+                        : 'تاریخ سررسید چک'}
+                    </label>
+                    <JalaliDatePicker value={sessionPayDueDate} onChange={setSessionPayDueDate} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">
+                      یادآور هوشمند سررسید (چند روز قبل؟)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={sessionPayReminderDays}
+                      onChange={(e) => setSessionPayReminderDays(Number(e.target.value))}
+                      className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-black tabular-nums"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className={sessionPayDocKind === 'payment' ? '' : 'col-span-2'}>
                 <label className="block text-xs font-bold text-slate-600 mb-1">توضیح جلسه (اختیاری)</label>
                 <input
                   type="text"
                   value={sessionPayNote}
                   onChange={(e) => setSessionPayNote(e.target.value)}
-                  placeholder="مثلاً: دریافتی جلسه بستن هیلینگ..."
+                  placeholder="مثلاً: دریافتی جلسه بستن هیلینگ / چک مرحله پروتز روکش..."
                   className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
                 />
               </div>
@@ -6209,7 +7573,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               disabled={sessionPayAmount <= 0}
               className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md transition"
             >
-              ثبت دریافتی جلسه و همگام‌سازی خودکار با بخش مالی
+              {sessionPayDocKind === 'payment'
+                ? 'ثبت دریافتی جلسه و همگام‌سازی خودکار با بخش مالی'
+                : sessionPayDocKind === 'check'
+                ? 'ثبت چک صیادی مرحله ایمپلنت + فعال‌سازی یادآور سررسید'
+                : sessionPayDocKind === 'installment'
+                ? `ثبت ${toPersianDigits(sessionPayInstallmentMonths)} قسط ایمپلنت + فعال‌سازی یادآور سررسید`
+                : 'ثبت چک ضمانت ۱۲۰٪ ایمپلنت در صندوق مالی'}
             </button>
           </form>
         )}
