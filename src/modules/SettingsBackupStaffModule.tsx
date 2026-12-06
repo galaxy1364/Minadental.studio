@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 import { ClinicModuleIcon } from '../components/ClinicModuleIcons';
 import { ExpressiveToothMascot } from '../components/ExpressiveToothMascot';
-import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { PWAInstallButton } from '../components/PWAInstall';
@@ -568,6 +568,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
   const [editingServiceId, setEditingServiceId] = useState<string | undefined>(undefined);
   const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [staffPermsSheetOpen, setStaffPermsSheetOpen] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | undefined>(undefined);
 
   // Service Form
@@ -2428,12 +2429,24 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       {/* ==================== ADD / EDIT STAFF SHEET ==================== */}
       <GlassBottomSheet
         open={staffModalOpen}
-        onClose={() => setStaffModalOpen(false)}
+        onClose={() => {
+          setStaffModalOpen(false);
+          setStaffPermsSheetOpen(false);
+        }}
         title={editingStaffId ? 'ویرایش پرسنل' : 'پرسنل جدید'}
         accentHex="#6366F1"
         icon={<UserPlus className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="staff-member-form"
+            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-black shadow-md"
+          >
+            ذخیره کاربر
+          </button>
+        }
       >
-        <form onSubmit={handleSaveStaff} className="space-y-3">
+        <form id="staff-member-form" onSubmit={handleSaveStaff} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">نام و نام خانوادگی</label>
@@ -2526,33 +2539,62 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             </div>
           ) : null}
 
-          <div>
-            <span className="block text-xs font-bold text-slate-600 mb-1.5">سطح دسترسی</span>
-            <div className="flex flex-wrap gap-1.5">
-              {allPermissions.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => togglePerm(p.id)}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                    stPerms.includes(p.id)
-                      ? 'bg-indigo-500 text-white'
-                      : 'bg-white text-slate-600 border border-slate-200'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <SheetDrillRow
+            icon={<ShieldCheck className="w-4 h-4" />}
+            iconBgClass="bg-indigo-50 text-indigo-600"
+            label="سطح دسترسی"
+            value={`${toPersianDigits(stPerms.length)} دسترسی`}
+            valueTone={stPerms.length > 0 ? 'violet' : 'slate'}
+            onClick={() => setStaffPermsSheetOpen(true)}
+          />
+        </form>
+      </GlassBottomSheet>
 
+      {/* STACKED SUB-SHEET: STAFF PERMISSIONS (LEVEL 1) */}
+      <GlassBottomSheet
+        open={staffModalOpen && staffPermsSheetOpen}
+        onClose={() => setStaffPermsSheetOpen(false)}
+        stackLevel={1}
+        title="سطح دسترسی"
+        subtitle={stName.trim() || 'پرسنل'}
+        accentHex="#6366F1"
+        icon={<ShieldCheck className="w-5 h-5" />}
+        footer={
           <button
-            type="submit"
+            type="button"
+            onClick={() => setStaffPermsSheetOpen(false)}
             className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-black shadow-md"
           >
-            ذخیره کاربر
+            تایید و بازگشت
           </button>
-        </form>
+        }
+      >
+        <div className="space-y-1.5">
+          {allPermissions.map((p) => {
+            const active = stPerms.includes(p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => togglePerm(p.id)}
+                className={`w-full rounded-2xl px-3.5 py-3 border flex items-center justify-between text-xs font-black transition ${
+                  active
+                    ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900'
+                    : 'bg-white border-slate-200/80 text-slate-700'
+                }`}
+              >
+                <span>{p.label}</span>
+                <span
+                  className={`w-5 h-5 rounded-full flex items-center justify-center transition ${
+                    active ? 'bg-indigo-600 text-white' : 'border border-slate-300 bg-slate-50'
+                  }`}
+                >
+                  {active && <CheckCircle2 className="w-3.5 h-3.5" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </GlassBottomSheet>
 
       {/* Custom RTL Confirmation Modal (Zero window.confirm) */}

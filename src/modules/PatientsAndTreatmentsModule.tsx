@@ -38,7 +38,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { DoctorLockField } from '../components/DoctorLockField';
-import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { IOSWheelPickerModal } from '../components/IOSWheelPickerModal';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
@@ -88,6 +88,7 @@ import {
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
+  PERSIAN_MONTHS,
   toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
@@ -211,7 +212,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [activeDetailPatientId, setActiveDetailPatientId] = useState<string | null>(null);
   const [activeDetailTab, setActiveDetailTab] = useState<PatientHubTab>('info');
   const [patientSheetOpen, setPatientSheetOpen] = useState(false);
+  const [patientSubSheet, setPatientSubSheet] = useState<
+    null | 'medical' | 'insurance' | 'recall_extra'
+  >(null);
   const [treatmentSheetOpen, setTreatmentSheetOpen] = useState(false);
+  const [trtSubSheetOpen, setTrtSubSheetOpen] = useState(false);
   const [editingTreatmentId, setEditingTreatmentId] = useState<string | undefined>(undefined);
   const [sortWheelOpen, setSortWheelOpen] = useState(false);
   const [palmerPatientWheelOpen, setPalmerPatientWheelOpen] = useState(false);
@@ -246,6 +251,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [gender, setGender] = useState<NonNullable<Patient['gender']> | ''>('');
   const [nationalId, setNationalId] = useState('');
   const [birthYear, setBirthYear] = useState('');
+  const [birthMonth, setBirthMonth] = useState<number | ''>('');
+  const [birthDay, setBirthDay] = useState<number | ''>('');
   const [insurance, setInsurance] = useState('');
   const [insuranceDetail, setInsuranceDetail] = useState<PatientInsuranceDetail>({});
   const [medicalChecklist, setMedicalChecklist] = useState<PatientMedicalChecklist>({});
@@ -693,6 +700,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setGender('');
     setNationalId('');
     setBirthYear('');
+    setBirthMonth('');
+    setBirthDay('');
     setInsurance('');
     setInsuranceDetail({ baseInsurer: IRAN_BASE_INSURANCES[0], supplementaryInsurer: 'ندارد' });
     setMedicalChecklist({});
@@ -724,6 +733,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setGender(p.gender ?? '');
     setNationalId(p.nationalId);
     setBirthYear(p.birthYear);
+    setBirthMonth(p.birthMonth ?? '');
+    setBirthDay(p.birthDay ?? '');
     setInsurance(p.insurance ?? '');
     setInsuranceDetail(
       p.insuranceDetail ?? {
@@ -872,6 +883,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       gender: gender || undefined,
       nationalId: cleanNat,
       birthYear: cleanBirth,
+      birthMonth: birthMonth ? Number(birthMonth) : undefined,
+      birthDay: birthDay ? Number(birthDay) : undefined,
       insurance: combinedInsurance,
       insuranceDetail:
         Object.values(insuranceDetail).some((v) => v !== undefined && v !== '' && v !== 'ندارد')
@@ -992,6 +1005,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       patientName: patient.fullName,
       financials,
       treatments,
+      implants,
       excludeTreatmentId: editingTreatmentId,
     });
     if (trtCoverage.heldGuaranteeTotal > 0 && addedUnpaid > 0) {
@@ -1577,11 +1591,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   {/* Expanded Patient Card Drawer: Treatments, Live Progress & Cross-Module Navigation */}
                   {isExpanded && (
                     <div className="px-3.5 pb-3.5 pt-2.5 border-t border-slate-100 space-y-2.5 bg-slate-50/70">
-                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
-                        <span className="font-black text-slate-700">دسترسی سریع و پرونده زنده</span>
-                        <span className="font-bold text-slate-500 tabular-nums">
-                          وضعیت مالی و اقساط · کل: {formatToman(totalFee)} · پرداختی: {formatToman(debtInfo.totalPaid)}
-                        </span>
+                      <div className="rounded-xl bg-white border border-slate-200/70 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">هزینه کل</span>
+                          <span className="font-black text-cyan-700">{shortToman(totalFee)}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">دریافتی</span>
+                          <span className="font-black text-emerald-600">{shortToman(debtInfo.totalPaid)}</span>
+                        </div>
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                          <span className="text-slate-600">مانده</span>
+                          <span className={`font-black ${balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                            {balance > 0 ? shortToman(balance) : 'تسویه'}
+                          </span>
+                        </div>
                       </div>
                       {(p.nationalId || p.secondaryPhone || p.insurance) && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] font-bold text-slate-600">
@@ -2202,41 +2226,35 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       {/* ==================== TREATMENTS LIST (MATCHING 023700 & 023742) ==================== */}
       {mode === 'treatments' && activeChip === 'records' && (
         <div className="space-y-3">
-          {/* 3-Box Clinical Cost Summary Card */}
-          <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-3.5 space-y-3 shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
-            <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-2xl bg-violet-50/80 p-2.5 text-center">
-                <div className="w-7 h-7 mx-auto rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center mb-1">
-                  <Users className="w-3.5 h-3.5" />
-                </div>
-                <p className="text-xs sm:text-sm font-black text-violet-700 tabular-nums truncate">
-                  {toPersianDigits(treatmentStats.doctorFee.toLocaleString('en-US'))}
-                </p>
-                <span className="text-[10px] font-bold text-slate-500">دستمزد پزشک</span>
-              </div>
-              <div className="rounded-2xl bg-pink-50/80 p-2.5 text-center">
-                <div className="w-7 h-7 mx-auto rounded-xl bg-pink-100 text-pink-600 flex items-center justify-center mb-1">
-                  <FlaskConical className="w-3.5 h-3.5" />
-                </div>
-                <p className="text-xs sm:text-sm font-black text-pink-600 tabular-nums truncate">
-                  {toPersianDigits(treatmentStats.labTotal.toLocaleString('en-US'))}
-                </p>
-                <span className="text-[10px] font-bold text-slate-500">لابراتوار</span>
-              </div>
-              <div className="rounded-2xl bg-orange-50/80 p-2.5 text-center">
-                <div className="w-7 h-7 mx-auto rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center mb-1">
-                  <Package className="w-3.5 h-3.5" />
-                </div>
-                <p className="text-xs sm:text-sm font-black text-orange-600 tabular-nums truncate">
-                  {toPersianDigits(treatmentStats.materialTotal.toLocaleString('en-US'))}
-                </p>
-                <span className="text-[10px] font-bold text-slate-500">مواد مصرفی</span>
-              </div>
+          {/* Vertical Colored Clinical Summary Card */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-1.5 text-[11.5px] font-bold tabular-nums shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">هزینه کل</span>
+              <span className="font-black text-cyan-700">{shortToman(treatmentStats.total)}</span>
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-black tabular-nums">
-              <span className="text-slate-700">کل: {shortToman(treatmentStats.total)}</span>
-              <span className="text-emerald-600">پرداخت‌شده: {shortToman(treatmentStats.paid)}</span>
-              <span className="text-rose-600">باقی: {shortToman(treatmentStats.remaining)}</span>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">دریافتی</span>
+              <span className="font-black text-emerald-600">{shortToman(treatmentStats.paid)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">مانده</span>
+              <span className={`font-black ${treatmentStats.remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                {treatmentStats.remaining > 0 ? shortToman(treatmentStats.remaining) : 'تسویه'}
+              </span>
+            </div>
+            <div className="pt-1.5 border-t border-slate-100 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">دستمزد پزشک</span>
+                <span className="font-black text-violet-700">{shortToman(treatmentStats.doctorFee)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">لابراتوار</span>
+                <span className="font-black text-pink-600">{shortToman(treatmentStats.labTotal)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">مواد مصرفی</span>
+                <span className="font-black text-amber-600">{shortToman(treatmentStats.materialTotal)}</span>
+              </div>
             </div>
           </div>
 
@@ -2329,22 +2347,30 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       </div>
                     </div>
 
-                    {/* COMPACT ROW 2: Tooth + Procedure (Right) | Price & Balance (Left) */}
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-[11.5px] pt-1 border-t border-slate-100/80">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                    {/* Tooth + Procedure + Vertical Colored Prices */}
+                    <div className="pt-1.5 border-t border-slate-100/80 space-y-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0 text-[11.5px]">
                         <PalmerBadge code={t.toothPalmer} accentHex="#7C3AED" size="xs" />
                         <span className="font-bold text-slate-700 leading-tight break-words min-w-0">
                           {t.diagnosis ? `${t.diagnosis} — ` : ''}
                           {t.title}
                         </span>
                       </div>
-                      <div className="text-left tabular-nums leading-tight shrink-0">
-                        <span className="block text-[11.5px] font-black text-violet-700 whitespace-nowrap">
-                          {shortToman(t.finalPrice)}
-                        </span>
-                        <span className={`block text-[10px] font-black whitespace-nowrap ${remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                          {remaining > 0 ? `باقی: ${shortToman(remaining)}` : 'تسویه'}
-                        </span>
+                      <div className="space-y-0.5 text-[11px] font-bold tabular-nums">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">هزینه کل</span>
+                          <span className="font-black text-cyan-700">{shortToman(t.finalPrice)}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">دریافتی</span>
+                          <span className="font-black text-emerald-600">{shortToman(t.paidAmount)}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">مانده</span>
+                          <span className={`font-black ${remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                            {remaining > 0 ? shortToman(remaining) : 'تسویه'}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </button>
@@ -2486,594 +2512,772 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         </div>
       )}
 
-      {/* ==================== NEW / EDIT PATIENT FROSTED SHEET (023620 & 023625) ==================== */}
-      <GlassBottomSheet
-        open={patientSheetOpen}
-        onClose={() => {
-          setPatientSheetOpen(false);
-          setNewIntakeUrl('');
-          setNewIntakeError('');
-          setNewIntakeCopied(false);
-        }}
-        title={editingPatientId ? 'ویرایش بیمار' : 'بیمار جدید'}
-        accentHex="#10B981"
-        icon={<UserPlus className="w-5 h-5" />}
-      >
-        {!editingPatientId && (
-          <div className="mb-2 rounded-2xl bg-emerald-50/90 border border-emerald-200/80 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-black text-emerald-900 flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                پذیرش آنلاین پیش از مراجعه (تکمیل روی گوشی بیمار)
-              </span>
-              <button
-                type="button"
-                disabled={newIntakeBusy}
-                onClick={async () => {
-                  triggerHaptic('selection');
-                  setNewIntakeError('');
-                  setNewIntakeBusy(true);
-                  try {
-                    const res = await createPatientIntakeSqlApi({
-                      mode: 'new_patient',
-                      patientNameHint: fullName.trim() || undefined,
-                      patientPhoneHint: phone.trim() || undefined,
-                    });
-                    setNewIntakeUrl(res.intake.publicUrl || '');
-                  } catch (err) {
-                    setNewIntakeError(
-                      err instanceof Error ? err.message : 'ایجاد لینک پذیرش آنلاین ناموفق بود.'
-                    );
-                  } finally {
-                    setNewIntakeBusy(false);
+      {/* ==================== NEW / EDIT PATIENT FROSTED SHEET (iOS 27 STACKED SUB-SHEETS) ==================== */}
+      {(() => {
+        const medItems = [
+          { key: 'pregnantOrNursing', label: 'بارداری / شیردهی' },
+          { key: 'hypertension', label: 'فشار خون' },
+          { key: 'diabetes', label: 'دیابت' },
+          { key: 'heartOrValve', label: 'بیماری قلبی' },
+          { key: 'bloodThinners', label: 'رقیق‌کننده خون' },
+          { key: 'bisphosphonates', label: 'بیس‌فسفونات' },
+          { key: 'anestheticAllergy', label: 'حساسیت لیدوکائین' },
+          { key: 'penicillinAllergy', label: 'حساسیت پنی‌سیلین' },
+          { key: 'infectiousRisk', label: 'احتیاط عفونی' },
+          { key: 'asthmaOrEpilepsy', label: 'آسم / صرع' },
+        ] as const;
+        const selectedMeds = medItems.filter((it) => Boolean(medicalChecklist[it.key]));
+        const medBadgeCount =
+          selectedMeds.length + (medicalAlerts.trim() ? 1 : 0) + (medications.trim() ? 1 : 0);
+        const insuranceSummary =
+          insuranceDetail.supplementaryInsurer && insuranceDetail.supplementaryInsurer !== 'ندارد'
+            ? insuranceDetail.supplementaryInsurer
+            : insuranceDetail.baseInsurer && insuranceDetail.baseInsurer !== 'آزاد'
+            ? insuranceDetail.baseInsurer
+            : 'آزاد';
+
+        return (
+          <>
+            <GlassBottomSheet
+              open={patientSheetOpen}
+              onClose={() => {
+                setPatientSheetOpen(false);
+                setPatientSubSheet(null);
+                setNewIntakeUrl('');
+                setNewIntakeError('');
+                setNewIntakeCopied(false);
+              }}
+              title={editingPatientId ? 'ویرایش بیمار' : 'بیمار جدید'}
+              accentHex="#10B981"
+              icon={<UserPlus className="w-5 h-5" />}
+              footer={
+                <button
+                  type="submit"
+                  form="patient-main-form"
+                  className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-sm shadow-sm transition"
+                >
+                  ذخیره پرونده بیمار
+                </button>
+              }
+            >
+              {!editingPatientId && (
+                <div className="rounded-2xl bg-emerald-50/90 border border-emerald-200/80 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-emerald-900 flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      لینک پذیرش آنلاین
+                    </span>
+                    <button
+                      type="button"
+                      disabled={newIntakeBusy}
+                      onClick={async () => {
+                        triggerHaptic('selection');
+                        setNewIntakeError('');
+                        setNewIntakeBusy(true);
+                        try {
+                          const res = await createPatientIntakeSqlApi({
+                            mode: 'new_patient',
+                            patientNameHint: fullName.trim() || undefined,
+                            patientPhoneHint: phone.trim() || undefined,
+                          });
+                          setNewIntakeUrl(res.intake.publicUrl || '');
+                        } catch (err) {
+                          setNewIntakeError(
+                            err instanceof Error ? err.message : 'ایجاد لینک پذیرش ناموفق بود.'
+                          );
+                        } finally {
+                          setNewIntakeBusy(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10.5px] font-black shrink-0 disabled:opacity-60"
+                    >
+                      {newIntakeBusy ? 'در حال ساخت...' : newIntakeUrl ? 'لینک جدید' : 'ساخت لینک'}
+                    </button>
+                  </div>
+                  {newIntakeError && (
+                    <p className="text-[10.5px] font-bold text-rose-600">{newIntakeError}</p>
+                  )}
+                  {newIntakeUrl && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-emerald-200/60">
+                      <span className="text-[10px] font-bold text-emerald-800 truncate max-w-[200px] dir-ltr">
+                        {newIntakeUrl}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(newIntakeUrl);
+                            setNewIntakeCopied(true);
+                            triggerHaptic('success');
+                            setTimeout(() => setNewIntakeCopied(false), 2000);
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-[10.5px] font-black flex items-center gap-1"
+                        >
+                          {newIntakeCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {newIntakeCopied ? 'کپی شد' : 'کپی لینک'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSmsTarget({
+                              patientName: fullName.trim() || 'بیمار گرامی',
+                              patientPhone: phone.trim(),
+                              preferredContext: 'general',
+                              customTitle: 'ارسال لینک پذیرش آنلاین بیمار جدید',
+                              customMessage: `بیمار گرامی، لطفاً پیش از مراجعه به مطب، فرم پذیرش و شرح‌حال پزشکی خود را از لینک زیر تکمیل فرمایید:\n${newIntakeUrl}`,
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1"
+                        >
+                          <Send className="w-3 h-3" />
+                          ارسال پیامک
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <form id="patient-main-form" onSubmit={handleSavePatient} className="space-y-2.5">
+                {/* Core Identity Fields */}
+                <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">نوع هویت</label>
+                    <select
+                      value={idType}
+                      onChange={(e) => setIdType(e.target.value as 'iranian' | 'foreign' | 'infant')}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    >
+                      <option value="iranian">کد ملی ایرانی</option>
+                      <option value="foreign">اتباع / گذرنامه</option>
+                      <option value="infant">کودک / نوزاد</option>
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        نام و نام خانوادگی <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="name"
+                        autoComplete="name"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="نام کامل"
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm font-bold ${
+                          !fullName.trim() ? 'border-rose-300' : 'border-slate-200'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        تلفن همراه <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        name="tel"
+                        autoComplete="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          setAllowSharedFamilyPhone(false);
+                          setSharedPhoneMatch(null);
+                        }}
+                        placeholder="0912..."
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums dir-ltr text-right ${
+                          !/^09\d{9}$/.test(toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, ''))
+                            ? 'border-rose-300'
+                            : 'border-slate-200'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        {idType === 'foreign' ? (
+                          <>کد فراگیر / گذرنامه <span className="text-rose-600">*</span></>
+                        ) : idType === 'infant' ? (
+                          'کد ملی (اختیاری)'
+                        ) : (
+                          <>کد ملی ۱۰ رقمی <span className="text-rose-600">*</span></>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        name="national-id"
+                        autoComplete="off"
+                        required={idType !== 'infant'}
+                        inputMode={idType === 'foreign' ? 'text' : 'numeric'}
+                        maxLength={idType === 'foreign' ? 16 : 10}
+                        value={nationalId}
+                        onChange={(e) => setNationalId(e.target.value)}
+                        placeholder={idType === 'foreign' ? 'کد فراگیر / گذرنامه' : '۱۰ رقم'}
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums dir-ltr text-right ${
+                          idType === 'iranian' &&
+                          !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
+                            ? 'border-rose-300'
+                            : idType === 'foreign' &&
+                              !isValidForeignId(
+                                toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
+                              )
+                            ? 'border-rose-300'
+                            : 'border-slate-200'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold text-slate-600">
+                          شماره پرونده <span className="text-rose-600">*</span>
+                        </label>
+                        {!editingPatientId && (
+                          <button
+                            type="button"
+                            onClick={() => setFileNumber(nextPatientFileNumber)}
+                            className="text-[10px] font-black text-emerald-700 hover:underline"
+                          >
+                            خودکار ({toPersianDigits(nextPatientFileNumber)})
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={fileNumber}
+                        onChange={(e) => setFileNumber(e.target.value)}
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm font-bold tabular-nums dir-ltr text-right ${
+                          !fileNumber.trim() ? 'border-rose-300' : 'border-slate-200'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">سال تولد</label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={birthYear}
+                          onChange={(e) => setBirthYear(e.target.value)}
+                          placeholder="۱۳۷۰"
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm tabular-nums"
+                        />
+                        <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        جنسیت <span className="text-rose-600">*</span>
+                      </label>
+                      <select
+                        value={gender}
+                        onChange={(e) => {
+                          triggerHaptic('selection');
+                          setGender(e.target.value as '' | 'female' | 'male');
+                        }}
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
+                          !gender ? 'border-rose-300' : 'border-slate-200'
+                        }`}
+                      >
+                        <option value="">انتخاب...</option>
+                        <option value="female">خانم</option>
+                        <option value="male">آقا</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">ماه تولد</label>
+                      <select
+                        value={birthMonth}
+                        onChange={(e) =>
+                          setBirthMonth(e.target.value ? Number(e.target.value) : '')
+                        }
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                      >
+                        <option value="">انتخاب ماه...</option>
+                        {PERSIAN_MONTHS.map((m, idx) => (
+                          <option key={m} value={idx + 1}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">روز تولد</label>
+                      <select
+                        value={birthDay}
+                        onChange={(e) =>
+                          setBirthDay(e.target.value ? Number(e.target.value) : '')
+                        }
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                      >
+                        <option value="">انتخاب روز...</option>
+                        {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                          <option key={d} value={d}>
+                            {toPersianDigits(d)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {allowSharedFamilyPhone && (
+                  <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
+                    <p className="text-[11px] font-black text-indigo-800">
+                      عضو خانواده: {familyHeadName || sharedPhoneMatch?.fullName}
+                    </p>
+                    <input
+                      type="text"
+                      value={familyRelation}
+                      onChange={(e) => setFamilyRelation(e.target.value)}
+                      placeholder="نسبت خانوادگی"
+                      className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                )}
+
+                {/* iOS 27 Stacked Sub-Sheet Drill Rows */}
+                <div className="space-y-2">
+                  <SheetDrillRow
+                    label="سوابق پزشکی و حساسیت"
+                    value={
+                      medBadgeCount > 0
+                        ? `${toPersianDigits(medBadgeCount)} مورد`
+                        : 'ثبت نشده'
+                    }
+                    valueTone={medBadgeCount > 0 ? 'rose' : 'slate'}
+                    icon={<Activity className="w-4 h-4" />}
+                    iconBgClass="bg-rose-50 text-rose-600"
+                    onClick={() => setPatientSubSheet('medical')}
+                  />
+                  <SheetDrillRow
+                    label="بیمه پایه و تکمیلی"
+                    value={insuranceSummary}
+                    valueTone={insuranceSummary !== 'آزاد' ? 'cyan' : 'slate'}
+                    icon={<Shield className="w-4 h-4" />}
+                    iconBgClass="bg-cyan-50 text-cyan-600"
+                    onClick={() => setPatientSubSheet('insurance')}
+                  />
+                  <SheetDrillRow
+                    label="چکاپ دوره‌ای، معرف و آدرس"
+                    value={`${toPersianDigits(recallMonths)} ماهه`}
+                    valueTone="emerald"
+                    icon={<Clock className="w-4 h-4" />}
+                    iconBgClass="bg-emerald-50 text-emerald-600"
+                    onClick={() => setPatientSubSheet('recall_extra')}
+                  />
+                </div>
+
+                {(() => {
+                  const missing: string[] = [];
+                  if (!fullName.trim()) missing.push('نام و نام خانوادگی');
+                  if (!/^09\d{9}$/.test(toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, ''))) {
+                    missing.push('موبایل');
                   }
-                }}
-                className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10.5px] font-black shrink-0 disabled:opacity-60"
-              >
-                {newIntakeBusy ? 'در حال ساخت...' : newIntakeUrl ? 'لینک جدید' : 'ساخت لینک پذیرش'}
-              </button>
-            </div>
-            {newIntakeError && (
-              <p className="text-[10.5px] font-bold text-rose-600">{newIntakeError}</p>
-            )}
-            {newIntakeUrl && (
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-emerald-200/60">
-                <span className="text-[10px] font-bold text-emerald-800 truncate max-w-[200px] dir-ltr">
-                  {newIntakeUrl}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(newIntakeUrl);
-                      setNewIntakeCopied(true);
-                      triggerHaptic('success');
-                      setTimeout(() => setNewIntakeCopied(false), 2000);
+                  if (
+                    idType === 'iranian' &&
+                    !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
+                  ) {
+                    missing.push('کد ملی');
+                  } else if (
+                    idType === 'foreign' &&
+                    !isValidForeignId(
+                      toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
+                    )
+                  ) {
+                    missing.push('کد فراگیر');
+                  }
+                  if (!fileNumber.trim()) missing.push('شماره پرونده');
+                  if (!gender) missing.push('جنسیت');
+                  if (missing.length === 0) return null;
+                  return (
+                    <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-black text-amber-900">
+                      الزامی: {missing.join(' · ')}
+                    </div>
+                  );
+                })()}
+
+                {patientFormError && (
+                  <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs font-black text-rose-800 space-y-2">
+                    <p>{patientFormError}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {sharedPhoneMatch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAllowSharedFamilyPhone(true);
+                            setFamilyHeadId(sharedPhoneMatch.id);
+                            setFamilyHeadName(sharedPhoneMatch.fullName);
+                            setPatientFormError('');
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black"
+                        >
+                          ثبت عضو خانواده «{sharedPhoneMatch.fullName}»
+                        </button>
+                      )}
+                      {duplicateExistingPatient && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPatientSheetOpen(false);
+                            setPatientSubSheet(null);
+                            setActiveDetailTab('info');
+                            setActiveDetailPatientId(duplicateExistingPatient.id);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black"
+                        >
+                          باز کردن پرونده {duplicateExistingPatient.fullName}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </form>
+            </GlassBottomSheet>
+
+            {/* ==================== STACKED SUB-SHEET 1: MEDICAL HISTORY ==================== */}
+            <GlassBottomSheet
+              open={patientSheetOpen && patientSubSheet === 'medical'}
+              onClose={() => setPatientSubSheet(null)}
+              stackLevel={1}
+              title="سوابق پزشکی و حساسیت"
+              accentHex="#F43F5E"
+              footer={
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('success');
+                    setPatientSubSheet(null);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-black shadow-md transition"
+                >
+                  تایید و بازگشت
+                </button>
+              }
+            >
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">افزودن سابقه پزشکی</label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const k = e.target.value as (typeof medItems)[number]['key'] | '';
+                      if (!k) return;
+                      setMedicalChecklist((prev) => ({ ...prev, [k]: true }));
                     }}
-                    className="px-2.5 py-1 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-[10.5px] font-black flex items-center gap-1"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                   >
-                    {newIntakeCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    {newIntakeCopied ? 'کپی شد' : 'کپی لینک'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSmsTarget({
-                        patientName: fullName.trim() || 'بیمار گرامی',
-                        patientPhone: phone.trim(),
-                        preferredContext: 'general',
-                        customTitle: 'ارسال لینک پذیرش آنلاین بیمار جدید',
-                        customMessage: `بیمار گرامی، لطفاً پیش از مراجعه به مطب، فرم پذیرش و شرح‌حال پزشکی خود را از لینک زیر تکمیل فرمایید:\n${newIntakeUrl}`,
-                      });
-                    }}
-                    className="px-2.5 py-1 rounded-xl bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1"
-                  >
-                    <Send className="w-3 h-3" />
-                    ارسال پیامک / واتساپ
-                  </button>
+                    <option value="">انتخاب سابقه...</option>
+                    {medItems
+                      .filter((it) => !medicalChecklist[it.key])
+                      .map((it) => (
+                        <option key={it.key} value={it.key}>
+                          {it.label}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {selectedMeds.length > 0 && (
+                  <div className="space-y-1.5">
+                    {selectedMeds.map((it) => (
+                      <div
+                        key={it.key}
+                        className="flex items-center justify-between rounded-xl bg-rose-50/70 border border-rose-200 px-3 py-2 text-xs font-black text-rose-700"
+                      >
+                        <span>{it.label}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMedicalChecklist((prev) => ({ ...prev, [it.key]: false }))
+                          }
+                          className="text-rose-500 hover:text-rose-700 px-1.5"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">سایر حساسیت‌ها</label>
+                  <input
+                    type="text"
+                    value={medicalAlerts}
+                    onChange={(e) => setMedicalAlerts(e.target.value)}
+                    placeholder="حساسیت دارویی یا غذایی..."
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">داروهای مصرفی</label>
+                  <input
+                    type="text"
+                    value={medications}
+                    onChange={(e) => setMedications(e.target.value)}
+                    placeholder="داروهای فعلی..."
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  />
                 </div>
               </div>
-            )}
-          </div>
-        )}
-        <form onSubmit={handleSavePatient} className="space-y-3">
-          {/* ID Type Selector (Iranian National ID / Foreign / Infant) */}
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { id: 'iranian', label: 'کد ملی ایرانی' },
-                { id: 'foreign', label: 'اتباع / گذرنامه' },
-                { id: 'infant', label: 'کودک / نوزاد' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setIdType(opt.id)}
-                className={`py-2 rounded-xl text-[11px] font-black border transition ${
-                  idType === opt.id
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-slate-700 border-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+            </GlassBottomSheet>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                نام و نام خانوادگی <span className="text-rose-600">*</span>
-              </label>
-              <input
-                type="text"
-                name="name"
-                autoComplete="name"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="نام کامل"
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
-                  !fullName.trim() ? 'border-rose-300' : 'border-slate-200'
-                }`}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                تلفن همراه <span className="text-rose-600">*</span>
-              </label>
-              <input
-                type="tel"
-                name="tel"
-                autoComplete="tel"
-                required
-                value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  setAllowSharedFamilyPhone(false);
-                  setSharedPhoneMatch(null);
-                }}
-                placeholder="0912..."
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm tabular-nums dir-ltr text-right ${
-                  !/^09\d{9}$/.test(toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, ''))
-                    ? 'border-rose-300'
-                    : 'border-slate-200'
-                }`}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {idType === 'foreign' ? (
-                  <>کد فراگیر / گذرنامه <span className="text-rose-600">*</span></>
-                ) : idType === 'infant' ? (
-                  'کد ملی (اختیاری)'
-                ) : (
-                  <>کد ملی ۱۰ رقمی <span className="text-rose-600">*</span></>
-                )}
-              </label>
-              <input
-                type="text"
-                name="national-id"
-                autoComplete="off"
-                required={idType !== 'infant'}
-                inputMode={idType === 'foreign' ? 'text' : 'numeric'}
-                maxLength={idType === 'foreign' ? 16 : 10}
-                value={nationalId}
-                onChange={(e) => setNationalId(e.target.value)}
-                placeholder={idType === 'foreign' ? 'کد فراگیر یا گذرنامه' : '۱۰ رقم کد ملی'}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm tabular-nums dir-ltr text-right ${
-                  idType === 'iranian' &&
-                  !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
-                    ? 'border-rose-300'
-                    : idType === 'foreign' &&
-                      !isValidForeignId(
-                        toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
-                      )
-                    ? 'border-rose-300'
-                    : 'border-slate-200'
-                }`}
-              />
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-bold text-slate-600">
-                  شماره پرونده <span className="text-rose-600">*</span>
-                </label>
-                {!editingPatientId && (
-                  <button
-                    type="button"
-                    onClick={() => setFileNumber(nextPatientFileNumber)}
-                    className="text-[10px] font-black text-emerald-700 hover:underline"
-                  >
-                    خودکار ({toPersianDigits(nextPatientFileNumber)})
-                  </button>
-                )}
+            {/* ==================== STACKED SUB-SHEET 2: INSURANCE ==================== */}
+            <GlassBottomSheet
+              open={patientSheetOpen && patientSubSheet === 'insurance'}
+              onClose={() => setPatientSubSheet(null)}
+              stackLevel={1}
+              title="بیمه پایه و تکمیلی"
+              accentHex="#06B6D4"
+              footer={
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('success');
+                    setPatientSubSheet(null);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
+                >
+                  تایید و بازگشت
+                </button>
+              }
+            >
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">بیمه پایه</label>
+                    <select
+                      value={insuranceDetail.baseInsurer || IRAN_BASE_INSURANCES[0]}
+                      onChange={(e) =>
+                        setInsuranceDetail((prev) => ({ ...prev, baseInsurer: e.target.value }))
+                      }
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    >
+                      {IRAN_BASE_INSURANCES.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">بیمه تکمیلی</label>
+                    <select
+                      value={insuranceDetail.supplementaryInsurer || 'ندارد'}
+                      onChange={(e) =>
+                        setInsuranceDetail((prev) => ({
+                          ...prev,
+                          supplementaryInsurer: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    >
+                      {IRAN_SUPPLEMENTARY_INSURANCES.map((sup) => (
+                        <option key={sup} value={sup}>
+                          {sup}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">شماره بیمه‌نامه</label>
+                    <input
+                      type="text"
+                      value={insuranceDetail.policyNumber || ''}
+                      onChange={(e) =>
+                        setInsuranceDetail((prev) => ({ ...prev, policyNumber: e.target.value }))
+                      }
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">شماره معرفی‌نامه</label>
+                    <input
+                      type="text"
+                      value={insuranceDetail.referralNumber || ''}
+                      onChange={(e) =>
+                        setInsuranceDetail((prev) => ({ ...prev, referralNumber: e.target.value }))
+                      }
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">درصد فرانشیز</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={insuranceDetail.franchisePercent ?? ''}
+                      onChange={(e) =>
+                        setInsuranceDetail((prev) => ({
+                          ...prev,
+                          franchisePercent: e.target.value ? Number(e.target.value) : undefined,
+                        }))
+                      }
+                      placeholder="۱۰"
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">سقف تعهد سالانه</label>
+                    <TomanAmountInput
+                      value={insuranceDetail.annualCeiling || 0}
+                      onChange={(v) =>
+                        setInsuranceDetail((prev) => ({
+                          ...prev,
+                          annualCeiling: v > 0 ? v : undefined,
+                        }))
+                      }
+                      placeholder="۰"
+                      inputClassName="rounded-2xl py-2.5 text-xs bg-slate-50"
+                    />
+                  </div>
+                </div>
               </div>
-              <input
-                type="text"
-                required
-                value={fileNumber}
-                onChange={(e) => setFileNumber(e.target.value)}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold tabular-nums dir-ltr text-right ${
-                  !fileNumber.trim() ? 'border-rose-300' : 'border-slate-200'
-                }`}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">سال تولد</label>
-              <div className="relative">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={birthYear}
-                  onChange={(e) => setBirthYear(e.target.value)}
-                  placeholder="مثلاً ۱۳۷۰"
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
-                />
-                <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+            </GlassBottomSheet>
+
+            {/* ==================== STACKED SUB-SHEET 3: RECALL, REFERRAL & ADDRESS ==================== */}
+            <GlassBottomSheet
+              open={patientSheetOpen && patientSubSheet === 'recall_extra'}
+              onClose={() => setPatientSubSheet(null)}
+              stackLevel={1}
+              title="چکاپ دوره‌ای، معرف و آدرس"
+              accentHex="#10B981"
+              footer={
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('success');
+                    setPatientSubSheet(null);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition"
+                >
+                  تایید و بازگشت
+                </button>
+              }
+            >
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">دوره چکاپ</label>
+                    <select
+                      value={recallMonths}
+                      onChange={(e) => {
+                        const m = Number(e.target.value);
+                        setRecallMonths(m);
+                        setRecallDateKey(addJalaliMonths(getTodayJalaliKey(), m));
+                      }}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    >
+                      <option value={3}>۳ ماهه</option>
+                      <option value={6}>۶ ماهه</option>
+                      <option value={12}>۱۲ ماهه</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ چکاپ</label>
+                    <JalaliDatePicker modal value={recallDateKey} onChange={setRecallDateKey} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">نحوه آشنایی</label>
+                    <select
+                      value={referralSource}
+                      onChange={(e) => setReferralSource(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    >
+                      <option value="">انتخاب...</option>
+                      {PATIENT_REFERRAL_SOURCES.map((src) => (
+                        <option key={src} value={src}>
+                          {src}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">نام معرف</label>
+                    <input
+                      type="text"
+                      value={referrerName}
+                      onChange={(e) => setReferrerName(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">تلفن دوم / منزل</label>
+                  <input
+                    type="tel"
+                    autoComplete="tel-national"
+                    value={secondaryPhone}
+                    onChange={(e) => setSecondaryPhone(e.target.value)}
+                    placeholder="021..."
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm tabular-nums dir-ltr text-right"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">آدرس</label>
+                  <input
+                    type="text"
+                    name="street-address"
+                    autoComplete="street-address"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت</label>
+                  <textarea
+                    rows={2}
+                    value={patientNotes}
+                    onChange={(e) => setPatientNotes(e.target.value)}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                  />
+                </div>
               </div>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">تلفن دوم / منزل</label>
-              <input
-                type="tel"
-                autoComplete="tel-national"
-                value={secondaryPhone}
-                onChange={(e) => setSecondaryPhone(e.target.value)}
-                placeholder="021... یا شماره دوم"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums dir-ltr text-right"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                جنسیت <span className="text-rose-600">*</span>
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    { id: 'female', label: 'خانم' },
-                    { id: 'male', label: 'آقا' },
-                  ] as const
-                ).map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setGender(g.id);
-                    }}
-                    className={`py-2.5 rounded-2xl text-xs font-black border transition ${
-                      gender === g.id
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                        : !gender
-                        ? 'bg-white text-slate-700 border-rose-300'
-                        : 'bg-white text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">معرف / نحوه آشنایی</label>
-              <select
-                value={referralSource}
-                onChange={(e) => setReferralSource(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">انتخاب...</option>
-                {PATIENT_REFERRAL_SOURCES.map((src) => (
-                  <option key={src} value={src}>
-                    {src}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {allowSharedFamilyPhone && (
-            <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
-              <p className="text-[11px] font-black text-indigo-800">
-                ثبت به‌عنوان عضو خانواده متصل به: {familyHeadName || sharedPhoneMatch?.fullName}
-              </p>
-              <input
-                type="text"
-                value={familyRelation}
-                onChange={(e) => setFamilyRelation(e.target.value)}
-                placeholder="نسبت خانوادگی (مثلاً فرزند، همسر، مادر، پدر)"
-                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold"
-              />
-            </div>
-          )}
-
-          {/* Structured Iranian Medical Checklist */}
-          <div className="rounded-2xl bg-rose-50/50 border border-rose-200/70 p-3 space-y-2">
-            <span className="block text-[11.5px] font-black text-rose-800">
-              چک‌لیست سوابق پزشکی و هشدارهای بالینی:
-            </span>
-            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold text-slate-800">
-              {(
-                [
-                  { key: 'pregnantOrNursing', label: 'بارداری / شیردهی' },
-                  { key: 'hypertension', label: 'فشار خون بالا' },
-                  { key: 'diabetes', label: 'دیابت' },
-                  { key: 'heartOrValve', label: 'بیماری قلبی / دریچه' },
-                  { key: 'bloodThinners', label: 'رقیق‌کننده خون (آسپرین/وارفارین)' },
-                  { key: 'bisphosphonates', label: 'داروهای بیس‌فسفونات' },
-                  { key: 'anestheticAllergy', label: 'حساسیت به لیدوکائین' },
-                  { key: 'penicillinAllergy', label: 'حساسیت به پنی‌سیلین' },
-                  { key: 'infectiousRisk', label: 'هپاتیت / احتیاط عفونی' },
-                  { key: 'asthmaOrEpilepsy', label: 'آسم / صرع' },
-                ] as const
-              ).map((item) => {
-                const active = Boolean(medicalChecklist[item.key]);
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() =>
-                      setMedicalChecklist((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
-                    }
-                    className={`px-2.5 py-1.5 rounded-xl border text-right transition ${
-                      active
-                        ? 'bg-rose-600 text-white border-rose-600 font-black'
-                        : 'bg-white text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {active ? '✓ ' : ''}
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-            <input
-              type="text"
-              value={medicalAlerts}
-              onChange={(e) => setMedicalAlerts(e.target.value)}
-              placeholder="توضیح تکمیلی حساسیت یا بیماری..."
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
-            />
-          </div>
-
-          {/* Base & Supplementary Insurance Section */}
-          <div className="rounded-2xl bg-teal-50/50 border border-teal-200/70 p-3 space-y-2">
-            <span className="block text-[11.5px] font-black text-teal-800">
-              بیمه پایه و تکمیلی (ایران):
-            </span>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={insuranceDetail.baseInsurer || IRAN_BASE_INSURANCES[0]}
-                onChange={(e) =>
-                  setInsuranceDetail((prev) => ({ ...prev, baseInsurer: e.target.value }))
-                }
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
-              >
-                {IRAN_BASE_INSURANCES.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={insuranceDetail.supplementaryInsurer || 'ندارد'}
-                onChange={(e) =>
-                  setInsuranceDetail((prev) => ({ ...prev, supplementaryInsurer: e.target.value }))
-                }
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
-              >
-                {IRAN_SUPPLEMENTARY_INSURANCES.map((sup) => (
-                  <option key={sup} value={sup}>
-                    {sup}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={insuranceDetail.policyNumber || ''}
-                onChange={(e) =>
-                  setInsuranceDetail((prev) => ({ ...prev, policyNumber: e.target.value }))
-                }
-                placeholder="شماره بیمه‌نامه"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold tabular-nums"
-              />
-              <input
-                type="text"
-                value={insuranceDetail.referralNumber || ''}
-                onChange={(e) =>
-                  setInsuranceDetail((prev) => ({ ...prev, referralNumber: e.target.value }))
-                }
-                placeholder="شماره معرفی‌نامه"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold tabular-nums"
-              />
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={insuranceDetail.franchisePercent ?? ''}
-                onChange={(e) =>
-                  setInsuranceDetail((prev) => ({
-                    ...prev,
-                    franchisePercent: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-                placeholder="درصد فرانشیز (مثلاً ۱۰)"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold tabular-nums"
-              />
-              <TomanAmountInput
-                value={insuranceDetail.annualCeiling || 0}
-                onChange={(v) =>
-                  setInsuranceDetail((prev) => ({
-                    ...prev,
-                    annualCeiling: v > 0 ? v : undefined,
-                  }))
-                }
-                placeholder="سقف تعهد سالانه"
-                inputClassName="rounded-xl py-2 text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">داروهای مصرفی</label>
-              <input
-                type="text"
-                value={medications}
-                onChange={(e) => setMedications(e.target.value)}
-                placeholder="داروهای فعلی..."
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">نام معرف (اختیاری)</label>
-              <input
-                type="text"
-                value={referrerName}
-                onChange={(e) => setReferrerName(e.target.value)}
-                placeholder="نام بیمار/پزشک معرف"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-              />
-            </div>
-          </div>
-
-          {/* Periodic Recall 6-Month Setting */}
-          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-black text-slate-700">
-                تاریخ چکاپ دوره‌ای (Recall):
-              </span>
-              <div className="flex gap-1">
-                {([3, 6, 12] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => {
-                      setRecallMonths(m);
-                      setRecallDateKey(addJalaliMonths(getTodayJalaliKey(), m));
-                    }}
-                    className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px] font-black text-indigo-700"
-                  >
-                    +{toPersianDigits(m)} ماه
-                  </button>
-                ))}
-              </div>
-            </div>
-            <JalaliDatePicker
-              modal
-              value={recallDateKey}
-              onChange={setRecallDateKey}
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">آدرس</label>
-            <input
-              type="text"
-              name="street-address"
-              autoComplete="street-address"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="آدرس..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">یادداشت</label>
-            <textarea
-              rows={2}
-              value={patientNotes}
-              onChange={(e) => setPatientNotes(e.target.value)}
-              placeholder="یادداشت..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm"
-            />
-          </div>
-
-          {(() => {
-            const missing: string[] = [];
-            if (!fullName.trim()) missing.push('نام و نام خانوادگی');
-            if (!/^09\d{9}$/.test(toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, ''))) {
-              missing.push('شماره موبایل ۱۱ رقمی');
-            }
-            if (
-              idType === 'iranian' &&
-              !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
-            ) {
-              missing.push('کد ملی معتبر ۱۰ رقمی');
-            } else if (
-              idType === 'foreign' &&
-              !isValidForeignId(
-                toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
-              )
-            ) {
-              missing.push('کد فراگیر / گذرنامه');
-            }
-            if (!fileNumber.trim()) missing.push('شماره پرونده');
-            if (!gender) missing.push('جنسیت');
-            if (missing.length === 0) return null;
-            return (
-              <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-black text-amber-900">
-                موارد الزامی باقی‌مانده: {missing.join(' · ')}
-              </div>
-            );
-          })()}
-
-          {patientFormError && (
-            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs font-black text-rose-800 space-y-2">
-              <p>{patientFormError}</p>
-              <div className="flex flex-wrap gap-2">
-                {sharedPhoneMatch && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAllowSharedFamilyPhone(true);
-                      setFamilyHeadId(sharedPhoneMatch.id);
-                      setFamilyHeadName(sharedPhoneMatch.fullName);
-                      setPatientFormError('');
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black"
-                  >
-                    ثبت به‌عنوان عضو خانواده «{sharedPhoneMatch.fullName}»
-                  </button>
-                )}
-                {duplicateExistingPatient && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPatientSheetOpen(false);
-                      setActiveDetailTab('info');
-                      setActiveDetailPatientId(duplicateExistingPatient.id);
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black"
-                  >
-                    باز کردن پرونده {duplicateExistingPatient.fullName}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-sm shadow-sm"
-          >
-            ذخیره پرونده بیمار
-          </button>
-        </form>
-      </GlassBottomSheet>
+            </GlassBottomSheet>
+          </>
+        );
+      })()}
 
       {/* ==================== NEW / EDIT TREATMENT FROSTED SHEET (023710 - 023731, L-SHAPED PALMER) ==================== */}
       <GlassBottomSheet
         open={treatmentSheetOpen}
-        onClose={() => setTreatmentSheetOpen(false)}
+        onClose={() => {
+          setTreatmentSheetOpen(false);
+          setTrtSubSheetOpen(false);
+        }}
         title={editingTreatmentId ? 'ویرایش درمان' : 'درمان جدید'}
         accentHex="#7C3AED"
         icon={<Stethoscope className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="treatment-entry-form"
+            disabled={
+              !trtPatientId ||
+              !trtDoctorId ||
+              !selectedTooth.trim() ||
+              !trtTitle.trim() ||
+              trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost <= 0
+            }
+            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm shadow-sm transition"
+          >
+            ذخیره درمان
+          </button>
+        }
       >
-        <form onSubmit={handleSaveTreatment} className="space-y-3">
+        <form id="treatment-entry-form" onSubmit={handleSaveTreatment} className="space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -3145,46 +3349,41 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             accentHex="#7C3AED"
           />
 
-          {/* Quick Service Presets & iOS Wheel Catalog */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="block text-xs font-black text-violet-700">خدمت درمانی</span>
-              <span className="text-[10px] font-bold text-slate-400">لمس برای بازشدن چرخ انتخاب</span>
-            </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar ios-momentum-scroll snap-x pb-1">
-              {CLINICAL_PROCEDURE_PRESETS.slice(0, 10).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setTrtProcedureShort(preset.shortLabel);
-                    setTrtTitle(preset.fullTitle);
-                    setTrtBasePrice(preset.defaultPrice);
-                    setTrtLabCost(preset.defaultLabCost);
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border whitespace-nowrap shrink-0 snap-start transition ${
-                    trtProcedureShort === preset.shortLabel
-                      ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
+          {/* Service Selector — Clean Dropdown & Catalog Picker */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2">
+            <label className="block text-xs font-black text-violet-700">خدمت درمانی</label>
+            <select
+              value={CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === trtProcedureShort)?.id || ''}
+              onChange={(e) => {
+                const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.id === e.target.value);
+                if (!preset) return;
+                triggerHaptic('selection');
+                setTrtProcedureShort(preset.shortLabel);
+                setTrtTitle(preset.fullTitle);
+                setTrtBasePrice(preset.defaultPrice);
+                setTrtLabCost(preset.defaultLabCost);
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            >
+              <option value="">انتخاب سریع خدمت...</option>
+              {CLINICAL_PROCEDURE_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
                   {preset.shortLabel}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setTrtServiceWheelOpen(true);
               }}
-              className="w-full rounded-xl border border-violet-200/80 bg-violet-50/40 hover:bg-violet-50 px-3.5 py-2.5 text-xs font-black text-slate-900 flex items-center justify-between gap-2 transition"
+              className="w-full rounded-xl border border-violet-200/80 bg-violet-50/40 hover:bg-violet-50 px-3 py-2.5 text-xs font-black text-slate-900 flex items-center justify-between gap-2 transition"
             >
               <span className="truncate">
                 {(() => {
                   const s = services.find((item) => item.id === trtServiceId);
-                  return s ? `${s.title} (${shortToman(s.price)})` : 'انتخاب خدمت از لیست تعرفه‌ها';
+                  return s ? `${s.title} · ${shortToman(s.price)}` : 'لیست تعرفه‌ها';
                 })()}
               </span>
               <ChevronDown className="w-4 h-4 text-violet-600 shrink-0" />
@@ -3199,9 +3398,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             />
           </div>
 
-          {/* Costs Breakdown Card (Matching 023715) */}
+          {/* Primary Cost & Payment Card */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
-            <span className="block text-xs font-black text-violet-700">هزینه‌های درمان</span>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-500 mb-1">دستمزد پزشک</label>
@@ -3209,39 +3407,6 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   disabled={!canEditLockedPrices}
                   value={trtBasePrice}
                   onChange={setTrtBasePrice}
-                  inputClassName="rounded-xl py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">هزینه لابراتوار</label>
-                <TomanAmountInput
-                  value={trtLabCost}
-                  onChange={setTrtLabCost}
-                  inputClassName="rounded-xl py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">مواد مصرفی</label>
-                <TomanAmountInput
-                  value={trtMaterialCost}
-                  onChange={setTrtMaterialCost}
-                  inputClassName="rounded-xl py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">سایر هزینه‌ها</label>
-                <TomanAmountInput
-                  value={trtOtherCost}
-                  onChange={setTrtOtherCost}
-                  inputClassName="rounded-xl py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">تخفیف (تومان)</label>
-                <TomanAmountInput
-                  disabled={!canEditLockedPrices}
-                  value={trtDiscount}
-                  onChange={setTrtDiscount}
                   inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
@@ -3269,86 +3434,82 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">سهم بیمه</label>
-                <TomanAmountInput
-                  value={trtInsuranceShare}
-                  onChange={(v) => {
-                    setTrtInsuranceShare(v);
-                    if (v > 0 && trtInsuranceClaimStatus === 'none') setTrtInsuranceClaimStatus('pending');
-                    if (v <= 0) setTrtInsuranceClaimStatus('none');
-                  }}
-                  inputClassName="rounded-xl py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">مطالبه بیمه</label>
-                <select
-                  value={trtInsuranceClaimStatus}
-                  onChange={(e) =>
-                    setTrtInsuranceClaimStatus(
-                      e.target.value as NonNullable<Treatment['insuranceClaimStatus']>
-                    )
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
-                >
-                  <option value="none">آزاد</option>
-                  <option value="pending">در انتظار</option>
-                  <option value="submitted">ارسال‌شده</option>
-                  <option value="settled">تسویه‌شده</option>
-                </select>
-              </div>
             </div>
 
             {!canEditLockedPrices && (
               <p className="text-[10.5px] text-amber-700 font-bold flex items-center gap-1">
                 <Lock className="w-3.5 h-3.5" />
-                تغییر قیمت فقط توسط پزشک یا مدیر مجاز است.
+                قفل قیمت
               </p>
             )}
 
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-black">
-              <span className="text-slate-700">
-                {trtInsuranceShare > 0 ? 'سهم پرداختی بیمار' : 'هزینه کل'}
-              </span>
-              <span className="text-violet-700 tabular-nums">
-                {shortToman(
-                  Math.max(
-                    0,
-                    Math.max(0, trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost - trtDiscount) -
-                      trtInsuranceShare
-                  )
-                )}
-              </span>
-            </div>
+            {(() => {
+              const payable = Math.max(
+                0,
+                Math.max(0, trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost - trtDiscount) -
+                  trtInsuranceShare
+              );
+              const rem = Math.max(0, payable - trtPaidAmount);
+              return (
+                <div className="pt-2 border-t border-slate-100 space-y-1 text-[11.5px] font-bold tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">هزینه کل</span>
+                    <span className="font-black text-cyan-700">{shortToman(payable)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">دریافتی</span>
+                    <span className="font-black text-emerald-600">{shortToman(trtPaidAmount)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">مانده</span>
+                    <span className={`font-black ${rem > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      {rem > 0 ? shortToman(rem) : 'تسویه'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
-          <input
-            type="text"
-            value={trtPlan}
-            onChange={(e) => setTrtPlan(e.target.value)}
-            placeholder="طرح درمان..."
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs"
-          />
-          <textarea
-            rows={2}
-            value={trtNotes}
-            onChange={(e) => setTrtNotes(e.target.value)}
-            placeholder="یادداشت..."
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs"
-          />
+          {/* Stacked Sub-Sheet Drill Row for Lab, Materials, Discount, Insurance & Plan */}
+          {(() => {
+            const parts: string[] = [];
+            if (trtLabCost > 0) parts.push(`لب ${shortToman(trtLabCost)}`);
+            if (trtMaterialCost > 0) parts.push(`مواد ${shortToman(trtMaterialCost)}`);
+            if (trtOtherCost > 0) parts.push(`سایر ${shortToman(trtOtherCost)}`);
+            if (trtDiscount > 0) parts.push(`تخفیف ${shortToman(trtDiscount)}`);
+            if (trtInsuranceShare > 0) parts.push(`بیمه ${shortToman(trtInsuranceShare)}`);
+            if (trtPlan.trim()) parts.push('طرح درمان');
+            if (trtNotes.trim()) parts.push('یادداشت');
+            return (
+              <SheetDrillRow
+                icon={<Wallet className="w-4 h-4" />}
+                iconBgClass="bg-violet-50 text-violet-600"
+                label="لابراتوار، مواد، تخفیف، بیمه و طرح درمان"
+                value={parts.length > 0 ? parts.slice(0, 2).join(' · ') : 'اختیاری'}
+                valueTone={parts.length > 0 ? 'violet' : 'slate'}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setTrtSubSheetOpen(true);
+                }}
+              />
+            );
+          })()}
 
           {(() => {
             const pat = patients.find((p) => p.id === trtPatientId);
             if (!pat) return null;
             const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
             const finalPrice = Math.max(0, grossTotal - trtDiscount);
-            const addedUnpaid = Math.max(0, finalPrice - trtPaidAmount);
+            const safeIns = Math.min(finalPrice, Math.max(0, trtInsuranceShare));
+            const addedUnpaid =
+              trtStatus === 'planned' ? 0 : Math.max(0, finalPrice - safeIns - trtPaidAmount);
             const cov = evaluatePatientGuaranteeCoverage({
               patientId: pat.id,
               patientName: pat.fullName,
               financials,
               treatments,
+              implants,
               excludeTreatmentId: editingTreatmentId,
             });
             if (cov.heldGuaranteeTotal <= 0) return null;
@@ -3377,25 +3538,113 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             if (trtMissing.length === 0) return null;
             return (
               <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-black text-amber-900">
-                موارد الزامی درمان: {trtMissing.join(' · ')}
+                الزامی: {trtMissing.join(' · ')}
               </div>
             );
           })()}
-
-          <button
-            type="submit"
-            disabled={
-              !trtPatientId ||
-              !trtDoctorId ||
-              !selectedTooth.trim() ||
-              !trtTitle.trim() ||
-              trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost <= 0
-            }
-            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm shadow-sm transition"
-          >
-            ذخیره درمان
-          </button>
         </form>
+      </GlassBottomSheet>
+
+      {/* STACKED SUB-SHEET: TREATMENT SECONDARY COSTS, INSURANCE & PLAN (LEVEL 1) */}
+      <GlassBottomSheet
+        open={treatmentSheetOpen && trtSubSheetOpen}
+        onClose={() => setTrtSubSheetOpen(false)}
+        stackLevel={1}
+        title="جزئیات مالی و طرح درمان"
+        subtitle="لابراتوار، مواد، تخفیف و بیمه"
+        accentHex="#7C3AED"
+        icon={<Wallet className="w-5 h-5" />}
+        footer={
+          <button
+            type="button"
+            onClick={() => setTrtSubSheetOpen(false)}
+            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-sm transition"
+          >
+            تایید و بازگشت
+          </button>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">هزینه لابراتوار</label>
+              <TomanAmountInput
+                value={trtLabCost}
+                onChange={setTrtLabCost}
+                inputClassName="rounded-xl py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">مواد مصرفی</label>
+              <TomanAmountInput
+                value={trtMaterialCost}
+                onChange={setTrtMaterialCost}
+                inputClassName="rounded-xl py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">سایر هزینه‌ها</label>
+              <TomanAmountInput
+                value={trtOtherCost}
+                onChange={setTrtOtherCost}
+                inputClassName="rounded-xl py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">تخفیف (تومان)</label>
+              <TomanAmountInput
+                disabled={!canEditLockedPrices}
+                value={trtDiscount}
+                onChange={setTrtDiscount}
+                inputClassName="rounded-xl py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">سهم بیمه</label>
+              <TomanAmountInput
+                value={trtInsuranceShare}
+                onChange={(v) => {
+                  setTrtInsuranceShare(v);
+                  if (v > 0 && trtInsuranceClaimStatus === 'none') setTrtInsuranceClaimStatus('pending');
+                  if (v <= 0) setTrtInsuranceClaimStatus('none');
+                }}
+                inputClassName="rounded-xl py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">مطالبه بیمه</label>
+              <select
+                value={trtInsuranceClaimStatus}
+                onChange={(e) =>
+                  setTrtInsuranceClaimStatus(
+                    e.target.value as NonNullable<Treatment['insuranceClaimStatus']>
+                  )
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
+              >
+                <option value="none">آزاد</option>
+                <option value="pending">در انتظار</option>
+                <option value="submitted">ارسال‌شده</option>
+                <option value="settled">تسویه‌شده</option>
+              </select>
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={trtPlan}
+            onChange={(e) => setTrtPlan(e.target.value)}
+            placeholder="طرح درمان..."
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+          />
+          <textarea
+            rows={2}
+            value={trtNotes}
+            onChange={(e) => setTrtNotes(e.target.value)}
+            placeholder="یادداشت..."
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+          />
+        </div>
       </GlassBottomSheet>
 
       <IOSWheelPickerModal

@@ -26,6 +26,8 @@ interface PatientPackedMeta {
   toothStatuses?: Record<string, string>;
   tags?: PatientTagId[];
   lastIntakeAtIso?: string;
+  birthMonth?: number;
+  birthDay?: number;
 }
 
 export function stripPatientMetaFromNotes(rawNotes: string): string {
@@ -65,6 +67,12 @@ export function packPatientNotesForSql(p: Partial<Patient>): string {
   if (p.lastIntakeAtIso) {
     meta.lastIntakeAtIso = p.lastIntakeAtIso;
   }
+  if (typeof p.birthMonth === 'number' && p.birthMonth >= 1 && p.birthMonth <= 12) {
+    meta.birthMonth = p.birthMonth;
+  }
+  if (typeof p.birthDay === 'number' && p.birthDay >= 1 && p.birthDay <= 31) {
+    meta.birthDay = p.birthDay;
+  }
 
   if (Object.keys(meta).length === 0) return cleanNotes;
   return `${cleanNotes}${PATIENT_META_MARKER}${JSON.stringify(meta)}`;
@@ -103,6 +111,8 @@ export function unpackPatientItem<T extends Partial<Patient> & { notes?: string 
     toothStatuses: row.toothStatuses ?? parsed.toothStatuses,
     tags: row.tags ?? parsed.tags,
     lastIntakeAtIso: row.lastIntakeAtIso ?? parsed.lastIntakeAtIso,
+    birthMonth: row.birthMonth ?? parsed.birthMonth,
+    birthDay: row.birthDay ?? parsed.birthDay,
     notes: cleanNotes,
   };
 }

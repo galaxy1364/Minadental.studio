@@ -1,15 +1,26 @@
 import {
   ImplantCase,
+  ImplantExtraUnit,
+  ImplantPreOpChecklist,
   ImplantSessionPayment,
   ImplantStage,
   ImplantStageHistoryEntry,
   ImplantSurgeryItem,
+  InventoryItem,
 } from '../types/clinic';
 
 const META_MARKER = '\n[MINADENTAL_IMPLANT_META]:';
+const INV_META_MARKER = '\n[MINADENTAL_INV_META]:';
 
 interface ImplantPackedMeta {
   implantSize?: string;
+  fixtureBarcode?: string;
+  fixtureRefCode?: string;
+  fixtureLotNumber?: string;
+  barcodeCheckedOut?: boolean;
+  barcodeCheckedOutAt?: string;
+  barcodeCheckedOutBy?: string;
+  linkedInventoryId?: string;
   totalCost?: number;
   paidAmount?: number;
   fixtureCost?: number;
@@ -24,6 +35,24 @@ interface ImplantPackedMeta {
   surgeryItems?: ImplantSurgeryItem[];
   sessionPayments?: ImplantSessionPayment[];
   stageHistory?: ImplantStageHistoryEntry[];
+  boneDensity?: ImplantCase['boneDensity'];
+  insertionTorqueNcm?: number;
+  isqValue?: number;
+  loadingProtocol?: ImplantCase['loadingProtocol'];
+  sutureRemovalDateKey?: string;
+  sutureRemoved?: boolean;
+  healingCuffSpec?: string;
+  impressionTechnique?: ImplantCase['impressionTechnique'];
+  crownRetentionType?: ImplantCase['crownRetentionType'];
+  linkedLabOrderId?: string;
+  bridgeSpanTeeth?: string;
+  extraUnits?: ImplantExtraUnit[];
+  warrantyStatus?: ImplantCase['warrantyStatus'];
+  failureReason?: string;
+  replacedFixtureBarcode?: string;
+  replacedFixtureLot?: string;
+  reimplantDateKey?: string;
+  preOpChecklist?: ImplantPreOpChecklist;
 }
 
 export function stripImplantMetaFromNotes(rawNotes: string): string {
@@ -37,6 +66,13 @@ export function packImplantNotesForSql(imp: Partial<ImplantCase>): string {
   const meta: ImplantPackedMeta = {};
 
   if (imp.implantSize) meta.implantSize = imp.implantSize;
+  if (imp.fixtureBarcode) meta.fixtureBarcode = imp.fixtureBarcode;
+  if (imp.fixtureRefCode) meta.fixtureRefCode = imp.fixtureRefCode;
+  if (imp.fixtureLotNumber) meta.fixtureLotNumber = imp.fixtureLotNumber;
+  if (typeof imp.barcodeCheckedOut === 'boolean') meta.barcodeCheckedOut = imp.barcodeCheckedOut;
+  if (imp.barcodeCheckedOutAt) meta.barcodeCheckedOutAt = imp.barcodeCheckedOutAt;
+  if (imp.barcodeCheckedOutBy) meta.barcodeCheckedOutBy = imp.barcodeCheckedOutBy;
+  if (imp.linkedInventoryId) meta.linkedInventoryId = imp.linkedInventoryId;
   if (typeof imp.totalCost === 'number') meta.totalCost = imp.totalCost;
   if (typeof imp.paidAmount === 'number') meta.paidAmount = imp.paidAmount;
   if (typeof imp.fixtureCost === 'number') meta.fixtureCost = imp.fixtureCost;
@@ -59,6 +95,26 @@ export function packImplantNotesForSql(imp: Partial<ImplantCase>): string {
   if (Array.isArray(imp.stageHistory) && imp.stageHistory.length > 0) {
     meta.stageHistory = imp.stageHistory.slice(-25);
   }
+  if (imp.boneDensity) meta.boneDensity = imp.boneDensity;
+  if (typeof imp.insertionTorqueNcm === 'number') meta.insertionTorqueNcm = imp.insertionTorqueNcm;
+  if (typeof imp.isqValue === 'number') meta.isqValue = imp.isqValue;
+  if (imp.loadingProtocol) meta.loadingProtocol = imp.loadingProtocol;
+  if (imp.sutureRemovalDateKey) meta.sutureRemovalDateKey = imp.sutureRemovalDateKey;
+  if (typeof imp.sutureRemoved === 'boolean') meta.sutureRemoved = imp.sutureRemoved;
+  if (imp.healingCuffSpec) meta.healingCuffSpec = imp.healingCuffSpec;
+  if (imp.impressionTechnique) meta.impressionTechnique = imp.impressionTechnique;
+  if (imp.crownRetentionType) meta.crownRetentionType = imp.crownRetentionType;
+  if (imp.linkedLabOrderId) meta.linkedLabOrderId = imp.linkedLabOrderId;
+  if (imp.bridgeSpanTeeth) meta.bridgeSpanTeeth = imp.bridgeSpanTeeth;
+  if (Array.isArray(imp.extraUnits) && imp.extraUnits.length > 0) {
+    meta.extraUnits = imp.extraUnits;
+  }
+  if (imp.warrantyStatus) meta.warrantyStatus = imp.warrantyStatus;
+  if (imp.failureReason) meta.failureReason = imp.failureReason;
+  if (imp.replacedFixtureBarcode) meta.replacedFixtureBarcode = imp.replacedFixtureBarcode;
+  if (imp.replacedFixtureLot) meta.replacedFixtureLot = imp.replacedFixtureLot;
+  if (imp.reimplantDateKey) meta.reimplantDateKey = imp.reimplantDateKey;
+  if (imp.preOpChecklist) meta.preOpChecklist = imp.preOpChecklist;
 
   if (Object.keys(meta).length === 0) return cleanNotes;
   return `${cleanNotes}${META_MARKER}${JSON.stringify(meta)}`;
@@ -82,6 +138,13 @@ export function unpackImplantCaseItem<T extends Partial<ImplantCase> & { notes?:
   return {
     ...row,
     implantSize: row.implantSize ?? parsed.implantSize,
+    fixtureBarcode: row.fixtureBarcode ?? parsed.fixtureBarcode,
+    fixtureRefCode: row.fixtureRefCode ?? parsed.fixtureRefCode,
+    fixtureLotNumber: row.fixtureLotNumber ?? parsed.fixtureLotNumber,
+    barcodeCheckedOut: row.barcodeCheckedOut ?? parsed.barcodeCheckedOut,
+    barcodeCheckedOutAt: row.barcodeCheckedOutAt ?? parsed.barcodeCheckedOutAt,
+    barcodeCheckedOutBy: row.barcodeCheckedOutBy ?? parsed.barcodeCheckedOutBy,
+    linkedInventoryId: row.linkedInventoryId ?? parsed.linkedInventoryId,
     totalCost: row.totalCost ?? parsed.totalCost,
     paidAmount: row.paidAmount ?? parsed.paidAmount,
     fixtureCost: row.fixtureCost ?? parsed.fixtureCost,
@@ -96,6 +159,76 @@ export function unpackImplantCaseItem<T extends Partial<ImplantCase> & { notes?:
     surgeryItems: row.surgeryItems ?? parsed.surgeryItems,
     sessionPayments: row.sessionPayments ?? parsed.sessionPayments,
     stageHistory: row.stageHistory ?? parsed.stageHistory,
+    boneDensity: row.boneDensity ?? parsed.boneDensity,
+    insertionTorqueNcm: row.insertionTorqueNcm ?? parsed.insertionTorqueNcm,
+    isqValue: row.isqValue ?? parsed.isqValue,
+    loadingProtocol: row.loadingProtocol ?? parsed.loadingProtocol,
+    sutureRemovalDateKey: row.sutureRemovalDateKey ?? parsed.sutureRemovalDateKey,
+    sutureRemoved: row.sutureRemoved ?? parsed.sutureRemoved,
+    healingCuffSpec: row.healingCuffSpec ?? parsed.healingCuffSpec,
+    impressionTechnique: row.impressionTechnique ?? parsed.impressionTechnique,
+    crownRetentionType: row.crownRetentionType ?? parsed.crownRetentionType,
+    linkedLabOrderId: row.linkedLabOrderId ?? parsed.linkedLabOrderId,
+    bridgeSpanTeeth: row.bridgeSpanTeeth ?? parsed.bridgeSpanTeeth,
+    extraUnits: row.extraUnits ?? parsed.extraUnits,
+    warrantyStatus: row.warrantyStatus ?? parsed.warrantyStatus,
+    failureReason: row.failureReason ?? parsed.failureReason,
+    replacedFixtureBarcode: row.replacedFixtureBarcode ?? parsed.replacedFixtureBarcode,
+    replacedFixtureLot: row.replacedFixtureLot ?? parsed.replacedFixtureLot,
+    reimplantDateKey: row.reimplantDateKey ?? parsed.reimplantDateKey,
+    preOpChecklist: row.preOpChecklist ?? parsed.preOpChecklist,
     notes: cleanNotes,
+  };
+}
+
+interface InventoryPackedMeta {
+  barcode?: string;
+  refCode?: string;
+  lotNumber?: string;
+  brand?: string;
+  sizeSpec?: string;
+}
+
+export function stripInventoryMetaFromSupplier(rawSupplier: string): string {
+  const idx = rawSupplier.indexOf(INV_META_MARKER);
+  if (idx === -1) return rawSupplier;
+  return rawSupplier.slice(0, idx).trimEnd();
+}
+
+export function packInventorySupplierForSql(inv: Partial<InventoryItem>): string {
+  const cleanSupplier = stripInventoryMetaFromSupplier(String(inv.supplier ?? ''));
+  const meta: InventoryPackedMeta = {};
+  if (inv.barcode) meta.barcode = inv.barcode;
+  if (inv.refCode) meta.refCode = inv.refCode;
+  if (inv.lotNumber) meta.lotNumber = inv.lotNumber;
+  if (inv.brand) meta.brand = inv.brand;
+  if (inv.sizeSpec) meta.sizeSpec = inv.sizeSpec;
+  if (Object.keys(meta).length === 0) return cleanSupplier;
+  return `${cleanSupplier}${INV_META_MARKER}${JSON.stringify(meta)}`;
+}
+
+export function unpackInventoryItem<T extends Partial<InventoryItem> & { supplier?: string }>(
+  row: T
+): T {
+  const rawSupplier = String(row.supplier ?? '');
+  const idx = rawSupplier.indexOf(INV_META_MARKER);
+  if (idx === -1) return row;
+
+  const cleanSupplier = rawSupplier.slice(0, idx).trimEnd();
+  let parsed: InventoryPackedMeta = {};
+  try {
+    parsed = JSON.parse(rawSupplier.slice(idx + INV_META_MARKER.length)) as InventoryPackedMeta;
+  } catch {
+    return { ...row, supplier: cleanSupplier };
+  }
+
+  return {
+    ...row,
+    barcode: row.barcode ?? parsed.barcode,
+    refCode: row.refCode ?? parsed.refCode,
+    lotNumber: row.lotNumber ?? parsed.lotNumber,
+    brand: row.brand ?? parsed.brand,
+    sizeSpec: row.sizeSpec ?? parsed.sizeSpec,
+    supplier: cleanSupplier,
   };
 }

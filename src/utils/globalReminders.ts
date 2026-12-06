@@ -186,12 +186,34 @@ export async function registerBackgroundReminderSync(): Promise<boolean> {
  * (checks, installments, appointments, lab orders, implants) honoring each item's
  * configured `reminderDaysBefore` with once-per-day deduplication.
  */
+export function isWithinQuietHours(opts?: {
+  quietHoursEnabled?: boolean;
+  quietStartHour?: number;
+  quietEndHour?: number;
+}): boolean {
+  if (!opts?.quietHoursEnabled) return false;
+  const start = typeof opts.quietStartHour === 'number' ? opts.quietStartHour : 22;
+  const end = typeof opts.quietEndHour === 'number' ? opts.quietEndHour : 8;
+  const nowHour = new Date().getHours();
+  if (start === end) return false;
+  if (start > end) {
+    return nowHour >= start || nowHour < end;
+  }
+  return nowHour >= start && nowHour < end;
+}
+
 export async function dispatchGlobalReminders(
   notifications: ClinicNotification[],
-  explicitMood?: ToothMood
+  explicitMood?: ToothMood,
+  quietOpts?: {
+    quietHoursEnabled?: boolean;
+    quietStartHour?: number;
+    quietEndHour?: number;
+  }
 ): Promise<void> {
   if (!isGlobalRemindersEnabled()) return;
   if (getNotificationPermissionState() !== 'granted') return;
+  if (isWithinQuietHours(quietOpts)) return;
 
   const urgentOrDue = notifications.filter(isNotificationDueForGlobalDispatch);
   if (urgentOrDue.length === 0) return;

@@ -4,8 +4,6 @@ import {
   CameraOff,
   Check,
   Flashlight,
-  Keyboard,
-  QrCode,
   RefreshCw,
   ScanBarcode,
   Sparkles,
@@ -17,7 +15,6 @@ import {
   matchBarcodeToImplantPreset,
 } from '../data/implantCatalog';
 import { triggerHaptic } from '../utils/haptics';
-import { toPersianDigits } from '../utils/jalali';
 
 export interface ScannedImplantBarcodeResult {
   barcode: string;
@@ -223,8 +220,8 @@ function tryDecodeEan13Scanline(ctx: CanvasRenderingContext2D, width: number, he
 export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = ({
   open,
   onClose,
-  title = 'اسکن زنده بارکد فیکسچر ایمپلنت',
-  subtitle = 'بارکد روی جعبه ایمپلنت (Biotem / AnyOne / Osstem / SIC / B&B) را مقابل کادر لیزر بگیرید یا دستی وارد کنید',
+  title = 'اسکنر بارکد',
+  subtitle = '',
   initialBarcode = '',
   initialLot = '',
   initialRef = '',
@@ -438,8 +435,8 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               <ScanBarcode className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-black truncate">{title}</h3>
-              <p className="text-[10px] font-bold text-cyan-100 truncate">{subtitle}</p>
+              <h3 className="text-sm font-black truncate">{title}</h3>
+              {subtitle && <p className="text-[10px] font-bold text-cyan-100 truncate">{subtitle}</p>}
             </div>
           </div>
           <button
@@ -484,9 +481,9 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
             {!cameraActive && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center text-white space-y-2">
-                <CameraOff className="w-7 h-7 text-cyan-300" />
-                <p className="text-[11px] font-bold text-slate-200 max-w-xs leading-relaxed">
-                  {cameraError || 'در حال راه‌اندازی استریم زنده دوربین برای خواندن بارکد فیکسچر...'}
+                <CameraOff className="w-6 h-6 text-cyan-300" />
+                <p className="text-[11px] font-bold text-slate-200">
+                  {cameraError ? 'دوربین در دسترس نیست' : 'در حال اتصال دوربین...'}
                 </p>
                 <button
                   type="button"
@@ -494,7 +491,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                   className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-[11px] font-black flex items-center gap-1.5"
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <span>تلاش مجدد اتصال زنده دوربین</span>
+                  <span>اتصال دوربین</span>
                 </button>
               </div>
             )}
@@ -532,21 +529,35 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
             </div>
           )}
 
-          {/* 2) Manual Barcode / REF / LOT Entry (Fallback & USB Barcode Gun Support) */}
+          {/* 2) Manual Barcode / REF / LOT Entry */}
           <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                <Keyboard className="w-4 h-4 text-cyan-600" />
-                <span>ورود دستی بارکد فیکسچر / شماره REF و LOT (یا اسکن با بارکدخوان دستی)</span>
-              </span>
-              <span className="text-[10px] font-bold text-slate-400">تشخیص خودکار برند</span>
+            <div>
+              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">انتخاب از کاتالوگ</label>
+              <select
+                value={IMPLANT_BRAND_PRESETS.find((b) => b.defaultBarcode === manualCode.trim())?.id || ''}
+                onChange={(e) => {
+                  const found = IMPLANT_BRAND_PRESETS.find((b) => b.id === e.target.value);
+                  if (!found) return;
+                  triggerHaptic('selection');
+                  setManualCode(found.defaultBarcode);
+                  setManualRef(found.defaultRefCode);
+                  setManualLot(found.defaultLotNumber);
+                  setSelectedPresetSize(found.defaultSize);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+              >
+                <option value="">انتخاب برند...</option>
+                {IMPLANT_BRAND_PRESETS.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.brand} · {b.defaultSize}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="sm:col-span-1">
-                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                  کد بارکد (EAN / GS1 / UDI) *
-                </label>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">بارکد</label>
                 <input
                   type="text"
                   value={manualCode}
@@ -557,14 +568,12 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                       handleDecodedBarcode(manualCode, 'manual_entry');
                     }
                   }}
-                  placeholder="مثلاً 8809412014010"
+                  placeholder="8809412014010"
                   className="w-full rounded-xl border border-cyan-300 bg-white px-2.5 py-2 text-xs font-black dir-ltr text-left"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                  کد رفرنس (REF)
-                </label>
+                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">REF</label>
                 <input
                   type="text"
                   value={manualRef}
@@ -574,9 +583,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                  شماره سری ساخت (LOT)
-                </label>
+                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">LOT</label>
                 <input
                   type="text"
                   value={manualLot}
@@ -588,30 +595,22 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
             </div>
 
             {matchedFromInput && (
-              <div className="rounded-xl bg-cyan-50 border border-cyan-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-cyan-600 shrink-0" />
-                  <span className="font-black text-cyan-950">
-                    شناسایی خودکار: {matchedFromInput.preset.brand}
-                  </span>
-                  <span className="text-cyan-700 font-bold">
-                    ({matchedFromInput.preset.systemModel})
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold text-slate-500">سایز:</span>
-                  <select
-                    value={selectedPresetSize || matchedFromInput.detectedSize}
-                    onChange={(e) => setSelectedPresetSize(e.target.value)}
-                    className="rounded-lg border border-cyan-300 bg-white px-2 py-0.5 text-[11px] font-black dir-ltr"
-                  >
-                    {matchedFromInput.preset.availableSizes.map((sz) => (
-                      <option key={sz} value={sz}>
-                        {sz}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="rounded-xl bg-cyan-50 border border-cyan-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-black text-cyan-950 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                  {matchedFromInput.preset.brand}
+                </span>
+                <select
+                  value={selectedPresetSize || matchedFromInput.detectedSize}
+                  onChange={(e) => setSelectedPresetSize(e.target.value)}
+                  className="rounded-lg border border-cyan-300 bg-white px-2 py-0.5 text-[11px] font-black dir-ltr"
+                >
+                  {matchedFromInput.preset.availableSizes.map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
@@ -622,70 +621,8 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition"
             >
               <Check className="w-4 h-4" />
-              <span>
-                {mode === 'post_surgery_checkout'
-                  ? 'ثبت بارکد خروجی فیکسچر کاشته‌شده و کسر از انبار'
-                  : 'تایید و درج بارکد فیکسچر در پرونده ایمپلنت'}
-              </span>
+              <span>{mode === 'post_surgery_checkout' ? 'ثبت و کسر از انبار' : 'تایید بارکد'}</span>
             </button>
-          </div>
-
-          {/* 3) 1-Tap Implant Barcode Catalog (Biotem, AnyOne, Osstem, SIC, B&B / F&B, etc.) */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black text-slate-700 flex items-center gap-1">
-                <QrCode className="w-3.5 h-3.5 text-indigo-600" />
-                <span>انتخاب سریع از بارکدهای استاندارد دیتابیس (Biotem، AnyOne، Osstem، SIC، B&B و ...)</span>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-0.5">
-              {IMPLANT_BRAND_PRESETS.map((b) => {
-                const isSelected = manualCode.trim() === b.defaultBarcode;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setManualCode(b.defaultBarcode);
-                      setManualRef(b.defaultRefCode);
-                      setManualLot(b.defaultLotNumber);
-                      setSelectedPresetSize(b.defaultSize);
-                    }}
-                    onDoubleClick={() => {
-                      setManualRef(b.defaultRefCode);
-                      setManualLot(b.defaultLotNumber);
-                      setSelectedPresetSize(b.defaultSize);
-                      handleDecodedBarcode(b.defaultBarcode, 'catalog_preset');
-                    }}
-                    className={`p-2 rounded-xl border text-right transition flex items-center justify-between gap-2 ${
-                      isSelected
-                        ? 'bg-cyan-50 border-cyan-500 ring-1 ring-cyan-300'
-                        : 'bg-white border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-black text-slate-900 truncate">
-                        {b.brand}
-                      </span>
-                      <span className="block text-[9.5px] font-bold text-slate-500 dir-ltr text-right">
-                        REF: {b.defaultRefCode} · {b.defaultSize} · فیکسچر مطب:{' '}
-                        {toPersianDigits((b.defaultFixtureOwnerCost / 1000000).toFixed(1))}M
-                      </span>
-                    </div>
-                    <div className="shrink-0 text-left dir-ltr">
-                      <span className="block font-mono text-[10px] font-black text-cyan-800 bg-cyan-100/80 px-1.5 py-0.5 rounded">
-                        {b.defaultBarcode}
-                      </span>
-                      <span className="block text-[8.5px] font-bold text-slate-400 mt-0.5">
-                        {b.defaultLotNumber}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           </div>
         </div>
       </div>

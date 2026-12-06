@@ -15,9 +15,11 @@ import {
   Package,
   Phone,
   Plus,
+  Printer,
   QrCode,
   Send,
   Share2,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
@@ -29,10 +31,12 @@ import {
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge } from '../components/PalmerBadge';
+import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
+import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { IMPLANT_BRAND_PRESETS } from '../data/implantCatalog';
 import { MODULE_THEMES } from '../theme/moduleThemes';
-import { ClinicMessage, InventoryItem } from '../types/clinic';
+import { AutoclaveLogEntry, ClinicMessage, InventoryItem } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, shareClinicContent } from '../utils/iosCapabilities';
 import {
@@ -63,11 +67,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     appointments,
     financials,
     labOrders,
+    implants,
     treatments,
     upsertInventory,
     deleteInventory,
     upsertMessage,
     deleteMessage,
+    upsertFinancial,
+    reminderPrefs,
+    updateClinicCatalogs,
     activeStaff,
     hasPermission,
     isAdminUser,
@@ -111,7 +119,30 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [invLotNumber, setInvLotNumber] = useState('');
   const [invBrand, setInvBrand] = useState('');
   const [invSizeSpec, setInvSizeSpec] = useState('');
+  const [invPurchaseCost, setInvPurchaseCost] = useState<number>(0);
   const [invScannerMode, setInvScannerMode] = useState<'checkout' | 'restock' | 'form' | null>(null);
+
+  // Autoclave Sterilization Log state
+  const [autoclaveModalOpen, setAutoclaveModalOpen] = useState(false);
+  const [autoCycleNumber, setAutoCycleNumber] = useState('');
+  const [autoDeviceName, setAutoDeviceName] = useState('اتوکلاو کلاس B');
+  const [autoDateKey, setAutoDateKey] = useState(today);
+  const [autoTime, setAutoTime] = useState('14:00');
+  const [autoTempC, setAutoTempC] = useState<number>(134);
+  const [autoPressureBar, setAutoPressureBar] = useState<number>(2.1);
+  const [autoBowieDick, setAutoBowieDick] = useState<boolean>(true);
+  const [autoSporeDone, setAutoSporeDone] = useState<boolean>(false);
+  const [autoSporeResult, setAutoSporeResult] = useState<'negative_ok' | 'pending' | 'positive_fail'>('negative_ok');
+  const [autoNotes, setAutoNotes] = useState('');
+  const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
+
+  const autoclaveLogs = useMemo(
+    () =>
+      [...(reminderPrefs.autoclaveLogs ?? [])].sort((a, b) =>
+        `${b.dateKey} ${b.time}`.localeCompare(`${a.dateKey} ${a.time}`)
+      ),
+    [reminderPrefs.autoclaveLogs]
+  );
 
   // Message / Marketing form
   const [msgTargetName, setMsgTargetName] = useState(patients[0]?.fullName ?? '');
@@ -140,6 +171,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           { id: 'fixtures', label: 'فیکسچر بارکددار', count: barcodedItems.length },
           { id: 'low', label: 'کمبود', count: lowStockItems.length },
           { id: 'expiring', label: 'نزدیک انقضا', count: expiringItems.length },
+          { id: 'autoclave', label: 'اتوکلاو', count: autoclaveLogs.length },
           { id: 'settings', label: 'تنظیمات' },
         ]
       : mode === 'messages'
@@ -200,6 +232,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setInvLotNumber('');
     setInvBrand('');
     setInvSizeSpec('');
+    setInvPurchaseCost(0);
     setInvModalOpen(true);
   };
 
@@ -217,7 +250,94 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setInvLotNumber(item.lotNumber || '');
     setInvBrand(item.brand || '');
     setInvSizeSpec(item.sizeSpec || '');
+    setInvPurchaseCost(0);
     setInvModalOpen(true);
+  };
+
+  const openNewAutoclaveSheet = () => {
+    const nextNum = (autoclaveLogs.length + 1).toString().padStart(3, '0');
+    setAutoCycleNumber(`C-${nextNum}`);
+    setAutoDeviceName(autoclaveLogs[0]?.deviceName || 'اتوکلاو کلاس B');
+    setAutoDateKey(today);
+    const now = new Date();
+    setAutoTime(
+      `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    );
+    setAutoTempC(134);
+    setAutoPressureBar(2.1);
+    setAutoBowieDick(true);
+    setAutoSporeDone(false);
+    setAutoSporeResult('negative_ok');
+    setAutoNotes('');
+    setAutoclaveModalOpen(true);
+  };
+
+  const handleSaveAutoclaveLog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const entry: AutoclaveLogEntry = {
+      id: `auto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      cycleNumber: autoCycleNumber.trim() || `C-${autoclaveLogs.length + 1}`,
+      dateKey: autoDateKey,
+      time: autoTime || '14:00',
+      deviceName: autoDeviceName.trim() || 'اتوکلاو کلاس B',
+      tempC: Number(autoTempC) || 134,
+      pressureBar: Number(autoPressureBar) || 2.1,
+      bowieDickPassed: autoBowieDick,
+      sporeTestDone: autoSporeDone,
+      sporeTestResult: autoSporeDone ? autoSporeResult : undefined,
+      operatorName: activeStaff?.name || 'اپراتور استریل',
+      notes: autoNotes.trim() || undefined,
+    };
+    await updateClinicCatalogs({
+      reminderPrefs: {
+        ...reminderPrefs,
+        autoclaveLogs: [entry, ...(reminderPrefs.autoclaveLogs ?? [])],
+      },
+    });
+    triggerHaptic('success');
+    setAutoclaveModalOpen(false);
+    setFeedback(`سیکل استریل ${entry.cycleNumber} ثبت شد.`);
+  };
+
+  const handleDeleteAutoclaveLog = async (id: string) => {
+    await updateClinicCatalogs({
+      reminderPrefs: {
+        ...reminderPrefs,
+        autoclaveLogs: (reminderPrefs.autoclaveLogs ?? []).filter((x) => x.id !== id),
+      },
+    });
+    triggerHaptic('light');
+  };
+
+  const handlePrintAutoclaveBook = () => {
+    const recent = autoclaveLogs.slice(0, 20);
+    setPrintSlip({
+      kind: 'receipt',
+      title: 'دفترچه کنترل عفونت و سیکل‌های اتوکلاو',
+      slipNumber: `AUTO-${today.replace(/-/g, '')}`,
+      dateKey: today,
+      patientName: 'بازرسی بهداشت · کلینیک مینادنتال',
+      rows:
+        recent.length === 0
+          ? [{ label: 'وضعیت', value: 'سیکلی ثبت نشده است' }]
+          : recent.map((c) => ({
+              label: `${c.cycleNumber} · ${formatJalaliDisplay(c.dateKey)} (${toPersianDigits(c.time)})`,
+              value: `${c.deviceName} · ${toPersianDigits(c.tempC)}°C · بووی‌دیک: ${
+                c.bowieDickPassed ? 'تایید' : 'رد'
+              }${
+                c.sporeTestDone
+                  ? ` · اسپور: ${
+                      c.sporeTestResult === 'negative_ok'
+                        ? 'منفی (تایید)'
+                        : c.sporeTestResult === 'positive_fail'
+                        ? 'مثبت (خطا)'
+                        : 'در انتظار'
+                    }`
+                  : ''
+              }`,
+            })),
+      notes: `تعداد کل سیکل‌های ثبت‌شده: ${toPersianDigits(autoclaveLogs.length)}`,
+    });
   };
 
   const handleSaveInventory = async (e: React.FormEvent) => {
@@ -238,10 +358,37 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       brand: invBrand.trim() || undefined,
       sizeSpec: invSizeSpec.trim() || undefined,
     });
+    if (invPurchaseCost > 0) {
+      await upsertFinancial({
+        patientId: '',
+        patientName: invSupplier.trim() || 'تامین‌کننده مطب',
+        doctorName: activeStaff?.name || 'مدیر',
+        toothPalmer: '',
+        kind: 'expense',
+        expenseCategory: 'materials',
+        title: `خرید انبار: ${invName.trim()}`,
+        amount: invPurchaseCost,
+        status: 'paid',
+        paymentMethod: 'pos',
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        issueDateKey: today,
+        dueDateKey: today,
+        notes: `${invSupplier.trim() || 'تامین‌کننده مطب'} · ${toPersianDigits(invQty)} ${invUnit} · ثبت: ${activeStaff?.name || 'مدیر'}`,
+      });
+    }
     setInvName('');
+    setInvPurchaseCost(0);
     setEditingInvId(undefined);
     setInvModalOpen(false);
-    setFeedback(editingInvId ? 'مشخصات کالای انبار ویرایش شد.' : 'کالا به انبار اضافه شد.');
+    setFeedback(
+      invPurchaseCost > 0
+        ? 'کالا ذخیره و هزینه خرید در مالی ثبت شد.'
+        : editingInvId
+        ? 'مشخصات کالای انبار ویرایش شد.'
+        : 'کالا به انبار اضافه شد.'
+    );
   };
 
   const handleInventoryBarcodeDetected = async (res: ScannedImplantBarcodeResult) => {
@@ -283,6 +430,30 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         );
         setFeedback(
           `خروجی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
+        );
+      } else if (res.matchedPreset || res.brand) {
+        const newName = `فیکسچر ایمپلنت ${res.brand || res.matchedPreset?.brand} سایز ${
+          res.size || res.matchedPreset?.defaultSize || '4.0×10mm'
+        }`;
+        await upsertInventory(
+          {
+            name: newName,
+            category: 'جراحی و ایمپلنت',
+            quantity: 9,
+            minQuantity: 3,
+            unit: 'عدد',
+            expiryKey: '1408-06-01',
+            supplier: `نمایندگی رسمی ${res.brand || res.matchedPreset?.brand}`,
+            barcode: res.barcode,
+            refCode: res.refCode || res.matchedPreset?.defaultRefCode,
+            lotNumber: res.lotNumber || res.matchedPreset?.defaultLotNumber,
+            brand: res.brand || res.matchedPreset?.brand,
+            sizeSpec: res.size || res.matchedPreset?.defaultSize,
+          },
+          { skipConfirmation: true }
+        );
+        setFeedback(
+          `بارکد ${res.barcode} (${newName}) به صورت خودکار در انبار تعریف شد و ۱ عدد خروجی کاشت کسر گردید (موجودی باقی‌مانده: ۹ عدد).`
         );
       } else {
         setFeedback(`بارکد ${res.barcode} اسکن شد، اما کالای متناظر در انبار یافت نشد.`);
@@ -412,10 +583,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             type="button"
             onClick={() => {
               triggerHaptic('selection');
-              openNewInvSheet();
+              if (activeChip === 'autoclave') {
+                openNewAutoclaveSheet();
+              } else {
+                openNewInvSheet();
+              }
             }}
             className="w-10 h-10 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-sm hover:bg-amber-700 active:scale-95 transition"
-            aria-label="کالای جدید"
+            aria-label={activeChip === 'autoclave' ? 'ثبت سیکل اتوکلاو' : 'کالای جدید'}
           >
             <Plus className="w-5 h-5" />
           </button>
@@ -700,6 +875,204 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               );
             }}
           />
+
+          {/* Live Implant Barcode Consumption Log inside the Fixtures Chip */}
+          {activeChip === 'fixtures' && (
+            <div className="rounded-[22px] bg-white/95 border border-cyan-200/80 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.035)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                    <Barcode className="w-4 h-4 text-cyan-600" />
+                    <span>
+                      دفتر رهگیری خروجی فیکسچرهای کاشته‌شده (متصل به پرونده ایمپلنت بیماران)
+                    </span>
+                  </h4>
+                  <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">
+                    هر بارکد اسکن‌شده پس از جراحی کاشت ایمپلنت به صورت خودکار از موجودی انبار کسر و با نام بیمار، شماره دندان پالمر و کد LOT/REF در این دفتر ثبت می‌شود.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10.5px] font-black tabular-nums">
+                  {toPersianDigits(
+                    implants.reduce(
+                      (s, im) =>
+                        s + (im.barcodeCheckedOut ? 1 + (im.extraUnits?.length || 0) : 0),
+                      0
+                    )
+                  )}{' '}
+                  فیکسچر خروجی ثبت‌شده
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                {implants
+                  .filter((im) => im.barcodeCheckedOut || Boolean(im.fixtureBarcode))
+                  .map((im) => {
+                    const unitsCount = 1 + (im.extraUnits?.length || 0);
+                    return (
+                      <div
+                        key={im.id}
+                        className="rounded-xl bg-slate-50/90 border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-black text-slate-900">{im.patientName}</span>
+                          <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
+                          <span className="font-black text-cyan-800">
+                            {im.brand} {im.implantSize ? `(${im.implantSize})` : ''}
+                          </span>
+                          {unitsCount > 1 && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-900 text-[9.5px] font-black">
+                              {toPersianDigits(unitsCount)} واحد همزمان
+                            </span>
+                          )}
+                          <span className="text-[10.5px] font-bold text-slate-400">
+                            جراح: {im.doctorName} · تاریخ کاشت:{' '}
+                            {formatJalaliDisplay(im.barcodeCheckedOutAt || im.surgeryDateKey)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            dir="ltr"
+                            className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-800 text-[10.5px] font-mono font-black"
+                          >
+                            EAN: {im.fixtureBarcode || '—'}
+                            {im.fixtureRefCode ? ` | REF: ${im.fixtureRefCode}` : ''}
+                            {im.fixtureLotNumber ? ` | LOT: ${im.fixtureLotNumber}` : ''}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-black ${
+                              im.barcodeCheckedOut
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {im.barcodeCheckedOut
+                              ? `کسر از انبار (-${toPersianDigits(unitsCount)}) ✓`
+                              : 'در انتظار اسکن خروجی'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== AUTOCLAVE STERILIZATION & SPORE TEST LOG ==================== */}
+      {mode === 'inventory' && activeChip === 'autoclave' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-black text-slate-900">دفترچه کنترل عفونت و اتوکلاو</h3>
+                  <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                    {toPersianDigits(autoclaveLogs.length)} سیکل ثبت‌شده
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handlePrintAutoclaveBook}
+                  className="px-2.5 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-[11px] font-black flex items-center gap-1"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  چاپ
+                </button>
+                {canManageInventory && (
+                  <button
+                    type="button"
+                    onClick={openNewAutoclaveSheet}
+                    className="px-3 py-2 rounded-xl bg-teal-600 text-white text-[11px] font-black flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    ثبت سیکل
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {autoclaveLogs.length === 0 ? (
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-500">
+              سیکلی ثبت نشده است
+            </div>
+          ) : (
+            autoclaveLogs.map((c) => (
+              <div
+                key={c.id}
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2 shadow-[0_2px_10px_rgba(15,23,42,0.03)]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-black text-slate-900 tabular-nums">
+                        سیکل {toPersianDigits(c.cycleNumber)}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-500">{c.deviceName}</span>
+                    </div>
+                    <p className="text-[11px] font-bold text-slate-400 mt-0.5 tabular-nums">
+                      {formatJalaliDisplay(c.dateKey)} · {toPersianDigits(c.time)} · {c.operatorName}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        c.bowieDickPassed
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      بووی‌دیک: {c.bowieDickPassed ? 'تایید' : 'رد'}
+                    </span>
+                    {c.sporeTestDone && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          c.sporeTestResult === 'negative_ok'
+                            ? 'bg-cyan-100 text-cyan-800'
+                            : c.sporeTestResult === 'positive_fail'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        تست اسپور:{' '}
+                        {c.sporeTestResult === 'negative_ok'
+                          ? 'منفی (تایید)'
+                          : c.sporeTestResult === 'positive_fail'
+                          ? 'مثبت (خطا)'
+                          : 'در انتظار'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-bold text-slate-600 tabular-nums">
+                  <span>
+                    دما: {toPersianDigits(c.tempC)}°C · فشار: {toPersianDigits(c.pressureBar)} bar
+                  </span>
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteAutoclaveLog(c.id)}
+                      className="text-rose-500 hover:text-rose-700 p-1"
+                      aria-label="حذف سیکل"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                {c.notes && (
+                  <p className="text-[11px] font-bold text-slate-500 bg-slate-50 rounded-xl px-2.5 py-1.5">
+                    {c.notes}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
         </div>
       )}
 
@@ -1082,45 +1455,49 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         title={editingInvId ? 'ویرایش کالای انبار' : 'کالای جدید انبار'}
         accentHex="#D97706"
         icon={editingInvId ? <Edit3 className="w-5 h-5" /> : <Package className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="inv-item-form"
+            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black shadow-md"
+          >
+            ذخیره در انبار
+          </button>
+        }
       >
-        <form onSubmit={handleSaveInventory} className="space-y-3">
-          <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-2.5 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-black text-amber-950">اسکن بارکد جعبه فیکسچر / انتخاب از بانک ایمپلنت</p>
-              <p className="text-[10.5px] font-bold text-amber-800 mt-0.5">
-                بارکد، REF، LOT و برند را با اسکن زنده یا انتخاب برند خودکار پر کنید
-              </p>
-            </div>
+        <form id="inv-item-form" onSubmit={handleSaveInventory} className="space-y-3">
+          <div className="flex items-center gap-2">
+            <select
+              value={IMPLANT_BRAND_PRESETS.some((p) => p.brand === invBrand) ? invBrand : ''}
+              onChange={(e) => {
+                const preset = IMPLANT_BRAND_PRESETS.find((p) => p.brand === e.target.value);
+                if (!preset) return;
+                setInvBrand(preset.brand);
+                setInvSizeSpec(preset.defaultSize);
+                setInvBarcode(preset.defaultBarcode);
+                setInvRefCode(preset.defaultRefCode);
+                setInvLotNumber(preset.defaultLotNumber);
+                setInvCat('جراحی و ایمپلنت');
+                setInvName(`فیکسچر ایمپلنت ${preset.brand} (${preset.country}) سایز ${preset.defaultSize}`);
+                setInvSupplier(`نمایندگی رسمی ${preset.brand}`);
+              }}
+              className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            >
+              <option value="">انتخاب سریع برند ایمپلنت...</option>
+              {IMPLANT_BRAND_PRESETS.map((preset) => (
+                <option key={preset.brand} value={preset.brand}>
+                  {preset.brand} · {preset.country}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={() => setInvScannerMode('form')}
-              className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black flex items-center gap-1 shrink-0"
+              className="px-3.5 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black flex items-center gap-1.5 shrink-0"
             >
-              <Camera className="w-3.5 h-3.5" />
+              <Camera className="w-4 h-4" />
               <span>اسکن زنده</span>
             </button>
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {IMPLANT_BRAND_PRESETS.slice(0, 7).map((preset) => (
-              <button
-                key={preset.brand}
-                type="button"
-                onClick={() => {
-                  setInvBrand(preset.brand);
-                  setInvSizeSpec(preset.defaultSize);
-                  setInvBarcode(preset.defaultBarcode);
-                  setInvRefCode(preset.defaultRefCode);
-                  setInvLotNumber(preset.defaultLotNumber);
-                  setInvCat('جراحی و ایمپلنت');
-                  setInvName(`فیکسچر ایمپلنت ${preset.brand} (${preset.country}) سایز ${preset.defaultSize}`);
-                  setInvSupplier(`نمایندگی رسمی ${preset.brand}`);
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-amber-100 text-slate-800 text-[11px] font-black shrink-0"
-              >
-                {preset.brand}
-              </button>
-            ))}
           </div>
 
           <div>
@@ -1130,13 +1507,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               required
               value={invName}
               onChange={(e) => setInvName(e.target.value)}
-              placeholder="مثلاً فیکسچر ایمپلنت Biotem سایز 4.0×10mm"
+              placeholder="نام کالا..."
               className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">بارکد فیکسچر (EAN / GS1)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">بارکد (EAN / GS1)</label>
               <input
                 type="text"
                 dir="ltr"
@@ -1147,7 +1524,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">کد رفرنس و لات (REF / LOT)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">REF / LOT</label>
               <div className="grid grid-cols-2 gap-1.5">
                 <input
                   type="text"
@@ -1219,27 +1596,149 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ انقضا</label>
               <JalaliDatePicker value={invExp} onChange={setInvExp} />
             </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                هزینه خرید (اختیاری · ثبت خودکار در مالی)
+              </label>
+              <TomanAmountInput
+                value={invPurchaseCost}
+                onChange={setInvPurchaseCost}
+                placeholder="۰"
+              />
+            </div>
           </div>
-          <button
-            type="submit"
-            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black shadow-md"
-          >
-            ذخیره در انبار
-          </button>
         </form>
       </GlassBottomSheet>
+
+      {/* ==================== AUTOCLAVE CYCLE SHEET ==================== */}
+      <GlassBottomSheet
+        open={autoclaveModalOpen}
+        onClose={() => setAutoclaveModalOpen(false)}
+        title="ثبت سیکل اتوکلاو"
+        accentHex="#0D9488"
+        icon={<ShieldCheck className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="autoclave-cycle-form"
+            className="w-full py-3 rounded-2xl bg-teal-600 text-white text-sm font-black shadow-md"
+          >
+            ثبت سیکل استریل
+          </button>
+        }
+      >
+        <form id="autoclave-cycle-form" onSubmit={handleSaveAutoclaveLog} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">شماره سیکل</label>
+              <input
+                type="text"
+                required
+                value={autoCycleNumber}
+                onChange={(e) => setAutoCycleNumber(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">دستگاه</label>
+              <input
+                type="text"
+                value={autoDeviceName}
+                onChange={(e) => setAutoDeviceName(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ</label>
+              <JalaliDatePicker value={autoDateKey} onChange={setAutoDateKey} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">ساعت</label>
+              <input
+                type="time"
+                value={autoTime}
+                onChange={(e) => setAutoTime(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">دما (°C)</label>
+              <input
+                type="number"
+                value={autoTempC}
+                onChange={(e) => setAutoTempC(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">فشار (bar)</label>
+              <input
+                type="number"
+                step="0.1"
+                value={autoPressureBar}
+                onChange={(e) => setAutoPressureBar(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تست بووی‌دیک</label>
+              <select
+                value={autoBowieDick ? 'pass' : 'fail'}
+                onChange={(e) => setAutoBowieDick(e.target.value === 'pass')}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="pass">تایید (مثبت)</option>
+                <option value="fail">رد شده</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تست اسپور هفتگی</label>
+              <select
+                value={!autoSporeDone ? 'none' : autoSporeResult}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === 'none') {
+                    setAutoSporeDone(false);
+                  } else {
+                    setAutoSporeDone(true);
+                    setAutoSporeResult(v as 'negative_ok' | 'pending' | 'positive_fail');
+                  }
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="none">انجام نشده</option>
+                <option value="negative_ok">منفی (تایید)</option>
+                <option value="pending">در انتظار جواب</option>
+                <option value="positive_fail">مثبت (خطا)</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت</label>
+            <input
+              type="text"
+              value={autoNotes}
+              onChange={(e) => setAutoNotes(e.target.value)}
+              placeholder="مثال: ست جراحی ایمپلنت"
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+            />
+          </div>
+        </form>
+      </GlassBottomSheet>
+
+      <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
 
       <LiveBarcodeScannerModal
         open={invScannerMode !== null}
         onClose={() => setInvScannerMode(null)}
         title={
           invScannerMode === 'checkout'
-            ? 'اسکن بارکد خروجی فیکسچر پس از کاشت (-۱)'
+            ? 'خروج فیکسچر (-۱)'
             : invScannerMode === 'restock'
-            ? 'اسکن بارکد ورود فیکسچر به انبار (+۱)'
-            : 'اسکن بارکد فیکسچر برای فرم انبار'
+            ? 'ورود فیکسچر (+۱)'
+            : 'اسکن بارکد فیکسچر'
         }
-        subtitle="دوربین زنده را مقابل بارکد جعبه ایمپلنت (Biotem / AnyOne / Osstem / SIC / B&B) بگیرید یا کد را دستی وارد کنید"
+        subtitle="بارکد جعبه ایمپلنت را اسکن یا وارد کنید"
         onDetected={(res) => {
           void handleInventoryBarcodeDetected(res);
         }}

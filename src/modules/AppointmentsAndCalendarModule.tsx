@@ -37,7 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { ClockTimePickerModal, formatPersianTime12 } from '../components/ClockTimePickerModal';
-import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
@@ -268,6 +268,13 @@ export function checkDoctorShiftStatus(
   if (!shifts || shifts.length === 0) return { inShift: true, message: null };
   const shift = shifts.find((s) => s.doctorName === doctorName);
   if (!shift) return { inShift: true, message: null };
+  if (shift.blockedDates?.includes(dateKey)) {
+    return {
+      inShift: false,
+      shift,
+      message: `${doctorName} در تاریخ ${formatJalaliDisplay(dateKey)} در مرخصی است.`,
+    };
+  }
   const dayStatus = getJalaliCalendarDayStatus(dateKey);
   if (!shift.weekdays.includes(dayStatus.weekdayIndex)) {
     const allowedNames = shift.weekdays.map((w) => PERSIAN_WEEKDAYS[w]).join('، ');
@@ -477,6 +484,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     unitName: string;
     formerPatientName: string;
   } | null>(null);
+  const [leaveDateDraft, setLeaveDateDraft] = useState<Record<string, string>>({});
 
   // Edit & Reschedule Sheet State (ALL critical fields start UNSELECTED so user must consciously pick/confirm)
   const [editingAptId, setEditingAptId] = useState<string | null>(null);
@@ -2967,156 +2975,188 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             />
           </div>
 
-          {/* Collapsible Advanced Options (Palmer, Tariff, Multi-Session, Deposit) */}
-          <div className="rounded-2xl bg-white/85 border border-slate-200/80 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setBookingAdvancedOpen((p) => !p);
-              }}
-              className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-black text-slate-700 hover:bg-slate-50 transition"
-            >
-              <span>دندان پالمر، تعرفه، چندجلسه‌ای و بیعانه</span>
-              <ChevronDown
-                className={`w-4 h-4 text-slate-400 transition-transform ${
-                  bookingAdvancedOpen ? 'rotate-180' : ''
-                }`}
+          {/* Stacked Sub-Sheet Drill Row (Palmer, Tariff, Multi-Session, Deposit) */}
+          {(() => {
+            const parts: string[] = [];
+            if (aptToothPalmer) parts.push(`دندان ${aptToothPalmer}`);
+            if (aptEstimatedCost > 0) parts.push(formatToman(aptEstimatedCost));
+            if (recurringEnabled && aptStatus !== 'waitlist') parts.push(`${toPersianDigits(recurringCount)} جلسه`);
+            if (depositEnabled && aptStatus !== 'waitlist' && depositAmount > 0) {
+              parts.push(`بیعانه ${formatToman(depositAmount)}`);
+            }
+            return (
+              <SheetDrillRow
+                icon={<Repeat className="w-4 h-4" />}
+                iconBgClass="bg-blue-50 text-[#0066FF]"
+                label="دندان پالمر، تعرفه، چندجلسه‌ای و بیعانه"
+                value={parts.length > 0 ? parts.slice(0, 2).join(' · ') : 'اختیاری'}
+                valueTone={parts.length > 0 ? 'cyan' : 'slate'}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setBookingAdvancedOpen(true);
+                }}
               />
-            </button>
+            );
+          })()}
+        </form>
+      </GlassBottomSheet>
 
-            {bookingAdvancedOpen && (
-              <div className="p-3 pt-2 border-t border-slate-100 space-y-2.5">
-                <PalmerToothPicker
-                  value={aptToothPalmer}
-                  onChange={setAptToothPalmer}
-                  accentHex="#0066FF"
-                />
+      {/* STACKED SUB-SHEET: BOOKING ADVANCED OPTIONS (LEVEL 1) */}
+      <GlassBottomSheet
+        open={bookingSheetOpen && bookingAdvancedOpen}
+        onClose={() => setBookingAdvancedOpen(false)}
+        stackLevel={1}
+        title="جزئیات نوبت"
+        subtitle="دندان پالمر، تعرفه، چندجلسه‌ای و بیعانه"
+        accentHex="#0066FF"
+        icon={<Repeat className="w-5 h-5" />}
+        maxWidthClass="max-w-xl"
+        footer={
+          <button
+            type="button"
+            onClick={() => setBookingAdvancedOpen(false)}
+            className="w-full py-3 rounded-2xl bg-[#0066FF] hover:bg-blue-700 text-white text-sm font-black shadow-sm transition"
+          >
+            تایید و بازگشت
+          </button>
+        }
+      >
+        <div className="space-y-3">
+          <PalmerToothPicker
+            value={aptToothPalmer}
+            onChange={setAptToothPalmer}
+            accentHex="#0066FF"
+          />
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      تعرفه (تومان)
-                    </label>
-                    <TomanAmountInput value={aptEstimatedCost} onChange={setAptEstimatedCost} />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      یادآوری (روز قبل)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={30}
-                      value={aptReminderDays}
-                      onChange={(e) => setAptReminderDays(Number(e.target.value))}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold tabular-nums text-center"
-                    />
-                  </div>
-                </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                تعرفه (تومان)
+              </label>
+              <TomanAmountInput value={aptEstimatedCost} onChange={setAptEstimatedCost} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                یادآوری (روز قبل)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={30}
+                value={aptReminderDays}
+                onChange={(e) => setAptReminderDays(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-extrabold tabular-nums text-center"
+              />
+            </div>
+          </div>
 
-                {aptStatus !== 'waitlist' && (
-                  <div className="space-y-2 pt-1">
-                    <div className={`grid ${canManageFinance ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setRecurringEnabled((p) => !p);
-                        }}
-                        className={`py-2 px-2.5 rounded-xl text-[11px] font-black border flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                          recurringEnabled
-                            ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                            : 'bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        <Repeat className="w-3.5 h-3.5 shrink-0" />
-                        <span>چندجلسه‌ای</span>
-                      </button>
-                      {canManageFinance && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('selection');
-                            setDepositEnabled((p) => !p);
-                          }}
-                          className={`py-2 px-2.5 rounded-xl text-[11px] font-black border flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                            depositEnabled
-                              ? 'bg-emerald-600 text-white border-emerald-600'
-                              : 'bg-slate-50 text-slate-700 border-slate-200'
-                          }`}
-                        >
-                          <Wallet className="w-3.5 h-3.5 shrink-0" />
-                          <span>ثبت بیعانه</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {recurringEnabled && (
-                      <div className="space-y-2 pt-1">
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="grid grid-cols-4 gap-1">
-                            {[2, 3, 4, 6].map((cnt) => (
-                              <button
-                                key={cnt}
-                                type="button"
-                                onClick={() => setRecurringCount(cnt)}
-                                className={`py-1.5 rounded-lg text-[11px] font-black border tabular-nums ${
-                                  recurringCount === cnt
-                                    ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                                    : 'bg-slate-50 text-slate-700 border-slate-200'
-                                }`}
-                              >
-                                {toPersianDigits(cnt)}
-                              </button>
-                            ))}
-                          </div>
-                          <select
-                            value={recurringIntervalDays}
-                            onChange={(e) => setRecurringIntervalDays(Number(e.target.value))}
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold"
-                          >
-                            <option value={7}>هر هفته</option>
-                            <option value={14}>هر ۲ هفته</option>
-                            <option value={21}>هر ۳ هفته</option>
-                            <option value={30}>ماهانه</option>
-                          </select>
-                        </div>
-                        {recurringPlanDates.length > 0 && (
-                          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] font-bold text-slate-600 bg-slate-50 rounded-xl px-2.5 py-2 tabular-nums">
-                            {recurringPlanDates.map((p) => (
-                              <span key={p.sessionIndex}>
-                                جلسه {toPersianDigits(p.sessionIndex)}: {formatJalaliDisplay(p.dateKey)} ·{' '}
-                                {toPersianDigits(p.time)}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {depositEnabled && (
-                      <div className="grid grid-cols-2 gap-2 pt-1">
-                        <TomanAmountInput value={depositAmount} onChange={setDepositAmount} />
-                        <select
-                          value={depositMethod}
-                          onChange={(e) =>
-                            setDepositMethod(e.target.value as 'pos' | 'transfer' | 'cash')
-                          }
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                        >
-                          <option value="pos">کارتخوان</option>
-                          <option value="transfer">کارت به کارت</option>
-                          <option value="cash">نقد</option>
-                        </select>
-                      </div>
-                    )}
-                  </div>
+          {aptStatus !== 'waitlist' && (
+            <div className="space-y-2.5">
+              <div className={`grid ${canManageFinance ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setRecurringEnabled((p) => !p);
+                  }}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-black border flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                    recurringEnabled
+                      ? 'bg-[#0066FF] text-white border-[#0066FF]'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <Repeat className="w-3.5 h-3.5 shrink-0" />
+                  <span>چندجلسه‌ای</span>
+                </button>
+                {canManageFinance && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setDepositEnabled((p) => !p);
+                    }}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-black border flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                      depositEnabled
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    <Wallet className="w-3.5 h-3.5 shrink-0" />
+                    <span>ثبت بیعانه</span>
+                  </button>
                 )}
               </div>
-            )}
-          </div>
-        </form>
+
+              {recurringEnabled && (
+                <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">تعداد جلسات</label>
+                      <select
+                        value={recurringCount}
+                        onChange={(e) => setRecurringCount(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold tabular-nums"
+                      >
+                        <option value={2}>۲ جلسه</option>
+                        <option value={3}>۳ جلسه</option>
+                        <option value={4}>۴ جلسه</option>
+                        <option value={6}>۶ جلسه</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">فاصله جلسات</label>
+                      <select
+                        value={recurringIntervalDays}
+                        onChange={(e) => setRecurringIntervalDays(Number(e.target.value))}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
+                      >
+                        <option value={7}>هر هفته</option>
+                        <option value={14}>هر ۲ هفته</option>
+                        <option value={21}>هر ۳ هفته</option>
+                        <option value={30}>ماهانه</option>
+                      </select>
+                    </div>
+                  </div>
+                  {recurringPlanDates.length > 0 && (
+                    <div className="space-y-1 text-[11px] font-bold text-slate-600 bg-slate-50 rounded-xl px-3 py-2 tabular-nums">
+                      {recurringPlanDates.map((p) => (
+                        <div key={p.sessionIndex} className="flex items-center justify-between">
+                          <span>جلسه {toPersianDigits(p.sessionIndex)}</span>
+                          <span className="font-black text-slate-800">
+                            {formatJalaliDisplay(p.dateKey)} · {toPersianDigits(p.time)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {depositEnabled && (
+                <div className="rounded-2xl bg-white border border-slate-200/80 p-3 grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ بیعانه</label>
+                    <TomanAmountInput value={depositAmount} onChange={setDepositAmount} />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">روش پرداخت</label>
+                    <select
+                      value={depositMethod}
+                      onChange={(e) =>
+                        setDepositMethod(e.target.value as 'pos' | 'transfer' | 'cash')
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
+                    >
+                      <option value="pos">کارتخوان</option>
+                      <option value="transfer">کارت به کارت</option>
+                      <option value="cash">نقد</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </GlassBottomSheet>
 
       {/* TAP-TO-SELECT RADIO & CLOCK PICKER MODALS */}
@@ -3263,18 +3303,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
 
             <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-2.5">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-600">
-                  کار جلسه <span className="text-rose-500">*</span>
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      onClick={() => {
-                        setEditProcGroup(grp.id);
-                        if (grp.id === 'other') {
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      گروه کار <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      value={editProcGroup}
+                      onChange={(e) => {
+                        const grpId = e.target.value as typeof editProcGroup;
+                        setEditProcGroup(grpId);
+                        if (grpId === 'other') {
                           setEditDraft((prev) => ({
                             ...prev,
                             isOtherReason: true,
@@ -3284,46 +3324,56 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           setEditDraft((prev) => ({ ...prev, isOtherReason: false }));
                         }
                       }}
-                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${
-                        editProcGroup === grp.id
-                          ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                          : 'bg-slate-50 text-slate-700 border-slate-200'
-                      }`}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
                     >
-                      {grp.label}
-                    </button>
-                  ))}
-                </div>
-
-                {editProcGroup !== '' && editProcGroup !== 'other' && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === editProcGroup).map(
-                      (preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() =>
-                            setEditDraft((prev) => ({
-                              ...prev,
-                              isOtherReason: false,
-                              customReason: '',
-                              reason: preset.shortLabel,
-                              sessionStep: preset.defaultSessionStep,
-                              estimatedCost: preset.defaultPrice,
-                            }))
-                          }
-                          className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${
-                            !editDraft.isOtherReason && editDraft.reason === preset.shortLabel
-                              ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                              : preset.badgeClass
-                          }`}
-                        >
-                          {preset.shortLabel}
-                        </button>
-                      )
-                    )}
+                      <option value="">انتخاب گروه...</option>
+                      {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
+                        <option key={grp.id} value={grp.id}>
+                          {grp.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                )}
+
+                  {editProcGroup !== '' && editProcGroup !== 'other' && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        کار جلسه <span className="text-rose-500">*</span>
+                      </label>
+                      <select
+                        value={
+                          !editDraft.isOtherReason
+                            ? CLINICAL_PROCEDURE_PRESETS.find(
+                                (p) => p.group === editProcGroup && p.shortLabel === editDraft.reason
+                              )?.id || ''
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.id === e.target.value);
+                          if (!preset) return;
+                          setEditDraft((prev) => ({
+                            ...prev,
+                            isOtherReason: false,
+                            customReason: '',
+                            reason: preset.shortLabel,
+                            sessionStep: preset.defaultSessionStep,
+                            estimatedCost: preset.defaultPrice,
+                          }));
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
+                      >
+                        <option value="">انتخاب کار...</option>
+                        {CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === editProcGroup).map(
+                          (preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {preset.shortLabel}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                  )}
+                </div>
 
                 {editProcGroup === 'other' && (
                   <input
@@ -3457,7 +3507,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     onChange={(e) =>
                       setEditDraft((prev) => ({ ...prev, notes: e.target.value }))
                     }
-                    placeholder="توضیحات یا نکات جلسه..."
+                    placeholder="یادداشت..."
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:bg-white focus:border-[#0066FF] focus:outline-none resize-none"
                   />
                 </div>
@@ -3532,26 +3582,38 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           const offsetBase = reschedulingApt.dateKey >= todayKey ? reschedulingApt.dateKey : todayKey;
           return (
           <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-3">
-            <div className="grid grid-cols-4 gap-1.5">
-              {[
-                { label: 'امروز', dateKey: todayKey },
-                { label: 'فردا', dateKey: addJalaliDays(offsetBase, 1) },
-                { label: '+۳ روز', dateKey: addJalaliDays(offsetBase, 3) },
-                { label: 'هفته بعد', dateKey: addJalaliDays(offsetBase, 7) },
-              ].map((q) => (
-                <button
-                  key={q.label}
-                  type="button"
-                  onClick={() => setRescheduleDraft((prev) => ({ ...prev, dateKey: q.dateKey }))}
-                  className={`py-2 rounded-xl text-[11px] font-extrabold border ${
-                    rescheduleDraft.dateKey === q.dateKey
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  {q.label}
-                </button>
-              ))}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">انتخاب سریع تاریخ</label>
+              <select
+                value={
+                  [
+                    todayKey,
+                    addJalaliDays(offsetBase, 1),
+                    addJalaliDays(offsetBase, 3),
+                    addJalaliDays(offsetBase, 7),
+                  ].includes(rescheduleDraft.dateKey)
+                    ? rescheduleDraft.dateKey
+                    : ''
+                }
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setRescheduleDraft((prev) => ({ ...prev, dateKey: e.target.value }));
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              >
+                <option value="">تاریخ دلخواه...</option>
+                <option value={todayKey}>امروز ({formatJalaliDisplay(todayKey)})</option>
+                <option value={addJalaliDays(offsetBase, 1)}>
+                  فردا ({formatJalaliDisplay(addJalaliDays(offsetBase, 1))})
+                </option>
+                <option value={addJalaliDays(offsetBase, 3)}>
+                  +۳ روز ({formatJalaliDisplay(addJalaliDays(offsetBase, 3))})
+                </option>
+                <option value={addJalaliDays(offsetBase, 7)}>
+                  هفته بعد ({formatJalaliDisplay(addJalaliDays(offsetBase, 7))})
+                </option>
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -3652,39 +3714,39 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1.5">
-              {STANDARD_CLINIC_SLOTS.map((slot) => {
-                const sStart = timeToMinutes(slot);
-                const sEnd = sStart + (reschedulingApt.durationMin || 45);
-                const busy = rescheduleDayAllApts.some((other) => {
-                  if (
-                    other.doctorName !== rescheduleDraft.doctorName &&
-                    resolveAppointmentUnit(other) !== rescheduleDraft.unitName
-                  ) {
-                    return false;
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">ساعت‌های کلینیک</label>
+              <select
+                value={STANDARD_CLINIC_SLOTS.includes(rescheduleDraft.time) ? rescheduleDraft.time : ''}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setRescheduleDraft((prev) => ({ ...prev, time: e.target.value }));
                   }
-                  const oStart = timeToMinutes(other.time);
-                  const oEnd = oStart + (other.durationMin || 45);
-                  return sStart < oEnd && sEnd > oStart;
-                });
-                const isSel = rescheduleDraft.time === slot;
-                return (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => setRescheduleDraft((prev) => ({ ...prev, time: slot }))}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border tabular-nums ${
-                      isSel
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : !busy
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : 'bg-rose-50 text-rose-700 border-rose-200 opacity-70'
-                    }`}
-                  >
-                    {toPersianDigits(slot)}
-                  </button>
-                );
-              })}
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold tabular-nums"
+              >
+                <option value="">انتخاب ساعت...</option>
+                {STANDARD_CLINIC_SLOTS.map((slot) => {
+                  const sStart = timeToMinutes(slot);
+                  const sEnd = sStart + (reschedulingApt.durationMin || 45);
+                  const busy = rescheduleDayAllApts.some((other) => {
+                    if (
+                      other.doctorName !== rescheduleDraft.doctorName &&
+                      resolveAppointmentUnit(other) !== rescheduleDraft.unitName
+                    ) {
+                      return false;
+                    }
+                    const oStart = timeToMinutes(other.time);
+                    const oEnd = oStart + (other.durationMin || 45);
+                    return sStart < oEnd && sEnd > oStart;
+                  });
+                  return (
+                    <option key={slot} value={slot}>
+                      {toPersianDigits(slot)} · {busy ? 'پُر' : 'آزاد'}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
           </div>
           );
@@ -4830,6 +4892,60 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           }}
                           className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-extrabold tabular-nums"
                         />
+                      </div>
+                      {/* Doctor Leave / Blocked Dates */}
+                      <div className="pt-2 border-t border-slate-200/70 space-y-1.5">
+                        <span className="block text-[10.5px] font-black text-slate-600">
+                          مرخصی / روزهای مسدودشده
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex-1">
+                            <JalaliDatePicker
+                              value={leaveDateDraft[doc.id] || todayKey}
+                              onChange={(v) =>
+                                setLeaveDateDraft((prev) => ({ ...prev, [doc.id]: v }))
+                              }
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const picked = leaveDateDraft[doc.id] || todayKey;
+                              const cur = existingShift.blockedDates ?? [];
+                              if (!cur.includes(picked)) {
+                                saveDoctorShift({
+                                  ...existingShift,
+                                  blockedDates: [...cur, picked].sort(),
+                                });
+                              }
+                            }}
+                            className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black whitespace-nowrap"
+                          >
+                            + مرخصی
+                          </button>
+                        </div>
+                        {(existingShift.blockedDates ?? []).length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {(existingShift.blockedDates ?? []).map((dk) => (
+                              <button
+                                key={dk}
+                                type="button"
+                                onClick={() =>
+                                  saveDoctorShift({
+                                    ...existingShift,
+                                    blockedDates: (existingShift.blockedDates ?? []).filter(
+                                      (d) => d !== dk
+                                    ),
+                                  })
+                                }
+                                className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px] font-black tabular-nums flex items-center gap-1"
+                              >
+                                <span>{formatJalaliDisplay(dk)}</span>
+                                <span>×</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

@@ -1,0 +1,2089 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BarChart3,
+  Briefcase,
+  CheckCircle2,
+  Download,
+  Plus,
+  Printer,
+  Receipt,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
+import { GlassBottomSheet } from './GlassBottomSheet';
+import { JalaliDatePicker } from './JalaliDatePicker';
+import { PaginatedCardList } from './PaginatedCardList';
+import { PalmerBadge } from './PalmerBadge';
+import { PrintSlipData } from './PrintSlipModal';
+import { TomanAmountInput } from './TomanAmountInput';
+import { useClinic } from '../context/ClinicContext';
+import {
+  ClinicExpenseCategory,
+  FinancialItem,
+  StaffMember,
+  Treatment,
+} from '../types/clinic';
+import {
+  computeClinicPnLReport,
+  computeDailyCashRegister,
+  downloadFinanceCsvExcel,
+  EXPENSE_CATEGORY_LABELS,
+  PAYMENT_METHOD_LABELS,
+  SAYADI_STATUS_LABELS,
+} from '../utils/financeEngine';
+import { triggerHaptic } from '../utils/haptics';
+import {
+  addJalaliMonths,
+  formatJalaliDisplay,
+  formatToman,
+  getTodayJalaliKey,
+  parseJalaliKey,
+  PERSIAN_MONTHS,
+  toPersianDigits,
+} from '../utils/jalali';
+
+export type ExtendedFinanceTab =
+  | 'cash_register'
+  | 'expenses_payroll'
+  | 'insurance'
+  | 'wallets_refunds'
+  | 'pnl_report';
+
+interface FinanceExtendedTabsProps {
+  activeTab: ExtendedFinanceTab;
+  searchQuery: string;
+  canManageFinance: boolean;
+  isAdminUser: boolean;
+  onFeedback: (msg: string) => void;
+  onPrintSlip: (slip: PrintSlipData) => void;
+}
+
+const CLAIM_STATUS_LABELS: Record<NonNullable<Treatment['insuranceClaimStatus']>, string> = {
+  none: 'آزاد',
+  pending: 'در انتظار ارسال',
+  submitted: 'ارسال‌شده',
+  settled: 'تسویه‌شده',
+  rejected: 'ردشده',
+};
+
+const QUARTERS = [
+  { id: 1, label: 'فصل ۱ (بهار)' },
+  { id: 2, label: 'فصل ۲ (تابستان)' },
+  { id: 3, label: 'فصل ۳ (پاییز)' },
+  { id: 4, label: 'فصل ۴ (زمستان)' },
+];
+
+function shortToman(val: number): string {
+  return `${toPersianDigits(Math.round(val).toLocaleString('en-US'))} ت`;
+}
+
+export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
+  activeTab,
+  searchQuery,
+  canManageFinance,
+  isAdminUser,
+  onFeedback,
+  onPrintSlip,
+}) => {
+  const {
+    patients,
+    treatments,
+    implants,
+    labOrders,
+    financials,
+    staff,
+    activeStaff,
+    upsertFinancial,
+    deleteFinancial,
+    upsertTreatment,
+    getPatientDebtInfo,
+  } = useClinic();
+
+  const today = getTodayJalaliKey();
+  const todayJalali = useMemo(() => parseJalaliKey(today), [today]);
+
+  /* ==================== 1. CASH REGISTER & SHIFT STATE ==================== */
+  const [regDateKey, setRegDateKey] = useState(today);
+  const [shiftSheetOpen, setShiftSheetOpen] = useState(false);
+  const [shiftName, setShiftName] = useState('شیفت کل روز');
+  const [shiftHandoverTo, setShiftHandoverTo] = useState(
+    staff.find((s) => s.role === 'admin')?.name || 'مدیر مطب'
+  );
+  const [shiftCountedCash, setShiftCountedCash] = useState(0);
+  const [shiftNotes, setShiftNotes] = useState('');
+
+  const registerSummary = useMemo(
+    () =>
+      computeDailyCashRegister({
+        dateKey: regDateKey,
+        treatments,
+        implants,
+        financials,
+      }),
+    [regDateKey, treatments, implants, financials]
+  );
+
+  const openShiftCloseSheet = () => {
+    setShiftCountedCash(registerSummary.expectedCashInDrawer);
+    setShiftNotes('');
+    setShiftSheetOpen(true);
+  };
+
+  const handleSaveShiftClose = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageFinance) return;
+    const variance = shiftCountedCash - registerSummary.expectedCashInDrawer;
+    const rec = await upsertFinancial(
+      {
+        patientId: '',
+        patientName: activeStaff?.name || 'منشی',
+        doctorName: shiftHandoverTo.trim() || 'مدیر مطب',
+        toothPalmer: '',
+        kind: 'expense',
+        subType: 'shift_close',
+        title: `تحویل صندوق ${shiftName}`,
+        amount: 0,
+        issueDateKey: regDateKey,
+        dueDateKey: regDateKey,
+        status: 'paid',
+        bankName: '',
+        checkNumber: '',
+        shiftName,
+        shiftHandoverTo: shiftHandoverTo.trim() || 'مدیر مطب',
+        shiftPosTotal: registerSummary.posTotal,
+        shiftTransferTotal: registerSummary.transferTotal,
+        shiftCashTotal: registerSummary.cashTotal,
+        shiftCheckTotal: registerSummary.checkTotal,
+        shiftRefundTotal: registerSummary.refundsTotal,
+        shiftExpenseCashTotal: registerSummary.cashExpensesTotal,
+        shiftExpectedCash: registerSummary.expectedCashInDrawer,
+        shiftCountedCash,
+        shiftVariance: variance,
+        reminderDaysBefore: 0,
+        notes: shiftNotes.trim(),
+      },
+      { skipConfirmation: true }
+    );
+    setShiftSheetOpen(false);
+    triggerHaptic('success');
+    onFeedback(`تحویل صندوق ${shiftName} (${formatJalaliDisplay(regDateKey)}) ثبت شد.`);
+    printShiftZReport(rec);
+  };
+
+  const printShiftZReport = (item?: FinancialItem) => {
+    const pos = item?.shiftPosTotal ?? registerSummary.posTotal;
+    const transfer = item?.shiftTransferTotal ?? registerSummary.transferTotal;
+    const cash = item?.shiftCashTotal ?? registerSummary.cashTotal;
+    const check = item?.shiftCheckTotal ?? registerSummary.checkTotal;
+    const refund = item?.shiftRefundTotal ?? registerSummary.refundsTotal;
+    const expCash = item?.shiftExpenseCashTotal ?? registerSummary.cashExpensesTotal;
+    const expected = item?.shiftExpectedCash ?? registerSummary.expectedCashInDrawer;
+    const counted = item?.shiftCountedCash ?? expected;
+    const variance = item?.shiftVariance ?? 0;
+    const totalIn = pos + transfer + cash + check;
+
+    onPrintSlip({
+      kind: 'receipt',
+      title: `گزارش تحویل صندوق · ${item?.shiftName || 'روزانه'}`,
+      slipNumber: `ZR-${(item?.id || regDateKey).slice(-5).toUpperCase()}`,
+      dateKey: item?.dueDateKey || regDateKey,
+      patientName: item?.patientName || activeStaff?.name || 'صندوق مطب',
+      doctorName: item?.shiftHandoverTo || 'مدیر مطب',
+      rows: [
+        { label: 'کارتخوان (POS)', value: formatToman(pos), highlight: 'primary' },
+        { label: 'کارت‌به‌کارت', value: formatToman(transfer) },
+        { label: 'دریافتی نقدی', value: formatToman(cash), highlight: 'success' },
+        { label: 'چک پاس‌شده', value: formatToman(check) },
+        { label: 'استرداد وجه', value: formatToman(refund), highlight: refund > 0 ? 'danger' : undefined },
+        { label: 'هزینه نقدی', value: formatToman(expCash), highlight: expCash > 0 ? 'danger' : undefined },
+        { label: 'نقدی مورد انتظار', value: formatToman(expected) },
+        { label: 'نقدی شمارش‌شده', value: formatToman(counted), highlight: 'success' },
+        {
+          label: 'اختلاف صندوق',
+          value: variance === 0 ? 'تراز ✓' : `${variance > 0 ? '+' : ''}${formatToman(variance)}`,
+          highlight: variance === 0 ? 'success' : 'danger',
+        },
+      ],
+      totalAmount: totalIn,
+      paidAmount: counted,
+      balanceAmount: Math.max(0, totalIn - refund - expCash),
+      notes: item?.notes || undefined,
+    });
+  };
+
+  /* ==================== 2. EXPENSES & PAYROLL STATE ==================== */
+  const [expSection, setExpSection] = useState<'expenses' | 'payroll'>('expenses');
+  const [expCategoryFilter, setExpCategoryFilter] = useState<string>('all');
+  const [payrollYear, setPayrollYear] = useState(todayJalali.jy);
+  const [payrollMonth, setPayrollMonth] = useState(todayJalali.jm);
+  const payrollMonthKey = `${payrollYear}/${String(payrollMonth).padStart(2, '0')}`;
+
+  const [expModalOpen, setExpModalOpen] = useState(false);
+  const [expTitle, setExpTitle] = useState('');
+  const [expCategory, setExpCategory] = useState<ClinicExpenseCategory>('rent');
+  const [expAmount, setExpAmount] = useState(0);
+  const [expMethod, setExpMethod] = useState<'pos' | 'transfer' | 'cash'>('transfer');
+  const [expDueDate, setExpDueDate] = useState(today);
+  const [expStatus, setExpStatus] = useState<'paid' | 'pending'>('paid');
+  const [expRecurring, setExpRecurring] = useState(false);
+  const [expNotes, setExpNotes] = useState('');
+
+  const [payrollTarget, setPayrollTarget] = useState<StaffMember | null>(null);
+  const [payAmount, setPayAmount] = useState(0);
+  const [payMethod, setPayMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
+  const [payNote, setPayNote] = useState('');
+
+  const clinicExpensesList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return financials
+      .filter((f) => {
+        if (f.kind !== 'expense') return false;
+        if (f.subType === 'shift_close' || f.subType === 'refund') return false;
+        if (expCategoryFilter !== 'all' && (f.expenseCategory || 'other') !== expCategoryFilter) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          f.title.toLowerCase().includes(q) ||
+          f.patientName.toLowerCase().includes(q) ||
+          (f.notes || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.dueDateKey.localeCompare(a.dueDateKey));
+  }, [financials, expCategoryFilter, searchQuery]);
+
+  const salariedStaffRows = useMemo(() => {
+    return staff
+      .filter((s) => s.active && (s.role === 'secretary' || s.role === 'assistant'))
+      .map((member) => {
+        const baseSalary = Math.max(0, member.monthlySalary || 0);
+        const payments = financials.filter(
+          (f) =>
+            f.kind === 'expense' &&
+            (f.subType === 'payroll' || f.expenseCategory === 'payroll') &&
+            (f.staffMemberId === member.id || f.patientName.trim() === member.name.trim()) &&
+            (f.payrollMonthKey === payrollMonthKey ||
+              (f.dueDateKey || '').startsWith(payrollMonthKey))
+        );
+        const paid = payments.reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+        return {
+          member,
+          baseSalary,
+          paid,
+          remaining: Math.max(0, baseSalary - paid),
+          payments,
+        };
+      });
+  }, [staff, financials, payrollMonthKey]);
+
+  const handleSaveExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageFinance || !expTitle.trim() || expAmount <= 0) return;
+    await upsertFinancial(
+      {
+        patientId: '',
+        patientName: EXPENSE_CATEGORY_LABELS[expCategory],
+        doctorName: '',
+        toothPalmer: '',
+        kind: 'expense',
+        subType: expCategory === 'payroll' ? 'payroll' : expCategory === 'lab' ? 'lab_payment' : 'standard',
+        expenseCategory: expCategory,
+        isRecurringExpense: expRecurring,
+        recurringDay: expRecurring ? parseJalaliKey(expDueDate).jd : undefined,
+        title: expTitle.trim(),
+        amount: expAmount,
+        issueDateKey: today,
+        dueDateKey: expDueDate,
+        status: expStatus,
+        paymentMethod: expMethod,
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: expRecurring ? 3 : 0,
+        notes: expNotes.trim(),
+      },
+      { skipConfirmation: true }
+    );
+    setExpModalOpen(false);
+    setExpTitle('');
+    setExpAmount(0);
+    setExpNotes('');
+    triggerHaptic('success');
+    onFeedback('هزینه مطب ثبت شد.');
+  };
+
+  const handleMarkExpensePaid = async (f: FinancialItem) => {
+    if (!canManageFinance) return;
+    await upsertFinancial({ ...f, status: 'paid', spentDateKey: today }, { skipConfirmation: true });
+    if (f.isRecurringExpense) {
+      const nextDue = addJalaliMonths(f.dueDateKey, 1);
+      await upsertFinancial(
+        {
+          ...f,
+          id: undefined,
+          dueDateKey: nextDue,
+          issueDateKey: today,
+          status: 'pending',
+          spentDateKey: undefined,
+        },
+        { skipConfirmation: true }
+      );
+      onFeedback(`${f.title} پرداخت شد و سررسید ماه بعد (${formatJalaliDisplay(nextDue)}) ثبت شد.`);
+    } else {
+      onFeedback(`${f.title} پرداخت شد.`);
+    }
+    triggerHaptic('success');
+  };
+
+  const handleSavePayroll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageFinance || !payrollTarget || payAmount <= 0) return;
+    const monthTitle = `${PERSIAN_MONTHS[(payrollMonth - 1) % 12]} ${toPersianDigits(payrollYear)}`;
+    const rec = await upsertFinancial(
+      {
+        patientId: '',
+        patientName: payrollTarget.name,
+        doctorName: '',
+        toothPalmer: '',
+        kind: 'expense',
+        subType: 'payroll',
+        expenseCategory: 'payroll',
+        staffMemberId: payrollTarget.id,
+        payrollMonthKey,
+        title: `حقوق ${monthTitle} · ${payrollTarget.name}`,
+        amount: payAmount,
+        issueDateKey: today,
+        dueDateKey: today,
+        status: 'paid',
+        paymentMethod: payMethod,
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: payNote.trim(),
+      },
+      { skipConfirmation: true }
+    );
+    setPayrollTarget(null);
+    triggerHaptic('success');
+    onFeedback(`فیش حقوق ${payrollTarget.name} ثبت شد.`);
+    onPrintSlip({
+      kind: 'receipt',
+      title: `فیش حقوق ${monthTitle}`,
+      slipNumber: `PR-${rec.id.slice(-5).toUpperCase()}`,
+      dateKey: today,
+      patientName: payrollTarget.name,
+      patientPhone: payrollTarget.phone,
+      doctorName: 'مدیریت کلینیک مینادنتال',
+      rows: [
+        { label: 'سمت', value: payrollTarget.role === 'secretary' ? 'منشی' : 'دستیار' },
+        { label: 'دوره حقوق', value: monthTitle, highlight: 'primary' },
+        { label: 'روش پرداخت', value: PAYMENT_METHOD_LABELS[payMethod] },
+        { label: 'مبلغ پرداختی', value: formatToman(payAmount), highlight: 'success' },
+      ],
+      totalAmount: payrollTarget.monthlySalary || payAmount,
+      paidAmount: payAmount,
+      balanceAmount: Math.max(0, (payrollTarget.monthlySalary || payAmount) - payAmount),
+      notes: payNote.trim() || undefined,
+    });
+  };
+
+  /* ==================== 3. INSURANCE CLAIMS STATE ==================== */
+  const [insStatusFilter, setInsStatusFilter] = useState<string>('all');
+  const [insCompanyFilter, setInsCompanyFilter] = useState<string>('all');
+  const [settlingClaimTrt, setSettlingClaimTrt] = useState<Treatment | null>(null);
+  const [claimPaidAmt, setClaimPaidAmt] = useState(0);
+  const [claimDeductionAmt, setClaimDeductionAmt] = useState(0);
+  const [claimBatchCode, setClaimBatchCode] = useState('');
+  const [claimNextStatus, setClaimNextStatus] =
+    useState<NonNullable<Treatment['insuranceClaimStatus']>>('settled');
+  const [claimDateKey, setClaimDateKey] = useState(today);
+  const [claimRecordReceipt, setClaimRecordReceipt] = useState(true);
+
+  const patientMap = useMemo(() => new Map(patients.map((p) => [p.id, p])), [patients]);
+
+  const insuredTreatments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return treatments
+      .filter((t) => t.status !== 'planned' && (t.insuranceShare || 0) > 0)
+      .map((t) => {
+        const pat = patientMap.get(t.patientId);
+        const insurer =
+          pat?.insuranceDetail?.supplementaryInsurer ||
+          pat?.insuranceDetail?.baseInsurer ||
+          pat?.insurance ||
+          'بیمه تکمیلی';
+        const status: NonNullable<Treatment['insuranceClaimStatus']> =
+          t.insuranceClaimStatus && t.insuranceClaimStatus !== 'none'
+            ? t.insuranceClaimStatus
+            : 'pending';
+        const share = Math.max(0, t.insuranceShare || 0);
+        const paid =
+          status === 'settled'
+            ? Math.max(0, t.insurancePaidAmount ?? Math.max(0, share - (t.insuranceDeduction || 0)))
+            : Math.max(0, t.insurancePaidAmount || 0);
+        const deduction = Math.max(0, t.insuranceDeduction || 0);
+        const remaining = status === 'rejected' ? 0 : Math.max(0, share - paid - deduction);
+        return { trt: t, pat, insurer, status, share, paid, deduction, remaining };
+      })
+      .filter((row) => {
+        if (insStatusFilter !== 'all' && row.status !== insStatusFilter) return false;
+        if (insCompanyFilter !== 'all' && row.insurer !== insCompanyFilter) return false;
+        if (!q) return true;
+        return (
+          row.trt.patientName.toLowerCase().includes(q) ||
+          row.trt.title.toLowerCase().includes(q) ||
+          row.insurer.toLowerCase().includes(q) ||
+          (row.trt.insuranceBatchCode || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.trt.dateKey.localeCompare(a.trt.dateKey));
+  }, [treatments, patientMap, insStatusFilter, insCompanyFilter, searchQuery]);
+
+  const insurerCompanies = useMemo(
+    () => Array.from(new Set(insuredTreatments.map((r) => r.insurer))),
+    [insuredTreatments]
+  );
+
+  const insuranceTotals = useMemo(() => {
+    const totalShare = insuredTreatments.reduce((s, r) => s + r.share, 0);
+    const totalPaid = insuredTreatments.reduce((s, r) => s + r.paid, 0);
+    const totalDeduction = insuredTreatments.reduce((s, r) => s + r.deduction, 0);
+    const totalRemaining = insuredTreatments.reduce((s, r) => s + r.remaining, 0);
+    return { totalShare, totalPaid, totalDeduction, totalRemaining };
+  }, [insuredTreatments]);
+
+  const handleSaveInsuranceClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageFinance || !settlingClaimTrt) return;
+    const prevPaid = Math.max(0, settlingClaimTrt.insurancePaidAmount || 0);
+    const deltaPaid = Math.max(0, claimPaidAmt - prevPaid);
+
+    await upsertTreatment({
+      ...settlingClaimTrt,
+      insuranceClaimStatus: claimNextStatus,
+      insurancePaidAmount: claimPaidAmt,
+      insuranceDeduction: claimDeductionAmt,
+      insuranceBatchCode: claimBatchCode.trim() || undefined,
+      insuranceSettledDateKey: claimNextStatus === 'settled' ? claimDateKey : undefined,
+    });
+
+    if (claimRecordReceipt && deltaPaid > 0) {
+      await upsertFinancial(
+        {
+          patientId: settlingClaimTrt.patientId,
+          patientName: settlingClaimTrt.patientName,
+          doctorName: settlingClaimTrt.doctorName,
+          toothPalmer: settlingClaimTrt.toothPalmer,
+          kind: 'payment',
+          subType: 'insurance_settlement',
+          linkedTreatmentId: settlingClaimTrt.id,
+          title: `واریزی بیمه · ${settlingClaimTrt.title}`,
+          amount: deltaPaid,
+          issueDateKey: claimDateKey,
+          dueDateKey: claimDateKey,
+          status: 'paid',
+          paymentMethod: 'transfer',
+          bankName: '',
+          checkNumber: claimBatchCode.trim(),
+          reminderDaysBefore: 0,
+          notes: claimDeductionAmt > 0 ? `کسورات: ${formatToman(claimDeductionAmt)}` : '',
+        },
+        { skipConfirmation: true }
+      );
+    }
+
+    setSettlingClaimTrt(null);
+    triggerHaptic('success');
+    onFeedback('وضعیت مطالبه بیمه ثبت شد.');
+  };
+
+  /* ==================== 4. WALLETS & REFUNDS STATE ==================== */
+  const [walletActionMode, setWalletActionMode] = useState<null | 'deposit' | 'refund'>(null);
+  const [walletPatientId, setWalletPatientId] = useState(patients[0]?.id ?? '');
+  const [walletAmount, setWalletAmount] = useState(0);
+  const [walletMethod, setWalletMethod] = useState<'pos' | 'transfer' | 'cash'>('transfer');
+  const [walletReason, setWalletReason] = useState('');
+
+  const walletRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return patients
+      .map((p) => {
+        const info = getPatientDebtInfo(p.id, p.fullName, p.phone);
+        return { patient: p, info };
+      })
+      .filter((r) => {
+        if (r.info.creditBalance <= 0) return false;
+        if (!q) return true;
+        return (
+          r.patient.fullName.toLowerCase().includes(q) ||
+          r.patient.phone.includes(q) ||
+          r.patient.fileNumber.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.info.creditBalance - a.info.creditBalance);
+  }, [patients, getPatientDebtInfo, searchQuery]);
+
+  const refundAndCreditHistory = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return financials
+      .filter(
+        (f) =>
+          f.subType === 'refund' ||
+          f.subType === 'credit_deposit' ||
+          f.subType === 'credit_usage'
+      )
+      .filter((f) => {
+        if (!q) return true;
+        return (
+          f.patientName.toLowerCase().includes(q) ||
+          f.title.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.dueDateKey.localeCompare(a.dueDateKey));
+  }, [financials, searchQuery]);
+
+  const totalPatientCredits = useMemo(
+    () => walletRows.reduce((s, r) => s + r.info.creditBalance, 0),
+    [walletRows]
+  );
+  const totalRefundsHistory = useMemo(
+    () =>
+      financials
+        .filter((f) => f.subType === 'refund' && f.status === 'paid')
+        .reduce((s, f) => s + Math.max(0, f.amount || 0), 0),
+    [financials]
+  );
+
+  const handleSaveWalletAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageFinance || !walletActionMode || !walletPatientId || walletAmount <= 0) return;
+    const pat = patientMap.get(walletPatientId);
+    if (!pat) return;
+
+    if (walletActionMode === 'deposit') {
+      await upsertFinancial(
+        {
+          patientId: pat.id,
+          patientName: pat.fullName,
+          doctorName: '',
+          toothPalmer: '',
+          kind: 'payment',
+          subType: 'credit_deposit',
+          title: walletReason.trim() || 'شارژ بستانکاری بیمار',
+          amount: walletAmount,
+          issueDateKey: today,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: walletMethod,
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: '',
+        },
+        { skipConfirmation: true }
+      );
+      onFeedback(`بستانکاری ${pat.fullName} به مبلغ ${shortToman(walletAmount)} ثبت شد.`);
+    } else {
+      const rec = await upsertFinancial(
+        {
+          patientId: pat.id,
+          patientName: pat.fullName,
+          doctorName: '',
+          toothPalmer: '',
+          kind: 'expense',
+          subType: 'refund',
+          refundReason: walletReason.trim() || 'عودت وجه به بیمار',
+          title: `استرداد وجه · ${pat.fullName}`,
+          amount: walletAmount,
+          issueDateKey: today,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: walletMethod,
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: walletReason.trim(),
+        },
+        { skipConfirmation: true }
+      );
+      onFeedback(`استرداد وجه ${pat.fullName} ثبت شد.`);
+      onPrintSlip({
+        kind: 'receipt',
+        title: 'رسید استرداد وجه به بیمار',
+        slipNumber: `RF-${rec.id.slice(-5).toUpperCase()}`,
+        dateKey: today,
+        patientName: pat.fullName,
+        patientPhone: pat.phone,
+        fileNumber: pat.fileNumber,
+        doctorName: 'مدیریت کلینیک مینادنتال',
+        rows: [
+          { label: 'نوع سند', value: 'استرداد وجه', highlight: 'danger' },
+          { label: 'روش عودت', value: PAYMENT_METHOD_LABELS[walletMethod] },
+          { label: 'علت استرداد', value: walletReason.trim() || 'لغو / اضافه‌پرداختی' },
+        ],
+        totalAmount: walletAmount,
+        paidAmount: walletAmount,
+        balanceAmount: 0,
+      });
+    }
+
+    setWalletActionMode(null);
+    setWalletAmount(0);
+    setWalletReason('');
+    triggerHaptic('success');
+  };
+
+  /* ==================== 5. P&L & EXCEL EXPORT STATE ==================== */
+  const [pnlMode, setPnlMode] = useState<'month' | 'quarter' | 'year'>('month');
+  const [pnlYear, setPnlYear] = useState(todayJalali.jy);
+  const [pnlMonth, setPnlMonth] = useState(todayJalali.jm);
+  const [pnlQuarter, setPnlQuarter] = useState(Math.ceil(todayJalali.jm / 3));
+  const [exportDataset, setExportDataset] = useState<
+    'pnl' | 'transactions' | 'checks' | 'expenses' | 'insurance'
+  >('pnl');
+
+  const pnlPeriodLabel =
+    pnlMode === 'month'
+      ? `${PERSIAN_MONTHS[(pnlMonth - 1) % 12]} ${toPersianDigits(pnlYear)}`
+      : pnlMode === 'quarter'
+      ? `${QUARTERS[pnlQuarter - 1]?.label || ''} ${toPersianDigits(pnlYear)}`
+      : `سال ${toPersianDigits(pnlYear)}`;
+
+  const pnlReport = useMemo(
+    () =>
+      computeClinicPnLReport({
+        periodMode: pnlMode,
+        jy: pnlYear,
+        jm: pnlMonth,
+        jq: pnlQuarter,
+        periodLabel: pnlPeriodLabel,
+        treatments,
+        implants,
+        labOrders,
+        financials,
+        staff,
+      }),
+    [pnlMode, pnlYear, pnlMonth, pnlQuarter, pnlPeriodLabel, treatments, implants, labOrders, financials, staff]
+  );
+
+  const handleExportExcel = () => {
+    triggerHaptic('selection');
+    if (exportDataset === 'pnl') {
+      downloadFinanceCsvExcel(
+        `minadental-pnl-${pnlYear}-${pnlMode}`,
+        ['سرفصل', 'دوره', 'مبلغ (تومان)'],
+        [
+          ['درآمد درمان و ایمپلنت', pnlPeriodLabel, pnlReport.treatmentAndImplantCash],
+          ['دریافتی و چک پاس‌شده', pnlPeriodLabel, pnlReport.receiptsAndChecksCash],
+          ['واریزی بیمه', pnlPeriodLabel, pnlReport.insuranceCollected],
+          ['جمع درآمد کل', pnlPeriodLabel, pnlReport.totalRevenue],
+          ['سهم پزشکان همکار', pnlPeriodLabel, pnlReport.associateDoctorShares],
+          ['هزینه لابراتوار', pnlPeriodLabel, pnlReport.labCosts],
+          ['هزینه فیکسچر مطب', pnlPeriodLabel, pnlReport.ownerFixtureCosts],
+          ['مواد و سایر درمان', pnlPeriodLabel, pnlReport.materialsAndOtherCosts],
+          ['حقوق پرسنل', pnlPeriodLabel, pnlReport.payrollExpenses],
+          ['هزینه‌های جاری مطب', pnlPeriodLabel, pnlReport.totalOperatingExpenses],
+          ['استرداد وجه', pnlPeriodLabel, pnlReport.refundsTotal],
+          ['سود / زیان خالص مطب', pnlPeriodLabel, pnlReport.netProfit],
+        ]
+      );
+    } else if (exportDataset === 'transactions') {
+      downloadFinanceCsvExcel(
+        `minadental-transactions-${today.replace(/\//g, '-')}`,
+        ['تاریخ', 'نوع', 'عنوان', 'طرف حساب', 'روش پرداخت', 'وضعیت', 'مبلغ (تومان)'],
+        financials
+          .filter((f) => f.subType !== 'shift_close')
+          .map((f) => [
+            f.dueDateKey,
+            f.kind,
+            f.title,
+            f.patientName,
+            f.paymentMethod ? PAYMENT_METHOD_LABELS[f.paymentMethod] : '—',
+            f.status,
+            f.amount,
+          ])
+      );
+    } else if (exportDataset === 'checks') {
+      downloadFinanceCsvExcel(
+        `minadental-checks-sayadi-${today.replace(/\//g, '-')}`,
+        ['سررسید', 'بیمار', 'شماره چک', 'شناسه صیادی', 'وضعیت صیاد', 'بانک', 'وضعیت', 'مبلغ (تومان)'],
+        financials
+          .filter((f) => f.kind === 'check' || f.kind === 'guarantee_check')
+          .map((f) => [
+            f.dueDateKey,
+            f.patientName,
+            f.checkNumber,
+            f.sayadiId || '—',
+            f.sayadiStatus ? SAYADI_STATUS_LABELS[f.sayadiStatus] : 'ثبت‌نشده',
+            f.bankName,
+            f.status,
+            f.amount,
+          ])
+      );
+    } else if (exportDataset === 'expenses') {
+      downloadFinanceCsvExcel(
+        `minadental-expenses-payroll-${today.replace(/\//g, '-')}`,
+        ['تاریخ', 'دسته', 'عنوان', 'دریافت‌کننده', 'روش پرداخت', 'وضعیت', 'مبلغ (تومان)'],
+        clinicExpensesList.map((f) => [
+          f.dueDateKey,
+          EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other'],
+          f.title,
+          f.patientName,
+          f.paymentMethod ? PAYMENT_METHOD_LABELS[f.paymentMethod] : '—',
+          f.status,
+          f.amount,
+        ])
+      );
+    } else {
+      downloadFinanceCsvExcel(
+        `minadental-insurance-${today.replace(/\//g, '-')}`,
+        ['تاریخ', 'بیمار', 'درمان', 'بیمه', 'کد لیست', 'وضعیت', 'سهم بیمه', 'وصولی', 'کسورات', 'مانده'],
+        insuredTreatments.map((r) => [
+          r.trt.dateKey,
+          r.trt.patientName,
+          r.trt.title,
+          r.insurer,
+          r.trt.insuranceBatchCode || '—',
+          CLAIM_STATUS_LABELS[r.status],
+          r.share,
+          r.paid,
+          r.deduction,
+          r.remaining,
+        ])
+      );
+    }
+    onFeedback('فایل اکسل (CSV) دانلود شد.');
+  };
+
+  const handlePrintPnL = () => {
+    onPrintSlip({
+      kind: 'receipt',
+      title: `گزارش سود و زیان · ${pnlPeriodLabel}`,
+      slipNumber: `PL-${pnlYear}`,
+      dateKey: today,
+      patientName: 'کلینیک دندانپزشکی مینادنتال',
+      doctorName: 'گزارش مالی رسمی',
+      rows: [
+        { label: 'درآمد درمان و ایمپلنت', value: formatToman(pnlReport.treatmentAndImplantCash), highlight: 'primary' },
+        { label: 'دریافتی و چک پاس‌شده', value: formatToman(pnlReport.receiptsAndChecksCash), highlight: 'success' },
+        { label: 'واریزی بیمه', value: formatToman(pnlReport.insuranceCollected), highlight: 'success' },
+        { label: 'سهم پزشکان همکار', value: formatToman(pnlReport.associateDoctorShares) },
+        { label: 'هزینه لابراتوار', value: formatToman(pnlReport.labCosts) },
+        { label: 'هزینه فیکسچر مطب', value: formatToman(pnlReport.ownerFixtureCosts) },
+        { label: 'حقوق پرسنل', value: formatToman(pnlReport.payrollExpenses) },
+        { label: 'هزینه‌های جاری مطب', value: formatToman(pnlReport.totalOperatingExpenses), highlight: 'danger' },
+        { label: 'استرداد وجه', value: formatToman(pnlReport.refundsTotal), highlight: 'danger' },
+      ],
+      totalAmount: pnlReport.totalRevenue,
+      paidAmount: Math.max(0, pnlReport.netProfit),
+      balanceAmount: pnlReport.totalCosts,
+    });
+  };
+
+  return (
+    <>
+      {/* ==================== TAB 1: DAILY CASH REGISTER & SHIFT HANDOVER ==================== */}
+      {activeTab === 'cash_register' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <JalaliDatePicker value={regDateKey} onChange={setRegDateKey} compact modal />
+              </div>
+              <button
+                type="button"
+                onClick={() => printShiftZReport()}
+                className="h-9 px-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-black flex items-center gap-1.5 shrink-0"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>چاپ</span>
+              </button>
+              {canManageFinance && (
+                <button
+                  type="button"
+                  onClick={openShiftCloseSheet}
+                  className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 shrink-0"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>تحویل شیفت</span>
+                </button>
+              )}
+            </div>
+
+            {/* Fixed-Position Vertical Colored Register Summary */}
+            <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs font-bold tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">کارتخوان (POS)</span>
+                <strong className="font-black text-cyan-700">{shortToman(registerSummary.posTotal)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">کارت‌به‌کارت</span>
+                <strong className="font-black text-violet-600">{shortToman(registerSummary.transferTotal)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">دریافتی نقدی</span>
+                <strong className="font-black text-emerald-600">{shortToman(registerSummary.cashTotal)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">چک پاس‌شده</span>
+                <strong className="font-black text-amber-600">{shortToman(registerSummary.checkTotal)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">استرداد وجه</span>
+                <strong className="font-black text-rose-600">{shortToman(registerSummary.refundsTotal)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">هزینه نقدی</span>
+                <strong className="font-black text-rose-600">{shortToman(registerSummary.cashExpensesTotal)}</strong>
+              </div>
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
+                <span className="text-slate-700 font-black">موجودی نقد صندوق</span>
+                <strong className="text-sm font-black text-emerald-700">
+                  {shortToman(registerSummary.expectedCashInDrawer)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-700 font-black">خالص روز</span>
+                <strong
+                  className={`text-sm font-black ${
+                    registerSummary.netDayCashflow >= 0 ? 'text-cyan-700' : 'text-rose-600'
+                  }`}
+                >
+                  {shortToman(registerSummary.netDayCashflow)}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Day Entries */}
+          {registerSummary.entries.length > 0 && (
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2">
+              <h4 className="text-xs font-black text-slate-800">
+                گردش صندوق ({toPersianDigits(registerSummary.entries.length)})
+              </h4>
+              <div className="space-y-1.5">
+                {registerSummary.entries.map((ent) => (
+                  <div
+                    key={ent.id}
+                    className="rounded-xl bg-slate-50/90 border border-slate-100 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          ent.direction === 'in'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-rose-100 text-rose-700'
+                        }`}
+                      >
+                        {ent.direction === 'in' ? (
+                          <ArrowDownLeft className="w-3.5 h-3.5" />
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-black text-slate-900 truncate">{ent.partyName}</p>
+                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                          {ent.title} · {ent.method === 'check' ? 'چک' : PAYMENT_METHOD_LABELS[ent.method]}
+                        </p>
+                      </div>
+                    </div>
+                    <strong
+                      className={`font-black tabular-nums shrink-0 ${
+                        ent.direction === 'in' ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {ent.direction === 'in' ? '+' : '-'}
+                      {shortToman(ent.amount)}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Shift Handover History */}
+          {registerSummary.shiftClosings.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-black text-slate-700 px-1">سوابق تحویل شیفت</h4>
+              {registerSummary.shiftClosings.slice(0, 15).map((sh) => {
+                const variance = sh.shiftVariance ?? 0;
+                return (
+                  <div
+                    key={sh.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-slate-900 truncate">
+                          {sh.shiftName || sh.title} · {formatJalaliDisplay(sh.dueDateKey)}
+                        </p>
+                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                          تحویل‌دهنده: {sh.patientName} · تحویل‌گیرنده: {sh.shiftHandoverTo || sh.doctorName}
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                          variance === 0
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-rose-100 text-rose-700'
+                        }`}
+                      >
+                        {variance === 0 ? 'تراز ✓' : `${variance > 0 ? '+' : ''}${shortToman(variance)}`}
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-[11px] font-bold tabular-nums pt-1.5 border-t border-slate-100">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">نقدی شمارش‌شده</span>
+                        <strong className="font-black text-emerald-600">
+                          {shortToman(sh.shiftCountedCash || 0)}
+                        </strong>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">کارتخوان + کارت‌به‌کارت</span>
+                        <strong className="font-black text-cyan-700">
+                          {shortToman((sh.shiftPosTotal || 0) + (sh.shiftTransferTotal || 0))}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => printShiftZReport(sh)}
+                        className="h-8 px-2.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>چاپ Z-Report</span>
+                      </button>
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteFinancial(sh.id)}
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 2: CLINIC EXPENSES & STAFF PAYROLL ==================== */}
+      {activeTab === 'expenses_payroll' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={expSection}
+                onChange={(e) => setExpSection(e.target.value as 'expenses' | 'payroll')}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+              >
+                <option value="expenses">هزینه‌های مطب</option>
+                <option value="payroll">حقوق پرسنل</option>
+              </select>
+
+              {expSection === 'expenses' ? (
+                <select
+                  value={expCategoryFilter}
+                  onChange={(e) => setExpCategoryFilter(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                >
+                  <option value="all">همه دسته‌ها</option>
+                  {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {EXPENSE_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={payrollMonth}
+                  onChange={(e) => setPayrollMonth(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                >
+                  {PERSIAN_MONTHS.map((m, idx) => (
+                    <option key={m} value={idx + 1}>
+                      {m} {toPersianDigits(payrollYear)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {expSection === 'expenses' ? (
+              <>
+                <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">پرداخت‌شده</span>
+                    <strong className="font-black text-rose-600">
+                      {shortToman(
+                        clinicExpensesList
+                          .filter((f) => f.status === 'paid')
+                          .reduce((s, f) => s + f.amount, 0)
+                      )}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">در انتظار پرداخت</span>
+                    <strong className="font-black text-amber-600">
+                      {shortToman(
+                        clinicExpensesList
+                          .filter((f) => f.status === 'pending')
+                          .reduce((s, f) => s + f.amount, 0)
+                      )}
+                    </strong>
+                  </div>
+                </div>
+                {canManageFinance && (
+                  <button
+                    type="button"
+                    onClick={() => setExpModalOpen(true)}
+                    className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>ثبت هزینه جدید</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">کل حقوق ماه</span>
+                  <strong className="font-black text-cyan-700">
+                    {shortToman(salariedStaffRows.reduce((s, r) => s + r.baseSalary, 0))}
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">پرداخت‌شده</span>
+                  <strong className="font-black text-emerald-600">
+                    {shortToman(salariedStaffRows.reduce((s, r) => s + r.paid, 0))}
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">مانده حقوق</span>
+                  <strong className="font-black text-rose-600">
+                    {shortToman(salariedStaffRows.reduce((s, r) => s + r.remaining, 0))}
+                  </strong>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {expSection === 'expenses' ? (
+            <PaginatedCardList
+              items={clinicExpensesList}
+              pageSize={25}
+              renderItem={(f) => (
+                <div
+                  key={f.id}
+                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-black text-slate-900 truncate">{f.title}</h4>
+                      <p className="text-[10.5px] font-bold text-slate-400 truncate mt-0.5 tabular-nums">
+                        {EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other']} ·{' '}
+                        {formatJalaliDisplay(f.dueDateKey)}
+                        {f.isRecurringExpense ? ' · ثابت ماهانه' : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                        f.status === 'paid'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {f.status === 'paid' ? 'پرداخت‌شده' : 'در انتظار'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                    <strong className="text-sm font-black text-rose-600 tabular-nums">
+                      {shortToman(f.amount)}
+                    </strong>
+                    <div className="flex items-center gap-1.5">
+                      {canManageFinance && f.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkExpensePaid(f)}
+                          className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black"
+                        >
+                          پرداخت شد
+                        </button>
+                      )}
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteFinancial(f.id)}
+                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            />
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-end px-1">
+                <select
+                  value={payrollYear}
+                  onChange={(e) => setPayrollYear(Number(e.target.value))}
+                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-black tabular-nums"
+                >
+                  {[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => (
+                    <option key={y} value={y}>
+                      سال {toPersianDigits(y)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {salariedStaffRows.length === 0 ? (
+                <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
+                  پرسنل حقوق‌بگیر ثبت نشده است.
+                </div>
+              ) : (
+                salariedStaffRows.map((row) => (
+                  <div
+                    key={row.member.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-black text-slate-900 truncate">
+                          {row.member.name}
+                        </h4>
+                        <p className="text-[11px] font-bold text-slate-400">
+                          {row.member.role === 'secretary' ? 'منشی' : 'دستیار'} ·{' '}
+                          {toPersianDigits(row.member.phone)}
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${
+                          row.remaining === 0 && row.baseSalary > 0
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {row.remaining === 0 && row.baseSalary > 0 ? 'تسویه ماه ✓' : 'در انتظار'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1 text-xs font-bold tabular-nums pt-1.5 border-t border-slate-100">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">حقوق پایه</span>
+                        <strong className="font-black text-cyan-700">{shortToman(row.baseSalary)}</strong>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">پرداخت‌شده</span>
+                        <strong className="font-black text-emerald-600">{shortToman(row.paid)}</strong>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">مانده</span>
+                        <strong className="font-black text-rose-600">{shortToman(row.remaining)}</strong>
+                      </div>
+                    </div>
+
+                    {canManageFinance && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayrollTarget(row.member);
+                          setPayAmount(row.remaining > 0 ? row.remaining : row.baseSalary);
+                          setPayNote('');
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                      >
+                        <Briefcase className="w-3.5 h-3.5" />
+                        <span>ثبت فیش حقوق</span>
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 3: INSURANCE CLAIMS & DEDUCTIONS ==================== */}
+      {activeTab === 'insurance' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={insStatusFilter}
+                onChange={(e) => setInsStatusFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              >
+                <option value="all">همه وضعیت‌ها</option>
+                <option value="pending">در انتظار ارسال</option>
+                <option value="submitted">ارسال‌شده</option>
+                <option value="settled">تسویه‌شده</option>
+                <option value="rejected">ردشده</option>
+              </select>
+              <select
+                value={insCompanyFilter}
+                onChange={(e) => setInsCompanyFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              >
+                <option value="all">همه بیمه‌ها</option>
+                {insurerCompanies.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">کل سهم بیمه</span>
+                <strong className="font-black text-cyan-700">{shortToman(insuranceTotals.totalShare)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">وصول‌شده از بیمه</span>
+                <strong className="font-black text-emerald-600">{shortToman(insuranceTotals.totalPaid)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">کسورات بیمه</span>
+                <strong className="font-black text-amber-600">{shortToman(insuranceTotals.totalDeduction)}</strong>
+              </div>
+              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                <span className="text-slate-700 font-black">مانده مطالبه</span>
+                <strong className="font-black text-rose-600">{shortToman(insuranceTotals.totalRemaining)}</strong>
+              </div>
+            </div>
+          </div>
+
+          {insuredTreatments.length === 0 ? (
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
+              پرونده بیمه‌ای یافت نشد.
+            </div>
+          ) : (
+            <PaginatedCardList
+              items={insuredTreatments}
+              pageSize={25}
+              renderItem={(row) => (
+                <div
+                  key={row.trt.id}
+                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <PalmerBadge code={row.trt.toothPalmer} accentHex="#0284C7" size="xs" />
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-black text-slate-900 truncate">
+                          {row.trt.patientName}
+                        </h4>
+                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                          {row.trt.title} · {row.insurer}
+                          {row.trt.insuranceBatchCode ? ` · کد ${row.trt.insuranceBatchCode}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                        row.status === 'settled'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : row.status === 'submitted'
+                          ? 'bg-sky-100 text-sky-700'
+                          : row.status === 'rejected'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {CLAIM_STATUS_LABELS[row.status]}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 text-[11px] font-bold tabular-nums pt-1.5 border-t border-slate-100">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">سهم بیمه</span>
+                      <strong className="font-black text-cyan-700">{shortToman(row.share)}</strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">وصول‌شده</span>
+                      <strong className="font-black text-emerald-600">{shortToman(row.paid)}</strong>
+                    </div>
+                    {row.deduction > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">کسورات</span>
+                        <strong className="font-black text-amber-600">{shortToman(row.deduction)}</strong>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">مانده</span>
+                      <strong className={`font-black ${row.remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                        {row.remaining > 0 ? shortToman(row.remaining) : 'تسویه'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {canManageFinance && (
+                    <div className="flex items-center gap-1.5 pt-1">
+                      {row.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await upsertTreatment({
+                              ...row.trt,
+                              insuranceClaimStatus: 'submitted',
+                            });
+                            onFeedback(`پرونده ${row.trt.patientName} به بیمه ارسال شد.`);
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-black"
+                        >
+                          ارسال به بیمه
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettlingClaimTrt(row.trt);
+                          setClaimPaidAmt(row.paid > 0 ? row.paid : row.share);
+                          setClaimDeductionAmt(row.deduction);
+                          setClaimBatchCode(row.trt.insuranceBatchCode || '');
+                          setClaimNextStatus(row.status === 'rejected' ? 'rejected' : 'settled');
+                          setClaimDateKey(today);
+                          setClaimRecordReceipt(true);
+                        }}
+                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black"
+                      >
+                        ثبت واریزی / کسورات
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            />
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 4: PATIENT WALLETS & REFUNDS ==================== */}
+      {activeTab === 'wallets_refunds' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+            <div className="space-y-1 text-xs font-bold tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">کل بستانکاری بیماران</span>
+                <strong className="font-black text-emerald-600">{shortToman(totalPatientCredits)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">جمع استرداد وجه</span>
+                <strong className="font-black text-rose-600">{shortToman(totalRefundsHistory)}</strong>
+              </div>
+            </div>
+            {canManageFinance && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWalletPatientId(patients[0]?.id ?? '');
+                    setWalletAmount(0);
+                    setWalletReason('');
+                    setWalletActionMode('deposit');
+                  }}
+                  className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>شارژ بستانکاری</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWalletPatientId(walletRows[0]?.patient.id ?? patients[0]?.id ?? '');
+                    setWalletAmount(walletRows[0]?.info.creditBalance ?? 0);
+                    setWalletReason('');
+                    setWalletActionMode('refund');
+                  }}
+                  className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>استرداد وجه</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {walletRows.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-black text-slate-700 px-1">بیماران بستانکار</h4>
+              {walletRows.map((row) => (
+                <div
+                  key={row.patient.id}
+                  className="rounded-[22px] bg-white/95 border border-emerald-200/80 p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-black text-slate-900 truncate">
+                        {row.patient.fullName}
+                      </h4>
+                      <p className="text-[10.5px] font-bold text-slate-400 tabular-nums">
+                        {toPersianDigits(row.patient.phone)}
+                      </p>
+                    </div>
+                    <strong className="text-sm font-black text-emerald-600 tabular-nums">
+                      {shortToman(row.info.creditBalance)}
+                    </strong>
+                  </div>
+                  {canManageFinance && (
+                    <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWalletPatientId(row.patient.id);
+                          setWalletAmount(row.info.creditBalance);
+                          setWalletReason('استرداد اضافه‌پرداختی');
+                          setWalletActionMode('refund');
+                        }}
+                        className="flex-1 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black"
+                      >
+                        استرداد وجه
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWalletPatientId(row.patient.id);
+                          setWalletAmount(0);
+                          setWalletReason('');
+                          setWalletActionMode('deposit');
+                        }}
+                        className="flex-1 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black"
+                      >
+                        افزایش اعتبار
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {refundAndCreditHistory.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-black text-slate-700 px-1">گردش اعتبار و استرداد</h4>
+              {refundAndCreditHistory.map((f) => (
+                <div
+                  key={f.id}
+                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-black text-slate-900 truncate">{f.patientName}</p>
+                    <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                      {f.title} · {formatJalaliDisplay(f.dueDateKey)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <strong
+                      className={`font-black tabular-nums ${
+                        f.subType === 'refund' ? 'text-rose-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {f.subType === 'refund' ? '-' : '+'}
+                      {shortToman(f.amount)}
+                    </strong>
+                    {isAdminUser && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteFinancial(f.id)}
+                        className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 5: P&L REPORT & EXCEL EXPORT ==================== */}
+      {activeTab === 'pnl_report' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <select
+                value={pnlMode}
+                onChange={(e) => setPnlMode(e.target.value as 'month' | 'quarter' | 'year')}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black"
+              >
+                <option value="month">ماهانه</option>
+                <option value="quarter">فصلی</option>
+                <option value="year">سالانه</option>
+              </select>
+              <select
+                value={pnlYear}
+                onChange={(e) => setPnlYear(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black tabular-nums"
+              >
+                {[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => (
+                  <option key={y} value={y}>
+                    {toPersianDigits(y)}
+                  </option>
+                ))}
+              </select>
+              {pnlMode === 'month' ? (
+                <select
+                  value={pnlMonth}
+                  onChange={(e) => setPnlMonth(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
+                >
+                  {PERSIAN_MONTHS.map((m, idx) => (
+                    <option key={m} value={idx + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              ) : pnlMode === 'quarter' ? (
+                <select
+                  value={pnlQuarter}
+                  onChange={(e) => setPnlQuarter(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
+                >
+                  {QUARTERS.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {q.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="rounded-xl bg-slate-100 px-2.5 py-2 text-xs font-bold text-slate-500 text-center">
+                  ۱۲ ماه
+                </div>
+              )}
+            </div>
+
+            {/* Vertical Colored P&L Waterfall */}
+            <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs font-bold tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">درآمد درمان و ایمپلنت</span>
+                <strong className="font-black text-cyan-700">{shortToman(pnlReport.treatmentAndImplantCash)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">دریافتی و چک پاس‌شده</span>
+                <strong className="font-black text-emerald-600">{shortToman(pnlReport.receiptsAndChecksCash)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">واریزی بیمه</span>
+                <strong className="font-black text-emerald-600">{shortToman(pnlReport.insuranceCollected)}</strong>
+              </div>
+              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                <span className="text-slate-800 font-black">جمع درآمد کل</span>
+                <strong className="text-sm font-black text-emerald-700">{shortToman(pnlReport.totalRevenue)}</strong>
+              </div>
+
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
+                <span className="text-slate-500">سهم پزشکان همکار</span>
+                <strong className="font-black text-violet-600">{shortToman(pnlReport.associateDoctorShares)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">هزینه لابراتوار</span>
+                <strong className="font-black text-pink-600">{shortToman(pnlReport.labCosts)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">هزینه فیکسچر مطب</span>
+                <strong className="font-black text-amber-600">{shortToman(pnlReport.ownerFixtureCosts)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">مواد و سایر درمان</span>
+                <strong className="font-black text-amber-600">{shortToman(pnlReport.materialsAndOtherCosts)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">حقوق پرسنل</span>
+                <strong className="font-black text-indigo-600">{shortToman(pnlReport.payrollExpenses)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">هزینه‌های جاری مطب</span>
+                <strong className="font-black text-rose-600">{shortToman(pnlReport.totalOperatingExpenses)}</strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">استرداد وجه</span>
+                <strong className="font-black text-rose-600">{shortToman(pnlReport.refundsTotal)}</strong>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t-2 border-slate-200">
+                <span className="text-slate-900 font-black">سود / زیان خالص مطب</span>
+                <strong
+                  className={`text-base font-black ${
+                    pnlReport.netProfit >= 0 ? 'text-cyan-700' : 'text-rose-600'
+                  }`}
+                >
+                  {shortToman(pnlReport.netProfit)}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Excel / Print Export Card */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <select
+                value={exportDataset}
+                onChange={(e) =>
+                  setExportDataset(
+                    e.target.value as 'pnl' | 'transactions' | 'checks' | 'expenses' | 'insurance'
+                  )
+                }
+                className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="pnl">گزارش سود و زیان</option>
+                <option value="transactions">دفتر کل تراکنش‌ها</option>
+                <option value="checks">دفتر چک‌های صیادی</option>
+                <option value="expenses">هزینه‌ها و حقوق پرسنل</option>
+                <option value="insurance">دفتر مطالبات بیمه</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                <span>اکسل</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handlePrintPnL}
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black flex items-center justify-center gap-1.5"
+            >
+              <Printer className="w-4 h-4" />
+              <span>چاپ رسمی سود و زیان</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: SHIFT HANDOVER ==================== */}
+      <GlassBottomSheet
+        open={shiftSheetOpen}
+        onClose={() => setShiftSheetOpen(false)}
+        title="تحویل شیفت و بستن صندوق"
+        subtitle={formatJalaliDisplay(regDateKey)}
+        accentHex="#059669"
+        icon={<Receipt className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="shift-close-form"
+            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md"
+          >
+            ثبت تحویل شیفت
+          </button>
+        }
+      >
+        <form id="shift-close-form" onSubmit={handleSaveShiftClose} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">شیفت</label>
+              <select
+                value={shiftName}
+                onChange={(e) => setShiftName(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="شیفت صبح">شیفت صبح</option>
+                <option value="شیفت عصر">شیفت عصر</option>
+                <option value="شیفت کل روز">شیفت کل روز</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تحویل به</label>
+              <input
+                type="text"
+                required
+                value={shiftHandoverTo}
+                onChange={(e) => setShiftHandoverTo(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs font-bold tabular-nums">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">نقدی مورد انتظار</span>
+              <strong className="font-black text-cyan-700">
+                {shortToman(registerSummary.expectedCashInDrawer)}
+              </strong>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">اختلاف (کسری / اضافی)</span>
+              <strong
+                className={`font-black ${
+                  shiftCountedCash - registerSummary.expectedCashInDrawer === 0
+                    ? 'text-emerald-600'
+                    : 'text-rose-600'
+                }`}
+              >
+                {shiftCountedCash - registerSummary.expectedCashInDrawer === 0
+                  ? 'تراز ✓'
+                  : `${shiftCountedCash - registerSummary.expectedCashInDrawer > 0 ? '+' : ''}${shortToman(
+                      shiftCountedCash - registerSummary.expectedCashInDrawer
+                    )}`}
+              </strong>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">نقدی شمارش‌شده (تومان)</label>
+            <TomanAmountInput
+              value={shiftCountedCash}
+              onChange={setShiftCountedCash}
+              inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+            />
+          </div>
+
+          <input
+            type="text"
+            value={shiftNotes}
+            onChange={(e) => setShiftNotes(e.target.value)}
+            placeholder="یادداشت..."
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+          />
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== MODAL: NEW CLINIC EXPENSE ==================== */}
+      <GlassBottomSheet
+        open={expModalOpen}
+        onClose={() => setExpModalOpen(false)}
+        title="ثبت هزینه مطب"
+        accentHex="#E11D48"
+        icon={<BarChart3 className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="clinic-expense-form"
+            disabled={!expTitle.trim() || expAmount <= 0}
+            className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+          >
+            ذخیره هزینه
+          </button>
+        }
+      >
+        <form id="clinic-expense-form" onSubmit={handleSaveExpense} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
+              <select
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value as ClinicExpenseCategory)}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {EXPENSE_CATEGORY_LABELS[cat]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت</label>
+              <select
+                value={expStatus}
+                onChange={(e) => setExpStatus(e.target.value as 'paid' | 'pending')}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="paid">پرداخت‌شده</option>
+                <option value="pending">در انتظار پرداخت</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">عنوان هزینه</label>
+            <input
+              type="text"
+              required
+              value={expTitle}
+              onChange={(e) => setExpTitle(e.target.value)}
+              placeholder="عنوان..."
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
+              <TomanAmountInput
+                value={expAmount}
+                onChange={setExpAmount}
+                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+              <select
+                value={expMethod}
+                onChange={(e) => setExpMethod(e.target.value as 'pos' | 'transfer' | 'cash')}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="transfer">کارت‌به‌کارت</option>
+                <option value="pos">کارتخوان</option>
+                <option value="cash">نقدی</option>
+              </select>
+            </div>
+          </div>
+
+          <JalaliDatePicker label="تاریخ / سررسید" value={expDueDate} onChange={setExpDueDate} modal />
+
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={expRecurring}
+              onChange={(e) => setExpRecurring(e.target.checked)}
+              className="rounded accent-rose-600"
+            />
+            <span>هزینه ثابت ماهانه (یادآوری خودکار)</span>
+          </label>
+
+          <input
+            type="text"
+            value={expNotes}
+            onChange={(e) => setExpNotes(e.target.value)}
+            placeholder="یادداشت..."
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+          />
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== MODAL: STAFF PAYROLL SLIP ==================== */}
+      <GlassBottomSheet
+        open={Boolean(payrollTarget)}
+        onClose={() => setPayrollTarget(null)}
+        title="ثبت فیش حقوق پرسنل"
+        subtitle={payrollTarget?.name || ''}
+        accentHex="#7C3AED"
+        icon={<Briefcase className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="staff-payroll-form"
+            disabled={payAmount <= 0}
+            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+          >
+            ثبت و چاپ فیش حقوق
+          </button>
+        }
+      >
+        <form id="staff-payroll-form" onSubmit={handleSavePayroll} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ پرداختی (تومان)</label>
+            <TomanAmountInput
+              value={payAmount}
+              onChange={setPayAmount}
+              inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+            <select
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value as 'transfer' | 'pos' | 'cash')}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            >
+              <option value="transfer">کارت‌به‌کارت / پایا</option>
+              <option value="pos">کارتخوان</option>
+              <option value="cash">نقدی</option>
+            </select>
+          </div>
+          <input
+            type="text"
+            value={payNote}
+            onChange={(e) => setPayNote(e.target.value)}
+            placeholder="شماره پیگیری یا توضیحات..."
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+          />
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== MODAL: INSURANCE CLAIM SETTLEMENT ==================== */}
+      <GlassBottomSheet
+        open={Boolean(settlingClaimTrt)}
+        onClose={() => setSettlingClaimTrt(null)}
+        title="ثبت واریزی و کسورات بیمه"
+        subtitle={settlingClaimTrt ? `${settlingClaimTrt.patientName} · ${settlingClaimTrt.title}` : ''}
+        accentHex="#0284C7"
+        icon={<ShieldCheck className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="insurance-claim-form"
+            className="w-full py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-black shadow-md"
+          >
+            ذخیره مطالبه
+          </button>
+        }
+      >
+        <form id="insurance-claim-form" onSubmit={handleSaveInsuranceClaim} className="space-y-3">
+          {settlingClaimTrt && (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1 text-xs font-bold tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">سهم کل بیمه</span>
+                <strong className="font-black text-cyan-700">
+                  {shortToman(settlingClaimTrt.insuranceShare || 0)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">مانده</span>
+                <strong className="font-black text-rose-600">
+                  {shortToman(
+                    Math.max(0, (settlingClaimTrt.insuranceShare || 0) - claimPaidAmt - claimDeductionAmt)
+                  )}
+                </strong>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت مطالبه</label>
+              <select
+                value={claimNextStatus}
+                onChange={(e) =>
+                  setClaimNextStatus(
+                    e.target.value as NonNullable<Treatment['insuranceClaimStatus']>
+                  )
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="pending">در انتظار ارسال</option>
+                <option value="submitted">ارسال‌شده</option>
+                <option value="settled">تسویه‌شده</option>
+                <option value="rejected">ردشده</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">کد لیست / سند</label>
+              <input
+                type="text"
+                value={claimBatchCode}
+                onChange={(e) => setClaimBatchCode(e.target.value)}
+                placeholder="کد..."
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ واریزی بیمه</label>
+              <TomanAmountInput
+                value={claimPaidAmt}
+                onChange={(v) => {
+                  setClaimPaidAmt(v);
+                  if (settlingClaimTrt) {
+                    const share = settlingClaimTrt.insuranceShare || 0;
+                    setClaimDeductionAmt(Math.max(0, share - v));
+                  }
+                }}
+                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">کسورات بیمه</label>
+              <TomanAmountInput
+                value={claimDeductionAmt}
+                onChange={setClaimDeductionAmt}
+                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
+              />
+            </div>
+          </div>
+
+          <JalaliDatePicker label="تاریخ واریز" value={claimDateKey} onChange={setClaimDateKey} modal />
+
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={claimRecordReceipt}
+              onChange={(e) => setClaimRecordReceipt(e.target.checked)}
+              className="rounded accent-sky-600"
+            />
+            <span>ثبت خودکار واریزی در صندوق و درآمد</span>
+          </label>
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== MODAL: WALLET DEPOSIT / REFUND ==================== */}
+      <GlassBottomSheet
+        open={walletActionMode !== null}
+        onClose={() => setWalletActionMode(null)}
+        title={walletActionMode === 'refund' ? 'استرداد وجه به بیمار' : 'شارژ بستانکاری بیمار'}
+        accentHex={walletActionMode === 'refund' ? '#E11D48' : '#059669'}
+        icon={<Wallet className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="wallet-action-form"
+            disabled={!walletPatientId || walletAmount <= 0}
+            className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md disabled:bg-slate-300 ${
+              walletActionMode === 'refund'
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : 'bg-emerald-600 hover:bg-emerald-700'
+            }`}
+          >
+            {walletActionMode === 'refund' ? 'ثبت استرداد و چاپ رسید' : 'ثبت بستانکاری'}
+          </button>
+        }
+      >
+        <form id="wallet-action-form" onSubmit={handleSaveWalletAction} className="space-y-3">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
+            <select
+              value={walletPatientId}
+              onChange={(e) => setWalletPatientId(e.target.value)}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            >
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
+              <TomanAmountInput
+                value={walletAmount}
+                onChange={setWalletAmount}
+                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">روش</label>
+              <select
+                value={walletMethod}
+                onChange={(e) => setWalletMethod(e.target.value as 'pos' | 'transfer' | 'cash')}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="transfer">کارت‌به‌کارت</option>
+                <option value="pos">کارتخوان</option>
+                <option value="cash">نقدی</option>
+              </select>
+            </div>
+          </div>
+          <input
+            type="text"
+            value={walletReason}
+            onChange={(e) => setWalletReason(e.target.value)}
+            placeholder={walletActionMode === 'refund' ? 'علت استرداد...' : 'شرح بستانکاری...'}
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+          />
+        </form>
+      </GlassBottomSheet>
+    </>
+  );
+};

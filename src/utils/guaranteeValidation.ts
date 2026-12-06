@@ -1,4 +1,4 @@
-import { FinancialItem, Treatment } from '../types/clinic';
+import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
 import { formatToman } from './jalali';
 
 export const GUARANTEE_MULTIPLIER = 1.2;
@@ -34,17 +34,36 @@ export function evaluatePatientGuaranteeCoverage(params: {
   patientName?: string;
   financials: FinancialItem[];
   treatments: Treatment[];
+  implants?: ImplantCase[];
   excludeTreatmentId?: string;
 }): PatientGuaranteeCoverage {
-  const { patientId, patientName = '', financials, treatments, excludeTreatmentId } = params;
+  const {
+    patientId,
+    patientName = '',
+    financials,
+    treatments,
+    implants = [],
+    excludeTreatmentId,
+  } = params;
   const normName = patientName.trim();
   const matchPatient = (pid?: string, pname?: string) =>
     (Boolean(patientId) && pid === patientId) ||
     (Boolean(normName) && typeof pname === 'string' && pname.trim() === normName);
 
   const pFinancials = financials.filter((f) => matchPatient(f.patientId, f.patientName));
-  const pTreatments = treatments.filter(
+  const pAllTreatments = treatments.filter(
     (t) => t.id !== excludeTreatmentId && matchPatient(t.patientId, t.patientName)
+  );
+  const pTreatments = pAllTreatments.filter((t) => t.status !== 'planned');
+  const pStandaloneImplants = implants.filter(
+    (im) =>
+      im.stage !== 'planned' &&
+      matchPatient(im.patientId, im.patientName) &&
+      !pAllTreatments.some(
+        (t) =>
+          t.toothPalmer === im.toothPalmer &&
+          (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+      )
   );
 
   const heldGuarantees = pFinancials.filter(
@@ -53,13 +72,32 @@ export function evaluatePatientGuaranteeCoverage(params: {
   const heldGuaranteeTotal = heldGuarantees.reduce((s, f) => s + Math.max(0, f.amount), 0);
   const maxCoveredPrincipal = maxWorkCeilingForGuarantee(heldGuaranteeTotal);
 
-  const totalTreatmentPrice = pTreatments.reduce((s, t) => s + Math.max(0, t.finalPrice), 0);
-  const paidFromTreatments = pTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0);
+  const totalImplantPrice = pStandaloneImplants.reduce((s, im) => {
+    const itemsSum = (im.surgeryItems || []).reduce((acc, it) => acc + (it.patientFee || 0), 0);
+    return s + Math.max(itemsSum, Math.max(0, im.totalCost || 0));
+  }, 0);
+  const linkedImplantFinIds = new Set<string>();
+  const paidFromImplants = pStandaloneImplants.reduce((s, im) => {
+    const sessionSum = (im.sessionPayments || []).reduce((acc, sp) => {
+      if (sp.linkedFinancialId) linkedImplantFinIds.add(sp.linkedFinancialId);
+      return acc + (sp.amount || 0);
+    }, 0);
+    return s + Math.max(im.paidAmount || 0, sessionSum);
+  }, 0);
+
+  const totalTreatmentPrice =
+    pTreatments.reduce((s, t) => {
+      const gross = Math.max(0, t.finalPrice);
+      const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+      return s + Math.max(0, gross - ins);
+    }, 0) + totalImplantPrice;
+  const paidFromTreatments =
+    pTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0) + paidFromImplants;
   const paidFromReceipts = pFinancials
-    .filter((f) => f.kind === 'payment' && f.status === 'paid')
+    .filter((f) => f.kind === 'payment' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const paidFromClearedChecks = pFinancials
-    .filter((f) => f.kind === 'check' && f.status === 'paid')
+    .filter((f) => f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const unpaidTreatmentDebt = Math.max(
     0,

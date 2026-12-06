@@ -84,6 +84,10 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   const [showUpload, setShowUpload] = useState(false);
   const [previewItem, setPreviewItem] = useState<PatientAttachment | null>(null);
   const [compareMode, setCompareMode] = useState(false);
+  const [compareView, setCompareView] = useState<'slider' | 'side'>('slider');
+  const [compareSplit, setCompareSplit] = useState(50);
+  const [compareBeforeId, setCompareBeforeId] = useState('');
+  const [compareAfterId, setCompareAfterId] = useState('');
 
   const [cat, setCat] = useState<PatientAttachmentCategory>('opg');
   const [title, setTitle] = useState('گرافی OPG');
@@ -191,8 +195,15 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   const visibleItems =
     filterCat === 'all' ? items : items.filter((it) => it.category === filterCat);
 
-  const beforeImg = items.find((x) => x.category === 'before');
-  const afterImg = items.find((x) => x.category === 'after');
+  const beforeImg =
+    items.find((x) => x.id === compareBeforeId) ||
+    items.find((x) => x.category === 'before') ||
+    items[items.length - 1];
+  const afterImg =
+    items.find((x) => x.id === compareAfterId) ||
+    items.find((x) => x.category === 'after') ||
+    items[0];
+  const canCompare = items.length >= 2 && Boolean(beforeImg && afterImg);
 
   return (
     <div className="space-y-3">
@@ -257,7 +268,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
         />
 
         <div className="flex items-center justify-end gap-1.5">
-          {beforeImg && afterImg && (
+          {canCompare && (
             <button
               type="button"
               onClick={() => setCompareMode((v) => !v)}
@@ -293,37 +304,123 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
         </div>
       )}
 
-      {/* Before / After Side-by-Side Comparison */}
+      {/* Before / After Interactive Slider & Side-by-Side Comparison */}
       {compareMode && beforeImg && afterImg && (
-        <div className="rounded-2xl bg-white border border-amber-200 p-3 space-y-2 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-black text-slate-900">
-            <span>مقایسه بالینی قبل و بعد از درمان</span>
-            <button type="button" onClick={() => setCompareMode(false)} className="text-slate-400">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="space-y-1">
-              <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10.5px] font-black">
-                قبل از درمان · {formatJalaliDisplay(beforeImg.dateKey)}
-              </span>
-              <img
-                src={beforeImg.dataUrl}
-                alt="قبل از درمان"
-                className="w-full h-40 object-cover rounded-xl border border-slate-200"
-              />
-            </div>
-            <div className="space-y-1">
-              <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
-                بعد از درمان · {formatJalaliDisplay(afterImg.dateKey)}
-              </span>
-              <img
-                src={afterImg.dataUrl}
-                alt="بعد از درمان"
-                className="w-full h-40 object-cover rounded-xl border border-slate-200"
-              />
+        <div className="rounded-2xl bg-white border border-amber-200 p-3 space-y-2.5 shadow-sm">
+          <div className="flex items-center justify-between gap-2 text-xs font-black text-slate-900">
+            <span>مقایسه قبل و بعد</span>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={compareView}
+                onChange={(e) => setCompareView(e.target.value as 'slider' | 'side')}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-black text-slate-700"
+              >
+                <option value="slider">اسلایدر زنده</option>
+                <option value="side">کنار هم</option>
+              </select>
+              <button type="button" onClick={() => setCompareMode(false)} className="text-slate-400 p-0.5">
+                <X className="w-4 h-4" />
+              </button>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-amber-700 mb-0.5">تصویر قبل</label>
+              <select
+                value={beforeImg.id}
+                onChange={(e) => setCompareBeforeId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold"
+              >
+                {items.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.title} ({formatJalaliDisplay(it.dateKey)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-emerald-700 mb-0.5">تصویر بعد</label>
+              <select
+                value={afterImg.id}
+                onChange={(e) => setCompareAfterId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold"
+              >
+                {items.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.title} ({formatJalaliDisplay(it.dateKey)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {compareView === 'slider' ? (
+            <div className="space-y-2">
+              <div
+                dir="ltr"
+                className="relative w-full h-56 sm:h-64 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 select-none"
+              >
+                <img
+                  src={afterImg.dataUrl}
+                  alt="بعد"
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <img
+                  src={beforeImg.dataUrl}
+                  alt="قبل"
+                  className="absolute inset-0 w-full h-full object-cover"
+                  style={{ clipPath: `inset(0 ${100 - compareSplit}% 0 0)` }}
+                />
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.6)] pointer-events-none"
+                  style={{ left: `${compareSplit}%` }}
+                >
+                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white text-slate-900 shadow-md flex items-center justify-center text-[10px] font-black">
+                    ↔
+                  </div>
+                </div>
+                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-amber-600/90 text-white text-[10px] font-black">
+                  قبل · {formatJalaliDisplay(beforeImg.dateKey)}
+                </span>
+                <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-emerald-600/90 text-white text-[10px] font-black">
+                  بعد · {formatJalaliDisplay(afterImg.dateKey)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={compareSplit}
+                  onChange={(e) => setCompareSplit(Number(e.target.value))}
+                  aria-label="اسلایدر مقایسه قبل و بعد"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10.5px] font-black">
+                  قبل · {formatJalaliDisplay(beforeImg.dateKey)}
+                </span>
+                <img
+                  src={beforeImg.dataUrl}
+                  alt="قبل از درمان"
+                  className="w-full h-40 object-cover rounded-xl border border-slate-200"
+                />
+              </div>
+              <div className="space-y-1">
+                <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
+                  بعد · {formatJalaliDisplay(afterImg.dateKey)}
+                </span>
+                <img
+                  src={afterImg.dataUrl}
+                  alt="بعد از درمان"
+                  className="w-full h-40 object-cover rounded-xl border border-slate-200"
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
 

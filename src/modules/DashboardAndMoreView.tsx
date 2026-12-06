@@ -14,6 +14,7 @@ import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { ModuleId } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
+import { computeClinicCashflowSummary } from '../utils/financeEngine';
 import {
   formatToman,
   getTodayJalaliKey,
@@ -51,24 +52,28 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     (a) => a.dateKey === today && a.status !== 'cancelled'
   );
   const pendingChecksAndInstallments = financials.filter(
-    (f) => f.status === 'pending' && f.kind !== 'payment'
+    (f) =>
+      (f.status === 'pending' || f.status === 'bounced') &&
+      f.kind !== 'payment' &&
+      f.kind !== 'expense' &&
+      f.kind !== 'guarantee_check' &&
+      f.sayadiStatus !== 'replaced'
   );
   const activeLabs = labOrders.filter((l) => l.stage !== 'delivered');
   const activeImplants = implants.filter((i) => i.stage !== 'delivered');
   const lowInventory = inventory.filter((i) => i.quantity <= i.minQuantity);
 
-  const pendingFinancialTotal = pendingChecksAndInstallments.reduce((sum, f) => sum + f.amount, 0);
-  const todayCollected =
-    treatments
-      .filter((t) => t.dateKey === today)
-      .reduce((sum, t) => sum + t.paidAmount, 0) +
-    financials
-      .filter((f) => f.kind === 'payment' && f.status === 'paid' && f.dueDateKey === today)
-      .reduce((sum, f) => sum + f.amount, 0);
-  const totalPatientDebt = treatments.reduce(
-    (sum, t) => sum + Math.max(0, t.finalPrice - t.paidAmount),
-    0
-  );
+  const cashflow = computeClinicCashflowSummary({
+    treatments,
+    implants,
+    labOrders,
+    financials,
+    staff,
+    todayKey: today,
+  });
+  const pendingFinancialTotal = cashflow.pendingCashInstrumentsTotal;
+  const todayCollected = cashflow.todayCollected;
+  const totalPatientDebt = cashflow.totalPatientDebt;
 
   const upcomingAppointments = appointments
     .filter(

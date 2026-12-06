@@ -115,13 +115,17 @@ import {
 import { dispatchGlobalReminders } from '../utils/globalReminders';
 import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } from '../utils/clinicMood';
 import { unpackFinancialItem } from '../utils/financialMeta';
+import { unpackImplantCaseItem, unpackInventoryItem } from '../utils/implantMeta';
 import { unpackPatientItem } from '../utils/patientMeta';
 import {
   addDaysToJalaliKey,
+  addJalaliMonths,
   diffJalaliDays,
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
+  jalaliToKey,
+  parseJalaliKey,
   toPersianDigits,
 } from '../utils/jalali';
 import { syncAppIconBadge } from '../utils/iosCapabilities';
@@ -223,7 +227,7 @@ interface ClinicContextValue {
   toggleCustomReminderDone: (id: string) => Promise<void>;
   hiddenRemindersCount: number;
   dismissReminder: (notificationId: string) => Promise<void>;
-  snoozeReminder: (notificationId: string, days?: number) => Promise<void>;
+  snoozeReminder: (notificationId: string, daysOrDateKey?: number | string) => Promise<void>;
   restoreDismissedReminders: () => Promise<void>;
   getPatientDebtInfo: (
     patientId?: string,
@@ -1203,46 +1207,86 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         notes: String(d.notes ?? ''),
       }));
 
-      bindCol<ImplantCase>('implants', setImplants, (id, d) => ({
-        id,
-        patientId: String(d.patientId ?? ''),
-        patientName: String(d.patientName ?? ''),
-        toothPalmer: String(d.toothPalmer ?? ''),
-        doctorName: String(d.doctorName ?? ''),
-        brand: String(d.brand ?? ''),
-        implantSize: d.implantSize ? String(d.implantSize) : undefined,
-        surgeryDateKey: String(d.surgeryDateKey ?? ''),
-        healingDateKey: String(d.healingDateKey ?? ''),
-        impressionDateKey: String(d.impressionDateKey ?? ''),
-        labOrderDateKey: String(d.labOrderDateKey ?? ''),
-        deliveryDateKey: String(d.deliveryDateKey ?? ''),
-        totalCost: typeof d.totalCost === 'number' ? d.totalCost : undefined,
-        paidAmount: typeof d.paidAmount === 'number' ? d.paidAmount : undefined,
-        fixtureCost: typeof d.fixtureCost === 'number' ? d.fixtureCost : undefined,
-        labCost: typeof d.labCost === 'number' ? d.labCost : undefined,
-        labName: d.labName ? String(d.labName) : undefined,
-        osseoMonths: typeof d.osseoMonths === 'number' ? d.osseoMonths : undefined,
-        protocolId: d.protocolId ? String(d.protocolId) : undefined,
-        abutmentType: d.abutmentType ? String(d.abutmentType) : undefined,
-        crownMaterial: d.crownMaterial ? String(d.crownMaterial) : undefined,
-        crownShade: d.crownShade ? String(d.crownShade) : undefined,
-        stageDoctors:
-          d.stageDoctors && typeof d.stageDoctors === 'object'
-            ? (d.stageDoctors as ImplantCase['stageDoctors'])
+      bindCol<ImplantCase>('implants', setImplants, (id, d) =>
+        unpackImplantCaseItem({
+          id,
+          patientId: String(d.patientId ?? ''),
+          patientName: String(d.patientName ?? ''),
+          toothPalmer: String(d.toothPalmer ?? ''),
+          doctorName: String(d.doctorName ?? ''),
+          brand: String(d.brand ?? ''),
+          implantSize: d.implantSize ? String(d.implantSize) : undefined,
+          fixtureBarcode: d.fixtureBarcode ? String(d.fixtureBarcode) : undefined,
+          fixtureRefCode: d.fixtureRefCode ? String(d.fixtureRefCode) : undefined,
+          fixtureLotNumber: d.fixtureLotNumber ? String(d.fixtureLotNumber) : undefined,
+          barcodeCheckedOut:
+            typeof d.barcodeCheckedOut === 'boolean' ? d.barcodeCheckedOut : undefined,
+          barcodeCheckedOutAt: d.barcodeCheckedOutAt ? String(d.barcodeCheckedOutAt) : undefined,
+          barcodeCheckedOutBy: d.barcodeCheckedOutBy ? String(d.barcodeCheckedOutBy) : undefined,
+          linkedInventoryId: d.linkedInventoryId ? String(d.linkedInventoryId) : undefined,
+          surgeryDateKey: String(d.surgeryDateKey ?? ''),
+          healingDateKey: String(d.healingDateKey ?? ''),
+          impressionDateKey: String(d.impressionDateKey ?? ''),
+          labOrderDateKey: String(d.labOrderDateKey ?? ''),
+          deliveryDateKey: String(d.deliveryDateKey ?? ''),
+          totalCost: typeof d.totalCost === 'number' ? d.totalCost : undefined,
+          paidAmount: typeof d.paidAmount === 'number' ? d.paidAmount : undefined,
+          fixtureCost: typeof d.fixtureCost === 'number' ? d.fixtureCost : undefined,
+          labCost: typeof d.labCost === 'number' ? d.labCost : undefined,
+          labName: d.labName ? String(d.labName) : undefined,
+          osseoMonths: typeof d.osseoMonths === 'number' ? d.osseoMonths : undefined,
+          protocolId: d.protocolId ? String(d.protocolId) : undefined,
+          abutmentType: d.abutmentType ? String(d.abutmentType) : undefined,
+          crownMaterial: d.crownMaterial ? String(d.crownMaterial) : undefined,
+          crownShade: d.crownShade ? String(d.crownShade) : undefined,
+          stageDoctors:
+            d.stageDoctors && typeof d.stageDoctors === 'object'
+              ? (d.stageDoctors as ImplantCase['stageDoctors'])
+              : undefined,
+          surgeryItems: Array.isArray(d.surgeryItems)
+            ? (d.surgeryItems as ImplantCase['surgeryItems'])
             : undefined,
-        surgeryItems: Array.isArray(d.surgeryItems)
-          ? (d.surgeryItems as ImplantCase['surgeryItems'])
-          : undefined,
-        sessionPayments: Array.isArray(d.sessionPayments)
-          ? (d.sessionPayments as ImplantCase['sessionPayments'])
-          : undefined,
-        stageHistory: Array.isArray(d.stageHistory)
-          ? (d.stageHistory as ImplantCase['stageHistory'])
-          : undefined,
-        stage: (d.stage as ImplantCase['stage']) ?? 'surgery',
-        reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
-        notes: String(d.notes ?? ''),
-      }));
+          sessionPayments: Array.isArray(d.sessionPayments)
+            ? (d.sessionPayments as ImplantCase['sessionPayments'])
+            : undefined,
+          stageHistory: Array.isArray(d.stageHistory)
+            ? (d.stageHistory as ImplantCase['stageHistory'])
+            : undefined,
+          boneDensity: d.boneDensity as ImplantCase['boneDensity'] | undefined,
+          insertionTorqueNcm:
+            typeof d.insertionTorqueNcm === 'number' ? d.insertionTorqueNcm : undefined,
+          isqValue: typeof d.isqValue === 'number' ? d.isqValue : undefined,
+          loadingProtocol: d.loadingProtocol as ImplantCase['loadingProtocol'] | undefined,
+          sutureRemovalDateKey: d.sutureRemovalDateKey
+            ? String(d.sutureRemovalDateKey)
+            : undefined,
+          sutureRemoved: typeof d.sutureRemoved === 'boolean' ? d.sutureRemoved : undefined,
+          healingCuffSpec: d.healingCuffSpec ? String(d.healingCuffSpec) : undefined,
+          impressionTechnique:
+            d.impressionTechnique as ImplantCase['impressionTechnique'] | undefined,
+          crownRetentionType:
+            d.crownRetentionType as ImplantCase['crownRetentionType'] | undefined,
+          linkedLabOrderId: d.linkedLabOrderId ? String(d.linkedLabOrderId) : undefined,
+          bridgeSpanTeeth: d.bridgeSpanTeeth ? String(d.bridgeSpanTeeth) : undefined,
+          extraUnits: Array.isArray(d.extraUnits)
+            ? (d.extraUnits as ImplantCase['extraUnits'])
+            : undefined,
+          warrantyStatus: d.warrantyStatus as ImplantCase['warrantyStatus'] | undefined,
+          failureReason: d.failureReason ? String(d.failureReason) : undefined,
+          replacedFixtureBarcode: d.replacedFixtureBarcode
+            ? String(d.replacedFixtureBarcode)
+            : undefined,
+          replacedFixtureLot: d.replacedFixtureLot ? String(d.replacedFixtureLot) : undefined,
+          reimplantDateKey: d.reimplantDateKey ? String(d.reimplantDateKey) : undefined,
+          preOpChecklist:
+            d.preOpChecklist && typeof d.preOpChecklist === 'object'
+              ? (d.preOpChecklist as ImplantCase['preOpChecklist'])
+              : undefined,
+          stage: (d.stage as ImplantCase['stage']) ?? 'surgery',
+          reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
+          notes: String(d.notes ?? ''),
+        })
+      );
 
       const mapFinancialDoc = (id: string, d: Record<string, unknown>): FinancialItem =>
         unpackFinancialItem({
@@ -1278,6 +1322,36 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             typeof d.installmentAmountEach === 'number' ? d.installmentAmountEach : undefined,
           installmentPlanId:
             typeof d.installmentPlanId === 'string' ? d.installmentPlanId : undefined,
+          subType: d.subType as FinancialItem['subType'] | undefined,
+          sayadiId: typeof d.sayadiId === 'string' ? d.sayadiId : undefined,
+          sayadiStatus: d.sayadiStatus as FinancialItem['sayadiStatus'] | undefined,
+          depositedBank: typeof d.depositedBank === 'string' ? d.depositedBank : undefined,
+          bounceReason: typeof d.bounceReason === 'string' ? d.bounceReason : undefined,
+          replacedByCheckId:
+            typeof d.replacedByCheckId === 'string' ? d.replacedByCheckId : undefined,
+          expenseCategory: d.expenseCategory as FinancialItem['expenseCategory'] | undefined,
+          isRecurringExpense:
+            typeof d.isRecurringExpense === 'boolean' ? d.isRecurringExpense : undefined,
+          recurringDay: typeof d.recurringDay === 'number' ? d.recurringDay : undefined,
+          staffMemberId: typeof d.staffMemberId === 'string' ? d.staffMemberId : undefined,
+          payrollMonthKey: typeof d.payrollMonthKey === 'string' ? d.payrollMonthKey : undefined,
+          refundReason: typeof d.refundReason === 'string' ? d.refundReason : undefined,
+          linkedTreatmentId:
+            typeof d.linkedTreatmentId === 'string' ? d.linkedTreatmentId : undefined,
+          shiftName: typeof d.shiftName === 'string' ? d.shiftName : undefined,
+          shiftHandoverTo: typeof d.shiftHandoverTo === 'string' ? d.shiftHandoverTo : undefined,
+          shiftPosTotal: typeof d.shiftPosTotal === 'number' ? d.shiftPosTotal : undefined,
+          shiftTransferTotal:
+            typeof d.shiftTransferTotal === 'number' ? d.shiftTransferTotal : undefined,
+          shiftCashTotal: typeof d.shiftCashTotal === 'number' ? d.shiftCashTotal : undefined,
+          shiftCheckTotal: typeof d.shiftCheckTotal === 'number' ? d.shiftCheckTotal : undefined,
+          shiftRefundTotal: typeof d.shiftRefundTotal === 'number' ? d.shiftRefundTotal : undefined,
+          shiftExpenseCashTotal:
+            typeof d.shiftExpenseCashTotal === 'number' ? d.shiftExpenseCashTotal : undefined,
+          shiftExpectedCash:
+            typeof d.shiftExpectedCash === 'number' ? d.shiftExpectedCash : undefined,
+          shiftCountedCash: typeof d.shiftCountedCash === 'number' ? d.shiftCountedCash : undefined,
+          shiftVariance: typeof d.shiftVariance === 'number' ? d.shiftVariance : undefined,
           reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
           notes: String(d.notes ?? ''),
         });
@@ -1330,16 +1404,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         );
       }
 
-      bindCol<InventoryItem>('inventory', setInventory, (id, d) => ({
-        id,
-        name: String(d.name ?? ''),
-        category: String(d.category ?? ''),
-        quantity: Number(d.quantity ?? 0),
-        minQuantity: Number(d.minQuantity ?? 0),
-        unit: String(d.unit ?? ''),
-        expiryKey: String(d.expiryKey ?? ''),
-        supplier: String(d.supplier ?? ''),
-      }));
+      bindCol<InventoryItem>('inventory', setInventory, (id, d) =>
+        unpackInventoryItem({
+          id,
+          name: String(d.name ?? ''),
+          category: String(d.category ?? ''),
+          quantity: Number(d.quantity ?? 0),
+          minQuantity: Number(d.minQuantity ?? 0),
+          unit: String(d.unit ?? ''),
+          expiryKey: String(d.expiryKey ?? ''),
+          supplier: String(d.supplier ?? ''),
+          barcode: d.barcode ? String(d.barcode) : undefined,
+          refCode: d.refCode ? String(d.refCode) : undefined,
+          lotNumber: d.lotNumber ? String(d.lotNumber) : undefined,
+          brand: d.brand ? String(d.brand) : undefined,
+          sizeSpec: d.sizeSpec ? String(d.sizeSpec) : undefined,
+        })
+      );
 
       bindCol<ClinicMessage>('messages', setMessages, (id, d) => ({
         id,
@@ -1426,13 +1507,27 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (boot.appointments.length) setAppointments((prev) => mergeById(prev, boot.appointments));
         if (boot.treatments.length) setTreatments((prev) => mergeById(prev, boot.treatments));
         if (boot.labOrders.length) setLabOrders((prev) => mergeById(prev, boot.labOrders));
-        if (boot.implants.length) setImplants((prev) => mergeById(prev, boot.implants));
+        if (boot.implants.length) {
+          setImplants((prev) =>
+            mergeById(
+              prev,
+              boot.implants.map((im) => unpackImplantCaseItem(im))
+            )
+          );
+        }
         if (boot.financials.length) {
           setFinancials((prev) =>
             mergeById(prev, boot.financials.map((f) => unpackFinancialItem(f)))
           );
         }
-        if (boot.inventory.length) setInventory((prev) => mergeById(prev, boot.inventory));
+        if (boot.inventory.length) {
+          setInventory((prev) =>
+            mergeById(
+              prev,
+              boot.inventory.map((inv) => unpackInventoryItem(inv))
+            )
+          );
+        }
         if (boot.messages.length) setMessages((prev) => mergeById(prev, boot.messages));
       } else {
         // Merge any remaining offline unsynced upserts so local offline work is never overwritten
@@ -1440,14 +1535,24 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setAppointments(mergeById(boot.appointments, pendingUpserts('appointment') as Appointment[]));
         setTreatments(mergeById(boot.treatments, pendingUpserts('treatment') as Treatment[]));
         setLabOrders(mergeById(boot.labOrders, pendingUpserts('labOrder') as LabOrder[]));
-        setImplants(mergeById(boot.implants, pendingUpserts('implant') as ImplantCase[]));
+        setImplants(
+          mergeById(
+            boot.implants.map((im) => unpackImplantCaseItem(im)),
+            (pendingUpserts('implant') as ImplantCase[]).map((im) => unpackImplantCaseItem(im))
+          )
+        );
         setFinancials(
           mergeById(
             boot.financials.map((f) => unpackFinancialItem(f)),
             pendingUpserts('financial') as FinancialItem[]
           )
         );
-        setInventory(mergeById(boot.inventory, pendingUpserts('inventory') as InventoryItem[]));
+        setInventory(
+          mergeById(
+            boot.inventory.map((inv) => unpackInventoryItem(inv)),
+            (pendingUpserts('inventory') as InventoryItem[]).map((inv) => unpackInventoryItem(inv))
+          )
+        );
         setMessages(mergeById(boot.messages, pendingUpserts('message') as ClinicMessage[]));
       }
       if (boot.backups?.length) setBackups(boot.backups);
@@ -3755,11 +3860,36 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const plannedTreatments = patientTreatments.filter((t) => t.status === 'planned');
       const activeTreatments = patientTreatments.filter((t) => t.status !== 'planned');
 
-      const plannedEstimateTotal = plannedTreatments.reduce((sum, t) => {
-        const gross = Math.max(0, t.finalPrice);
-        const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-        return sum + Math.max(0, gross - ins);
-      }, 0);
+      const patientImplants = implants.filter((im) => {
+        if (!matchesPatient(im)) return false;
+        return !patientTreatments.some(
+          (t) =>
+            t.toothPalmer === im.toothPalmer &&
+            (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+        );
+      });
+      const plannedImplants = patientImplants.filter((im) => im.stage === 'planned');
+      const activeImplants = patientImplants.filter((im) => im.stage !== 'planned');
+
+      const getImplantTotalFee = (im: ImplantCase) => {
+        const itemsFee = Array.isArray(im.surgeryItems)
+          ? im.surgeryItems.reduce((s, it) => s + Math.max(0, Number(it.patientFee || 0)), 0)
+          : 0;
+        return Math.max(im.totalCost || 0, itemsFee);
+      };
+      const getImplantTotalPaid = (im: ImplantCase) => {
+        const sessionsPaid = Array.isArray(im.sessionPayments)
+          ? im.sessionPayments.reduce((s, sp) => s + Math.max(0, Number(sp.amount || 0)), 0)
+          : 0;
+        return Math.max(im.paidAmount || 0, sessionsPaid);
+      };
+
+      const plannedEstimateTotal =
+        plannedTreatments.reduce((sum, t) => {
+          const gross = Math.max(0, t.finalPrice);
+          const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+          return sum + Math.max(0, gross - ins);
+        }, 0) + plannedImplants.reduce((sum, im) => sum + getImplantTotalFee(im), 0);
 
       const insuranceShareTotal = activeTreatments.reduce((sum, t) => {
         const gross = Math.max(0, t.finalPrice);
@@ -3770,24 +3900,42 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .filter((t) => (t.insuranceShare || 0) > 0 && t.insuranceClaimStatus !== 'settled')
         .reduce((sum, t) => sum + Math.min(Math.max(0, t.finalPrice), Math.max(0, t.insuranceShare || 0)), 0);
 
-      const totalCost = activeTreatments.reduce((sum, t) => {
-        const gross = Math.max(0, t.finalPrice);
-        const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-        return sum + Math.max(0, gross - ins);
-      }, 0);
+      const totalCost =
+        activeTreatments.reduce((sum, t) => {
+          const gross = Math.max(0, t.finalPrice);
+          const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+          return sum + Math.max(0, gross - ins);
+        }, 0) + activeImplants.reduce((sum, im) => sum + getImplantTotalFee(im), 0);
 
-      const paidFromTreatments = activeTreatments.reduce(
-        (sum, t) => sum + Math.max(0, t.paidAmount),
-        0
-      );
+      const paidFromTreatments =
+        activeTreatments.reduce((sum, t) => sum + Math.max(0, t.paidAmount), 0) +
+        activeImplants.reduce((sum, im) => sum + getImplantTotalPaid(im), 0);
       const patientFinancials = financials.filter((f) => matchesPatient(f));
+      const linkedImplantFinIds = new Set(
+        activeImplants.flatMap((im) =>
+          (im.sessionPayments || []).map((sp) => sp.linkedFinancialId).filter(Boolean)
+        )
+      );
       const paidFromReceipts = patientFinancials
-        .filter((f) => f.kind === 'payment' && f.status === 'paid')
+        .filter(
+          (f) =>
+            f.kind === 'payment' &&
+            f.status === 'paid' &&
+            f.subType !== 'credit_usage' &&
+            f.subType !== 'shift_close' &&
+            !linkedImplantFinIds.has(f.id)
+        )
         .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
       const paidFromClearedChecks = patientFinancials
-        .filter((f) => f.kind === 'check' && f.status === 'paid')
+        .filter((f) => f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
         .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
-      const totalPaid = paidFromTreatments + paidFromReceipts + paidFromClearedChecks;
+      const refundedToPatient = patientFinancials
+        .filter((f) => f.subType === 'refund' && f.status === 'paid')
+        .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+      const totalPaid = Math.max(
+        0,
+        paidFromTreatments + paidFromReceipts + paidFromClearedChecks - refundedToPatient
+      );
       const creditBalance = Math.max(0, totalPaid - totalCost);
 
       const unpaidTreatments = activeTreatments.filter((t) => {
@@ -3801,6 +3949,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (f) =>
           f.kind !== 'expense' &&
           f.kind !== 'payment' &&
+          f.sayadiStatus !== 'replaced' &&
           (f.status === 'pending' || f.status === 'bounced')
       );
       // Guarantee checks are collateral unless bounced — do not inflate active cash debt
@@ -3836,7 +3985,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pendingFinancials,
       };
     },
-    [patients, treatments, financials]
+    [patients, treatments, implants, financials]
   );
 
   const syncReminderPrefsWithOutbox = useCallback(
@@ -3890,8 +4039,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const snoozeReminder = useCallback(
-    async (notificationId: string, days = 1) => {
-      const untilKey = addDaysToJalaliKey(getTodayJalaliKey(), Math.max(1, days));
+    async (notificationId: string, daysOrDateKey: number | string = 1) => {
+      const untilKey =
+        typeof daysOrDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(daysOrDateKey)
+          ? daysOrDateKey
+          : addDaysToJalaliKey(getTodayJalaliKey(), Math.max(1, Number(daysOrDateKey) || 1));
       const nextPrefs: ReminderPrefs = {
         ...reminderPrefs,
         snoozedReminders: {
@@ -3969,9 +4121,42 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (id: string) => {
       if (!assertCanEditExisting('تغییر وضعیت یادآور')) return;
       const current = reminderPrefs.customReminders ?? [];
+      const target = current.find((r) => r.id === id);
+      const todayKey = getTodayJalaliKey();
+      let nextList = current.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              done: !r.done,
+              completedAtKey: !r.done ? todayKey : undefined,
+            }
+          : r
+      );
+
+      // Auto-spawn next occurrence when completing a recurring reminder
+      if (target && !target.done && target.recurrence && target.recurrence !== 'none') {
+        const baseDate = target.dueDateKey >= todayKey ? target.dueDateKey : todayKey;
+        const nextDueKey =
+          target.recurrence === 'daily'
+            ? addDaysToJalaliKey(baseDate, 1)
+            : target.recurrence === 'weekly'
+            ? addDaysToJalaliKey(baseDate, 7)
+            : target.recurrence === 'monthly'
+            ? addJalaliMonths(baseDate, 1)
+            : addJalaliMonths(baseDate, 12);
+        const spawned: CustomReminder = {
+          ...target,
+          id: genId('rem'),
+          dueDateKey: nextDueKey,
+          done: false,
+          completedAtKey: undefined,
+        };
+        nextList = [spawned, ...nextList];
+      }
+
       const nextPrefs: ReminderPrefs = {
         ...reminderPrefs,
-        customReminders: current.map((r) => (r.id === id ? { ...r, done: !r.done } : r)),
+        customReminders: nextList,
       };
       setReminderPrefs(nextPrefs);
       void syncReminderPrefsWithOutbox(nextPrefs);
@@ -3993,9 +4178,32 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return found?.phone || '';
     };
 
-    // 1. Checks, Guarantee Checks, Promissory Notes, and Installments
+    // 1. Checks, Guarantee Checks, Promissory Notes, Installments & Recurring Fixed Expenses
     financials.forEach((f) => {
-      if (f.kind === 'payment' || f.kind === 'expense') return;
+      if (f.subType === 'shift_close') return;
+      if (f.kind === 'payment') return;
+      if (f.kind === 'expense') {
+        if (!f.isRecurringExpense || f.status !== 'pending') return;
+        const daysLeft = diffJalaliDays(today, f.dueDateKey);
+        const lead = f.reminderDaysBefore ?? 3;
+        list.push({
+          id: `not-exp-${f.id}`,
+          category: 'check',
+          title: `هزینه ثابت: ${f.title}`,
+          subtitle: `${formatToman(f.amount)}`,
+          dueDateKey: f.dueDateKey,
+          triggerDateKey: addDaysToJalaliKey(f.dueDateKey, -lead),
+          reminderDaysBefore: lead,
+          daysLeft,
+          urgency: daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
+          targetModule: 'finance',
+          doctorName: 'کلینیک مینادنتال',
+          procedureTag: f.title,
+          amount: f.amount,
+        });
+        return;
+      }
+      if (f.sayadiStatus === 'replaced') return;
       if (f.status !== 'pending' && f.status !== 'bounced') return;
       const daysLeft = diffJalaliDays(today, f.dueDateKey);
       const lead =
@@ -4011,11 +4219,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : f.kind === 'check'
           ? 'چک'
           : 'قسط';
+      const sayadiWarn =
+        (f.kind === 'check' || f.kind === 'guarantee_check') &&
+        f.status === 'pending' &&
+        (!f.sayadiId || f.sayadiStatus === 'unregistered')
+          ? ' · صیاد ثبت‌نشده'
+          : '';
       list.push({
         id: `not-fin-${f.id}`,
         category: f.kind === 'installment' ? 'installment' : 'check',
         title: `${label} ${f.patientName}`,
-        subtitle: `${f.title} (${formatToman(f.amount)})`,
+        subtitle: `${f.title} (${formatToman(f.amount)})${sayadiWarn}`,
         dueDateKey: f.dueDateKey,
         triggerDateKey: addDaysToJalaliKey(f.dueDateKey, -lead),
         reminderDaysBefore: lead,
@@ -4032,65 +4246,73 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     });
 
-    // 2. Patient Unpaid Treatment Balance Debt (یادآوری هوشمند بدهکاری درمان بیماران)
-    const debtByPatient = new Map<
-      string,
-      {
-        patientId: string;
-        patientName: string;
-        doctorName: string;
-        amount: number;
-        toothPalmer: string;
-        latestTitle: string;
-        latestDateKey: string;
-      }
-    >();
+    // 2. Patient Unpaid Treatment/Implant Balance Debt (یادآوری هوشمند بدهکاری — ۱۰۰٪ همگام با دریافتی‌ها و چک‌های پاس‌شده مالی)
+    const debtPatientsChecked = new Set<string>();
+    const candidatePatients: Array<{
+      key: string;
+      patientId: string;
+      patientName: string;
+      doctorName: string;
+      toothPalmer: string;
+      latestTitle: string;
+      latestDateKey: string;
+    }> = [];
 
     treatments.forEach((t) => {
-      // Exclude unperformed treatment plans and insurer share from urgent patient debt alerts
       if (t.status === 'planned') return;
-      const insurerPart = Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0));
-      const patientShare = Math.max(0, t.finalPrice - insurerPart);
-      const rem = Math.max(0, patientShare - t.paidAmount);
-      if (rem <= 0) return;
       const key = t.patientId || t.patientName.trim();
-      const existing = debtByPatient.get(key);
-      if (existing) {
-        existing.amount += rem;
-        if (!existing.toothPalmer && t.toothPalmer) existing.toothPalmer = t.toothPalmer;
-      } else {
-        debtByPatient.set(key, {
-          patientId: t.patientId,
-          patientName: t.patientName,
-          doctorName: t.doctorName || 'دکتر مهدی امیری',
-          amount: rem,
-          toothPalmer: t.toothPalmer,
-          latestTitle: t.title,
-          latestDateKey: t.dateKey || today,
-        });
-      }
+      if (!key || debtPatientsChecked.has(key)) return;
+      debtPatientsChecked.add(key);
+      candidatePatients.push({
+        key,
+        patientId: t.patientId,
+        patientName: t.patientName,
+        doctorName: t.doctorName || 'دکتر مهدی امیری',
+        toothPalmer: t.toothPalmer,
+        latestTitle: t.title,
+        latestDateKey: t.dateKey || today,
+      });
     });
 
-    debtByPatient.forEach((debt, key) => {
-      const daysLeft = diffJalaliDays(today, debt.latestDateKey);
+    implants.forEach((im) => {
+      if (im.stage === 'planned') return;
+      const key = im.patientId || im.patientName.trim();
+      if (!key || debtPatientsChecked.has(key)) return;
+      debtPatientsChecked.add(key);
+      candidatePatients.push({
+        key,
+        patientId: im.patientId,
+        patientName: im.patientName,
+        doctorName: im.doctorName || 'دکتر مهدی امیری',
+        toothPalmer: im.toothPalmer,
+        latestTitle: `ایمپلنت ${im.brand} (${im.toothPalmer})`,
+        latestDateKey: im.surgeryDateKey || today,
+      });
+    });
+
+    candidatePatients.forEach((cand) => {
+      const debtInfo = getPatientDebtInfo(cand.patientId, cand.patientName);
+      // Only raise treatment-balance alert if net treatment+implant balance after all receipts & cleared checks is > 0
+      if (debtInfo.treatmentDebt <= 0) return;
+      const daysLeft = diffJalaliDays(today, cand.latestDateKey);
       list.push({
-        id: `not-debt-${key}`,
+        id: `not-debt-${cand.key}`,
         category: 'installment',
-        title: `بدهی درمان ${debt.patientName}`,
-        subtitle: `${debt.latestTitle} — مانده: ${formatToman(debt.amount)}`,
-        dueDateKey: debt.latestDateKey,
-        triggerDateKey: debt.latestDateKey,
+        title: `بدهی درمان ${cand.patientName}`,
+        subtitle: `${cand.latestTitle} — مانده خالص: ${formatToman(debtInfo.treatmentDebt)}`,
+        dueDateKey: cand.latestDateKey,
+        triggerDateKey: cand.latestDateKey,
         reminderDaysBefore: 0,
         daysLeft,
         urgency: daysLeft <= 0 ? 'urgent' : 'soon',
         targetModule: 'patients',
-        patientId: debt.patientId,
-        patientName: debt.patientName,
-        patientPhone: findPatientPhone(debt.patientId, debt.patientName),
-        doctorName: debt.doctorName,
-        toothPalmer: debt.toothPalmer,
-        procedureTag: debt.latestTitle,
-        amount: debt.amount,
+        patientId: cand.patientId,
+        patientName: cand.patientName,
+        patientPhone: findPatientPhone(cand.patientId, cand.patientName),
+        doctorName: cand.doctorName,
+        toothPalmer: cand.toothPalmer,
+        procedureTag: cand.latestTitle,
+        amount: debtInfo.treatmentDebt,
       });
     });
 
@@ -4277,8 +4499,34 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
 
-      // 5c. Main 7-Stage Implant Milestone Reminder
-      if (im.stage === 'delivered') return;
+      // 5c. Main 7-Stage Implant Milestone Reminder + 6-Month Post-Delivery Recall
+      if (im.stage === 'delivered') {
+        if (im.deliveryDateKey) {
+          const recallDueKey = addDaysToJalaliKey(im.deliveryDateKey, 180);
+          const recallDaysLeft = diffJalaliDays(today, recallDueKey);
+          if (recallDaysLeft <= 14 && recallDaysLeft >= -30) {
+            list.push({
+              id: `not-imp-recall-${im.id}`,
+              category: 'implant',
+              title: `چکاپ ۶ ماهه روکش ایمپلنت ${im.patientName}`,
+              subtitle: `کنترل رادیوگرافی و اکلوژن پیچ روکش · دندان ${formatPalmerUnicode(im.toothPalmer)} · ${im.brand} · ${im.stageDoctors?.delivered || im.doctorName}`,
+              dueDateKey: recallDueKey,
+              triggerDateKey: addDaysToJalaliKey(recallDueKey, -7),
+              reminderDaysBefore: 7,
+              daysLeft: recallDaysLeft,
+              urgency: recallDaysLeft <= 0 ? 'soon' : 'normal',
+              targetModule: 'implant',
+              patientId: im.patientId,
+              patientName: im.patientName,
+              patientPhone: patPhone,
+              doctorName: im.stageDoctors?.delivered || im.doctorName,
+              toothPalmer: im.toothPalmer,
+              procedureTag: 'چکاپ ۶ ماهه',
+            });
+          }
+        }
+        return;
+      }
       const targetDate =
         im.stage === 'planned'
           ? im.surgeryDateKey
@@ -4320,7 +4568,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     });
 
-    // 6. Low Inventory Alerts
+    // 6. Low Inventory & Expiry Alerts (کمبود + انقضای مواد و بیومواد انبار)
+    const expLead = reminderPrefs.inventoryExpiryDaysBefore ?? 30;
     inventory.forEach((item) => {
       if (item.quantity <= item.minQuantity) {
         list.push({
@@ -4334,9 +4583,219 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           daysLeft: 0,
           urgency: 'urgent',
           targetModule: 'inventory',
+          subBadge: 'کمبود',
+        });
+      }
+      if (item.expiryKey && /^\d{4}-\d{2}-\d{2}$/.test(item.expiryKey)) {
+        const expDaysLeft = diffJalaliDays(today, item.expiryKey);
+        if (expDaysLeft <= expLead) {
+          list.push({
+            id: `not-inv-exp-${item.id}`,
+            category: 'inventory',
+            title:
+              expDaysLeft < 0
+                ? `منقضی‌شده در انبار: ${item.name}`
+                : `نزدیک به انقضا: ${item.name}`,
+            subtitle: `انقضا: ${formatJalaliDisplay(item.expiryKey)} · موجودی ${toPersianDigits(item.quantity)} ${item.unit}`,
+            dueDateKey: item.expiryKey,
+            triggerDateKey: addDaysToJalaliKey(item.expiryKey, -expLead),
+            reminderDaysBefore: expLead,
+            daysLeft: expDaysLeft,
+            urgency: expDaysLeft <= 7 ? 'urgent' : 'soon',
+            targetModule: 'inventory',
+            subBadge: expDaysLeft < 0 ? 'منقضی' : 'انقضا',
+          });
+        }
+      }
+    });
+
+    // 6b. Post-Op 24h Follow-Up (پیگیری ۲۴ ساعته بعد از جراحی/کشیدن/ایمپلنت/اندو)
+    const postOpPattern = /(جراحی|کشیدن|ایمپلنت|عصب|اندو|سینوس|پیوند|بایوپسی|لیفت)/;
+    treatments.forEach((t) => {
+      if (t.status === 'planned' || !t.dateKey) return;
+      if (!postOpPattern.test(t.title)) return;
+      const daysSince = diffJalaliDays(t.dateKey, today);
+      if (daysSince >= 1 && daysSince <= 3) {
+        const followDateKey = addDaysToJalaliKey(t.dateKey, 1);
+        list.push({
+          id: `not-postop-${t.id}`,
+          category: 'appointment',
+          title: `پیگیری پس از درمان: ${t.patientName}`,
+          subtitle: `${t.title} · دندان ${formatPalmerUnicode(t.toothPalmer)} · ${t.doctorName}`,
+          dueDateKey: followDateKey,
+          triggerDateKey: followDateKey,
+          reminderDaysBefore: 0,
+          daysLeft: diffJalaliDays(today, followDateKey),
+          urgency: daysSince === 1 ? 'urgent' : 'soon',
+          targetModule: 'patients',
+          patientId: t.patientId,
+          patientName: t.patientName,
+          patientPhone: findPatientPhone(t.patientId, t.patientName),
+          doctorName: t.doctorName,
+          toothPalmer: t.toothPalmer,
+          procedureTag: 'پیگیری پس از درمان',
+          subBadge: 'پس از درمان',
         });
       }
     });
+
+    // 6c. No-Show & Cancelled Appointment Recovery (پیگیری بیماران غایب یا کنسل‌شده بدون نوبت جدید)
+    const patientsWithFutureApt = new Set(
+      appointments
+        .filter(
+          (a) =>
+            a.dateKey >= today &&
+            a.status !== 'cancelled' &&
+            a.status !== 'no_show' &&
+            a.status !== 'completed'
+        )
+        .map((a) => a.patientId || a.patientName.trim())
+    );
+    const recoverySeen = new Set<string>();
+    appointments.forEach((a) => {
+      if (a.status !== 'no_show' && a.status !== 'cancelled') return;
+      const key = a.patientId || a.patientName.trim();
+      if (!key || recoverySeen.has(key) || patientsWithFutureApt.has(key)) return;
+      const daysSince = diffJalaliDays(a.dateKey, today);
+      if (daysSince >= 0 && daysSince <= 14) {
+        recoverySeen.add(key);
+        list.push({
+          id: `not-noshow-${a.id}`,
+          category: 'appointment',
+          title: `${a.status === 'no_show' ? 'عدم حضور' : 'لغو نوبت'}: ${a.patientName}`,
+          subtitle: `نوبت ${formatJalaliDisplay(a.dateKey)} · ${a.reason} · نیاز به نوبت مجدد`,
+          dueDateKey: a.dateKey,
+          triggerDateKey: today,
+          reminderDaysBefore: 0,
+          daysLeft: -daysSince,
+          urgency: a.status === 'no_show' ? 'urgent' : 'soon',
+          targetModule: 'appointments',
+          patientId: a.patientId,
+          patientName: a.patientName,
+          patientPhone: a.patientPhone || findPatientPhone(a.patientId, a.patientName),
+          doctorName: a.doctorName,
+          procedureTag: 'پیگیری نوبت مجدد',
+          subBadge: a.status === 'no_show' ? 'عدم حضور' : 'لغو نوبت',
+        });
+      }
+    });
+
+    // 6d. Unaccepted Planned Treatments Follow-Up (طرح درمان‌های پیشنهادی معوق)
+    const plannedThreshold = reminderPrefs.plannedFollowupDays ?? 14;
+    treatments.forEach((t) => {
+      if (t.status !== 'planned' || !t.dateKey) return;
+      const ageDays = diffJalaliDays(t.dateKey, today);
+      if (ageDays >= plannedThreshold && ageDays <= 90) {
+        const targetKey = addDaysToJalaliKey(t.dateKey, plannedThreshold);
+        list.push({
+          id: `not-plan-${t.id}`,
+          category: 'appointment',
+          title: `پیگیری طرح درمان: ${t.patientName}`,
+          subtitle: `${t.title} (${formatToman(t.finalPrice)}) · ${toPersianDigits(ageDays)} روز گذشته`,
+          dueDateKey: targetKey,
+          triggerDateKey: targetKey,
+          reminderDaysBefore: 0,
+          daysLeft: diffJalaliDays(today, targetKey),
+          urgency: 'normal',
+          targetModule: 'patients',
+          patientId: t.patientId,
+          patientName: t.patientName,
+          patientPhone: findPatientPhone(t.patientId, t.patientName),
+          doctorName: t.doctorName,
+          toothPalmer: t.toothPalmer,
+          amount: t.finalPrice,
+          subBadge: 'طرح درمان',
+        });
+      }
+    });
+
+    // 6e. Overdue Insurance Claims (پیگیری مطالبات بیمه ارسال‌شده و تسویه‌نشده)
+    const insOverdueDays = reminderPrefs.insuranceOverdueDays ?? 30;
+    treatments.forEach((t) => {
+      if (t.status === 'planned') return;
+      if ((t.insuranceShare || 0) <= 0) return;
+      if (t.insuranceClaimStatus !== 'submitted') return;
+      const ageDays = diffJalaliDays(t.dateKey || today, today);
+      if (ageDays >= insOverdueDays) {
+        const targetKey = addDaysToJalaliKey(t.dateKey || today, insOverdueDays);
+        list.push({
+          id: `not-ins-overdue-${t.id}`,
+          category: 'check',
+          title: `پیگیری مطالبه بیمه: ${t.patientName}`,
+          subtitle: `${t.title} · سهم بیمه ${formatToman(t.insuranceShare || 0)} (${toPersianDigits(ageDays)} روز)`,
+          dueDateKey: targetKey,
+          triggerDateKey: targetKey,
+          reminderDaysBefore: 0,
+          daysLeft: diffJalaliDays(today, targetKey),
+          urgency: 'soon',
+          targetModule: 'finance',
+          patientId: t.patientId,
+          patientName: t.patientName,
+          patientPhone: findPatientPhone(t.patientId, t.patientName),
+          doctorName: t.doctorName,
+          amount: t.insuranceShare,
+          subBadge: 'مطالبه بیمه',
+        });
+      }
+    });
+
+    // 6f. Patient Birthdays (یادآور تبریک تولد بیماران تا ۳ روز آینده)
+    const todayJ = parseJalaliKey(today);
+    patients.forEach((p) => {
+      if (!p.birthMonth || !p.birthDay) return;
+      const bdayKeyThisYear = jalaliToKey(todayJ.jy, p.birthMonth, Math.min(p.birthDay, p.birthMonth <= 6 ? 31 : p.birthMonth <= 11 ? 30 : 29));
+      const daysLeft = diffJalaliDays(today, bdayKeyThisYear);
+      if (daysLeft >= 0 && daysLeft <= 3) {
+        list.push({
+          id: `not-bday-${p.id}-${todayJ.jy}`,
+          category: 'appointment',
+          title: `تولد ${p.fullName}`,
+          subtitle: daysLeft === 0 ? 'امروز تولد بیمار است · ارسال پیامک تبریک' : `${toPersianDigits(daysLeft)} روز تا تولد بیمار`,
+          dueDateKey: bdayKeyThisYear,
+          triggerDateKey: addDaysToJalaliKey(bdayKeyThisYear, -1),
+          reminderDaysBefore: 1,
+          daysLeft,
+          urgency: daysLeft === 0 ? 'soon' : 'normal',
+          targetModule: 'patients',
+          patientId: p.id,
+          patientName: p.fullName,
+          patientPhone: p.phone,
+          procedureTag: 'تبریک تولد',
+          subBadge: 'تولد',
+        });
+      }
+    });
+
+    // 6g. Autoclave Weekly Spore Test Alert (یادآور تست اسپور هفتگی اتوکلاو)
+    const autoclaveLogs = reminderPrefs.autoclaveLogs ?? [];
+    if (autoclaveLogs.length > 0) {
+      const sporeLogs = autoclaveLogs
+        .filter((l) => l.sporeTestDone)
+        .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      const latestSpore = sporeLogs[0];
+      const failedSpore = latestSpore && latestSpore.sporeTestResult === 'positive_fail';
+      const sporeAge = latestSpore ? diffJalaliDays(latestSpore.dateKey, today) : 99;
+      if (failedSpore || sporeAge >= 7) {
+        const dueKey = latestSpore ? addDaysToJalaliKey(latestSpore.dateKey, 7) : today;
+        list.push({
+          id: `not-autoclave-spore-${dueKey}`,
+          category: 'inventory',
+          title: failedSpore ? 'خطای تست اسپور اتوکلاو!' : 'موعد تست اسپور هفتگی اتوکلاو',
+          subtitle: failedSpore
+            ? `تست ${formatJalaliDisplay(latestSpore.dateKey)} مثبت (مردود) · نیاز به بررسی فوری`
+            : latestSpore
+            ? `آخرین تست: ${formatJalaliDisplay(latestSpore.dateKey)} (${toPersianDigits(sporeAge)} روز پیش)`
+            : 'تست اسپور بیولوژیک ثبت نشده است',
+          dueDateKey: dueKey,
+          triggerDateKey: dueKey,
+          reminderDaysBefore: 0,
+          daysLeft: failedSpore ? 0 : diffJalaliDays(today, dueKey),
+          urgency: 'urgent',
+          targetModule: 'inventory',
+          subBadge: 'اتوکلاو',
+        });
+      }
+    }
 
     // 7. Manual Custom Clinic Reminders
     (reminderPrefs.customReminders ?? []).forEach((cr) => {
@@ -4373,6 +4832,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isCustom: true,
         customReminderId: cr.id,
         time: cr.time,
+        assignedToStaffId: cr.assignedToStaffId,
+        assignedToName: cr.assignedToName,
+        recurrence: cr.recurrence,
       });
     });
 
@@ -4386,7 +4848,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return true;
       })
       .sort((a, b) => a.daysLeft - b.daysLeft);
-  }, [patients, financials, treatments, appointments, labOrders, implants, inventory, reminderPrefs]);
+  }, [
+    patients,
+    financials,
+    treatments,
+    appointments,
+    labOrders,
+    implants,
+    inventory,
+    reminderPrefs,
+    getPatientDebtInfo,
+  ]);
 
   const hiddenRemindersCount = useMemo(() => {
     const today = getTodayJalaliKey();
@@ -4412,7 +4884,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       reminderPrefs,
     });
     const timer = window.setTimeout(() => {
-      void dispatchGlobalReminders(notifications, moodSummary.mood);
+      void dispatchGlobalReminders(notifications, moodSummary.mood, {
+        quietHoursEnabled: reminderPrefs.quietHoursEnabled,
+        quietStartHour: reminderPrefs.quietStartHour,
+        quietEndHour: reminderPrefs.quietEndHour,
+      });
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [

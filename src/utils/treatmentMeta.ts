@@ -8,6 +8,10 @@ interface TreatmentPackedMeta {
   planScenario?: Treatment['planScenario'];
   insuranceShare?: number;
   insuranceClaimStatus?: Treatment['insuranceClaimStatus'];
+  insurancePaidAmount?: number;
+  insuranceDeduction?: number;
+  insuranceBatchCode?: string;
+  insuranceSettledDateKey?: string;
   materialCost?: number;
   otherCost?: number;
 }
@@ -30,6 +34,14 @@ export function packTreatmentNotesForSql(t: Partial<Treatment>): string {
   if (t.insuranceClaimStatus && t.insuranceClaimStatus !== 'none') {
     meta.insuranceClaimStatus = t.insuranceClaimStatus;
   }
+  if (typeof t.insurancePaidAmount === 'number' && t.insurancePaidAmount > 0) {
+    meta.insurancePaidAmount = t.insurancePaidAmount;
+  }
+  if (typeof t.insuranceDeduction === 'number' && t.insuranceDeduction > 0) {
+    meta.insuranceDeduction = t.insuranceDeduction;
+  }
+  if (t.insuranceBatchCode) meta.insuranceBatchCode = t.insuranceBatchCode;
+  if (t.insuranceSettledDateKey) meta.insuranceSettledDateKey = t.insuranceSettledDateKey;
   if (typeof t.materialCost === 'number' && t.materialCost > 0) meta.materialCost = t.materialCost;
   if (typeof t.otherCost === 'number' && t.otherCost > 0) meta.otherCost = t.otherCost;
 
@@ -57,6 +69,10 @@ export function unpackTreatmentItem<T extends Partial<Treatment> & { notes?: str
     planScenario: row.planScenario ?? parsed.planScenario,
     insuranceShare: row.insuranceShare ?? parsed.insuranceShare,
     insuranceClaimStatus: row.insuranceClaimStatus ?? parsed.insuranceClaimStatus,
+    insurancePaidAmount: row.insurancePaidAmount ?? parsed.insurancePaidAmount,
+    insuranceDeduction: row.insuranceDeduction ?? parsed.insuranceDeduction,
+    insuranceBatchCode: row.insuranceBatchCode ?? parsed.insuranceBatchCode,
+    insuranceSettledDateKey: row.insuranceSettledDateKey ?? parsed.insuranceSettledDateKey,
     materialCost: row.materialCost ?? parsed.materialCost,
     otherCost: row.otherCost ?? parsed.otherCost,
     notes: cleanNotes,

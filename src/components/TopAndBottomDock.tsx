@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
+  CheckCircle2,
   Cloud,
   CloudOff,
   LogOut,
@@ -65,6 +66,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     financials,
     inventory,
     reminderPrefs,
+    upsertImplant,
+    dismissReminder,
   } = useClinic();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -781,9 +784,85 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         </div>
                       </div>
                       <p className="text-xs font-semibold text-slate-600 mt-1">{n.subtitle}</p>
-                      <p className="text-[11px] font-bold text-slate-400 mt-1.5">
-                        سررسید: {formatJalaliDisplay(n.dueDateKey)}
-                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-bold text-slate-400">
+                          سررسید: {formatJalaliDisplay(n.dueDateKey)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            triggerHaptic('success');
+                            if (n.id.startsWith('not-imp-suture-')) {
+                              const impId = n.id.replace('not-imp-suture-', '');
+                              const targetImp = implants.find((im) => im.id === impId);
+                              if (targetImp) {
+                                await upsertImplant(
+                                  {
+                                    ...targetImp,
+                                    sutureRemoved: true,
+                                  },
+                                  { skipConfirmation: true }
+                                );
+                              }
+                            } else if (
+                              n.id.startsWith('not-imp-') &&
+                              !n.id.startsWith('not-imp-war-') &&
+                              !n.id.startsWith('not-imp-recall-')
+                            ) {
+                              const impId = n.id.replace('not-imp-', '');
+                              const targetImp = implants.find((im) => im.id === impId);
+                              if (targetImp) {
+                                const order: Array<typeof targetImp.stage> = [
+                                  'planned',
+                                  'surgery',
+                                  'osseointegration',
+                                  'healing',
+                                  'impression',
+                                  'lab',
+                                  'delivered',
+                                ];
+                                const curIdx = order.indexOf(targetImp.stage);
+                                const nextStage =
+                                  curIdx >= 0 && curIdx < order.length - 1
+                                    ? order[curIdx + 1]
+                                    : targetImp.stage;
+                                const updatedItems = Array.isArray(targetImp.surgeryItems)
+                                  ? targetImp.surgeryItems.map((it) =>
+                                      it.stageTag === targetImp.stage || it.stageTag === nextStage
+                                        ? { ...it, done: true }
+                                        : it
+                                    )
+                                  : targetImp.surgeryItems;
+                                await upsertImplant(
+                                  {
+                                    ...targetImp,
+                                    stage: nextStage,
+                                    surgeryItems: updatedItems,
+                                  },
+                                  { skipConfirmation: true }
+                                );
+                              } else {
+                                await dismissReminder(n.id);
+                              }
+                            } else {
+                              await dismissReminder(n.id);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10.5px] font-black flex items-center gap-1 transition"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>
+                            {n.id.startsWith('not-imp-suture-')
+                              ? 'بخیه کشیده شد ✓'
+                              : n.id.startsWith('not-imp-') &&
+                                !n.id.startsWith('not-imp-war-') &&
+                                !n.id.startsWith('not-imp-recall-')
+                              ? 'تکمیل مرحله ← مرحله بعد'
+                              : 'انجام شد ✓'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                     );
                   })

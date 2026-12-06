@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { triggerHaptic } from '../utils/haptics';
 
@@ -15,16 +15,18 @@ interface GlassBottomSheetProps {
   headerExtra?: React.ReactNode;
   maxWidthClass?: string;
   fullHeightMobile?: boolean;
+  /** 0 = primary sheet (z-55), 1 = stacked sub-sheet on top (z-75), 2 = deep nested editor (z-95) */
+  stackLevel?: 0 | 1 | 2;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
 /**
- * Standardized full-screen frosted modal sheet across all modules:
- * - Always opens full-screen (100% viewport height on mobile, 96dvh wide sheet on desktop)
- *   so maximum patient & clinical data is visible at once with minimal scrolling
- * - Portaled to document.body at z-[55] so top/bottom docks never overlap or shrink it
- * - Tracks visualViewport dynamically on mobile so iOS/Android soft keyboards never cover inputs
+ * Standardized iOS 27 Liquid Glass Sheet with native stacked drill-down support:
+ * - stackLevel 0: Full-screen frosted modal sheet (z-[55])
+ * - stackLevel 1/2: Pushes smoothly ON TOP of the parent sheet with depth offset and a Back button
+ * - Portaled to document.body so top/bottom docks never overlap
+ * - Tracks visualViewport dynamically on mobile so soft keyboards never cover inputs
  */
 export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   open,
@@ -36,17 +38,22 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   headerExtra,
   maxWidthClass = 'max-w-3xl',
   fullHeightMobile = true,
+  stackLevel = 0,
   footer,
   children,
 }) => {
   const { isMobile, isKeyboardOpen, viewportHeight, viewportTop } = useMobileKeyboard();
+  const isStacked = stackLevel > 0;
 
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -69,11 +76,14 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
       ? 'max-w-3xl'
       : maxWidthClass;
 
+  const zIndexClass =
+    stackLevel === 2 ? 'z-[95]' : stackLevel === 1 ? 'z-[75]' : 'z-[55]';
+
   const sheetNode = (
     <AnimatePresence>
       {open && (
         <div
-          className="fixed z-[55] flex items-stretch sm:items-center justify-center sm:p-2 sm:inset-0"
+          className={`fixed ${zIndexClass} flex items-end sm:items-center justify-center sm:p-2 sm:inset-0`}
           style={
             isMobile
               ? {
@@ -94,26 +104,42 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="absolute inset-0 bg-slate-950/65 backdrop-blur-sm"
+            className={`absolute inset-0 ${
+              isStacked ? 'bg-slate-950/45 backdrop-blur-[2px]' : 'bg-slate-950/65 backdrop-blur-sm'
+            }`}
           />
 
           <motion.div
-            initial={{ opacity: 0, y: 28, scale: 0.985 }}
+            initial={
+              isStacked
+                ? { opacity: 0, y: 44, scale: 0.97 }
+                : { opacity: 0, y: 28, scale: 0.985 }
+            }
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 22, scale: 0.985 }}
-            transition={{ type: 'spring', stiffness: 450, damping: 36, mass: 0.8 }}
+            exit={
+              isStacked
+                ? { opacity: 0, y: 36, scale: 0.97 }
+                : { opacity: 0, y: 22, scale: 0.985 }
+            }
+            transition={{ type: 'spring', stiffness: 460, damping: 36, mass: 0.78 }}
             className={`relative z-10 w-full ${resolvedMaxWidth} ${
-              fullHeightMobile || compactTyping
+              isStacked
+                ? stackLevel === 2
+                  ? 'h-[88%] rounded-t-[28px] sm:h-[86dvh] sm:max-h-[86dvh] sm:rounded-[28px]'
+                  : 'h-[93%] rounded-t-[28px] sm:h-[91dvh] sm:max-h-[91dvh] sm:rounded-[28px]'
+                : fullHeightMobile || compactTyping
                 ? 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
                 : 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
-            } bg-[#EAF0F6] shadow-[0_28px_70px_rgba(15,23,42,0.42)] flex flex-col overflow-hidden`}
+            } bg-[#EAF0F6] shadow-[0_28px_70px_rgba(15,23,42,0.46)] flex flex-col overflow-hidden`}
             style={{ borderTop: `3.5px solid ${accentHex}` }}
           >
             {/* iOS 27 Liquid Glass Compact Header */}
             <div
-              className={`relative z-20 shrink-0 bg-white/92 backdrop-blur-2xl px-3 sm:px-4 border-b border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] ${
+              className={`relative z-20 shrink-0 bg-white/94 backdrop-blur-2xl px-3 sm:px-4 border-b border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] ${
                 compactTyping
                   ? 'py-1.5 pt-[max(6px,env(safe-area-inset-top))]'
+                  : isStacked
+                  ? 'pt-2 pb-2'
                   : isMobile
                   ? 'pt-[max(6px,env(safe-area-inset-top))] pb-2'
                   : 'py-2.5'
@@ -122,25 +148,41 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
               {!compactTyping && (
                 <div className="w-9 h-1 rounded-full bg-slate-300/80 mx-auto mb-1.5 sm:hidden" />
               )}
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  {icon && !compactTyping && (
-                    <div
-                      className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-[13px] text-white flex items-center justify-center shrink-0 mt-0.5"
-                      style={{
-                        background: `linear-gradient(145deg, ${accentHex}, ${accentHex}dd)`,
-                        boxShadow: `0 5px 14px ${accentHex}45, inset 0 1px 0 rgba(255,255,255,0.4)`,
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {isStacked ? (
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.92 }}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onClose();
                       }}
+                      className="h-8.5 px-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black flex items-center gap-0.5 shrink-0 transition"
                     >
-                      {icon}
-                    </div>
+                      <ChevronRight className="w-4 h-4" />
+                      <span>بازگشت</span>
+                    </motion.button>
+                  ) : (
+                    icon &&
+                    !compactTyping && (
+                      <div
+                        className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-[13px] text-white flex items-center justify-center shrink-0"
+                        style={{
+                          background: `linear-gradient(145deg, ${accentHex}, ${accentHex}dd)`,
+                          boxShadow: `0 5px 14px ${accentHex}45, inset 0 1px 0 rgba(255,255,255,0.4)`,
+                        }}
+                      >
+                        {icon}
+                      </div>
+                    )
                   )}
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-[14.5px] sm:text-[15.5px] font-black text-slate-900 leading-snug break-words">
+                    <h2 className="text-[14.5px] sm:text-[15.5px] font-black text-slate-900 leading-snug truncate">
                       {title}
                     </h2>
                     {subtitle && !compactTyping && (
-                      <p className="text-[11px] font-bold text-slate-500 leading-snug break-words mt-0.5 tabular-nums">
+                      <p className="text-[11px] font-bold text-slate-500 leading-snug truncate mt-0.5 tabular-nums">
                         {subtitle}
                       </p>
                     )}
@@ -160,33 +202,33 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                       <span>کیبورد</span>
                     </button>
                   )}
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.9 }}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      onClose();
-                    }}
-                    aria-label="بستن"
-                    className="w-8.5 h-8.5 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition"
-                  >
-                    <X className="w-4 h-4" />
-                  </motion.button>
+                  {!isStacked && (
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onClose();
+                      }}
+                      aria-label="بستن"
+                      className="w-8.5 h-8.5 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </motion.button>
+                  )}
                 </div>
               </div>
             </div>
 
             {/* Full-Height Spacious Scrollable Body */}
-            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2 pb-5 space-y-2">
+            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-5 space-y-2.5">
               {children}
-              {footer && compactTyping && (
-                <div className="pt-2 pb-4">{footer}</div>
-              )}
+              {footer && compactTyping && <div className="pt-2 pb-4">{footer}</div>}
             </div>
 
             {/* Pinned iOS 27 Frosted Bottom Footer */}
             {footer && !compactTyping && (
-              <div className="relative z-20 shrink-0 bg-white/92 backdrop-blur-2xl px-3 sm:px-4 py-2 border-t border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] pb-[max(10px,env(safe-area-inset-bottom))]">
+              <div className="relative z-20 shrink-0 bg-white/94 backdrop-blur-2xl px-3 sm:px-4 py-2.5 border-t border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] pb-[max(10px,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}
@@ -199,3 +241,63 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   if (typeof document === 'undefined') return sheetNode;
   return createPortal(sheetNode, document.body);
 };
+
+interface SheetDrillRowProps {
+  label: string;
+  value?: string;
+  valueTone?: 'slate' | 'cyan' | 'emerald' | 'rose' | 'amber' | 'violet' | 'pink';
+  icon?: React.ReactNode;
+  iconBgClass?: string;
+  onClick: () => void;
+}
+
+const VALUE_TONE_CLASSES: Record<NonNullable<SheetDrillRowProps['valueTone']>, string> = {
+  slate: 'text-slate-500 bg-slate-100',
+  cyan: 'text-cyan-700 bg-cyan-50',
+  emerald: 'text-emerald-700 bg-emerald-50',
+  rose: 'text-rose-700 bg-rose-50',
+  amber: 'text-amber-700 bg-amber-50',
+  violet: 'text-violet-700 bg-violet-50',
+  pink: 'text-pink-700 bg-pink-50',
+};
+
+/**
+ * Clean iOS 27 / QBank Drill-Down Row:
+ * Tap to push a stacked sub-sheet directly on top of the current form, complete details, and return smoothly.
+ */
+export const SheetDrillRow: React.FC<SheetDrillRowProps> = ({
+  label,
+  value,
+  valueTone = 'slate',
+  icon,
+  iconBgClass = 'bg-slate-100 text-slate-600',
+  onClick,
+}) => (
+  <button
+    type="button"
+    onClick={() => {
+      triggerHaptic('selection');
+      onClick();
+    }}
+    className="w-full rounded-2xl bg-white border border-slate-200/85 hover:border-slate-300 active:scale-[0.99] px-3 py-2.5 flex items-center justify-between gap-2.5 transition shadow-[0_1px_4px_rgba(15,23,42,0.03)]"
+  >
+    <div className="flex items-center gap-2.5 min-w-0">
+      {icon && (
+        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${iconBgClass}`}>
+          {icon}
+        </div>
+      )}
+      <span className="text-xs font-black text-slate-800 truncate">{label}</span>
+    </div>
+    <div className="flex items-center gap-1.5 shrink-0">
+      {value && (
+        <span
+          className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black tabular-nums max-w-[140px] truncate ${VALUE_TONE_CLASSES[valueTone]}`}
+        >
+          {value}
+        </span>
+      )}
+      <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
+    </div>
+  </button>
+);

@@ -150,6 +150,82 @@ export function downloadAppointmentIcs(apt: {
 }
 
 /**
+ * Normalizes Iranian mobile number to E.164 (989xxxxxxxxx) and builds WhatsApp deep link.
+ */
+export function buildWhatsAppHref(phone: string, text: string): string {
+  const digits = phone.replace(/[^\d]/g, '');
+  const normalized = digits.startsWith('0')
+    ? `98${digits.slice(1)}`
+    : digits.startsWith('98')
+    ? digits
+    : `98${digits}`;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * Exports any clinic reminder to native iPhone/Android Calendar (.ics) with 30-min VALARM and optional RRULE.
+ */
+export function downloadReminderIcs(rem: {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  dateKey: string;
+  time?: string;
+  recurrence?: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+}): void {
+  triggerHaptic('success');
+  const parsed = parseJalaliKey(rem.dateKey);
+  const g = jalaliToGregorian(parsed.jy, parsed.jm, parsed.jd);
+  const [hhStr, mmStr] = (rem.time || '09:00').split(':');
+  const start = new Date(g.gy, g.gm - 1, g.gd, Number(hhStr) || 9, Number(mmStr) || 0, 0);
+  const end = new Date(start.getTime() + 30 * 60_000);
+
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(
+      2,
+      '0'
+    )}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
+
+  const rruleMap: Record<string, string> = {
+    daily: 'RRULE:FREQ=DAILY',
+    weekly: 'RRULE:FREQ=WEEKLY',
+    monthly: 'RRULE:FREQ=MONTHLY',
+    yearly: 'RRULE:FREQ=YEARLY',
+  };
+
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//MinaDental//Clinic Reminder//FA',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:rem-${rem.id || Date.now()}@minadental.ir`,
+    `DTSTAMP:${fmt(new Date())}`,
+    `DTSTART:${fmt(start)}`,
+    `DTEND:${fmt(end)}`,
+    ...(rem.recurrence && rruleMap[rem.recurrence] ? [rruleMap[rem.recurrence]] : []),
+    `SUMMARY:مینادنتال: ${rem.title.replace(/\r?\n/g, ' ')}`,
+    `DESCRIPTION:${(rem.subtitle || rem.title).replace(/\r?\n/g, ' ')}`,
+    'LOCATION:کلینیک دندانپزشکی مینادنتال',
+    'BEGIN:VALARM',
+    'TRIGGER:-PT30M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${rem.title.replace(/\r?\n/g, ' ')}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `MinaDental-Reminder-${rem.dateKey}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
  * Dynamically updates iOS Safari / Android PWA status-bar theme color.
  */
 export function syncIOSThemeColor(colorHex: string): void {

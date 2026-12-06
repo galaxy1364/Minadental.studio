@@ -40,7 +40,12 @@ import type {
   Treatment,
 } from '../types/clinic.ts';
 import { packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
-import { packImplantNotesForSql, unpackImplantCaseItem } from '../utils/implantMeta.ts';
+import {
+  packImplantNotesForSql,
+  packInventorySupplierForSql,
+  unpackImplantCaseItem,
+  unpackInventoryItem,
+} from '../utils/implantMeta.ts';
 import { packLabNotesForSql, unpackLabOrderItem } from '../utils/labMeta.ts';
 import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
@@ -474,7 +479,12 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
       for (const inv of payload.inventory || []) {
         await tx
           .insert(inventoryItems)
-          .values({ ...inv, clinicId: CLINIC_ID, updatedAt: new Date() })
+          .values({
+            ...inv,
+            supplier: packInventorySupplierForSql(inv),
+            clinicId: CLINIC_ID,
+            updatedAt: new Date(),
+          })
           .onConflictDoNothing();
       }
 
@@ -705,7 +715,7 @@ export async function getClinicBootstrapSql(opts: {
       labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
       implants: impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
       financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
-      inventory: invRows,
+      inventory: invRows.map((r) => unpackInventoryItem(r as unknown as InventoryItem)),
       messages: msgRows,
       backups: bkpRows.map((b) => ({
         id: b.id,
@@ -923,12 +933,17 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
   }
 
   const ids = matched.map((p) => p.id);
-  const [trtRows, finRows, aptRows] = await Promise.all([
+  const [trtRows, impRows, finRows, aptRows] = await Promise.all([
     db
       .select()
       .from(treatments)
       .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.patientId, ids)))
       .limit(200),
+    db
+      .select()
+      .from(implantCases)
+      .where(and(eq(implantCases.clinicId, CLINIC_ID), inArray(implantCases.patientId, ids)))
+      .limit(100),
     db
       .select()
       .from(financialItems)
@@ -950,13 +965,37 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
     debtByPatientId[id] = { treatmentDebt: 0, financialDebt: 0, totalDebt: 0 };
   }
 
-  for (const r of trtRows) {
-    const t = unpackTreatmentItem(r as unknown as Treatment);
+  const unpackedTrts = trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
+  for (const t of unpackedTrts) {
     if (t.status === 'planned') continue;
     const insurerPart = Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0));
     const rem = Math.max(0, Math.max(0, t.finalPrice - insurerPart) - t.paidAmount);
     if (rem > 0 && debtByPatientId[t.patientId]) {
       debtByPatientId[t.patientId].treatmentDebt += rem;
+    }
+  }
+
+  for (const r of impRows) {
+    const im = unpackImplantCaseItem(r as unknown as ImplantCase);
+    if (im.stage === 'planned') continue;
+    const alreadyInTrt = unpackedTrts.some(
+      (t) =>
+        t.patientId === im.patientId &&
+        t.toothPalmer === im.toothPalmer &&
+        (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+    );
+    if (alreadyInTrt) continue;
+    const itemsFee = Array.isArray(im.surgeryItems)
+      ? im.surgeryItems.reduce((s, it) => s + Math.max(0, Number(it.patientFee || 0)), 0)
+      : 0;
+    const impTotal = Math.max(im.totalCost || 0, itemsFee);
+    const sessionsPaid = Array.isArray(im.sessionPayments)
+      ? im.sessionPayments.reduce((s, sp) => s + Math.max(0, Number(sp.amount || 0)), 0)
+      : 0;
+    const impPaid = Math.max(im.paidAmount || 0, sessionsPaid);
+    const rem = Math.max(0, impTotal - impPaid);
+    if (rem > 0 && debtByPatientId[im.patientId]) {
+      debtByPatientId[im.patientId].treatmentDebt += rem;
     }
   }
 
@@ -973,7 +1012,7 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
 
   for (const id of ids) {
     const d = debtByPatientId[id];
-    d.totalDebt = d.treatmentDebt + d.financialDebt;
+    d.totalDebt = Math.max(d.treatmentDebt, d.financialDebt);
   }
 
   const nextAppointmentByPatientId: Record<
@@ -1428,7 +1467,7 @@ export async function upsertEntitySql(params: {
           minQuantity: Number(inv.minQuantity || 0),
           unit: String(inv.unit || 'عدد'),
           expiryKey: String(inv.expiryKey || ''),
-          supplier: String(inv.supplier || ''),
+          supplier: packInventorySupplierForSql(inv),
           updatedAt: new Date(),
         };
         await tx
@@ -2114,7 +2153,7 @@ export async function restoreSnapshotSql(params: {
           minQuantity: Number(inv.minQuantity || 0),
           unit: String(inv.unit || 'عدد'),
           expiryKey: String(inv.expiryKey || ''),
-          supplier: String(inv.supplier || ''),
+          supplier: packInventorySupplierForSql(inv),
           updatedAt: new Date(),
         };
         await tx

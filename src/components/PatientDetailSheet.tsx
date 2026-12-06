@@ -75,6 +75,7 @@ import {
   getTodayJalaliKey,
   gregorianToJalali,
   jalaliToKey,
+  PERSIAN_MONTHS,
   toPersianDigits,
 } from '../utils/jalali';
 import { buildPatientRunningLedger } from '../utils/patientLedger';
@@ -662,9 +663,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     return buildPatientRunningLedger({
       treatments: pTreatments,
       financials: pFinancials,
+      implants: pImplants,
       fallbackDateKey: today,
     });
-  }, [patient, pTreatments, pFinancials, today]);
+  }, [patient, pTreatments, pFinancials, pImplants, today]);
 
   if (!patient) return null;
 
@@ -688,9 +690,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   // Standalone implant cases not already duplicated as an implant treatment row on the same tooth
   const standaloneImplants = pImplants.filter(
     (im) =>
+      im.stage !== 'planned' &&
       !activeTreatments.some(
         (t) => t.toothPalmer === im.toothPalmer && t.title.includes('ایمپلنت')
       )
+  );
+  const linkedImplantFinIds = new Set(
+    standaloneImplants.flatMap((im) =>
+      (im.sessionPayments || []).map((sp) => sp.linkedFinancialId).filter(Boolean)
+    )
   );
   const implantCostTotal = standaloneImplants.reduce((s, im) => {
     const itemsSum = (im.surgeryItems || []).reduce((acc, it) => acc + (it.patientFee || 0), 0);
@@ -710,12 +718,23 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const paidFromTreatments =
     activeTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0) + paidFromImplants;
   const paidFromReceipts = pPayments
-    .filter((p) => p.status === 'paid')
+    .filter(
+      (p) =>
+        p.status === 'paid' &&
+        p.subType !== 'credit_usage' &&
+        !linkedImplantFinIds.has(p.id)
+    )
     .reduce((s, p) => s + Math.max(0, p.amount), 0);
   const paidFromClearedChecks = pChecks
-    .filter((c) => c.kind === 'check' && c.status === 'paid')
+    .filter((c) => c.kind === 'check' && c.status === 'paid' && !linkedImplantFinIds.has(c.id))
     .reduce((s, c) => s + Math.max(0, c.amount), 0);
-  const totalPaid = paidFromTreatments + paidFromReceipts + paidFromClearedChecks;
+  const refundsToPatient = pFinancials
+    .filter((f) => f.subType === 'refund' && f.status === 'paid')
+    .reduce((s, f) => s + Math.max(0, f.amount), 0);
+  const totalPaid = Math.max(
+    0,
+    paidFromTreatments + paidFromReceipts + paidFromClearedChecks - refundsToPatient
+  );
   const remaining = Math.max(0, totalCost - totalPaid);
   const creditBalance = Math.max(0, totalPaid - totalCost);
 
@@ -723,7 +742,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     .filter((f) => f.status === 'pending' || f.status === 'bounced')
     .reduce((s, f) => s + f.amount, 0);
   const openChecksTotal = pChecks
-    .filter((f) => f.kind === 'check' && (f.status === 'pending' || f.status === 'bounced'))
+    .filter(
+      (f) =>
+        f.kind === 'check' &&
+        f.sayadiStatus !== 'replaced' &&
+        (f.status === 'pending' || f.status === 'bounced')
+    )
     .reduce((s, f) => s + f.amount, 0);
 
   const medicalRedFlags: string[] = [];
@@ -1001,6 +1025,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     patientName: patient.fullName,
     financials,
     treatments,
+    implants,
   });
 
   const hasClinicalMedicalAlert =
@@ -1149,102 +1174,120 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           </div>
         )}
 
-        {/* Top Live 3 KPI Boxes (Compact for maximum visible content) */}
-        <div className="grid grid-cols-3 gap-1.5">
-          <div className="rounded-[16px] bg-white px-2.5 py-2 text-center shadow-xs">
-            <span className="block text-[10px] font-bold text-slate-500">سهم بیمار (فعال)</span>
-            <span className="block text-xs sm:text-sm font-black text-slate-900 tabular-nums mt-0.5">
-              {formatToman(totalCost).replace(' تومان', '')}
-            </span>
+        {/* Fixed-Position Vertical Colored Financial Summary */}
+        <div className="rounded-[20px] bg-white px-3.5 py-2.5 shadow-xs border border-slate-200/70 space-y-1.5 text-xs font-bold tabular-nums">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">سهم بیمار (فعال)</span>
+            <strong className="font-black text-cyan-700">{formatToman(totalCost)}</strong>
           </div>
-          <div className="rounded-[16px] bg-white px-2.5 py-2 text-center shadow-xs">
-            <span className="block text-[10px] font-bold text-slate-500">پرداخت‌شده</span>
-            <span className="block text-xs sm:text-sm font-black text-emerald-600 tabular-nums mt-0.5">
-              {formatToman(totalPaid).replace(' تومان', '')}
-            </span>
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">پرداخت‌شده</span>
+            <strong className="font-black text-emerald-600">{formatToman(totalPaid)}</strong>
           </div>
-          <div className="rounded-[16px] bg-white px-2.5 py-2 text-center shadow-xs">
-            <span className="block text-[10px] font-bold text-slate-500">
-              {creditBalance > 0 ? 'بستانکار' : 'باقی‌مانده'}
+          <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+            <span className="text-slate-600 font-black">
+              {creditBalance > 0 ? 'بستانکاری (کیف پول)' : 'مانده بدهی'}
             </span>
-            <span
-              className={`block text-xs sm:text-sm font-black tabular-nums mt-0.5 ${
-                creditBalance > 0
-                  ? 'text-sky-600'
-                  : remaining > 0
-                  ? 'text-rose-600'
-                  : 'text-emerald-600'
-              }`}
+            <div className="flex items-center gap-2">
+              <strong
+                className={`font-black ${
+                  creditBalance > 0
+                    ? 'text-sky-600'
+                    : remaining > 0
+                    ? 'text-rose-600'
+                    : 'text-emerald-600'
+                }`}
+              >
+                {creditBalance > 0 ? formatToman(creditBalance) : formatToman(remaining)}
+              </strong>
+              {creditBalance > 0 && onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sessionStorage.setItem(
+                      'minadental_focus_patient_module',
+                      JSON.stringify({
+                        patientId: patient.id,
+                        patientName: patient.fullName,
+                        targetModule: 'finance',
+                        chip: 'wallets_refunds',
+                      })
+                    );
+                    onClose();
+                    onNavigate('finance');
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-black"
+                >
+                  عودت / کیف پول
+                </button>
+              )}
+            </div>
+          </div>
+
+          {openInstallmentTotal > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('installments')}
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
             >
-              {creditBalance > 0
-                ? formatToman(creditBalance).replace(' تومان', '')
-                : formatToman(remaining).replace(' تومان', '')}
-            </span>
-          </div>
-        </div>
-
-        {/* Planned Treatment Proposal & Insurance Share Summary (if any) */}
-        {(plannedEstimateTotal > 0 || insuranceShareTotal > 0) && (
-          <div className="grid grid-cols-2 gap-2">
-            {plannedEstimateTotal > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('treatments')}
-                className="rounded-[18px] bg-sky-50 border border-sky-200 px-3 py-2 text-right"
-              >
-                <span className="block text-[10px] font-bold text-sky-700">
-                  طرح درمان پیشنهادی ({toPersianDigits(plannedTreatments.length)} مورد)
-                </span>
-                <span className="block text-xs font-black text-sky-900 tabular-nums mt-0.5">
-                  {formatToman(plannedEstimateTotal)}
-                </span>
-              </button>
-            )}
-            {insuranceShareTotal > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('treatments')}
-                className="rounded-[18px] bg-teal-50 border border-teal-200 px-3 py-2 text-right"
-              >
-                <span className="block text-[10px] font-bold text-teal-700">
-                  سهم بیمه ({insurancePendingTotal > 0 ? `در انتظار: ${formatToman(insurancePendingTotal)}` : 'تسویه‌شده'})
-                </span>
-                <span className="block text-xs font-black text-teal-900 tabular-nums mt-0.5">
-                  {formatToman(insuranceShareTotal)}
-                </span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* 2 Secondary Financial Summary Pills */}
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('installments')}
-            className="rounded-[16px] bg-white px-3 py-2 flex items-center justify-between shadow-xs border-r-3 border-blue-500 text-right"
-          >
-            <div>
-              <span className="block text-[10px] font-bold text-slate-500">باقی اقساط</span>
-              <span className="block text-xs font-black text-blue-600 tabular-nums mt-0.5">
-                {formatToman(openInstallmentTotal)}
+              <span className="text-slate-500">باقی اقساط</span>
+              <strong className="font-black text-blue-600">{formatToman(openInstallmentTotal)}</strong>
+            </button>
+          )}
+          {openChecksTotal > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('checks')}
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
+            >
+              <span className="text-slate-500">چک در جریان</span>
+              <strong className="font-black text-amber-600">{formatToman(openChecksTotal)}</strong>
+            </button>
+          )}
+          {plannedEstimateTotal > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('treatments')}
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
+            >
+              <span className="text-slate-500">
+                طرح درمان ({toPersianDigits(plannedTreatments.length)})
               </span>
-            </div>
-            <CreditCard className="w-4 h-4 text-blue-500 shrink-0" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('checks')}
-            className="rounded-[16px] bg-white px-3 py-2 flex items-center justify-between shadow-xs border-r-3 border-amber-500 text-right"
-          >
-            <div>
-              <span className="block text-[10px] font-bold text-slate-500">چک در جریان</span>
-              <span className="block text-xs font-black text-amber-600 tabular-nums mt-0.5">
-                {formatToman(openChecksTotal)}
+              <strong className="font-black text-indigo-600">
+                {formatToman(plannedEstimateTotal)}
+              </strong>
+            </button>
+          )}
+          {insuranceShareTotal > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onNavigate && insurancePendingTotal > 0) {
+                  sessionStorage.setItem(
+                    'minadental_focus_patient_module',
+                    JSON.stringify({
+                      patientId: patient.id,
+                      patientName: patient.fullName,
+                      targetModule: 'finance',
+                      chip: 'insurance',
+                    })
+                  );
+                  onClose();
+                  onNavigate('finance');
+                } else {
+                  setActiveTab('treatments');
+                }
+              }}
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
+            >
+              <span className="text-slate-500">
+                سهم بیمه ({insurancePendingTotal > 0 ? 'مطالبه باز' : 'تسویه'})
               </span>
-            </div>
-            <ScrollText className="w-4 h-4 text-amber-500 shrink-0" />
-          </button>
+              <strong className="font-black text-violet-600">
+                {formatToman(insuranceShareTotal)}
+              </strong>
+            </button>
+          )}
         </div>
 
         {/* Horizontal 16-Tab iOS 27 Liquid Glass Bar (Always-Colored Distinct Icons + Live Counts) */}
@@ -1290,6 +1333,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   سال تولد و سن
                 </span>
                 <span className="block text-sm font-black text-slate-900 tabular-nums mt-1">
+                  {patient.birthDay && patient.birthMonth
+                    ? `${toPersianDigits(patient.birthDay)} ${PERSIAN_MONTHS[patient.birthMonth - 1]} `
+                    : ''}
                   {patient.birthYear ? toPersianDigits(patient.birthYear) : '—'}
                   {patientAge !== null ? ` (${toPersianDigits(patientAge)} سال)` : ''}
                   {patient.gender ? ` · ${patient.gender === 'female' ? 'خانم' : 'آقا'}` : ''}
@@ -2357,6 +2403,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       patientName: patient.fullName,
                       financials,
                       treatments,
+                      implants,
                       excludeTreatmentId: editingTrtId,
                     });
                     if (cov.heldGuaranteeTotal > 0 && addedUnpaid > 0) {
@@ -2980,6 +3027,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       patientName: patient.fullName,
                       financials,
                       treatments,
+                      implants,
                     });
                     if (cov.heldGuaranteeTotal > 0) {
                       const checkRes = validateNewCommitmentAgainstGuarantee({

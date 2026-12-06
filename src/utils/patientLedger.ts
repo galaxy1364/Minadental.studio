@@ -1,4 +1,4 @@
-import { FinancialItem, Treatment } from '../types/clinic';
+import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
 
 export interface PatientLedgerEntry {
   id: string;
@@ -39,9 +39,10 @@ export interface PatientLedgerResult {
 export function buildPatientRunningLedger(params: {
   treatments: Treatment[];
   financials: FinancialItem[];
+  implants?: ImplantCase[];
   fallbackDateKey: string;
 }): PatientLedgerResult {
-  const { treatments, financials, fallbackDateKey } = params;
+  const { treatments, financials, implants = [], fallbackDateKey } = params;
 
   type RawEvent = Omit<PatientLedgerEntry, 'runningBalance'>;
   const rawEvents: RawEvent[] = [];
@@ -81,7 +82,65 @@ export function buildPatientRunningLedger(params: {
     });
   });
 
+  const standaloneImplants = implants.filter(
+    (im) =>
+      !treatments.some(
+        (t) =>
+          t.toothPalmer === im.toothPalmer &&
+          (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+      )
+  );
+  const linkedImplantFinIds = new Set<string>();
+
+  standaloneImplants.forEach((im, idx) => {
+    const itemsFee = (im.surgeryItems || []).reduce(
+      (s, it) => s + Math.max(0, Number(it.patientFee || 0)),
+      0
+    );
+    const impTotal = Math.max(im.totalCost || 0, itemsFee);
+    if (im.stage === 'planned') {
+      plannedCount += 1;
+      plannedEstimateTotal += impTotal;
+      return;
+    }
+    const sessionsPaid = (im.sessionPayments || []).reduce((s, sp) => {
+      if (sp.linkedFinancialId) linkedImplantFinIds.add(sp.linkedFinancialId);
+      return s + Math.max(0, Number(sp.amount || 0));
+    }, 0);
+    const impPaid = Math.max(im.paidAmount || 0, sessionsPaid);
+
+    rawEvents.push({
+      id: `led-imp-${im.id}`,
+      dateKey: im.surgeryDateKey || fallbackDateKey,
+      orderRank: 150 + idx,
+      kind: 'treatment',
+      toothPalmer: im.toothPalmer || '',
+      title: `ایمپلنت ${im.brand}${im.implantSize ? ` (${im.implantSize})` : ''}`,
+      doctorName: im.doctorName || 'پزشک جراح',
+      notes: im.fixtureBarcode ? `بارکد فیکسچر: ${im.fixtureBarcode}` : im.notes || undefined,
+      debit: impTotal,
+      credit: impPaid,
+    });
+  });
+
   financials.forEach((f, idx) => {
+    if (linkedImplantFinIds.has(f.id)) return;
+    if (f.subType === 'shift_close' || f.subType === 'credit_usage') return;
+    if (f.subType === 'refund' && f.status === 'paid') {
+      rawEvents.push({
+        id: `led-ref-${f.id}`,
+        dateKey: f.dueDateKey || f.issueDateKey || fallbackDateKey,
+        orderRank: 250 + idx,
+        kind: 'payment',
+        toothPalmer: f.toothPalmer || '',
+        title: f.title || 'استرداد وجه به بیمار',
+        doctorName: f.doctorName || 'صندوق',
+        notes: f.refundReason || 'عودت وجه',
+        debit: Math.max(0, f.amount || 0),
+        credit: 0,
+      });
+      return;
+    }
     if (f.kind === 'payment' && f.status === 'paid') {
       rawEvents.push({
         id: `led-pay-${f.id}`,

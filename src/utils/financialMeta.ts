@@ -1,11 +1,23 @@
-import { FinancialCheckStage, FinancialItem } from '../types/clinic';
+import {
+  ClinicExpenseCategory,
+  FinancialCheckStage,
+  FinancialItem,
+  FinancialSubType,
+  SayadiCheckStatus,
+} from '../types/clinic';
 
 const META_MARKER = '\n[MINADENTAL_FIN_META]:';
 
 interface FinancialPackedMeta {
+  subType?: FinancialSubType;
   issueDateKey?: string;
   paymentMethod?: FinancialItem['paymentMethod'];
   checkStage?: FinancialCheckStage;
+  sayadiId?: string;
+  sayadiStatus?: SayadiCheckStatus;
+  depositedBank?: string;
+  bounceReason?: string;
+  replacedByCheckId?: string;
   isOnAccount?: boolean;
   endorsedTo?: string;
   spentDateKey?: string;
@@ -17,14 +29,38 @@ interface FinancialPackedMeta {
   installmentPaidCount?: number;
   installmentAmountEach?: number;
   installmentPlanId?: string;
+  expenseCategory?: ClinicExpenseCategory;
+  isRecurringExpense?: boolean;
+  recurringDay?: number;
+  staffMemberId?: string;
+  payrollMonthKey?: string;
+  refundReason?: string;
+  linkedTreatmentId?: string;
+  shiftName?: string;
+  shiftHandoverTo?: string;
+  shiftPosTotal?: number;
+  shiftTransferTotal?: number;
+  shiftCashTotal?: number;
+  shiftCheckTotal?: number;
+  shiftRefundTotal?: number;
+  shiftExpenseCashTotal?: number;
+  shiftExpectedCash?: number;
+  shiftCountedCash?: number;
+  shiftVariance?: number;
 }
 
 export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   const cleanNotes = stripMetaFromNotes(String(f.notes ?? ''));
   const meta: FinancialPackedMeta = {};
+  if (f.subType && f.subType !== 'standard') meta.subType = f.subType;
   if (f.issueDateKey) meta.issueDateKey = f.issueDateKey;
   if (f.paymentMethod) meta.paymentMethod = f.paymentMethod;
   if (f.checkStage) meta.checkStage = f.checkStage;
+  if (f.sayadiId) meta.sayadiId = f.sayadiId;
+  if (f.sayadiStatus) meta.sayadiStatus = f.sayadiStatus;
+  if (f.depositedBank) meta.depositedBank = f.depositedBank;
+  if (f.bounceReason) meta.bounceReason = f.bounceReason;
+  if (f.replacedByCheckId) meta.replacedByCheckId = f.replacedByCheckId;
   if (f.isOnAccount) meta.isOnAccount = true;
   if (f.endorsedTo) meta.endorsedTo = f.endorsedTo;
   if (f.spentDateKey) meta.spentDateKey = f.spentDateKey;
@@ -44,6 +80,24 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
     meta.installmentAmountEach = f.installmentAmountEach;
   }
   if (f.installmentPlanId) meta.installmentPlanId = f.installmentPlanId;
+  if (f.expenseCategory) meta.expenseCategory = f.expenseCategory;
+  if (f.isRecurringExpense) meta.isRecurringExpense = true;
+  if (typeof f.recurringDay === 'number') meta.recurringDay = f.recurringDay;
+  if (f.staffMemberId) meta.staffMemberId = f.staffMemberId;
+  if (f.payrollMonthKey) meta.payrollMonthKey = f.payrollMonthKey;
+  if (f.refundReason) meta.refundReason = f.refundReason;
+  if (f.linkedTreatmentId) meta.linkedTreatmentId = f.linkedTreatmentId;
+  if (f.shiftName) meta.shiftName = f.shiftName;
+  if (f.shiftHandoverTo) meta.shiftHandoverTo = f.shiftHandoverTo;
+  if (typeof f.shiftPosTotal === 'number') meta.shiftPosTotal = f.shiftPosTotal;
+  if (typeof f.shiftTransferTotal === 'number') meta.shiftTransferTotal = f.shiftTransferTotal;
+  if (typeof f.shiftCashTotal === 'number') meta.shiftCashTotal = f.shiftCashTotal;
+  if (typeof f.shiftCheckTotal === 'number') meta.shiftCheckTotal = f.shiftCheckTotal;
+  if (typeof f.shiftRefundTotal === 'number') meta.shiftRefundTotal = f.shiftRefundTotal;
+  if (typeof f.shiftExpenseCashTotal === 'number') meta.shiftExpenseCashTotal = f.shiftExpenseCashTotal;
+  if (typeof f.shiftExpectedCash === 'number') meta.shiftExpectedCash = f.shiftExpectedCash;
+  if (typeof f.shiftCountedCash === 'number') meta.shiftCountedCash = f.shiftCountedCash;
+  if (typeof f.shiftVariance === 'number') meta.shiftVariance = f.shiftVariance;
 
   if (Object.keys(meta).length === 0) return cleanNotes;
   return `${cleanNotes}${META_MARKER}${JSON.stringify(meta)}`;
@@ -70,9 +124,15 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
 
   return {
     ...row,
+    subType: row.subType ?? parsed.subType,
     issueDateKey: row.issueDateKey ?? parsed.issueDateKey,
     paymentMethod: row.paymentMethod ?? parsed.paymentMethod,
     checkStage: row.checkStage ?? parsed.checkStage,
+    sayadiId: row.sayadiId ?? parsed.sayadiId,
+    sayadiStatus: row.sayadiStatus ?? parsed.sayadiStatus,
+    depositedBank: row.depositedBank ?? parsed.depositedBank,
+    bounceReason: row.bounceReason ?? parsed.bounceReason,
+    replacedByCheckId: row.replacedByCheckId ?? parsed.replacedByCheckId,
     isOnAccount: row.isOnAccount ?? parsed.isOnAccount,
     endorsedTo: row.endorsedTo ?? parsed.endorsedTo,
     spentDateKey: row.spentDateKey ?? parsed.spentDateKey,
@@ -84,6 +144,24 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     installmentPaidCount: row.installmentPaidCount ?? parsed.installmentPaidCount,
     installmentAmountEach: row.installmentAmountEach ?? parsed.installmentAmountEach,
     installmentPlanId: row.installmentPlanId ?? parsed.installmentPlanId,
+    expenseCategory: row.expenseCategory ?? parsed.expenseCategory,
+    isRecurringExpense: row.isRecurringExpense ?? parsed.isRecurringExpense,
+    recurringDay: row.recurringDay ?? parsed.recurringDay,
+    staffMemberId: row.staffMemberId ?? parsed.staffMemberId,
+    payrollMonthKey: row.payrollMonthKey ?? parsed.payrollMonthKey,
+    refundReason: row.refundReason ?? parsed.refundReason,
+    linkedTreatmentId: row.linkedTreatmentId ?? parsed.linkedTreatmentId,
+    shiftName: row.shiftName ?? parsed.shiftName,
+    shiftHandoverTo: row.shiftHandoverTo ?? parsed.shiftHandoverTo,
+    shiftPosTotal: row.shiftPosTotal ?? parsed.shiftPosTotal,
+    shiftTransferTotal: row.shiftTransferTotal ?? parsed.shiftTransferTotal,
+    shiftCashTotal: row.shiftCashTotal ?? parsed.shiftCashTotal,
+    shiftCheckTotal: row.shiftCheckTotal ?? parsed.shiftCheckTotal,
+    shiftRefundTotal: row.shiftRefundTotal ?? parsed.shiftRefundTotal,
+    shiftExpenseCashTotal: row.shiftExpenseCashTotal ?? parsed.shiftExpenseCashTotal,
+    shiftExpectedCash: row.shiftExpectedCash ?? parsed.shiftExpectedCash,
+    shiftCountedCash: row.shiftCountedCash ?? parsed.shiftCountedCash,
+    shiftVariance: row.shiftVariance ?? parsed.shiftVariance,
     notes: cleanNotes,
   };
 }

@@ -63,61 +63,61 @@ export const IMPLANT_CUSTOM_OTHER = '__other__';
 export const OSSEOINTEGRATION_PROTOCOLS: OsseointegrationProtocol[] = [
   {
     id: 'mandible_3m',
-    label: 'پروتکل ۳ ماهه (فک پایین استاندارد)',
-    shortLabel: '۳ ماهه (۹۰ روز)',
-    subtitle: '۳ ماهه (۹۰ روز) — فک پایین',
+    label: '۳ ماهه',
+    shortLabel: '۳ ماهه',
+    subtitle: 'فک پایین',
     months: 3,
     daysToHealing: 90,
     daysHealingToImpression: 14,
     daysImpressionToLab: 3,
     daysLabToDelivery: 10,
-    description: 'جراحی فیکسچر ← ۹۰ روز جوش‌خوردن ← هیلینگ ← ۱۴ روز فرم‌دهی لثه ← قالب‌گیری ← روکش',
+    description: '',
   },
   {
     id: 'maxilla_4m',
-    label: 'پروتکل ۴ ماهه (فک بالا استاندارد)',
-    shortLabel: '۴ ماهه (۱۲۰ روز)',
-    subtitle: '۴ ماهه (۱۲۰ روز) — فک بالا',
+    label: '۴ ماهه',
+    shortLabel: '۴ ماهه',
+    subtitle: 'فک بالا',
     months: 4,
     daysToHealing: 120,
     daysHealingToImpression: 14,
     daysImpressionToLab: 3,
     daysLabToDelivery: 10,
-    description: 'جراحی فیکسچر ← ۱۲۰ روز جوش‌خوردن ← هیلینگ ← ۱۴ روز فرم‌دهی لثه ← قالب‌گیری ← روکش',
+    description: '',
   },
   {
     id: 'sinus_gbr_6m',
-    label: 'پروتکل ۵ تا ۶ ماهه (همراه سینوس‌لیفت / GBR / پیوند استخوان)',
-    shortLabel: '۶ ماهه (۱۸۰ روز)',
-    subtitle: '۶ ماهه (۱۸۰ روز) — سینوس‌لیفت/GBR',
+    label: '۶ ماهه',
+    shortLabel: '۶ ماهه',
+    subtitle: 'سینوس‌لیفت / GBR',
     months: 6,
     daysToHealing: 180,
     daysHealingToImpression: 14,
     daysImpressionToLab: 4,
     daysLabToDelivery: 10,
-    description: 'جراحی + سینوس‌لیفت/GBR ← ۱۸۰ روز بازسازی استخوان ← هیلینگ ← قالب‌گیری ← روکش',
+    description: '',
   },
   {
     id: 'fast_2m',
-    label: 'پروتکل سریع ۲ ماهه (SLActive / استخوان تیپ ۱ و ۲)',
-    shortLabel: '۲ ماهه (۶۰ روز)',
-    subtitle: '۲ ماهه (۶۰ روز) — فیکسچر هیدروفیلیک',
+    label: '۲ ماهه',
+    shortLabel: '۲ ماهه',
+    subtitle: 'سریع',
     months: 2,
     daysToHealing: 60,
     daysHealingToImpression: 14,
     daysImpressionToLab: 3,
     daysLabToDelivery: 7,
-    description: 'فیکسچر هیدروفیلیک ← ۶۰ روز جوش‌خوردن ← هیلینگ ← قالب‌گیری ← تحویل روکش',
+    description: '',
   },
 ];
 
 export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   {
     id: 'biotem_ar',
-    brand: 'Biotem (بایوتم کره)',
-    label: 'Biotem (بایوتم کره) — AR / RP SLA Surface',
-    country: 'کره جنوبی',
-    systemModel: 'Biotem AR / RP Internal Hex SLA',
+    brand: 'Biotem',
+    label: 'Biotem',
+    country: 'کره',
+    systemModel: 'AR / RP',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 8.5 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8809412014010',
@@ -132,10 +132,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'megagen_anyone',
-    brand: 'MegaGen AnyOne (انی‌وان مگاژن کره)',
-    label: 'MegaGen AnyOne (انی‌وان کره) — Internal Xpeed',
-    country: 'کره جنوبی',
-    systemModel: 'AnyOne Internal 11° Conical Xpeed',
+    brand: 'MegaGen AnyOne',
+    label: 'MegaGen AnyOne',
+    country: 'کره',
+    systemModel: 'AnyOne',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 8.5 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8809234514010',
@@ -150,10 +150,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'osstem_ts3',
-    brand: 'Osstem (آستم کره)',
-    label: 'Osstem (آستم کره) — TS III SA / BA / SOI',
-    country: 'کره جنوبی',
-    systemModel: 'TS III SA / SOI Corkscrew Thread',
+    brand: 'Osstem TS III',
+    label: 'Osstem TS III',
+    country: 'کره',
+    systemModel: 'TS III',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 8.5 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8809158234010',
@@ -168,10 +168,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'sic_invent',
-    brand: 'SIC invent (اس‌آی‌سی سوئیس)',
-    label: 'SIC invent (اس‌آی‌سی سوئیس) — SICace / SICmax',
+    brand: 'SIC invent',
+    label: 'SIC invent',
     country: 'سوئیس',
-    systemModel: 'SICace / SICmax / SICvantage Matrix',
+    systemModel: 'SICace',
     defaultSize: '4.0 × 9.5 mm',
     availableSizes: ['3.4 × 9.5 mm', '4.0 × 9.5 mm', '4.0 × 11.5 mm', '4.5 × 9.5 mm', '5.0 × 9.5 mm'],
     defaultBarcode: '7640152194095',
@@ -186,10 +186,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'bnb_dental',
-    brand: 'B&B Dental / F&B (بی اند بی ایتالیا)',
-    label: 'B&B Dental / F&B (ایتالیا) — Duravit EV / 3P',
+    brand: 'B&B Dental / F&B',
+    label: 'B&B Dental / F&B',
     country: 'ایتالیا',
-    systemModel: 'Duravit EV / 3P Conical Morse',
+    systemModel: 'Duravit EV',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 8 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8052741004010',
@@ -204,10 +204,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'megagen_anyridge',
-    brand: 'MegaGen AnyRidge (مگاژن انی‌ریج کره)',
-    label: 'MegaGen AnyRidge (انی‌ریج کره) — Xpeed KnifeThread',
-    country: 'کره جنوبی',
-    systemModel: 'AnyRidge Xpeed / KnifeThread',
+    brand: 'MegaGen AnyRidge',
+    label: 'MegaGen AnyRidge',
+    country: 'کره',
+    systemModel: 'AnyRidge',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 8.5 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8809234994010',
@@ -222,10 +222,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'dentium_superline',
-    brand: 'Dentium (دنتیوم کره)',
-    label: 'Dentium (دنتیوم کره) — SuperLine / Implantium',
-    country: 'کره جنوبی',
-    systemModel: 'SuperLine / Implantium SLA',
+    brand: 'Dentium',
+    label: 'Dentium',
+    country: 'کره',
+    systemModel: 'SuperLine',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.6 × 10 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8809172114010',
@@ -240,10 +240,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'straumann_sla',
-    brand: 'Straumann (اشترومن سوئیس)',
-    label: 'Straumann (اشترومن سوئیس) — Bone Level Roxolid',
+    brand: 'Straumann',
+    label: 'Straumann',
     country: 'سوئیس',
-    systemModel: 'Bone Level Tapered (BLT) Roxolid SLA / SLActive',
+    systemModel: 'BLT Roxolid',
     defaultSize: '4.1 × 10 mm',
     availableSizes: ['3.3 × 10 mm', '4.1 × 8 mm', '4.1 × 10 mm', '4.1 × 12 mm', '4.8 × 10 mm'],
     defaultBarcode: '7611819214110',
@@ -258,10 +258,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'neodent_straumann',
-    brand: 'Neodent (نئودنت گروه اشترومن)',
-    label: 'Neodent (نئودنت اشترومن) — Grand Morse Acqua',
-    country: 'سوئیس/برزیل',
-    systemModel: 'Grand Morse (GM) Helix Acqua',
+    brand: 'Neodent',
+    label: 'Neodent',
+    country: 'برزیل',
+    systemModel: 'Grand Morse',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '3.75 × 10 mm', '4.0 × 10 mm', '4.3 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '7899874104010',
@@ -276,10 +276,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'dio_uf2',
-    brand: 'DIO (دیو کره)',
-    label: 'DIO (دیو کره) — UF II HSA / UV Active',
-    country: 'کره جنوبی',
-    systemModel: 'UF II HSA / UV Active',
+    brand: 'DIO',
+    label: 'DIO',
+    country: 'کره',
+    systemModel: 'UF II',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8809311204010',
@@ -294,10 +294,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'nobel_biocare',
-    brand: 'Nobel Biocare (نوبل بیوکر سوئیس/آمریکا)',
-    label: 'Nobel Biocare (نوبل بیوکر) — NobelActive CC',
-    country: 'سوئیس/آمریکا',
-    systemModel: 'NobelActive / NobelParallel CC',
+    brand: 'Nobel Biocare',
+    label: 'Nobel Biocare',
+    country: 'سوئیس',
+    systemModel: 'NobelActive',
     defaultSize: '4.3 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.3 × 10 mm', '4.3 × 11.5 mm', '5.0 × 10 mm'],
     defaultBarcode: '7332747364310',
@@ -312,10 +312,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'zimmer_biomet',
-    brand: 'Zimmer Biomet (زیمر آمریکا)',
-    label: 'Zimmer Biomet (زیمر آمریکا) — Tapered Screw-Vent',
+    brand: 'Zimmer Biomet',
+    label: 'Zimmer Biomet',
     country: 'آمریکا',
-    systemModel: 'Tapered Screw-Vent (TSV)',
+    systemModel: 'TSV',
     defaultSize: '4.1 × 10 mm',
     availableSizes: ['3.7 × 10 mm', '4.1 × 10 mm', '4.1 × 11.5 mm', '4.7 × 10 mm'],
     defaultBarcode: '0840123904110',
@@ -330,10 +330,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'snucone',
-    brand: 'SNUCone (اس‌ان‌یوکان کره/آلمان)',
-    label: 'SNUCone (اس‌ان‌یوکان کره/آلمان) — AF+ SLA',
-    country: 'کره جنوبی',
-    systemModel: 'AF+ I / II SLA',
+    brand: 'SNUCone',
+    label: 'SNUCone',
+    country: 'کره',
+    systemModel: 'AF+',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 10 mm', '4.5 × 10 mm'],
     defaultBarcode: '8809551024010',
@@ -348,10 +348,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'medentika',
-    brand: 'Medentika (مدنتیکا آلمان)',
-    label: 'Medentika (مدنتیکا آلمان) — Microcone / Quattrocone',
+    brand: 'Medentika',
+    label: 'Medentika',
     country: 'آلمان',
-    systemModel: 'Microcone / Quattrocone',
+    systemModel: 'Microcone',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 10 mm', '4.5 × 10 mm'],
     defaultBarcode: '4059128004010',
@@ -366,10 +366,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'biohorizons',
-    brand: 'BioHorizons (بیوهورایزنز آمریکا)',
-    label: 'BioHorizons (بیوهورایزنز آمریکا) — Tapered Plus Laser-Lok',
+    brand: 'BioHorizons',
+    label: 'BioHorizons',
     country: 'آمریکا',
-    systemModel: 'Tapered Plus Laser-Lok',
+    systemModel: 'Laser-Lok',
     defaultSize: '4.2 × 10.5 mm',
     availableSizes: ['3.8 × 10.5 mm', '4.2 × 10.5 mm', '4.6 × 10.5 mm', '5.2 × 10.5 mm'],
     defaultBarcode: '0814592014210',
@@ -384,10 +384,10 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
   {
     id: 'dentis_sq',
-    brand: 'Dentis (دنتیس کره)',
-    label: 'Dentis (دنتیس کره) — SQ / OneQ Cleanlant',
-    country: 'کره جنوبی',
-    systemModel: 'SQ Submerged SLA Cleanlant',
+    brand: 'Dentis',
+    label: 'Dentis',
+    country: 'کره',
+    systemModel: 'SQ',
     defaultSize: '4.0 × 10 mm',
     availableSizes: ['3.5 × 10 mm', '4.0 × 10 mm', '4.5 × 10 mm', '5.0 × 10 mm'],
     defaultBarcode: '8809612334010',
@@ -402,9 +402,6 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
 ];
 
-/**
- * تشخیص هوشمند برند، سایز، کد رفرنس و شماره لات از روی رشته بارکد اسکن‌شده یا واردشده دستی
- */
 export function matchBarcodeToImplantPreset(rawBarcode: string): {
   preset: ImplantBrandPreset;
   normalizedBarcode: string;
@@ -425,7 +422,6 @@ export function matchBarcodeToImplantPreset(rawBarcode: string): {
 
   if (!found) return null;
 
-  // Attempt to detect size encoded in barcode digits (e.g. 3510 -> 3.5 × 10 mm, 4510 -> 4.5 × 10 mm)
   let detectedSize = found.defaultSize;
   for (const sz of found.availableSizes) {
     const compactDigits = sz.replace(/[^0-9]/g, '');
@@ -444,20 +440,14 @@ export function matchBarcodeToImplantPreset(rawBarcode: string): {
   };
 }
 
-/**
- * لیست تیک‌دار (Checkbox) امکانات و جراحی‌های ایمپلنت:
- * با فعال کردن تیک هر مورد، ردیف آن با قابلیت وارد کردن قیمت دستی و انتخاب پزشک مجزا وارد محاسبات می‌شود.
- * توجه: طبق دستور مالک، فقط هزینه خرید فیکسچر با مطب است و جراحی‌های جانبی هزینه فیکسچر ندارند (materialOwnerCost = 0).
- */
 export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
-  // ۱. کشیدن همزمان دندان (Immediate Extraction)
   {
     id: 'immediate_extraction',
     category: 'immediate_extraction',
     categoryLabel: 'کشیدن همزمان',
-    shortTitle: 'کشیدن همزمان دندان / ریشه (Immediate Placement)',
-    title: 'کشیدن آتروماتیک همزمان دندان و آماده‌سازی ساکت کاشت (Immediate Extraction)',
-    defaultSpec: 'پریوتوم آتروماتیک + کورتاژ کامل ساکت',
+    shortTitle: 'کشیدن همزمان',
+    title: 'کشیدن همزمان',
+    defaultSpec: '',
     unit: 'دندان',
     stage: 'surgery',
     stageTag: 'surgery',
@@ -465,14 +455,13 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۲. جراحی دندان عقل همزمان / نهفته (Wisdom Tooth Surgery)
   {
     id: 'wisdom_tooth_surgery',
     category: 'wisdom_surgery',
-    categoryLabel: 'جراحی دندان عقل',
-    shortTitle: 'جراحی دندان عقل نهفته / نیمه‌نهفته',
-    title: 'جراحی دندان عقل نهفته / نیمه‌نهفته (فلپ و استئوتومی)',
-    defaultSpec: 'فلپ موکوپریوستئال + سکشن دندان عقل',
+    categoryLabel: 'جراحی عقل',
+    shortTitle: 'جراحی دندان عقل',
+    title: 'جراحی دندان عقل',
+    defaultSpec: '',
     unit: 'دندان',
     stage: 'surgery',
     stageTag: 'surgery',
@@ -480,14 +469,13 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۳. بازسازی هدایت‌شده استخوان (GBR)
   {
     id: 'gbr_bone_regeneration',
     category: 'gbr_block',
     categoryLabel: 'GBR',
-    shortTitle: 'بازسازی هدایت‌شده استخوان (GBR)',
-    title: 'بازسازی هدایت‌شده استخوان (GBR افقی / عمودی حول ایمپلنت)',
-    defaultSpec: 'دکورتیکاسیون + تثبیت گرافت و ممبران',
+    shortTitle: 'GBR',
+    title: 'GBR',
+    defaultSpec: '',
     unit: 'ناحیه',
     stage: 'surgery',
     stageTag: 'surgery',
@@ -495,14 +483,13 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۴. پیوند استخوان (Bone Augmentation)
   {
     id: 'bone_augmentation_graft',
     category: 'bone_graft',
     categoryLabel: 'پیوند استخوان',
-    shortTitle: 'پیوند استخوان (Bone Augmentation)',
-    title: 'جراحی پیوند استخوان اتوژن / آلوگرفت (Bone Augmentation)',
-    defaultSpec: 'اسکرپر استخوانی اتوژن + بازسازی ریج',
+    shortTitle: 'پیوند استخوان',
+    title: 'پیوند استخوان',
+    defaultSpec: '',
     unit: 'ناحیه',
     stage: 'surgery',
     stageTag: 'surgery',
@@ -510,14 +497,13 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۵. گرفت (بون گرفت بلوک / گرافت بافت نرم و لثه FGG/CTG)
   {
     id: 'block_or_soft_graft',
     category: 'block_graft',
-    categoryLabel: 'گرفت (Graft)',
-    shortTitle: 'گرفت استخوانی / پیوند لثه (Block / FGG / CTG)',
-    title: 'جراحی گرفت (بلوک استخوانی یا گرافت بافت همبند/لثه FGG-CTG)',
-    defaultSpec: 'تثبیت گرافت در ناحیه گیرنده',
+    categoryLabel: 'گرفت',
+    shortTitle: 'گرفت',
+    title: 'گرفت',
+    defaultSpec: '',
     unit: 'ناحیه',
     stage: 'surgery',
     stageTag: 'surgery',
@@ -525,29 +511,27 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۶. سینوس‌لیفت باز (Open Sinus Lift)
   {
     id: 'sinus_open',
     category: 'sinus_lift',
     categoryLabel: 'سینوس‌لیفت باز',
-    shortTitle: 'سینوس‌لیفت باز (Open Sinus Lift)',
-    title: 'جراحی سینوس‌لیفت باز (Open Sinus Lift — پنجره لترال)',
-    defaultSpec: 'پنجره لترال + بالا بردن ممبران اشنایدرین',
-    unit: 'فک/سمت',
+    shortTitle: 'سینوس‌لیفت باز',
+    title: 'سینوس‌لیفت باز',
+    defaultSpec: '',
+    unit: 'سمت',
     stage: 'surgery',
     stageTag: 'surgery',
     defaultPatientFee: 8500000,
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۷. سینوس‌لیفت بسته (Closed Sinus Lift)
   {
     id: 'sinus_closed',
     category: 'sinus_lift',
     categoryLabel: 'سینوس‌لیفت بسته',
-    shortTitle: 'سینوس‌لیفت بسته (Closed Sinus Lift — CAS)',
-    title: 'جراحی سینوس‌لیفت بسته (Closed Sinus Lift — کیت CAS / استئوتوم)',
-    defaultSpec: 'کیت CAS هیدرولیک / استئوتوم کریستال',
+    shortTitle: 'سینوس‌لیفت بسته',
+    title: 'سینوس‌لیفت بسته',
+    defaultSpec: '',
     unit: 'واحد',
     stage: 'surgery',
     stageTag: 'surgery',
@@ -555,14 +539,13 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۸. ممبران (Membrane)
   {
     id: 'membrane_collagen',
     category: 'membrane',
     categoryLabel: 'ممبران',
-    shortTitle: 'ممبران کلاژن / تیتانیوم (Membrane)',
-    title: 'ممبران کلاژن جذبی / d-PTFE تقویت‌شده (Membrane)',
-    defaultSpec: 'Jason / Bio-Gide 15×20 mm',
+    shortTitle: 'ممبران',
+    title: 'ممبران',
+    defaultSpec: '',
     unit: 'عدد',
     stage: 'surgery',
     stageTag: 'surgery',
@@ -570,44 +553,41 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۹. پودر استخوان ۰.۵ گرم (Bone Powder 0.5g)
   {
     id: 'bone_powder_05g',
     category: 'bone_graft',
     categoryLabel: 'پودر استخوان ۰.۵g',
-    shortTitle: 'پودر استخوان ۰.۵ گرم (Bone Powder 0.5g)',
-    title: 'پودر استخوان ۰.۵ گرم (Xenograft / Allograft 0.5g)',
-    defaultSpec: 'Bio-Oss / CenoBone 0.5g',
-    unit: 'ویال ۰.۵g',
+    shortTitle: 'پودر استخوان ۰.۵ گرم',
+    title: 'پودر استخوان ۰.۵ گرم',
+    defaultSpec: '',
+    unit: 'ویال',
     stage: 'surgery',
     stageTag: 'surgery',
     defaultPatientFee: 3200000,
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۱۰. پودر استخوان ۱ گرم (Bone Powder 1g)
   {
     id: 'bone_powder_1g',
     category: 'bone_graft',
     categoryLabel: 'پودر استخوان ۱g',
-    shortTitle: 'پودر استخوان ۱ گرم (Bone Powder 1.0g)',
-    title: 'پودر استخوان ۱ گرم (Xenograft / Allograft 1.0g)',
-    defaultSpec: 'Bio-Oss / Cerabone 1.0g',
-    unit: 'ویال ۱g',
+    shortTitle: 'پودر استخوان ۱ گرم',
+    title: 'پودر استخوان ۱ گرم',
+    defaultSpec: '',
+    unit: 'ویال',
     stage: 'surgery',
     stageTag: 'surgery',
     defaultPatientFee: 5400000,
     defaultOwnerMaterialCost: 0,
     defaultMaterialOwnerCost: 0,
   },
-  // ۱۱. بستن هیلینگ اباتمنت (Healing Stage 2)
   {
     id: 'healing_stage2',
     category: 'healing_stage',
-    categoryLabel: 'مرحله هیلینگ',
-    shortTitle: 'مرحله دوم: بستن هیلینگ (Healing Abutment)',
-    title: 'جراحی مرحله دوم و بستن هیلینگ اباتمنت (Healing Abutment)',
-    defaultSpec: 'پانچ/فلپ محافظه‌کارانه + بستن فرم‌دهنده لثه',
+    categoryLabel: 'هیلینگ',
+    shortTitle: 'بستن هیلینگ',
+    title: 'بستن هیلینگ',
+    defaultSpec: '',
     unit: 'واحد',
     stage: 'healing',
     stageTag: 'healing',
@@ -616,14 +596,13 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
     defaultMaterialOwnerCost: 0,
     isCoreStage: true,
   },
-  // ۱۲. قالب‌گیری و پروتز روکش ایمپلنت (Prosthetic Crown Stage)
   {
     id: 'crown_screw_zirconia',
     category: 'prosthetic_stage',
-    categoryLabel: 'پروتز و روکش ایمپلنت',
-    shortTitle: 'مرحله پروتز: قالب‌گیری و روکش ایمپلنت',
-    title: 'قالب‌گیری ایمپلنت + اباتمنت و روکش زیرکونیا (مرحله پروتز)',
-    defaultSpec: 'Screw-Retained Multilayer Zirconia',
+    categoryLabel: 'پروتز و روکش',
+    shortTitle: 'پروتز و روکش',
+    title: 'پروتز و روکش',
+    defaultSpec: '',
     unit: 'واحد',
     stage: 'impression',
     stageTag: 'impression',
@@ -636,25 +615,25 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
 ];
 
 export const ABUTMENT_OPTIONS = [
-  'تی‌بیس پیچ‌شونده (Screw-Retained Ti-Base)',
-  'اباتمنت استاندارد مستقیم (Straight Standard)',
-  'اباتمنت زاویه‌دار ۱۵/۲۵ درجه (Angled Abutment)',
-  'اباتمنت اختصاصی میل‌شده (Custom CAD/CAM)',
-  'مولتی‌یونیت اباتمنت (Multi-Unit)',
-  'لوکیتور اوردنچر (Locator / Ball Attachment)',
-  'سایر (دلخواه)',
+  'Ti-Base',
+  'مستقیم',
+  'زاویه‌دار',
+  'اختصاصی CAD/CAM',
+  'مولتی‌یونیت',
+  'لوکیتور',
+  'سایر',
 ];
 
 export const IMPLANT_ABUTMENT_OPTIONS = ABUTMENT_OPTIONS;
 
 export const IMPLANT_CROWN_MATERIALS = [
-  'زیرکونیا مالتی‌لیر پیچ‌شونده (Screw-Retained Zirconia)',
-  'زیرکونیا سمان‌شونده روی اباتمنت (Cement-Retained Zirconia)',
-  'روکش PFM ایمپلنت (فلز-سرامیک)',
-  'روکش E.max روی Ti-Base',
-  'روکش موقت PMMA ایمپلنت (Immediate Load)',
-  'اوردنچر متکی بر ایمپلنت',
-  'سایر (دلخواه)',
+  'زیرکونیا پیچ‌شونده',
+  'زیرکونیا سمان‌شونده',
+  'PFM',
+  'E.max',
+  'موقت PMMA',
+  'اوردنچر',
+  'سایر',
 ];
 
 export const IMPLANT_BONE_DENSITY_OPTIONS: Array<{
@@ -664,34 +643,10 @@ export const IMPLANT_BONE_DENSITY_OPTIONS: Array<{
   suggestedProtocolId: string;
   suggestedMonths: number;
 }> = [
-  {
-    id: 'D1',
-    label: 'D1 — استخوان کورتیکال متراکم',
-    description: 'قشر ضخیم استخوان (اغلب قدام فک پایین) · ثبات اولیه بسیار بالا',
-    suggestedProtocolId: 'mandible_3m',
-    suggestedMonths: 3,
-  },
-  {
-    id: 'D2',
-    label: 'D2 — کورتیکال متخلخل و ترابکولار متراکم',
-    description: 'استاندارد ایده‌آل فک پایین و قدام فک بالا · جوش‌خوردن ۳ ماهه',
-    suggestedProtocolId: 'mandible_3m',
-    suggestedMonths: 3,
-  },
-  {
-    id: 'D3',
-    label: 'D3 — کورتیکال نازک و ترابکولار ظریف',
-    description: 'اغلب خلف و قدام فک بالا · نیازمند ۴ ماه استئواینتگریشن',
-    suggestedProtocolId: 'maxilla_4m',
-    suggestedMonths: 4,
-  },
-  {
-    id: 'D4',
-    label: 'D4 — استخوان اسفنجی کم‌تراکم (خلف فک بالا)',
-    description: 'تراکم پایین (همراه سینوس‌لیفت / GBR) · نیازمند ۵ تا ۶ ماه جوش‌خوردن',
-    suggestedProtocolId: 'sinus_gbr_6m',
-    suggestedMonths: 6,
-  },
+  { id: 'D1', label: 'D1', description: '', suggestedProtocolId: 'mandible_3m', suggestedMonths: 3 },
+  { id: 'D2', label: 'D2', description: '', suggestedProtocolId: 'mandible_3m', suggestedMonths: 3 },
+  { id: 'D3', label: 'D3', description: '', suggestedProtocolId: 'maxilla_4m', suggestedMonths: 4 },
+  { id: 'D4', label: 'D4', description: '', suggestedProtocolId: 'sinus_gbr_6m', suggestedMonths: 6 },
 ];
 
 export const IMPLANT_LOADING_PROTOCOLS: Array<{
@@ -700,34 +655,19 @@ export const IMPLANT_LOADING_PROTOCOLS: Array<{
   shortLabel: string;
   minTorqueNcm: number;
 }> = [
-  {
-    id: 'two_stage',
-    label: 'دومرحله‌ای استاندارد (بستن Cover Screw + جراحی دوم هیلینگ)',
-    shortLabel: 'دومرحله‌ای (Cover Screw)',
-    minTorqueNcm: 15,
-  },
-  {
-    id: 'one_stage',
-    label: 'تک‌مرحله‌ای (بستن همزمان هیلینگ در روز جراحی — تورک ≥ ۳۵)',
-    shortLabel: 'تک‌مرحله‌ای (Healing همزمان)',
-    minTorqueNcm: 35,
-  },
-  {
-    id: 'immediate_load',
-    label: 'بارگذاری فوری (Immediate Loading — روکش موقت فوری، تورک ≥ ۴۵)',
-    shortLabel: 'بارگذاری فوری (روکش موقت)',
-    minTorqueNcm: 45,
-  },
+  { id: 'two_stage', label: 'دومرحله‌ای', shortLabel: 'دومرحله‌ای', minTorqueNcm: 15 },
+  { id: 'one_stage', label: 'تک‌مرحله‌ای', shortLabel: 'تک‌مرحله‌ای', minTorqueNcm: 35 },
+  { id: 'immediate_load', label: 'بارگذاری فوری', shortLabel: 'فوری', minTorqueNcm: 45 },
 ];
 
 export const IMPLANT_HEALING_CUFF_OPTIONS = [
-  'Ø4.0 × GH 2mm (لثه نازک)',
-  'Ø4.5 × GH 3mm (استاندارد قدام/پرمولر)',
-  'Ø4.5 × GH 4mm (لثه متوسط)',
-  'Ø5.0 × GH 3mm (پروفایل مولر)',
-  'Ø5.0 × GH 5mm (لثه ضخیم خلفی)',
-  'Ø5.5 × GH 4mm (واید مولر)',
-  'Ø6.0 × GH 3mm (واید پلتفرم)',
+  'Ø4.0 × GH 2mm',
+  'Ø4.5 × GH 3mm',
+  'Ø4.5 × GH 4mm',
+  'Ø5.0 × GH 3mm',
+  'Ø5.0 × GH 5mm',
+  'Ø5.5 × GH 4mm',
+  'Ø6.0 × GH 3mm',
 ];
 
 export const IMPLANT_IMPRESSION_TECHNIQUES: Array<{
@@ -735,30 +675,18 @@ export const IMPLANT_IMPRESSION_TECHNIQUES: Array<{
   label: string;
   shortLabel: string;
 }> = [
-  {
-    id: 'open_tray',
-    label: 'قالب‌گیری تری باز (Open Tray Impression Coping + Analog)',
-    shortLabel: 'تری باز (Open Tray)',
-  },
-  {
-    id: 'closed_tray',
-    label: 'قالب‌گیری تری بسته (Closed Tray Transfer + Analog)',
-    shortLabel: 'تری بسته (Closed Tray)',
-  },
-  {
-    id: 'digital_scan',
-    label: 'اسکن دیجیتال داخل دهانی (Scan Body + Intraoral Scanner)',
-    shortLabel: 'اسکن دیجیتال (Scan Body)',
-  },
+  { id: 'open_tray', label: 'تری باز', shortLabel: 'تری باز' },
+  { id: 'closed_tray', label: 'تری بسته', shortLabel: 'تری بسته' },
+  { id: 'digital_scan', label: 'اسکن دیجیتال', shortLabel: 'اسکن دیجیتال' },
 ];
 
 export const IMPLANT_FAILURE_REASONS = [
-  'عدم استئواینتگریشن اولیه (Early Mobility)',
-  'پری‌ایمپلنتایتیس / تحلیل استخوان کرستال',
-  'عفونت حاد ناحیه جراحی یا سینوس',
-  'فشار اکلوزال زودرس / براکسیسم شدید',
-  'شکستگی مکانیکی پیچ یا فیکسچر',
-  'سایر (ثبت در توضیحات گارانتی)',
+  'عدم جوش‌خوردن',
+  'پری‌ایمپلنتایتیس',
+  'عفونت',
+  'فشار اکلوزال',
+  'شکستگی',
+  'سایر',
 ];
 
 export function computeImplantTimelineDates(

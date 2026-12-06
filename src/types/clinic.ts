@@ -74,7 +74,11 @@ export interface DoctorShiftSchedule {
   startTime: string;
   endTime: string;
   preferredUnit: string;
+  /** روزهای مرخصی یا مسدودشده پزشک (فرمت YYYY-MM-DD شمسی) */
+  blockedDates?: string[];
 }
+
+export type ReminderRecurrence = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface CustomReminder {
   id: string;
@@ -87,6 +91,25 @@ export interface CustomReminder {
   category: 'appointment' | 'check' | 'installment' | 'lab' | 'implant' | 'inventory';
   priority: 'high' | 'medium' | 'low';
   done: boolean;
+  recurrence?: ReminderRecurrence;
+  assignedToStaffId?: string;
+  assignedToName?: string;
+  completedAtKey?: string;
+}
+
+export interface AutoclaveLogEntry {
+  id: string;
+  dateKey: string;
+  time: string;
+  cycleNumber: string;
+  deviceName: string;
+  tempC: number;
+  pressureBar: number;
+  bowieDickPassed: boolean;
+  sporeTestDone: boolean;
+  sporeTestResult?: 'pending' | 'negative_ok' | 'positive_fail';
+  operatorName: string;
+  notes?: string;
 }
 
 export interface ClinicSecurityPrefs {
@@ -117,8 +140,15 @@ export interface ReminderPrefs {
   appointmentDaysBefore: number;
   labDaysBefore: number;
   implantDaysBefore: number;
+  inventoryExpiryDaysBefore?: number;
+  insuranceOverdueDays?: number;
+  plannedFollowupDays?: number;
+  quietHoursEnabled?: boolean;
+  quietStartHour?: number;
+  quietEndHour?: number;
   autoBackupDaily: boolean;
   doctorShifts?: DoctorShiftSchedule[];
+  autoclaveLogs?: AutoclaveLogEntry[];
   dismissedReminderIds?: string[];
   snoozedReminders?: Record<string, string>;
   customReminders?: CustomReminder[];
@@ -268,6 +298,8 @@ export interface Patient {
   gender?: 'male' | 'female';
   nationalId: string;
   birthYear: string;
+  birthMonth?: number;
+  birthDay?: number;
   bloodGroup?: string;
   insurance?: string;
   insuranceDetail?: PatientInsuranceDetail;
@@ -344,7 +376,11 @@ export interface Treatment {
   paidAmount: number;
   labCost: number;
   insuranceShare?: number;
-  insuranceClaimStatus?: 'none' | 'pending' | 'submitted' | 'settled';
+  insuranceClaimStatus?: 'none' | 'pending' | 'submitted' | 'settled' | 'rejected';
+  insurancePaidAmount?: number;
+  insuranceDeduction?: number;
+  insuranceBatchCode?: string;
+  insuranceSettledDateKey?: string;
   materialCost?: number;
   otherCost?: number;
   dateKey: string;
@@ -593,6 +629,36 @@ export interface ImplantCase {
 
 export type FinancialCheckStage = 'before_work' | 'during_work' | 'on_account' | 'settlement';
 
+export type FinancialSubType =
+  | 'standard'
+  | 'refund'
+  | 'credit_deposit'
+  | 'credit_usage'
+  | 'insurance_settlement'
+  | 'shift_close'
+  | 'payroll'
+  | 'doctor_payout'
+  | 'lab_payment';
+
+export type ClinicExpenseCategory =
+  | 'rent'
+  | 'materials'
+  | 'payroll'
+  | 'lab'
+  | 'utilities'
+  | 'equipment'
+  | 'tax_insurance'
+  | 'other';
+
+export type SayadiCheckStatus =
+  | 'unregistered'
+  | 'registered'
+  | 'confirmed'
+  | 'deposited'
+  | 'cleared'
+  | 'bounced'
+  | 'replaced';
+
 export interface FinancialItem {
   id: string;
   patientId: string;
@@ -600,6 +666,7 @@ export interface FinancialItem {
   doctorName: string;
   toothPalmer: string;
   kind: 'installment' | 'check' | 'guarantee_check' | 'payment' | 'promissory_note' | 'expense';
+  subType?: FinancialSubType;
   title: string;
   amount: number;
   issueDateKey?: string;
@@ -609,6 +676,11 @@ export interface FinancialItem {
   bankName: string;
   checkNumber: string;
   checkStage?: FinancialCheckStage;
+  sayadiId?: string;
+  sayadiStatus?: SayadiCheckStatus;
+  depositedBank?: string;
+  bounceReason?: string;
+  replacedByCheckId?: string;
   isOnAccount?: boolean;
   endorsedTo?: string;
   spentDateKey?: string;
@@ -620,6 +692,24 @@ export interface FinancialItem {
   installmentPaidCount?: number;
   installmentAmountEach?: number;
   installmentPlanId?: string;
+  expenseCategory?: ClinicExpenseCategory;
+  isRecurringExpense?: boolean;
+  recurringDay?: number;
+  staffMemberId?: string;
+  payrollMonthKey?: string;
+  refundReason?: string;
+  linkedTreatmentId?: string;
+  shiftName?: string;
+  shiftHandoverTo?: string;
+  shiftPosTotal?: number;
+  shiftTransferTotal?: number;
+  shiftCashTotal?: number;
+  shiftCheckTotal?: number;
+  shiftRefundTotal?: number;
+  shiftExpenseCashTotal?: number;
+  shiftExpectedCash?: number;
+  shiftCountedCash?: number;
+  shiftVariance?: number;
   reminderDaysBefore: number;
   notes: string;
 }
@@ -704,4 +794,8 @@ export interface ClinicNotification {
   isCustom?: boolean;
   customReminderId?: string;
   time?: string;
+  assignedToStaffId?: string;
+  assignedToName?: string;
+  recurrence?: ReminderRecurrence;
+  subBadge?: string;
 }
