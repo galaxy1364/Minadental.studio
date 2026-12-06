@@ -7,15 +7,18 @@ import {
   BellPlus,
   Calendar,
   CalendarPlus,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardCheck,
   Clock,
   CreditCard,
   FileCheck2,
   FlaskConical,
+  Image as ImageIcon,
   Lock,
   MessageSquareText,
   Package,
@@ -34,12 +37,25 @@ import {
   TrendingUp,
   UserCheck,
   Wallet,
+  X,
   XCircle,
 } from 'lucide-react';
+import {
+  AdvancedFinanceTab,
+  FinanceAdvancedTabs,
+} from '../components/FinanceAdvancedTabs';
 import {
   ExtendedFinanceTab,
   FinanceExtendedTabs,
 } from '../components/FinanceExtendedTabs';
+import {
+  CALL_OUTCOME_LABELS,
+  CALL_OUTCOME_TONE,
+  ClinicComplianceTab,
+  PhoneNotifAndSmsTestPanel,
+  ReminderFollowupLogModal,
+} from '../components/RemindersComplianceAndTestPanel';
+import { compressImageFile } from '../utils/imageCompress';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
@@ -253,10 +269,31 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [finTooth, setFinTooth] = useState('UR 1');
   const [finRemDays, setFinRemDays] = useState(reminderPrefs.checkDaysBefore);
   const [finPaymentMethod, setFinPaymentMethod] = useState<'pos' | 'transfer' | 'cash'>('pos');
+  const [finBankAccountId, setFinBankAccountId] = useState('');
   const [finExpenseCategory, setFinExpenseCategory] = useState<ClinicExpenseCategory>('other');
+  const bankAccounts = reminderPrefs.bankAccounts ?? [];
   const [finSayadiId, setFinSayadiId] = useState('');
   const [finSayadiStatus, setFinSayadiStatus] = useState<SayadiCheckStatus>('unregistered');
   const [replacingCheckId, setReplacingCheckId] = useState<string | null>(null);
+
+  // Split Payment & Receipt Photo Attachment State
+  const [finSplitMode, setFinSplitMode] = useState<'single' | 'split'>('single');
+  const [splitPosAmount, setSplitPosAmount] = useState<number>(0);
+  const [splitPosAccountId, setSplitPosAccountId] = useState<string>('');
+  const [splitTransferAmount, setSplitTransferAmount] = useState<number>(0);
+  const [splitTransferAccountId, setSplitTransferAccountId] = useState<string>('');
+  const [splitCashAmount, setSplitCashAmount] = useState<number>(0);
+  const [splitCheckAmount, setSplitCheckAmount] = useState<number>(0);
+  const [splitCheckDue, setSplitCheckDue] = useState<string>(addDaysToJalaliKey(today, 30));
+  const [splitCheckBank, setSplitCheckBank] = useState<string>('ملت');
+  const [splitCheckNo, setSplitCheckNo] = useState<string>('');
+  const [finReceiptPhoto, setFinReceiptPhoto] = useState<string>('');
+  const [finReceiptBusy, setFinReceiptBusy] = useState<boolean>(false);
+  const [photoPreviewModal, setPhotoPreviewModal] = useState<{ title: string; url: string } | null>(
+    null
+  );
+  const [followupTarget, setFollowupTarget] = useState<ClinicNotification | null>(null);
+  const [statementLabName, setStatementLabName] = useState<string>('');
 
   // Sayadi Check Lifecycle Sheet State
   const [sayadiTargetCheck, setSayadiTargetCheck] = useState<FinancialItem | null>(null);
@@ -388,6 +425,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       ? [
           { id: 'overview', label: 'تراکنش‌ها', count: visibleFinancialsCount },
           { id: 'cash_register', label: 'صندوق و شیفت' },
+          { id: 'bank_accounts', label: 'حساب و POS', count: bankAccounts.length },
           {
             id: 'installments',
             label: 'اقساط',
@@ -409,11 +447,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             count: financials.filter((f) => f.kind === 'promissory_note').length,
           },
           { id: 'debtors', label: 'بدهکاران', count: totalDebtorsCount },
+          { id: 'aging', label: 'عمر بدهی', count: totalDebtorsCount },
           { id: 'wallets_refunds', label: 'بستانکاری و عودت', count: walletPatientsCount },
           { id: 'expenses_payroll', label: 'هزینه و حقوق', count: expensesPayrollCount },
           { id: 'insurance', label: 'مطالبات بیمه', count: openInsuranceClaimsCount },
           ...(canViewShares ? [{ id: 'shares', label: 'کارکرد پزشک', count: activeDoctorsCount }] : []),
+          ...(canViewShares || isAdminUser ? [{ id: 'profitability', label: 'سود درمان‌ها' }] : []),
           ...(canViewShares || isAdminUser ? [{ id: 'pnl_report', label: 'سود و زیان' }] : []),
+          ...(canViewShares || isAdminUser ? [{ id: 'tax_report', label: 'مالیات فصلی' }] : []),
+          ...(isAdminUser
+            ? [
+                {
+                  id: 'audit',
+                  label: 'حسابرسی',
+                  count: (reminderPrefs.financeAuditLogs ?? []).length,
+                },
+              ]
+            : []),
         ]
       : [
           { id: 'all_rem', label: 'همه', count: notifications.length },
@@ -440,6 +490,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             id: 'inv_rem',
             label: 'انبار و اتوکلاو',
             count: notifications.filter((n) => n.category === 'inventory').length,
+          },
+          {
+            id: 'compliance',
+            label: 'مجوز و تجهیزات',
+            count: (reminderPrefs.complianceItems ?? []).length,
           },
           {
             id: 'done_rem',
@@ -514,6 +569,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           value: FIN_STATUS_LABELS[f.status],
           highlight: f.status === 'paid' ? 'success' : 'danger',
         },
+        ...(f.bankAccountName ? [{ label: 'حساب / POS', value: f.bankAccountName }] : []),
         ...(f.bankName ? [{ label: 'بانک', value: f.bankName }] : []),
         ...(f.checkNumber ? [{ label: 'شماره سند', value: toPersianDigits(f.checkNumber) }] : []),
         ...(f.sayadiId ? [{ label: 'شناسه صیادی', value: toPersianDigits(f.sayadiId) }] : []),
@@ -999,6 +1055,106 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     const pat = patients.find((p) => p.id === finPatientId) ?? patients[0];
     if (!pat && finKind !== 'expense') return;
 
+    // Split Payment (پرداخت ترکیبی: کارتخوان + کارت‌به‌کارت + نقدی + چک)
+    if (finKind === 'payment' && finSplitMode === 'split') {
+      const legs: Array<{
+        kind: 'payment' | 'check';
+        method?: 'pos' | 'transfer' | 'cash';
+        accountId?: string;
+        amount: number;
+        label: string;
+        dueDateKey: string;
+        bankName?: string;
+        checkNumber?: string;
+      }> = [];
+      if (splitPosAmount > 0) {
+        legs.push({
+          kind: 'payment',
+          method: 'pos',
+          accountId: splitPosAccountId || undefined,
+          amount: splitPosAmount,
+          label: 'کارتخوان (POS)',
+          dueDateKey: finDueDate,
+        });
+      }
+      if (splitTransferAmount > 0) {
+        legs.push({
+          kind: 'payment',
+          method: 'transfer',
+          accountId: splitTransferAccountId || undefined,
+          amount: splitTransferAmount,
+          label: 'کارت‌به‌کارت',
+          dueDateKey: finDueDate,
+        });
+      }
+      if (splitCashAmount > 0) {
+        legs.push({
+          kind: 'payment',
+          method: 'cash',
+          amount: splitCashAmount,
+          label: 'نقدی',
+          dueDateKey: finDueDate,
+        });
+      }
+      if (splitCheckAmount > 0) {
+        if (!splitCheckBank.trim() || !splitCheckNo.trim()) {
+          setFinFormError('برای بخش چک در پرداخت ترکیبی، نام بانک و شماره چک الزامی است.');
+          return;
+        }
+        legs.push({
+          kind: 'check',
+          amount: splitCheckAmount,
+          label: 'چک',
+          dueDateKey: splitCheckDue,
+          bankName: splitCheckBank.trim(),
+          checkNumber: splitCheckNo.trim(),
+        });
+      }
+      if (legs.length === 0) {
+        setFinFormError('در پرداخت ترکیبی حداقل یک بخش باید مبلغ بیشتر از صفر داشته باشد.');
+        return;
+      }
+      const baseTitle = finTitle.trim() || 'پرداخت ترکیبی بیمار';
+      for (let i = 0; i < legs.length; i += 1) {
+        const leg = legs[i];
+        await upsertFinancial(
+          {
+            patientId: pat?.id ?? '',
+            patientName: pat?.fullName ?? '',
+            doctorName: finDoctorName || defaultDoctorNameForStaff,
+            toothPalmer: finTooth,
+            kind: leg.kind,
+            title: `${baseTitle} (${leg.label})`,
+            amount: leg.amount,
+            issueDateKey: today,
+            dueDateKey: leg.dueDateKey,
+            status: leg.kind === 'payment' ? 'paid' : 'pending',
+            paymentMethod: leg.method,
+            bankAccountId: leg.accountId,
+            bankAccountName: leg.accountId
+              ? bankAccounts.find((b) => b.id === leg.accountId)?.label
+              : undefined,
+            bankName: leg.bankName || '',
+            checkNumber: leg.checkNumber || '',
+            receiptPhotoDataUrl: i === 0 && finReceiptPhoto ? finReceiptPhoto : undefined,
+            reminderDaysBefore: leg.kind === 'check' ? finRemDays : 0,
+            notes: 'پرداخت ترکیبی (Split)',
+          },
+          { skipConfirmation: i > 0 }
+        );
+      }
+      setFinModalOpen(false);
+      setSplitPosAmount(0);
+      setSplitTransferAmount(0);
+      setSplitCashAmount(0);
+      setSplitCheckAmount(0);
+      setSplitCheckNo('');
+      setFinReceiptPhoto('');
+      setFinSplitMode('single');
+      setFeedback(`پرداخت ترکیبی (${toPersianDigits(legs.length)} ردیف) برای ${pat?.fullName} ثبت شد.`);
+      return;
+    }
+
     if (finAmount <= 0) {
       setFinFormError('مبلغ سند باید بیشتر از صفر باشد.');
       return;
@@ -1124,6 +1280,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       status: finKind === 'payment' || finKind === 'expense' ? 'paid' : 'pending',
       paymentMethod:
         finKind === 'payment' || finKind === 'expense' ? finPaymentMethod : undefined,
+      bankAccountId:
+        (finKind === 'payment' || finKind === 'expense') && finBankAccountId
+          ? finBankAccountId
+          : undefined,
+      bankAccountName:
+        (finKind === 'payment' || finKind === 'expense') && finBankAccountId
+          ? bankAccounts.find((b) => b.id === finBankAccountId)?.label
+          : undefined,
       expenseCategory: finKind === 'expense' ? finExpenseCategory : undefined,
       bankName: finKind === 'check' || finKind === 'guarantee_check' ? finBank : '',
       checkNumber:
@@ -1146,6 +1310,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         finKind === 'guarantee_check' && finBackedTotal > 0 ? finBackedTotal : undefined,
       guarantorName: finKind === 'promissory_note' ? finGuarantorName.trim() : undefined,
       guarantorPhone: finKind === 'promissory_note' ? finGuarantorPhone.trim() : undefined,
+      receiptPhotoDataUrl: finReceiptPhoto || undefined,
       reminderDaysBefore: finRemDays,
       notes: replacingCheckId ? 'چک جایگزین' : '',
     });
@@ -1175,6 +1340,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setFinSayadiId('');
     setFinSayadiStatus('unregistered');
     setFinIsOnAccount(false);
+    setFinReceiptPhoto('');
   };
 
   // Two-way sync: when a Check or Installment linked to a patient's Implant Case is cleared in the Finance module,
@@ -1348,13 +1514,40 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   };
 
   const openDoctorSettlementSlip = (row: DoctorShareReportRow) => {
+    const docNameTrim = row.doc.name.trim();
+    const docTrts = treatments
+      .filter((t) => {
+        if (t.status !== 'completed') return false;
+        if (t.doctorId !== row.doc.id && t.doctorName.trim() !== docNameTrim) return false;
+        if (perfScope === 'all') return true;
+        const p = parseJalaliKey(t.dateKey);
+        return p.jy === perfYear && p.jm === perfMonth;
+      })
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+    let running = 0;
+    const ledgerRows = docTrts.map((t, idx) => {
+      running += Math.max(0, t.finalPrice || 0);
+      return {
+        rowNum: idx + 1,
+        dateLabel: formatJalaliDisplay(t.dateKey),
+        toothPalmer: t.toothPalmer || undefined,
+        title: `${t.patientName} — ${t.title}`,
+        doctorName: row.doc.name,
+        debit: Math.max(0, t.finalPrice || 0),
+        credit: Math.max(0, t.labCost || 0),
+        runningBalance: running,
+      };
+    });
+
     setPrintSlip({
-      kind: 'receipt',
-      title: `فیش کارکرد و سهم پزشک (${perfScope === 'month' ? perfMonthLabel : 'کل دوره'})`,
+      kind: 'official_invoice',
+      title: `فیش تسویه ماهانه پزشک (${perfScope === 'month' ? perfMonthLabel : 'کل دوره'})`,
       slipNumber: `DR-${row.doc.id.slice(-4).toUpperCase()}-${today.replace(/\//g, '')}`,
       dateKey: today,
       patientName: row.doc.name,
       doctorName: row.doc.name,
+      ledgerRows: ledgerRows.length > 0 ? ledgerRows : undefined,
       rows: [
         { label: 'مدل سهم‌بندی', value: SHARE_MODEL_LABELS[row.doc.shareModel], highlight: 'primary' },
         { label: 'تعداد کار انجام‌شده', value: `${toPersianDigits(row.completedCount)} مورد` },
@@ -1383,6 +1576,76 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       balanceAmount: row.remainingPayableToDoctor,
       notes:
         'سهم پزشک منحصراً بر اساس کارهای انجام‌شده محاسبه شده و مستقل از چک، اقساط و بدهی بیماران به مطب است.',
+    });
+  };
+
+  const uniqueLabNames = useMemo(
+    () =>
+      Array.from(
+        new Set(labOrders.map((l) => l.labName?.trim()).filter((x): x is string => Boolean(x)))
+      ),
+    [labOrders]
+  );
+
+  const openLabMonthlyStatement = (labNameInput: string) => {
+    const targetLab = labNameInput || uniqueLabNames[0] || '';
+    if (!targetLab) {
+      setFeedback('سفارش لابراتواری برای صدور صورت‌حساب ثبت نشده است.');
+      return;
+    }
+    const orders = labOrders
+      .filter((l) => {
+        if ((l.labName || '').trim() !== targetLab) return false;
+        if (perfScope === 'all') return true;
+        const p = parseJalaliKey(l.sendDateKey || l.dueDateKey);
+        return p.jy === perfYear && p.jm === perfMonth;
+      })
+      .sort((a, b) => (a.sendDateKey || '').localeCompare(b.sendDateKey || ''));
+
+    let running = 0;
+    const ledgerRows = orders.map((l, idx) => {
+      const cost = Math.max(0, l.cost || 0);
+      const paid = l.paymentStatus === 'paid' ? cost : 0;
+      running += cost - paid;
+      return {
+        rowNum: idx + 1,
+        dateLabel: formatJalaliDisplay(l.sendDateKey || l.dueDateKey),
+        toothPalmer: l.toothPalmer || undefined,
+        title: `${l.patientName} — ${l.workType} (${l.shade || '—'})`,
+        doctorName: l.doctorName,
+        debit: cost,
+        credit: paid,
+        runningBalance: running,
+      };
+    });
+
+    const totalCost = orders.reduce((s, l) => s + Math.max(0, l.cost || 0), 0);
+    const totalPaid = orders
+      .filter((l) => l.paymentStatus === 'paid')
+      .reduce((s, l) => s + Math.max(0, l.cost || 0), 0);
+    const remaining = Math.max(0, totalCost - totalPaid);
+
+    setPrintSlip({
+      kind: 'official_invoice',
+      title: `صورت‌حساب تسویه لابراتوار (${perfScope === 'month' ? perfMonthLabel : 'کل دوره'})`,
+      slipNumber: `LAB-${today.replace(/\//g, '')}`,
+      dateKey: today,
+      patientName: `لابراتوار ${targetLab}`,
+      ledgerRows: ledgerRows.length > 0 ? ledgerRows : undefined,
+      rows: [
+        { label: 'نام لابراتوار', value: targetLab, highlight: 'primary' },
+        { label: 'تعداد سفارش‌ها', value: `${toPersianDigits(orders.length)} سفارش` },
+        { label: 'جمع کل هزینه لابراتوار', value: formatToman(totalCost) },
+        { label: 'تسویه‌شده', value: formatToman(totalPaid), highlight: 'success' },
+        {
+          label: 'مانده قابل پرداخت به لابراتوار',
+          value: formatToman(remaining),
+          highlight: remaining > 0 ? 'danger' : 'success',
+        },
+      ],
+      totalAmount: totalCost,
+      paidAmount: totalPaid,
+      balanceAmount: remaining,
     });
   };
 
@@ -1521,6 +1784,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           activeChip === 'pnl_report') && (
           <FinanceExtendedTabs
             activeTab={activeChip as ExtendedFinanceTab}
+            searchQuery={searchQuery}
+            canManageFinance={canManageFinance}
+            isAdminUser={isAdminUser}
+            onFeedback={setFeedback}
+            onPrintSlip={setPrintSlip}
+          />
+        )}
+
+      {/* ==================== ADVANCED FINANCE TABS (POS/BANKS, AGING, PROFITABILITY, AUDIT, TAX) ==================== */}
+      {mode === 'finance' &&
+        (activeChip === 'bank_accounts' ||
+          activeChip === 'aging' ||
+          activeChip === 'profitability' ||
+          activeChip === 'audit' ||
+          activeChip === 'tax_report') && (
+          <FinanceAdvancedTabs
+            activeTab={activeChip as AdvancedFinanceTab}
             searchQuery={searchQuery}
             canManageFinance={canManageFinance}
             isAdminUser={isAdminUser}
@@ -1694,14 +1974,31 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             {FIN_KIND_LABELS[f.kind]}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openFinancialReceipt(f)}
-                          className="text-[10.5px] font-black text-slate-500 hover:text-slate-800 flex items-center gap-0.5 shrink-0"
-                        >
-                          <Printer className="w-3 h-3" />
-                          <span>قبض</span>
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {f.receiptPhotoDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPhotoPreviewModal({
+                                  title: `${f.title} (${f.patientName || 'مطب'})`,
+                                  url: f.receiptPhotoDataUrl!,
+                                })
+                              }
+                              className="text-[10.5px] font-black text-sky-600 hover:text-sky-800 flex items-center gap-0.5"
+                            >
+                              <ImageIcon className="w-3 h-3" />
+                              <span>عکس</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openFinancialReceipt(f)}
+                            className="text-[10.5px] font-black text-slate-500 hover:text-slate-800 flex items-center gap-0.5"
+                          >
+                            <Printer className="w-3 h-3" />
+                            <span>قبض</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2253,6 +2550,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             </button>
                           )}
 
+                          {f.receiptPhotoDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPhotoPreviewModal({
+                                  title: `${f.title} (${f.patientName})`,
+                                  url: f.receiptPhotoDataUrl!,
+                                })
+                              }
+                              className="w-8.5 h-8.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 flex items-center justify-center shrink-0"
+                              title="مشاهده عکس فیش / چک"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openFinancialReceipt(f)}
@@ -2942,11 +3254,58 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 );
               }
             )}
+
+          {/* Printable Monthly Lab Statement Card */}
+          {uniqueLabNames.length > 0 && (
+            <div className="rounded-[22px] bg-white/95 border border-pink-200/80 p-3.5 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center">
+                  <FlaskConical className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-black text-slate-900">
+                  صورت‌حساب تسویه لابراتوار ({perfScope === 'month' ? perfMonthLabel : 'کل دوره'})
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={statementLabName || uniqueLabNames[0] || ''}
+                  onChange={(e) => setStatementLabName(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+                >
+                  {uniqueLabNames.map((ln) => (
+                    <option key={ln} value={ln}>
+                      لابراتوار {ln}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => openLabMonthlyStatement(statementLabName || uniqueLabNames[0] || '')}
+                  className="px-3.5 py-2 rounded-xl bg-pink-600 text-white text-xs font-black flex items-center gap-1 shrink-0"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  چاپ صورت‌حساب
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
+      {/* ==================== CLINIC COMPLIANCE TAB (LICENSES, INSURANCE, EQUIPMENT SERVICE) ==================== */}
+      {mode === 'reminders' && activeChip === 'compliance' && (
+        <ClinicComplianceTab
+          searchQuery={searchQuery}
+          isAdminUser={isAdminUser}
+          onFeedback={setFeedback}
+        />
+      )}
+
       {/* ==================== REMINDERS MODULE (MATCHING 001542) ==================== */}
-      {mode === 'reminders' && activeChip !== 'rem_settings' && activeChip !== 'done_rem' && (
+      {mode === 'reminders' &&
+        activeChip !== 'rem_settings' &&
+        activeChip !== 'done_rem' &&
+        activeChip !== 'compliance' && (
         <div className="space-y-3">
           {/* 3 Crisp KPI Cards: Today / Overdue / Urgent */}
           <div className="grid grid-cols-3 gap-2">
@@ -3139,6 +3498,26 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     </span>
                   </div>
 
+                  {(() => {
+                    const latestLog = reminderPrefs.reminderFollowups?.[n.id]?.[0];
+                    if (!latestLog) return null;
+                    return (
+                      <div
+                        className={`rounded-xl border px-2.5 py-1.5 text-[10.5px] font-black flex items-center justify-between gap-2 ${
+                          CALL_OUTCOME_TONE[latestLog.outcome]
+                        }`}
+                      >
+                        <span className="truncate">
+                          پیگیری: {CALL_OUTCOME_LABELS[latestLog.outcome]}
+                          {latestLog.note ? ` · ${latestLog.note}` : ''}
+                        </span>
+                        <span className="shrink-0 tabular-nums opacity-75">
+                          {formatJalaliDisplay(latestLog.dateKey)}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
                     <button
                       type="button"
@@ -3283,6 +3662,15 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       <CalendarPlus className="w-3.5 h-3.5" />
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => setFollowupTarget(n)}
+                      className="py-2 px-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-black flex items-center gap-1"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      نتیجه تماس
+                    </button>
+
                     {!n.isCustom && (
                       <button
                         type="button"
@@ -3420,6 +3808,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               { key: 'inventoryExpiryDaysBefore', label: 'انقضای انبار', fallback: 30 },
               { key: 'insuranceOverdueDays', label: 'پیگیری بیمه (روز)', fallback: 30 },
               { key: 'plannedFollowupDays', label: 'طرح درمان (روز)', fallback: 14 },
+              { key: 'expenseDaysBefore', label: 'هزینه‌های ثابت (روز)', fallback: 3 },
+              { key: 'recallDaysBefore', label: 'ریکال ۶ ماهه (روز)', fallback: 7 },
             ].map((item) => {
               const curVal =
                 (reminderPrefs[item.key as keyof typeof reminderPrefs] as number | undefined) ??
@@ -3528,68 +3918,25 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             )}
           </div>
 
-          <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/80 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-black text-slate-800">اعلان گوشی</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={globalRemOn && notifPerm === 'granted'}
-                onClick={async () => {
-                  if (notifPerm !== 'granted') {
-                    const perm = await requestGlobalNotificationPermission();
-                    setNotifPerm(perm);
-                    if (perm === 'granted') {
-                      setGlobalRemOn(true);
-                      setFeedback('اعلان گوشی فعال شد.');
-                    } else {
-                      setFeedback('مجوز اعلان مسدود است.');
-                    }
-                    return;
-                  }
-                  const next = !globalRemOn;
-                  setGlobalRemOn(next);
-                  setGlobalRemindersEnabled(next);
-                }}
-                className={`relative w-11 h-6 rounded-full transition-colors ${
-                  globalRemOn && notifPerm === 'granted' ? 'bg-red-500' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    globalRemOn && notifPerm === 'granted' ? 'left-0.5' : 'left-[22px]'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+          <PhoneNotifAndSmsTestPanel onFeedback={setFeedback} />
+
+          {hiddenRemindersCount > 0 && (
+            <div className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600 tabular-nums">
+                یادآورهای بایگانی‌شده: {toPersianDigits(hiddenRemindersCount)}
+              </span>
               <button
                 type="button"
                 onClick={async () => {
-                  const ok = await sendTestGlobalNotification(getSavedToothMood());
-                  setNotifPerm(getNotificationPermissionState());
-                  setGlobalRemOn(isGlobalRemindersEnabled());
-                  setFeedback(ok ? 'اعلان تست ارسال شد.' : 'ابتدا مجوز اعلان را تایید کنید.');
+                  await restoreDismissedReminders();
+                  setFeedback('یادآورهای بایگانی‌شده بازگردانی شدند.');
                 }}
-                className="px-3.5 py-2 rounded-xl bg-red-500 text-white text-xs font-black"
+                className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-black"
               >
-                تست اعلان
+                بازگردانی همه
               </button>
-              {hiddenRemindersCount > 0 && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await restoreDismissedReminders();
-                    setFeedback('یادآوری‌ها بازگردانی شدند.');
-                  }}
-                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  بازگردانی ({toPersianDigits(hiddenRemindersCount)})
-                </button>
-              )}
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -3719,56 +4066,206 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
           )}
 
-          {/* Payment Method / Expense Category */}
+          {/* Payment Method (Single or Split Payment) + POS/Bank Account Picker */}
           {finKind === 'payment' && (
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
-              <select
-                value={finPaymentMethod}
-                onChange={(e) =>
-                  setFinPaymentMethod(e.target.value as 'pos' | 'transfer' | 'cash')
-                }
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="pos">کارتخوان (POS)</option>
-                <option value="transfer">کارت‌به‌کارت</option>
-                <option value="cash">نقدی</option>
-              </select>
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">حالت پرداخت</label>
+                <select
+                  value={finSplitMode}
+                  onChange={(e) => setFinSplitMode(e.target.value as 'single' | 'split')}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
+                >
+                  <option value="single">پرداخت تک‌روشی</option>
+                  <option value="split">پرداخت ترکیبی (Split: کارتخوان + واریز + نقد + چک)</option>
+                </select>
+              </div>
+
+              {finSplitMode === 'single' ? (
+                <div className={bankAccounts.length > 0 ? 'grid grid-cols-2 gap-2.5' : ''}>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+                    <select
+                      value={finPaymentMethod}
+                      onChange={(e) =>
+                        setFinPaymentMethod(e.target.value as 'pos' | 'transfer' | 'cash')
+                      }
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    >
+                      <option value="pos">کارتخوان (POS)</option>
+                      <option value="transfer">کارت‌به‌کارت</option>
+                      <option value="cash">نقدی</option>
+                    </select>
+                  </div>
+                  {bankAccounts.length > 0 && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">حساب / کارتخوان</label>
+                      <select
+                        value={finBankAccountId}
+                        onChange={(e) => setFinBankAccountId(e.target.value)}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                      >
+                        <option value="">انتخاب حساب / POS...</option>
+                        {bankAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.label} ({acc.bankName})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ کارتخوان (POS)</label>
+                      <TomanAmountInput
+                        value={splitPosAmount}
+                        onChange={setSplitPosAmount}
+                        placeholder="۰"
+                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ کارت‌به‌کارت</label>
+                      <TomanAmountInput
+                        value={splitTransferAmount}
+                        onChange={setSplitTransferAmount}
+                        placeholder="۰"
+                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ نقدی</label>
+                      <TomanAmountInput
+                        value={splitCashAmount}
+                        onChange={setSplitCashAmount}
+                        placeholder="۰"
+                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ چک (اختیاری)</label>
+                      <TomanAmountInput
+                        value={splitCheckAmount}
+                        onChange={setSplitCheckAmount}
+                        placeholder="۰"
+                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                      />
+                    </div>
+                  </div>
+                  {bankAccounts.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={splitPosAccountId}
+                        onChange={(e) => setSplitPosAccountId(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold"
+                      >
+                        <option value="">کارتخوان (POS)...</option>
+                        {bankAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.label}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={splitTransferAccountId}
+                        onChange={(e) => setSplitTransferAccountId(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold"
+                      >
+                        <option value="">حساب واریز...</option>
+                        {bankAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {splitCheckAmount > 0 && (
+                    <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-sky-200/70">
+                      <input
+                        type="text"
+                        value={splitCheckBank}
+                        onChange={(e) => setSplitCheckBank(e.target.value)}
+                        placeholder="بانک چک"
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={splitCheckNo}
+                        onChange={(e) => setSplitCheckNo(e.target.value)}
+                        placeholder="شماره چک"
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold tabular-nums"
+                      />
+                      <JalaliDatePicker value={splitCheckDue} onChange={setSplitCheckDue} />
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between pt-1.5 border-t border-sky-200 text-xs tabular-nums">
+                    <span className="font-black text-slate-700">جمع پرداخت ترکیبی</span>
+                    <span className="font-black text-emerald-700">
+                      {shortToman(
+                        splitPosAmount + splitTransferAmount + splitCashAmount + splitCheckAmount
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {finKind === 'expense' && (
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی هزینه</label>
-                <select
-                  value={finExpenseCategory}
-                  onChange={(e) =>
-                    setFinExpenseCategory(e.target.value as ClinicExpenseCategory)
-                  }
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                >
-                  {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
-                    <option key={cat} value={cat}>
-                      {EXPENSE_CATEGORY_LABELS[cat]}
-                    </option>
-                  ))}
-                </select>
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی هزینه</label>
+                  <select
+                    value={finExpenseCategory}
+                    onChange={(e) =>
+                      setFinExpenseCategory(e.target.value as ClinicExpenseCategory)
+                    }
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  >
+                    {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {EXPENSE_CATEGORY_LABELS[cat]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+                  <select
+                    value={finPaymentMethod}
+                    onChange={(e) =>
+                      setFinPaymentMethod(e.target.value as 'pos' | 'transfer' | 'cash')
+                    }
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  >
+                    <option value="pos">کارتخوان (POS)</option>
+                    <option value="transfer">کارت‌به‌کارت</option>
+                    <option value="cash">نقدی</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
-                <select
-                  value={finPaymentMethod}
-                  onChange={(e) =>
-                    setFinPaymentMethod(e.target.value as 'pos' | 'transfer' | 'cash')
-                  }
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                >
-                  <option value="pos">کارتخوان (POS)</option>
-                  <option value="transfer">کارت‌به‌کارت</option>
-                  <option value="cash">نقدی</option>
-                </select>
-              </div>
+              {bankAccounts.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">از حساب / کارتخوان</label>
+                  <select
+                    value={finBankAccountId}
+                    onChange={(e) => setFinBankAccountId(e.target.value)}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  >
+                    <option value="">انتخاب حساب...</option>
+                    {bankAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.label} ({acc.bankName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           )}
 
@@ -4049,6 +4546,56 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </select>
             </div>
           )}
+
+          {/* Receipt / Check / Invoice Photo Attachment */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600">پیوست عکس فیش / چک / فاکتور</span>
+              <label className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-sky-700 text-[11px] font-black flex items-center gap-1 cursor-pointer">
+                <Camera className="w-3.5 h-3.5" />
+                <span>{finReceiptBusy ? 'در حال فشرده‌سازی...' : finReceiptPhoto ? 'تعویض عکس' : 'انتخاب / دوربین'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setFinReceiptBusy(true);
+                    try {
+                      const compressed = await compressImageFile(file, {
+                        maxDimension: 680,
+                        quality: 0.6,
+                      });
+                      setFinReceiptPhoto(compressed.dataUrl);
+                    } catch {
+                      setFinFormError('خواندن تصویر با خطا مواجه شد.');
+                    } finally {
+                      setFinReceiptBusy(false);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            {finReceiptPhoto && (
+              <div className="flex items-center justify-between gap-2 bg-white rounded-xl p-1.5 border border-slate-200">
+                <img
+                  src={finReceiptPhoto}
+                  alt="پیوست فیش"
+                  className="w-12 h-12 rounded-lg object-cover border border-slate-200"
+                />
+                <span className="text-[11px] font-black text-emerald-700 flex-1">تصویر پیوست شد ✓</span>
+                <button
+                  type="button"
+                  onClick={() => setFinReceiptPhoto('')}
+                  className="p-1.5 rounded-lg bg-rose-50 text-rose-600"
+                  aria-label="حذف عکس"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
 
           {(finFormError || liveFinValidationError) && (
             <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-black text-rose-700 flex items-center gap-1.5">
@@ -4612,6 +5159,45 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           })}
         </div>
       </GlassBottomSheet>
+
+      <ReminderFollowupLogModal
+        target={followupTarget}
+        onClose={() => setFollowupTarget(null)}
+        onFeedback={setFeedback}
+      />
+
+      {/* Receipt / Check Photo Lightbox */}
+      {photoPreviewModal && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPhotoPreviewModal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-slate-900 truncate">
+                {photoPreviewModal.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPhotoPreviewModal(null)}
+                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-50">
+              <img
+                src={photoPreviewModal.url}
+                alt={photoPreviewModal.title}
+                className="w-full max-h-[70vh] object-contain rounded-2xl"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />

@@ -51,6 +51,8 @@ import {
   ClinicNotification,
   ClinicSnapshotPayload,
   CustomReminder,
+  FinanceAuditAction,
+  FinanceAuditEntry,
   FinancialItem,
   ImplantCase,
   InventoryItem,
@@ -112,7 +114,11 @@ import {
   updateSqlCatalogs,
   upsertSqlEntity,
 } from '../utils/sqlSyncClient';
-import { dispatchGlobalReminders } from '../utils/globalReminders';
+import {
+  dispatchGlobalReminders,
+  ensureAlwaysOnPhoneWatchdog,
+  syncClinicRemindersToPushServer,
+} from '../utils/globalReminders';
 import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } from '../utils/clinicMood';
 import { unpackFinancialItem } from '../utils/financialMeta';
 import { unpackImplantCaseItem, unpackInventoryItem } from '../utils/implantMeta';
@@ -229,6 +235,7 @@ interface ClinicContextValue {
   dismissReminder: (notificationId: string) => Promise<void>;
   snoozeReminder: (notificationId: string, daysOrDateKey?: number | string) => Promise<void>;
   restoreDismissedReminders: () => Promise<void>;
+  isFinanceMonthLocked: (dateKey?: string) => boolean;
   getPatientDebtInfo: (
     patientId?: string,
     patientName?: string,
@@ -436,6 +443,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const clearSecurityAlert = useCallback(() => {
     setSecurityAlertMessage(null);
   }, []);
+
+  const isFinanceMonthLocked = useCallback(
+    (dateKey?: string): boolean => {
+      if (!dateKey || dateKey.length < 7) return false;
+      const monthKey = dateKey.slice(0, 7);
+      return (reminderPrefs.lockedFinanceMonths ?? []).includes(monthKey);
+    },
+    [reminderPrefs.lockedFinanceMonths]
+  );
 
   const showCommittedNotice = useCallback(
     (actionTitle: string, summaryText: string, kind: 'create' | 'update' | 'delete') => {
@@ -2620,6 +2636,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const prevItem = treatments.find((t) => t.id === input.id);
+      if (
+        isFinanceMonthLocked(input.dateKey) ||
+        (prevItem?.dateKey && isFinanceMonthLocked(prevItem.dateKey))
+      ) {
+        const lockedKey = isFinanceMonthLocked(input.dateKey)
+          ? input.dateKey.slice(0, 7)
+          : prevItem!.dateKey.slice(0, 7);
+        showSecurityAlert(
+          `دوره مالی ${toPersianDigits(lockedKey)} قفل شده است. برای ثبت یا ویرایش، ابتدا قفل ماه را در بخش حسابرسی مالی باز کنید.`
+        );
+        throw new Error('FINANCE_PERIOD_LOCKED');
+      }
       const effectiveRecord: Treatment =
         !isNew && prevItem?.priceLocked && !canEditLockedPrices
           ? {
@@ -2708,9 +2736,41 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         effectiveRecord as unknown as Record<string, unknown>,
         isNew
       );
+      if (effectiveRecord.discount > 0 && (!prevItem || prevItem.discount !== effectiveRecord.discount)) {
+        const gross = Math.max(1, effectiveRecord.basePrice + effectiveRecord.labCost);
+        const pct = Math.min(100, Math.round((effectiveRecord.discount / gross) * 100));
+        const now = new Date();
+        const auditEntry: FinanceAuditEntry = {
+          id: genId('aud'),
+          dateKey: getTodayJalaliKey(),
+          time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          staffName: activeStaff?.name || 'کاربر',
+          staffRole: activeStaff?.role || 'admin',
+          action: 'discount_applied',
+          patientName: effectiveRecord.patientName,
+          title: effectiveRecord.title,
+          amount: effectiveRecord.discount,
+          discountPercent: pct,
+          reason: effectiveRecord.notes || undefined,
+        };
+        const nextPrefs = {
+          ...reminderPrefs,
+          financeAuditLogs: [auditEntry, ...(reminderPrefs.financeAuditLogs ?? [])].slice(0, 250),
+        };
+        setReminderPrefs(nextPrefs);
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
       return effectiveRecord;
     },
-    [treatments, canEditLockedPrices, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
+    [
+      treatments,
+      canEditLockedPrices,
+      writeDocCloud,
+      requestTwoStepConfirmation,
+      assertCanEditExisting,
+      activeStaff,
+      reminderPrefs,
+    ]
   );
 
   const deleteTreatment = useCallback(
@@ -3026,6 +3086,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const existing = financials.find((f) => f.id === input.id);
+      const targetDate = input.dueDateKey || input.issueDateKey || getTodayJalaliKey();
+      const existingDate = existing?.dueDateKey || existing?.issueDateKey;
+      if (
+        input.subType !== 'shift_close' &&
+        (isFinanceMonthLocked(targetDate) || (existingDate && isFinanceMonthLocked(existingDate)))
+      ) {
+        const lockedKey = isFinanceMonthLocked(targetDate)
+          ? targetDate.slice(0, 7)
+          : existingDate!.slice(0, 7);
+        showSecurityAlert(
+          `دوره مالی ${toPersianDigits(lockedKey)} قفل شده است. برای ثبت یا ویرایش سند در این ماه ابتدا قفل دوره را باز کنید.`
+        );
+        throw new Error('FINANCE_PERIOD_LOCKED');
+      }
       const record: FinancialItem = { ...input, id: input.id ?? genId('fin') };
       const finKindLabels: Record<FinancialItem['kind'], string> = {
         installment: 'قسط بیمار',
@@ -3100,15 +3174,63 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
+      let auditAction: FinanceAuditAction | null = null;
+      if (record.subType === 'refund' && isNew) {
+        auditAction = 'refund_issued';
+      } else if (record.subType === 'shift_close' && isNew) {
+        auditAction = 'shift_closed';
+      } else if (record.status === 'bounced' && existing?.status !== 'bounced') {
+        auditAction = 'check_bounced';
+      } else if (!isNew && existing && existing.amount !== record.amount) {
+        auditAction = 'payment_edited';
+      }
+      if (auditAction) {
+        const now = new Date();
+        const auditEntry: FinanceAuditEntry = {
+          id: genId('aud'),
+          dateKey: getTodayJalaliKey(),
+          time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          staffName: activeStaff?.name || 'کاربر',
+          staffRole: activeStaff?.role || 'admin',
+          action: auditAction,
+          patientName: record.patientName || 'مطب',
+          title: record.title,
+          amount:
+            auditAction === 'shift_closed'
+              ? record.shiftCountedCash ?? record.amount
+              : record.amount,
+          reason: record.refundReason || record.bounceReason || record.notes || undefined,
+        };
+        const nextPrefs = {
+          ...reminderPrefs,
+          financeAuditLogs: [auditEntry, ...(reminderPrefs.financeAuditLogs ?? [])].slice(0, 250),
+        };
+        setReminderPrefs(nextPrefs);
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
       return record;
     },
-    [financials, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
+    [
+      financials,
+      writeDocCloud,
+      requestTwoStepConfirmation,
+      assertCanEditExisting,
+      activeStaff,
+      reminderPrefs,
+    ]
   );
 
   const deleteFinancial = useCallback(
     async (id: string) => {
       if (!assertCanDelete('حذف سند مالی')) return;
       const target = financials.find((f) => f.id === id);
+      const targetDate = target?.dueDateKey || target?.issueDateKey;
+      if (targetDate && isFinanceMonthLocked(targetDate)) {
+        showSecurityAlert(
+          `دوره مالی ${toPersianDigits(targetDate.slice(0, 7))} قفل شده است و حذف سند در این ماه مجاز نیست.`
+        );
+        return;
+      }
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'مالی، چک و اقساط',
@@ -3123,9 +3245,38 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setFinancials((prev) => prev.filter((x) => x.id !== id));
       await deleteDocCloud('financials', id);
+      if (target) {
+        const now = new Date();
+        const auditEntry: FinanceAuditEntry = {
+          id: genId('aud'),
+          dateKey: getTodayJalaliKey(),
+          time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          staffName: activeStaff?.name || 'کاربر',
+          staffRole: activeStaff?.role || 'admin',
+          action: 'payment_deleted',
+          patientName: target.patientName || 'مطب',
+          title: target.title,
+          amount: target.amount,
+          reason: target.notes || undefined,
+        };
+        const nextPrefs = {
+          ...reminderPrefs,
+          financeAuditLogs: [auditEntry, ...(reminderPrefs.financeAuditLogs ?? [])].slice(0, 250),
+        };
+        setReminderPrefs(nextPrefs);
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+      }
       await lockDeleteNow();
     },
-    [financials, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
+    [
+      financials,
+      deleteDocCloud,
+      requestTwoStepConfirmation,
+      assertCanDelete,
+      lockDeleteNow,
+      activeStaff,
+      reminderPrefs,
+    ]
   );
 
   const upsertInventory = useCallback(
@@ -4219,12 +4370,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : f.kind === 'check'
           ? 'چک'
           : 'قسط';
-      const sayadiWarn =
+      const isUnregisteredSayadi =
         (f.kind === 'check' || f.kind === 'guarantee_check') &&
         f.status === 'pending' &&
-        (!f.sayadiId || f.sayadiStatus === 'unregistered')
-          ? ' · صیاد ثبت‌نشده'
-          : '';
+        (!f.sayadiId || f.sayadiId.replace(/\D/g, '').length < 16 || f.sayadiStatus === 'unregistered');
+      const sayadiWarn = isUnregisteredSayadi ? ' · صیاد ثبت‌نشده (ریسک برگشت)' : '';
+      const sayadiUrgent = isUnregisteredSayadi && daysLeft <= 10;
       list.push({
         id: `not-fin-${f.id}`,
         category: f.kind === 'installment' ? 'installment' : 'check',
@@ -4234,7 +4385,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         triggerDateKey: addDaysToJalaliKey(f.dueDateKey, -lead),
         reminderDaysBefore: lead,
         daysLeft,
-        urgency: f.status === 'bounced' || daysLeft <= 0 ? 'urgent' : daysLeft <= lead ? 'soon' : 'normal',
+        urgency:
+          f.status === 'bounced' || sayadiUrgent || daysLeft <= 0
+            ? 'urgent'
+            : daysLeft <= lead
+            ? 'soon'
+            : 'normal',
         targetModule: 'finance',
         patientId: f.patientId,
         patientName: f.patientName,
@@ -4243,6 +4399,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toothPalmer: f.toothPalmer,
         procedureTag: f.title,
         amount: f.amount,
+        subBadge: isUnregisteredSayadi
+          ? 'صیاد ثبت‌نشده'
+          : f.status === 'bounced'
+          ? 'چک برگشتی'
+          : undefined,
       });
     });
 
@@ -4391,11 +4552,40 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     labOrders.forEach((l) => {
-      if (l.stage === 'delivered') return;
+      if (l.stage === 'delivered') {
+        // 1-Year Crown / Prosthesis Occlusion & Margin Warranty Checkup
+        if (l.dueDateKey && /^\d{4}-\d{2}-\d{2}$/.test(l.dueDateKey)) {
+          const checkup1y = addDaysToJalaliKey(l.dueDateKey, 365);
+          const checkupDaysLeft = diffJalaliDays(today, checkup1y);
+          if (checkupDaysLeft <= 21 && checkupDaysLeft >= -30) {
+            list.push({
+              id: `not-lab-war1y-${l.id}`,
+              category: 'lab',
+              title: `چکاپ و گارانتی ۱ ساله پروتز: ${l.patientName}`,
+              subtitle: `${l.workType} · دندان ${formatPalmerUnicode(l.toothPalmer)} · بررسی مارجین و اکلوژن`,
+              dueDateKey: checkup1y,
+              triggerDateKey: addDaysToJalaliKey(checkup1y, -14),
+              reminderDaysBefore: 14,
+              daysLeft: checkupDaysLeft,
+              urgency: checkupDaysLeft <= 0 ? 'soon' : 'normal',
+              targetModule: 'lab',
+              patientId: l.patientId,
+              patientName: l.patientName,
+              patientPhone: findPatientPhone(l.patientId, l.patientName),
+              doctorName: l.doctorName,
+              toothPalmer: l.toothPalmer,
+              procedureTag: l.workType,
+              subBadge: 'گارانتی ۱ ساله',
+            });
+          }
+        }
+        return;
+      }
       const daysLeft = diffJalaliDays(today, l.dueDateKey);
       const lead = l.reminderDaysBefore ?? reminderPrefs.labDaysBefore;
       const isOverdue = l.stage !== 'received' && daysLeft < 0;
       const isReadyForPatient = l.stage === 'received';
+      const labPhone = labs.find((x) => x.name === l.labName)?.phone || '';
       const title = isReadyForPatient
         ? `آماده تحویل لابراتوار: ${l.patientName}`
         : isOverdue
@@ -4405,7 +4595,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: `not-lab-${l.id}`,
         category: 'lab',
         title,
-        subtitle: `${l.workType}${l.unitCount && l.unitCount > 1 ? ` (${toPersianDigits(l.unitCount)} واحد)` : ''} · دندان ${formatPalmerUnicode(l.toothPalmer)} · ${l.labName}${l.remakeCount ? ` · اصلاح (${toPersianDigits(l.remakeCount)})` : ''}`,
+        subtitle: `${l.workType}${l.unitCount && l.unitCount > 1 ? ` (${toPersianDigits(l.unitCount)} واحد)` : ''} · دندان ${formatPalmerUnicode(l.toothPalmer)} · ${l.labName}${isOverdue && labPhone ? ` (${labPhone})` : ''}${l.remakeCount ? ` · اصلاح (${toPersianDigits(l.remakeCount)})` : ''}`,
         dueDateKey: l.dueDateKey,
         triggerDateKey: addDaysToJalaliKey(l.dueDateKey, -lead),
         reminderDaysBefore: lead,
@@ -4414,11 +4604,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         targetModule: 'lab',
         patientId: l.patientId,
         patientName: l.patientName,
-        patientPhone: findPatientPhone(l.patientId, l.patientName),
+        patientPhone: isOverdue && labPhone ? labPhone : findPatientPhone(l.patientId, l.patientName),
         doctorName: l.doctorName,
         toothPalmer: l.toothPalmer,
         procedureTag: l.workType,
         amount: l.cost,
+        subBadge: isOverdue ? 'تاخیر لب' : isReadyForPatient ? 'آماده تحویل' : undefined,
       });
     });
 
@@ -4499,10 +4690,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
 
-      // 5c. Main 7-Stage Implant Milestone Reminder + 6-Month Post-Delivery Recall
+      // 5c. Main 7-Stage Implant Milestone Reminder + 6-Month & 1/3/5-Year Warranty Checkups
       if (im.stage === 'delivered') {
-        if (im.deliveryDateKey) {
-          const recallDueKey = addDaysToJalaliKey(im.deliveryDateKey, 180);
+        const baseDeliveryKey = im.deliveryDateKey || im.surgeryDateKey;
+        if (baseDeliveryKey && /^\d{4}-\d{2}-\d{2}$/.test(baseDeliveryKey)) {
+          const recallDueKey = addDaysToJalaliKey(baseDeliveryKey, 180);
           const recallDaysLeft = diffJalaliDays(today, recallDueKey);
           if (recallDaysLeft <= 14 && recallDaysLeft >= -30) {
             list.push({
@@ -4522,7 +4714,36 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               doctorName: im.stageDoctors?.delivered || im.doctorName,
               toothPalmer: im.toothPalmer,
               procedureTag: 'چکاپ ۶ ماهه',
+              subBadge: 'چکاپ ۶ ماهه',
             });
+          }
+
+          // 1-Year, 3-Year, and 5-Year Implant Warranty & Bone-Level Checkup Milestones
+          for (const yr of [1, 3, 5] as const) {
+            const warDueKey = addDaysToJalaliKey(baseDeliveryKey, yr * 365);
+            const warDaysLeft = diffJalaliDays(today, warDueKey);
+            if (warDaysLeft <= 30 && warDaysLeft >= -45) {
+              list.push({
+                id: `not-imp-war-checkup-${im.id}-${yr}y`,
+                category: 'implant',
+                title: `چکاپ و گارانتی ${toPersianDigits(yr)} ساله ایمپلنت ${im.patientName}`,
+                subtitle: `کنترل سطح استخوان و گارانتی ${im.brand} · دندان ${formatPalmerUnicode(im.toothPalmer)}`,
+                dueDateKey: warDueKey,
+                triggerDateKey: addDaysToJalaliKey(warDueKey, -14),
+                reminderDaysBefore: 14,
+                daysLeft: warDaysLeft,
+                urgency: warDaysLeft <= 0 ? 'soon' : 'normal',
+                targetModule: 'implant',
+                patientId: im.patientId,
+                patientName: im.patientName,
+                patientPhone: patPhone,
+                doctorName: im.stageDoctors?.delivered || im.doctorName,
+                toothPalmer: im.toothPalmer,
+                procedureTag: `گارانتی ${toPersianDigits(yr)} ساله`,
+                subBadge: `گارانتی ${toPersianDigits(yr)} ساله`,
+              });
+              break;
+            }
           }
         }
         return;
@@ -4568,22 +4789,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     });
 
-    // 6. Low Inventory & Expiry Alerts (کمبود + انقضای مواد و بیومواد انبار)
+    // 6. Low Inventory & Expiry Alerts (کمبود + انقضای مواد + سفارش مستقیم تامین‌کننده)
     const expLead = reminderPrefs.inventoryExpiryDaysBefore ?? 30;
     inventory.forEach((item) => {
+      const supTxt = item.supplier ? ` · تامین‌کننده: ${item.supplier}` : '';
       if (item.quantity <= item.minQuantity) {
         list.push({
           id: `not-inv-${item.id}`,
           category: 'inventory',
-          title: `کمبود انبار: ${item.name}`,
-          subtitle: `موجودی ${toPersianDigits(item.quantity)} ${item.unit} (حداقل ${toPersianDigits(item.minQuantity)})`,
+          title: `کمبود انبار و سفارش مجدد: ${item.name}`,
+          subtitle: `موجودی ${toPersianDigits(item.quantity)} ${item.unit} (حداقل ${toPersianDigits(item.minQuantity)})${supTxt}`,
           dueDateKey: today,
           triggerDateKey: today,
           reminderDaysBefore: 0,
           daysLeft: 0,
           urgency: 'urgent',
           targetModule: 'inventory',
-          subBadge: 'کمبود',
+          subBadge: 'سفارش انبار',
         });
       }
       if (item.expiryKey && /^\d{4}-\d{2}-\d{2}$/.test(item.expiryKey)) {
@@ -4596,7 +4818,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               expDaysLeft < 0
                 ? `منقضی‌شده در انبار: ${item.name}`
                 : `نزدیک به انقضا: ${item.name}`,
-            subtitle: `انقضا: ${formatJalaliDisplay(item.expiryKey)} · موجودی ${toPersianDigits(item.quantity)} ${item.unit}`,
+            subtitle: `انقضا: ${formatJalaliDisplay(item.expiryKey)} · موجودی ${toPersianDigits(item.quantity)} ${item.unit}${supTxt}`,
             dueDateKey: item.expiryKey,
             triggerDateKey: addDaysToJalaliKey(item.expiryKey, -expLead),
             reminderDaysBefore: expLead,
@@ -4797,6 +5019,199 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
+    // 6h. Fixed & Recurring Monthly Clinic Expenses (یادآور خودکار هزینه‌های ثابت ماهانه و قبوض معوق)
+    const expenseLead = reminderPrefs.expenseDaysBefore ?? 3;
+    financials.forEach((f) => {
+      if (f.kind !== 'expense' || f.subType === 'shift_close' || f.subType === 'refund') return;
+      if (f.status === 'returned') return;
+      let targetDue = f.dueDateKey;
+      if (f.isRecurringExpense && f.status === 'paid' && f.recurringDay) {
+        const nextM = todayJ.jm === 12 ? 1 : todayJ.jm + 1;
+        const nextY = todayJ.jm === 12 ? todayJ.jy + 1 : todayJ.jy;
+        const clampedCurDay = Math.min(f.recurringDay, todayJ.jm <= 6 ? 31 : todayJ.jm <= 11 ? 30 : 29);
+        const curMonthDue = jalaliToKey(todayJ.jy, todayJ.jm, clampedCurDay);
+        const curDiff = diffJalaliDays(today, curMonthDue);
+        if (curDiff >= 0 && curDiff <= expenseLead) {
+          targetDue = curMonthDue;
+        } else {
+          const clampedNextDay = Math.min(f.recurringDay, nextM <= 6 ? 31 : nextM <= 11 ? 30 : 29);
+          targetDue = jalaliToKey(nextY, nextM, clampedNextDay);
+        }
+      } else if (f.status !== 'pending') {
+        return;
+      }
+      if (!targetDue) return;
+      const daysLeft = diffJalaliDays(today, targetDue);
+      if (daysLeft <= expenseLead && daysLeft >= -30) {
+        list.push({
+          id: `not-exp-${f.id}-${targetDue}`,
+          category: 'check',
+          title: `${f.isRecurringExpense ? 'هزینه ثابت ماهانه' : 'موعد هزینه مطب'}: ${f.title}`,
+          subtitle: `${formatToman(f.amount)} · سررسید ${formatJalaliDisplay(targetDue)}`,
+          dueDateKey: targetDue,
+          triggerDateKey: addDaysToJalaliKey(targetDue, -expenseLead),
+          reminderDaysBefore: expenseLead,
+          daysLeft,
+          urgency: daysLeft <= 1 ? 'urgent' : 'soon',
+          targetModule: 'finance',
+          amount: f.amount,
+          subBadge: f.isRecurringExpense ? 'هزینه ثابت' : 'هزینه مطب',
+        });
+      }
+    });
+
+    // 6i. 6-Month Dental Recall & Inactive Patients (>180 days without visit)
+    const recallLead = reminderPrefs.recallDaysBefore ?? 7;
+    const lastVisitByPatient = new Map<string, string>();
+    treatments.forEach((t) => {
+      if (t.status === 'planned' || !t.dateKey || !t.patientId) return;
+      const cur = lastVisitByPatient.get(t.patientId);
+      if (!cur || t.dateKey > cur) lastVisitByPatient.set(t.patientId, t.dateKey);
+    });
+    appointments.forEach((a) => {
+      if (a.status !== 'completed' || !a.dateKey || !a.patientId) return;
+      const cur = lastVisitByPatient.get(a.patientId);
+      if (!cur || a.dateKey > cur) lastVisitByPatient.set(a.patientId, a.dateKey);
+    });
+
+    let inactiveAdded = 0;
+    patients.forEach((p) => {
+      if (patientsWithFutureApt.has(p.id) || patientsWithFutureApt.has(p.fullName.trim())) return;
+      if (p.recallDateKey) {
+        const daysLeft = diffJalaliDays(today, p.recallDateKey);
+        if (daysLeft <= recallLead && daysLeft >= -60) {
+          list.push({
+            id: `not-recall-${p.id}-${p.recallDateKey}`,
+            category: 'appointment',
+            title: `چکاپ دوره‌ای (Recall): ${p.fullName}`,
+            subtitle: `موعد چکاپ ۶ ماهه ${formatJalaliDisplay(p.recallDateKey)} · تماس برای نوبت`,
+            dueDateKey: p.recallDateKey,
+            triggerDateKey: addDaysToJalaliKey(p.recallDateKey, -recallLead),
+            reminderDaysBefore: recallLead,
+            daysLeft,
+            urgency: daysLeft <= 0 ? 'soon' : 'normal',
+            targetModule: 'patients',
+            patientId: p.id,
+            patientName: p.fullName,
+            patientPhone: p.phone,
+            procedureTag: 'چکاپ دوره‌ای',
+            subBadge: 'ریکال ۶ ماهه',
+          });
+          return;
+        }
+      }
+      if (inactiveAdded < 20) {
+        const lastVisit = lastVisitByPatient.get(p.id);
+        if (lastVisit) {
+          const daysSince = diffJalaliDays(lastVisit, today);
+          if (daysSince >= 180) {
+            inactiveAdded += 1;
+            const targetKey = addDaysToJalaliKey(lastVisit, 180);
+            list.push({
+              id: `not-inactive-${p.id}`,
+              category: 'appointment',
+              title: `بیمار غیرفعال (+۶ ماه): ${p.fullName}`,
+              subtitle: `آخرین مراجعه ${formatJalaliDisplay(lastVisit)} (${toPersianDigits(daysSince)} روز پیش)`,
+              dueDateKey: targetKey,
+              triggerDateKey: targetKey,
+              reminderDaysBefore: 0,
+              daysLeft: -Math.max(0, daysSince - 180),
+              urgency: 'normal',
+              targetModule: 'patients',
+              patientId: p.id,
+              patientName: p.fullName,
+              patientPhone: p.phone,
+              procedureTag: 'چکاپ دوره‌ای',
+              subBadge: 'غیرفعال ۶ ماهه',
+            });
+          }
+        }
+      }
+    });
+
+    // 6j. Clinic Licenses, Malpractice Insurance & Equipment Service / Calibration
+    (reminderPrefs.complianceItems ?? []).forEach((item) => {
+      if (!item.dueDateKey) return;
+      const lead = item.reminderDaysBefore ?? 30;
+      const daysLeft = diffJalaliDays(today, item.dueDateKey);
+      if (daysLeft <= lead) {
+        const catBadge =
+          item.category === 'license'
+            ? 'پروانه مطب'
+            : item.category === 'malpractice_insurance'
+            ? 'بیمه مسئولیت'
+            : item.category === 'equipment_service'
+            ? 'سرویس تجهیزات'
+            : item.category === 'calibration'
+            ? 'کالیبراسیون'
+            : 'اظهارنامه مالیاتی';
+        list.push({
+          id: `not-comp-${item.id}`,
+          category: item.category === 'tax_filing' ? 'check' : 'inventory',
+          title: `${catBadge}: ${item.title}`,
+          subtitle: `${item.provider ? `${item.provider} · ` : ''}سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
+          dueDateKey: item.dueDateKey,
+          triggerDateKey: addDaysToJalaliKey(item.dueDateKey, -lead),
+          reminderDaysBefore: lead,
+          daysLeft,
+          urgency: daysLeft <= 7 ? 'urgent' : 'soon',
+          targetModule: 'reminders',
+          subBadge: catBadge,
+        });
+      }
+    });
+
+    // 6k. Pre-Visit Missing Dossier / Medical History / Consent Readiness Alert (نقص پرونده قبل از نوبت فردا و امروز)
+    const invasiveAptPattern = /(ایمپلنت|جراحی|عصب|کشیدن|سینوس|پیوند|بایوپسی|لیفت)/;
+    appointments.forEach((a) => {
+      if (
+        a.status === 'cancelled' ||
+        a.status === 'completed' ||
+        a.status === 'waitlist' ||
+        a.status === 'no_show'
+      ) {
+        return;
+      }
+      const daysLeft = diffJalaliDays(today, a.dateKey);
+      if (daysLeft < 0 || daysLeft > 2) return;
+      const pat = patients.find(
+        (p) =>
+          (a.patientId && p.id === a.patientId) ||
+          p.fullName.trim() === a.patientName.trim()
+      );
+      if (!pat) return;
+      const missing: string[] = [];
+      if (!pat.nationalId || pat.nationalId.replace(/\D/g, '').length < 8) {
+        missing.push('کد ملی');
+      }
+      const hasMedChecklist = Object.values(pat.medicalChecklist || {}).some(Boolean);
+      if (!pat.medicalAlerts?.trim() && !hasMedChecklist && !pat.lastIntakeAtIso) {
+        missing.push('شرح‌حال پزشکی');
+      }
+      if (invasiveAptPattern.test(a.reason) && !pat.lastIntakeAtIso) {
+        missing.push('رضایت‌نامه جراحی');
+      }
+      if (missing.length === 0) return;
+      list.push({
+        id: `not-previsit-${a.id}`,
+        category: 'appointment',
+        title: `نقص پرونده قبل از نوبت: ${a.patientName}`,
+        subtitle: `موارد ناقص: ${missing.join(' · ')} — نوبت ${formatJalaliDisplay(a.dateKey)} ساعت ${a.time}`,
+        dueDateKey: a.dateKey,
+        triggerDateKey: addDaysToJalaliKey(a.dateKey, -1),
+        reminderDaysBefore: 1,
+        daysLeft,
+        urgency: daysLeft === 0 ? 'urgent' : 'soon',
+        targetModule: 'patients',
+        patientId: pat.id,
+        patientName: pat.fullName,
+        patientPhone: pat.phone || a.patientPhone,
+        doctorName: a.doctorName,
+        procedureTag: a.reason,
+        subBadge: 'نقص پرونده',
+      });
+    });
+
     // 7. Manual Custom Clinic Reminders
     (reminderPrefs.customReminders ?? []).forEach((cr) => {
       if (cr.done) return;
@@ -4854,6 +5269,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     treatments,
     appointments,
     labOrders,
+    labs,
     implants,
     inventory,
     reminderPrefs,
@@ -4869,28 +5285,62 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return dismissedCount + activeSnoozedCount;
   }, [reminderPrefs]);
 
-  // Dispatch OS-level global reminders & iOS Home Screen app badge count automatically
+  // Dispatch OS-level global reminders & iOS/Android Home Screen app badge count automatically
+  // Also re-triggers whenever the user returns to the phone app (visibilitychange) or every 15 minutes
   useEffect(() => {
     void syncAppIconBadge(notifications.length);
     if (notifications.length === 0) return;
-    const moodSummary = computeClinicMood({
-      appointments,
-      treatments,
-      labOrders,
-      implants,
-      financials,
-      inventory,
-      notifications,
-      reminderPrefs,
-    });
-    const timer = window.setTimeout(() => {
-      void dispatchGlobalReminders(notifications, moodSummary.mood, {
+
+    const triggerPhoneDispatch = () => {
+      const moodSummary = computeClinicMood({
+        appointments,
+        treatments,
+        labOrders,
+        implants,
+        financials,
+        inventory,
+        notifications,
+        reminderPrefs,
+      });
+      const quietCfg = {
         quietHoursEnabled: reminderPrefs.quietHoursEnabled,
         quietStartHour: reminderPrefs.quietStartHour,
         quietEndHour: reminderPrefs.quietEndHour,
-      });
-    }, 1200);
-    return () => window.clearTimeout(timer);
+      };
+      void dispatchGlobalReminders(notifications, moodSummary.mood, quietCfg);
+      void syncClinicRemindersToPushServer(notifications, quietCfg);
+      void ensureAlwaysOnPhoneWatchdog();
+    };
+
+    const timer = window.setTimeout(triggerPhoneDispatch, 1200);
+    const intervalId = window.setInterval(triggerPhoneDispatch, 5 * 60 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void syncAppIconBadge(notifications.length);
+        triggerPhoneDispatch();
+      }
+    };
+    const onPhoneActivated = () => {
+      void syncAppIconBadge(notifications.length);
+      triggerPhoneDispatch();
+    };
+    const onReconnectOrFocus = () => {
+      void syncAppIconBadge(notifications.length);
+      triggerPhoneDispatch();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('minadental:phone-capabilities-activated', onPhoneActivated);
+    window.addEventListener('focus', onReconnectOrFocus);
+    window.addEventListener('online', onReconnectOrFocus);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('minadental:phone-capabilities-activated', onPhoneActivated);
+      window.removeEventListener('focus', onReconnectOrFocus);
+      window.removeEventListener('online', onReconnectOrFocus);
+    };
   }, [
     appointments,
     treatments,
@@ -4898,6 +5348,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     implants,
     financials,
     inventory,
+    labs,
     notifications,
     reminderPrefs,
   ]);
@@ -5007,6 +5458,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     dismissReminder,
     snoozeReminder,
     restoreDismissedReminders,
+    isFinanceMonthLocked,
     getPatientDebtInfo,
     signInGoogle: async () => {
       setAuthDeniedMessage(null);

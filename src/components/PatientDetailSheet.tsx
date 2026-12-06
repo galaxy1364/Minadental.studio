@@ -334,9 +334,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
   const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState<'card' | 'cash' | 'transfer'>('card');
+  const [payBankAccountId, setPayBankAccountId] = useState('');
   const [payTreatmentId, setPayTreatmentId] = useState('');
   const [payDate, setPayDate] = useState(today);
   const [payNotes, setPayNotes] = useState('');
+  const clinicBankAccounts = reminderPrefs.bankAccounts ?? [];
 
   const [instTotal, setInstTotal] = useState(0);
   const [instCount, setInstCount] = useState(3);
@@ -2394,6 +2396,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     const existingTrt = editingTrtId
                       ? treatments.find((x) => x.id === editingTrtId)
                       : undefined;
+                    const maxSecDiscountPct = reminderPrefs.maxSecretaryDiscountPercent ?? 10;
+                    if (!isAdminUser && trtDiscount > 0 && trtPrice > 0) {
+                      const pct = Math.round((trtDiscount / trtPrice) * 100);
+                      if (pct > maxSecDiscountPct) {
+                        setTrtError(
+                          `سقف تخفیف مجاز منشی ${toPersianDigits(maxSecDiscountPct)}٪ است (نیاز به تایید مدیر).`
+                        );
+                        return;
+                      }
+                    }
                     const finalAmount = Math.max(0, trtPrice - trtDiscount);
                     const safeIns = Math.min(finalAmount, Math.max(0, trtInsuranceShare));
                     const addedUnpaid =
@@ -2732,14 +2744,57 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   {toPersianDigits(pPayments.length)}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowAddPay((v) => !v)}
-                className="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-sm"
-                aria-label="پرداخت جدید"
-              >
-                <Plus className="w-4.5 h-4.5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activeTrts = pTreatments.filter((t) => t.status !== 'planned');
+                    const grossSum = activeTrts.reduce((s, t) => s + (t.basePrice + t.labCost), 0);
+                    const discSum = activeTrts.reduce((s, t) => s + (t.discount || 0), 0);
+                    const insSum = activeTrts.reduce((s, t) => s + (t.insuranceShare || 0), 0);
+                    const patientShare = Math.max(0, totalCost - insSum);
+                    setPrintSlip({
+                      kind: 'official_invoice',
+                      title: 'فاکتور رسمی خدمات درمانی',
+                      slipNumber: `INV-${patient.fileNumber}`,
+                      trackingCode: `MD-${patient.fileNumber}-${today.replace(/-/g, '')}`,
+                      dateKey: today,
+                      patientName: patient.fullName,
+                      patientPhone: patient.phone,
+                      patientNationalId: patient.nationalId,
+                      fileNumber: patient.fileNumber,
+                      insuranceName: patient.insurance,
+                      doctorName: activeTrts[0]?.doctorName || defaultDoctorNameForStaff,
+                      rows:
+                        activeTrts.length > 0
+                          ? activeTrts.map((t) => ({
+                              label: `${t.title} · ${formatJalaliDisplay(t.dateKey)}`,
+                              value: formatToman(t.finalPrice),
+                              toothPalmer: t.toothPalmer || undefined,
+                            }))
+                          : [{ label: 'جمع کل خدمات پرونده', value: formatToman(totalCost) }],
+                      totalAmount: Math.max(grossSum, totalCost),
+                      discountTotal: discSum,
+                      insuranceShareTotal: insSum,
+                      patientShareTotal: patientShare,
+                      paidAmount: totalPaid,
+                      balanceAmount: remaining,
+                    });
+                  }}
+                  className="px-2.5 py-2 rounded-2xl bg-slate-900 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>فاکتور رسمی QR</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddPay((v) => !v)}
+                  className="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-sm"
+                  aria-label="پرداخت جدید"
+                >
+                  <Plus className="w-4.5 h-4.5" />
+                </button>
+              </div>
             </div>
 
             {showAddPay && (
@@ -2791,6 +2846,23 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </select>
                   </div>
                 </div>
+                {clinicBankAccounts.length > 0 && (
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">حساب / کارتخوان</span>
+                    <select
+                      value={payBankAccountId}
+                      onChange={(e) => setPayBankAccountId(e.target.value)}
+                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
+                    >
+                      <option value="">انتخاب حساب / POS...</option>
+                      {clinicBankAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.label} ({acc.bankName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <JalaliDatePicker modal value={payDate} onChange={setPayDate} label="تاریخ دریافت" />
                 <DoctorLockField
                   mode="name"
@@ -2827,6 +2899,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       dueDateKey: payDate,
                       status: 'paid',
                       paymentMethod: payMethod,
+                      bankAccountId: payBankAccountId || undefined,
+                      bankAccountName: payBankAccountId
+                        ? clinicBankAccounts.find((b) => b.id === payBankAccountId)?.label
+                        : undefined,
                       bankName: '',
                       checkNumber: '',
                       reminderDaysBefore: 0,
@@ -2834,6 +2910,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     });
                     setShowAddPay(false);
                     setPayAmount(0);
+                    setPayBankAccountId('');
                     setPayTreatmentId('');
                     setPayNotes('');
                   }}

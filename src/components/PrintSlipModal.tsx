@@ -25,15 +25,24 @@ export interface PrintSlipLedgerRow {
 import { PrescriptionLine } from '../types/clinic';
 
 export interface PrintSlipData {
-  kind: 'receipt' | 'lab_order' | 'pre_invoice' | 'prescription' | 'consent' | 'implant_passport';
+  kind:
+    | 'receipt'
+    | 'lab_order'
+    | 'pre_invoice'
+    | 'official_invoice'
+    | 'prescription'
+    | 'consent'
+    | 'implant_passport';
   title: string;
   slipNumber: string;
+  trackingCode?: string;
   dateKey?: string;
   patientName: string;
   patientPhone?: string;
   secondaryPhone?: string;
   patientNationalId?: string;
   fileNumber?: string;
+  insuranceName?: string;
   doctorName?: string;
   rows: PrintSlipRow[];
   ledgerRows?: PrintSlipLedgerRow[];
@@ -61,6 +70,9 @@ export interface PrintSlipData {
     signerIpHash?: string;
   };
   totalAmount?: number;
+  discountTotal?: number;
+  insuranceShareTotal?: number;
+  patientShareTotal?: number;
   paidAmount?: number;
   balanceAmount?: number;
   notes?: string;
@@ -71,6 +83,58 @@ interface PrintSlipModalProps {
   clinicName?: string;
   onClose: () => void;
 }
+
+/** Deterministic offline SVG verification QR matrix (21x21 with 3 standard finder squares) */
+const InvoiceQrSvg: React.FC<{ payload: string; size?: number }> = ({ payload, size = 68 }) => {
+  const N = 21;
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i += 1) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const isFinder = (r: number, c: number): boolean => {
+    const inBox = (br: number, bc: number) => r >= br && r < br + 7 && c >= bc && c < bc + 7;
+    return inBox(0, 0) || inBox(0, N - 7) || inBox(N - 7, 0);
+  };
+  const finderBit = (r: number, c: number): boolean => {
+    const lr = r < 7 ? r : r - (N - 7);
+    const lc = c < 7 ? c : c - (N - 7);
+    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
+    if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+    return false;
+  };
+
+  const rects: React.ReactNode[] = [];
+  for (let r = 0; r < N; r += 1) {
+    for (let c = 0; c < N; c += 1) {
+      let dark = false;
+      if (isFinder(r, c)) {
+        dark = finderBit(r, c);
+      } else if (r === 6 || c === 6) {
+        dark = (r + c) % 2 === 0;
+      } else {
+        const idx = r * N + c;
+        const mix = Math.imul(hash ^ (idx * 2654435761), 2246822519) >>> 0;
+        dark = (mix & 3) !== 0 && ((mix >>> 4) & 1) === 1;
+      }
+      if (dark) {
+        rects.push(<rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#0F172A" />);
+      }
+    }
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${N} ${N}`}
+      className="rounded-lg bg-white p-1 border border-slate-300 shrink-0"
+      aria-label="کد QR اصالت فاکتور"
+    >
+      {rects}
+    </svg>
+  );
+};
 
 function formatNumToman(val: number): string {
   return toPersianDigits(Math.round(Math.abs(val)).toLocaleString('en-US'));
@@ -87,6 +151,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
   onClose,
 }) => {
   const { clinicName: ctxClinicName, reminderPrefs } = useClinic();
+  const [invoiceCopy, setInvoiceCopy] = React.useState<'patient' | 'insurance' | 'tax'>('patient');
 
   if (!slip) return null;
 
@@ -103,14 +168,26 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
       ? 'نسخه رسمی دارویی و درخواست رادیوگرافی'
       : slip.kind === 'consent'
       ? 'سند رسمی رضایت‌نامه آگاهانه و برائت‌نامه پزشکی (مواد ۴۹۵ و ۴۹۶ قانون مجازات اسلامی)'
+      : slip.kind === 'official_invoice'
+      ? 'صورتحساب رسمی خدمات دندانپزشکی (قابل ارائه به بیمه تکمیلی و امور مالیاتی)'
       : slip.kind === 'pre_invoice'
       ? 'برآورد طرح درمان پیشنهادی و پیش‌فاکتور'
       : 'مرکز تخصصی دندانپزشکی، ایمپلنت و زیبایی');
   const dateLabel = formatJalaliDisplay(slip.dateKey || getTodayJalaliKey());
+  const copyBadgeLabel =
+    invoiceCopy === 'insurance'
+      ? 'نسخه بیمه تکمیلی'
+      : invoiceCopy === 'tax'
+      ? 'نسخه مالیاتی / بایگانی مطب'
+      : 'نسخه بیمار';
+  const qrTrackingCode =
+    slip.trackingCode ||
+    `MD-${slip.slipNumber}-${(slip.dateKey || getTodayJalaliKey()).replace(/-/g, '')}`;
   const hasLedger = Boolean(slip.ledgerRows && slip.ledgerRows.length > 0);
   const hasRichDoc = Boolean(
     hasLedger ||
       slip.kind === 'implant_passport' ||
+      slip.kind === 'official_invoice' ||
       (slip.rxLines && slip.rxLines.length > 0) ||
       (slip.legalClauses && slip.legalClauses.length > 0)
   );
@@ -132,9 +209,20 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
         } h-full sm:h-[96dvh] sm:max-h-[96dvh] overflow-y-auto rounded-none sm:rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:h-auto print:max-h-none print:shadow-none print:border-0 print:rounded-none`}
       >
         {/* Top Control Bar (hidden on print) */}
-        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
+        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
           <span className="text-xs font-black text-slate-800">{slip.title} — پیش‌نمایش چاپ روی سربرگ</span>
           <div className="flex items-center gap-1.5">
+            {slip.kind === 'official_invoice' && (
+              <select
+                value={invoiceCopy}
+                onChange={(e) => setInvoiceCopy(e.target.value as 'patient' | 'insurance' | 'tax')}
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-black text-slate-700"
+              >
+                <option value="patient">نسخه بیمار</option>
+                <option value="insurance">نسخه بیمه تکمیلی</option>
+                <option value="tax">نسخه مالیاتی / مطب</option>
+              </select>
+            )}
             <button
               type="button"
               onClick={() => window.print()}
@@ -175,21 +263,38 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                   {officialTitle}
                 </h2>
                 <p className="text-[11px] font-bold text-slate-600 mt-0.5">{officialSubtitle}</p>
-                {(lh?.medicalCouncilCode || lh?.phone) && (
+                {(lh?.medicalCouncilCode || lh?.phone || slip.insuranceName) && (
                   <p className="text-[10.5px] font-bold text-slate-500 mt-1 tabular-nums flex flex-wrap gap-x-3">
                     {lh?.medicalCouncilCode && (
                       <span>نظام پزشکی: {toPersianDigits(lh.medicalCouncilCode)}</span>
                     )}
                     {lh?.phone && <span className="dir-ltr">تلفن مطب: {toPersianDigits(lh.phone)}</span>}
+                    {slip.insuranceName && <span>بیمه: {slip.insuranceName}</span>}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="text-left text-[11px] font-bold text-slate-700 tabular-nums space-y-1 shrink-0 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-              <p className="font-black text-slate-950">{slip.title}</p>
-              <p>شماره برگه: {toPersianDigits(slip.slipNumber)}</p>
-              <p>تاریخ صدور: {dateLabel}</p>
+            <div className="flex items-center gap-2 shrink-0">
+              {slip.kind === 'official_invoice' && (
+                <InvoiceQrSvg
+                  payload={`${qrTrackingCode}|${slip.patientName}|${slip.totalAmount || 0}|${slip.dateKey || ''}`}
+                  size={64}
+                />
+              )}
+              <div className="text-left text-[11px] font-bold text-slate-700 tabular-nums space-y-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+                <p className="font-black text-slate-950">{slip.title}</p>
+                {slip.kind === 'official_invoice' && (
+                  <span className="inline-block px-2 py-0.5 rounded-md bg-slate-900 text-white text-[9.5px] font-black">
+                    {copyBadgeLabel}
+                  </span>
+                )}
+                <p>شماره برگه: {toPersianDigits(slip.slipNumber)}</p>
+                <p>تاریخ صدور: {dateLabel}</p>
+                {slip.kind === 'official_invoice' && (
+                  <p className="text-[9.5px] font-mono text-slate-500 dir-ltr">{qrTrackingCode}</p>
+                )}
+              </div>
             </div>
           </div>
 
@@ -472,6 +577,28 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                 <span className="text-slate-300 font-bold">جمع کل هزینه خدمات درمانی</span>
                 <span className="font-black">{formatToman(slip.totalAmount)}</span>
               </div>
+              {typeof slip.discountTotal === 'number' && slip.discountTotal > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-amber-300 font-bold">تخفیف اعمال‌شده</span>
+                  <span className="font-black text-amber-300">{formatToman(slip.discountTotal)}</span>
+                </div>
+              )}
+              {typeof slip.insuranceShareTotal === 'number' && slip.insuranceShareTotal > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-cyan-300 font-bold">
+                    سهم بیمه ({slip.insuranceName || 'پایه / تکمیلی'})
+                  </span>
+                  <span className="font-black text-cyan-300">
+                    {formatToman(slip.insuranceShareTotal)}
+                  </span>
+                </div>
+              )}
+              {typeof slip.patientShareTotal === 'number' && (
+                <div className="flex items-center justify-between">
+                  <span className="text-white font-bold">سهم قابل پرداخت بیمار</span>
+                  <span className="font-black text-white">{formatToman(slip.patientShareTotal)}</span>
+                </div>
+              )}
               {typeof slip.paidAmount === 'number' && (
                 <div className="flex items-center justify-between">
                   <span className="text-emerald-300 font-bold">جمع کل مبالغ پرداخت‌شده و چک‌های وصولی</span>

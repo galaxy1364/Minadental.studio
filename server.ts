@@ -6,6 +6,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import * as webpush from 'web-push';
 import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
 import {
   assertClinicStaffAccess,
@@ -1453,6 +1454,564 @@ async function startServer() {
     res.setHeader('Content-Type', 'application/x-apple-aspen-config; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="MinaDental-iOS.mobileconfig"');
     res.send(mobileconfig);
+  });
+
+  // Server-side Iranian SMS Gateway Bridge (Kavenegar / Melipayamak / FarazSMS / Webhook)
+  app.get('/api/sms/status', (_req, res) => {
+    const provider = (process.env.SMS_PROVIDER || '').trim().toLowerCase();
+    const configured = Boolean(provider && process.env.SMS_API_KEY);
+    res.json({
+      configured,
+      provider: configured ? provider : 'device_sms',
+      sender: configured ? process.env.SMS_SENDER || '' : '',
+    });
+  });
+
+  app.post('/api/sms/send', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { receptor, message } = req.body as {
+        receptor?: string;
+        message?: string;
+      };
+      const cleanPhone = String(receptor || '').replace(/\D/g, '');
+      const cleanMsg = String(message || '').trim();
+      if (!/^09\d{9}$/.test(cleanPhone)) {
+        res.status(400).json({ ok: false, error: 'شماره موبایل معتبر ۱۱ رقمی نیست.' });
+        return;
+      }
+      if (!cleanMsg) {
+        res.status(400).json({ ok: false, error: 'متن پیامک خالی است.' });
+        return;
+      }
+
+      const provider = (process.env.SMS_PROVIDER || '').trim().toLowerCase();
+      const apiKey = (process.env.SMS_API_KEY || '').trim();
+      const sender = (process.env.SMS_SENDER || '').trim();
+
+      if (!provider || !apiKey) {
+        res.status(503).json({
+          ok: false,
+          fallbackToDevice: true,
+          error:
+            'پنل پیامک سرور (SMS_PROVIDER / SMS_API_KEY) تنظیم نشده است؛ ارسال از پیامک گوشی انجام شود.',
+        });
+        return;
+      }
+
+      if (provider === 'kavenegar') {
+        const params = new URLSearchParams({ receptor: cleanPhone, message: cleanMsg });
+        if (sender) params.set('sender', sender);
+        const r = await fetch(
+          `https://api.kavenegar.com/v1/${encodeURIComponent(apiKey)}/sms/send.json`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params.toString(),
+          }
+        );
+        const data = (await r.json().catch(() => ({}))) as {
+          return?: { status?: number; message?: string };
+          entries?: Array<{ messageid?: number }>;
+        };
+        const ok = r.ok && data.return?.status === 200;
+        res.status(ok ? 200 : 502).json({
+          ok,
+          provider,
+          messageId: data.entries?.[0]?.messageid ? String(data.entries[0].messageid) : undefined,
+          error: ok ? undefined : data.return?.message || 'خطا در ارسال از کاوه‌نگار',
+        });
+        return;
+      }
+
+      if (provider === 'farazsms' || provider === 'ippanel') {
+        const r = await fetch('https://api2.ippanel.com/api/v1/sms/send/webservice/single', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: apiKey,
+          },
+          body: JSON.stringify({
+            recipient: [cleanPhone],
+            sender: sender || '+983000505',
+            message: cleanMsg,
+          }),
+        });
+        const data = (await r.json().catch(() => ({}))) as {
+          code?: number;
+          data?: { message_id?: string | number };
+          error_message?: string;
+        };
+        const ok = r.ok && (data.code === 200 || data.code === 0);
+        res.status(ok ? 200 : 502).json({
+          ok,
+          provider,
+          messageId: data.data?.message_id ? String(data.data.message_id) : undefined,
+          error: ok ? undefined : data.error_message || 'خطا در ارسال از فرازاس‌ام‌اس',
+        });
+        return;
+      }
+
+      if (provider === 'melipayamak') {
+        const r = await fetch(
+          `https://console.melipayamak.com/api/send/simple/${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              from: sender,
+              to: cleanPhone,
+              text: cleanMsg,
+            }),
+          }
+        );
+        const data = (await r.json().catch(() => ({}))) as { recId?: number; status?: string };
+        const ok = r.ok && Boolean(data.recId);
+        res.status(ok ? 200 : 502).json({
+          ok,
+          provider,
+          messageId: data.recId ? String(data.recId) : undefined,
+          error: ok ? undefined : data.status || 'خطا در ارسال از ملی‌پیامک',
+        });
+        return;
+      }
+
+      if (provider === 'webhook' && process.env.SMS_WEBHOOK_URL) {
+        const r = await fetch(process.env.SMS_WEBHOOK_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({ receptor: cleanPhone, sender, message: cleanMsg }),
+        });
+        res.status(r.ok ? 200 : 502).json({
+          ok: r.ok,
+          provider: 'webhook',
+          error: r.ok ? undefined : `خطای وب‌هوک (${r.status})`,
+        });
+        return;
+      }
+
+      res.status(400).json({ ok: false, error: `سرویس‌دهنده پیامک ناشناخته: ${provider}` });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'خطا در ارسال پیامک سرور',
+      });
+    }
+  });
+
+  // ============================================================================
+  // Always-On Background Web Push (VAPID) + 24/7 Server Reminder Scheduler
+  // Works on iPhone (iOS 16.4+/27 Home Screen PWA) & Android even when app is closed!
+  // ============================================================================
+  const envVapidPublic = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+  const envVapidPrivate = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+  const hasEnvVapid = Boolean(envVapidPublic && envVapidPrivate);
+  const vapidKeys = hasEnvVapid
+    ? { publicKey: envVapidPublic, privateKey: envVapidPrivate }
+    : webpush.generateVAPIDKeys();
+  const vapidSubject = String(process.env.VAPID_SUBJECT || 'mailto:clinic@minadental.ir').trim();
+  webpush.setVapidDetails(vapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
+
+  interface StoredPushDigestItem {
+    id: string;
+    title: string;
+    subtitle: string;
+    dueDateKey: string;
+    time?: string;
+    daysLeft: number;
+    urgency: 'urgent' | 'soon' | 'normal';
+    targetModule: string;
+  }
+
+  interface StoredPushDevice {
+    key: string;
+    uid: string;
+    email: string;
+    subscription: webpush.PushSubscription;
+    createdAtIso: string;
+    lastSeenIso: string;
+    sentTodayDate: string;
+    sentIds: Set<string>;
+  }
+
+  const pushDevices = new Map<string, StoredPushDevice>();
+  let latestClinicPushDigest: {
+    items: StoredPushDigestItem[];
+    urgentCount: number;
+    totalCount: number;
+    quietHoursEnabled: boolean;
+    quietStartHour: number;
+    quietEndHour: number;
+    updatedAtIso: string;
+  } = {
+    items: [],
+    urgentCount: 0,
+    totalCount: 0,
+    quietHoursEnabled: false,
+    quietStartHour: 22,
+    quietEndHour: 8,
+    updatedAtIso: '',
+  };
+  let lastPushSchedulerRunIso = '';
+
+  const ALLOWED_PUSH_HOST_SUFFIXES = [
+    '.push.apple.com',
+    'fcm.googleapis.com',
+    'android.googleapis.com',
+    'updates.push.services.mozilla.com',
+    '.notify.windows.com',
+    '.push.samsungosp.com',
+    'push.services.mozilla.com',
+    'wns2-par02p.notify.windows.com',
+  ];
+
+  function isSafeWebPushEndpoint(rawUrl: string): boolean {
+    try {
+      const u = new URL(rawUrl);
+      if (u.protocol !== 'https:') return false;
+      const host = u.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.startsWith('10.') ||
+        host.startsWith('192.168.') ||
+        host.startsWith('169.254.') ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+      ) {
+        return false;
+      }
+      return ALLOWED_PUSH_HOST_SUFFIXES.some((sfx) =>
+        sfx.startsWith('.') ? host.endsWith(sfx) : host === sfx || host.endsWith(`.${sfx}`)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isQuietHourNow(enabled: boolean, startHour: number, endHour: number): boolean {
+    if (!enabled) return false;
+    // Iran standard time UTC+3:30
+    const nowUtc = new Date();
+    const iranMin = (nowUtc.getUTCHours() * 60 + nowUtc.getUTCMinutes() + 210) % (24 * 60);
+    const h = Math.floor(iranMin / 60);
+    if (startHour === endHour) return false;
+    return startHour > endHour ? h >= startHour || h < endHour : h >= startHour && h < endHour;
+  }
+
+  async function sendWebPushToDevice(
+    device: StoredPushDevice,
+    payload: {
+      title: string;
+      body: string;
+      tag: string;
+      url?: string;
+      mood?: 'happy' | 'surprised' | 'crying';
+      urgent?: boolean;
+      badgeCount?: number;
+    }
+  ): Promise<boolean> {
+    try {
+      await webpush.sendNotification(device.subscription, JSON.stringify(payload), {
+        TTL: 60 * 60 * 24,
+        urgency: 'high',
+      });
+      return true;
+    } catch (err) {
+      const statusCode = (err as { statusCode?: number })?.statusCode;
+      if (statusCode === 404 || statusCode === 410) {
+        pushDevices.delete(device.key);
+      }
+      return false;
+    }
+  }
+
+  async function runBackgroundPushSchedulerTick(): Promise<void> {
+    lastPushSchedulerRunIso = new Date().toISOString();
+    if (pushDevices.size === 0) return;
+    if (
+      isQuietHourNow(
+        latestClinicPushDigest.quietHoursEnabled,
+        latestClinicPushDigest.quietStartHour,
+        latestClinicPushDigest.quietEndHour
+      )
+    ) {
+      return;
+    }
+
+    const nowUtc = new Date();
+    const iranNowMin = (nowUtc.getUTCHours() * 60 + nowUtc.getUTCMinutes() + 210) % (24 * 60);
+    const todayStr = nowUtc.toISOString().slice(0, 10);
+    let dueItems = latestClinicPushDigest.items.filter((it) => {
+      if (it.daysLeft < 0) return true;
+      if (it.daysLeft === 0 && it.time && /^\d{1,2}:\d{2}$/.test(it.time)) {
+        const [hh, mm] = it.time.split(':').map(Number);
+        const targetMin = hh * 60 + mm;
+        // Fire on exact minute (or up to 15 min before) so lock-screen alerts arrive right on time
+        return iranNowMin >= Math.max(0, targetMin - 15);
+      }
+      return it.urgency === 'urgent' || it.daysLeft <= 0;
+    });
+
+    // Fallback to live Postgres clinic state if no recent client digest was uploaded
+    if (dueItems.length === 0) {
+      try {
+        const boot = await getClinicBootstrapSql({ patientsLimit: 50 });
+        const pendingFins = (boot.financials || []).filter(
+          (f) => f.kind !== 'payment' && f.kind !== 'expense' && f.status === 'bounced'
+        );
+        const lowInv = (boot.inventory || []).filter((i) => i.quantity <= i.minQuantity);
+        if (pendingFins.length > 0) {
+          dueItems.push({
+            id: `srv-bounced-${todayStr}`,
+            title: `هشدار ${pendingFins.length} چک/سند برگشتی`,
+            subtitle: 'برای پیگیری سریع بخش مالی مینادنتال را باز کنید.',
+            dueDateKey: todayStr,
+            daysLeft: 0,
+            urgency: 'urgent',
+            targetModule: 'finance',
+          });
+        }
+        if (lowInv.length > 0) {
+          dueItems.push({
+            id: `srv-inv-${todayStr}`,
+            title: `کمبود ${lowInv.length} قلم در انبار مطب`,
+            subtitle: 'برخی مواد به زیر حداقل موجودی رسیده‌اند.',
+            dueDateKey: todayStr,
+            daysLeft: 0,
+            urgency: 'urgent',
+            targetModule: 'inventory',
+          });
+        }
+      } catch {
+        // ignore transient DB read error in background tick
+      }
+    }
+
+    if (dueItems.length === 0) return;
+
+    for (const device of pushDevices.values()) {
+      if (device.sentTodayDate !== todayStr) {
+        device.sentTodayDate = todayStr;
+        device.sentIds.clear();
+      }
+      const unsent = dueItems.filter((it) => !device.sentIds.has(it.id));
+      if (unsent.length === 0) continue;
+
+      const urgentCount = unsent.filter((it) => it.urgency === 'urgent').length;
+      if (unsent.length > 2) {
+        const ok = await sendWebPushToDevice(device, {
+          title: `مینادنتال · ${unsent.length} یادآور فوری فعال`,
+          body: `${unsent[0].title} و ${unsent.length - 1} مورد دیگر نیازمند پیگیری است.`,
+          tag: `minadental-srv-digest-${todayStr}`,
+          url: './?module=reminders',
+          mood: urgentCount > 0 ? 'crying' : 'surprised',
+          urgent: urgentCount > 0,
+          badgeCount: latestClinicPushDigest.totalCount || unsent.length,
+        });
+        if (ok) {
+          unsent.forEach((it) => device.sentIds.add(it.id));
+        }
+      } else {
+        for (const item of unsent) {
+          const ok = await sendWebPushToDevice(device, {
+            title: `مینادنتال · ${item.title}`,
+            body: item.subtitle,
+            tag: `minadental-srv-${item.id}`,
+            url: `./?module=${item.targetModule || 'reminders'}`,
+            mood: item.daysLeft < 0 || item.urgency === 'urgent' ? 'crying' : 'surprised',
+            urgent: item.urgency === 'urgent',
+            badgeCount: latestClinicPushDigest.totalCount || unsent.length,
+          });
+          if (ok) device.sentIds.add(item.id);
+        }
+      }
+    }
+  }
+
+  // Run 24/7 server background push scheduler every 60 seconds so lock-screen alerts fire immediately
+  setInterval(() => {
+    void runBackgroundPushSchedulerTick();
+  }, 60 * 1000);
+
+  app.get('/api/push/status', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    const myDevices = Array.from(pushDevices.values()).filter((d) => d.uid === req.user!.uid);
+    res.json({
+      ok: true,
+      configured: true,
+      hasEnvVapid,
+      publicKey: vapidKeys.publicKey,
+      subscribedDevicesCount: myDevices.length,
+      totalClinicDevicesCount: pushDevices.size,
+      schedulerIntervalMin: 1,
+      lastSchedulerRunIso: lastPushSchedulerRunIso || null,
+      digestItemsCount: latestClinicPushDigest.totalCount,
+    });
+  });
+
+  app.post('/api/push/subscribe', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid || !req.user?.email) return;
+    const body = (req.body || {}) as {
+      subscription?: {
+        endpoint?: string;
+        keys?: { p256dh?: string; auth?: string };
+      };
+    };
+    const sub = body.subscription;
+    if (
+      !sub ||
+      typeof sub.endpoint !== 'string' ||
+      !isSafeWebPushEndpoint(sub.endpoint) ||
+      typeof sub.keys?.p256dh !== 'string' ||
+      typeof sub.keys?.auth !== 'string' ||
+      sub.keys.p256dh.length < 20 ||
+      sub.keys.auth.length < 10
+    ) {
+      res.status(400).json({ ok: false, error: 'اطلاعات اشتراک پوش گوشی نامعتبر است.' });
+      return;
+    }
+
+    const endpointHash = crypto.createHash('sha256').update(sub.endpoint).digest('hex').slice(0, 20);
+    const key = `${req.user.uid}:${endpointHash}`;
+    const nowIso = new Date().toISOString();
+    const existing = pushDevices.get(key);
+    pushDevices.set(key, {
+      key,
+      uid: req.user.uid,
+      email: req.user.email.toLowerCase(),
+      subscription: {
+        endpoint: sub.endpoint,
+        keys: {
+          p256dh: sub.keys.p256dh,
+          auth: sub.keys.auth,
+        },
+      },
+      createdAtIso: existing?.createdAtIso || nowIso,
+      lastSeenIso: nowIso,
+      sentTodayDate: existing?.sentTodayDate || '',
+      sentIds: existing?.sentIds || new Set<string>(),
+    });
+
+    res.json({
+      ok: true,
+      subscribedDevicesCount: Array.from(pushDevices.values()).filter((d) => d.uid === req.user!.uid)
+        .length,
+    });
+  });
+
+  app.post('/api/push/unsubscribe', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    const endpoint = String((req.body as { endpoint?: string } | undefined)?.endpoint || '');
+    if (endpoint) {
+      const endpointHash = crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 20);
+      pushDevices.delete(`${req.user.uid}:${endpointHash}`);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/push/sync-digest', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const body = (req.body || {}) as {
+      items?: Array<Partial<StoredPushDigestItem>>;
+      quietHoursEnabled?: boolean;
+      quietStartHour?: number;
+      quietEndHour?: number;
+    };
+    const cleanItems: StoredPushDigestItem[] = Array.isArray(body.items)
+      ? body.items.slice(0, 80).map((it, idx) => ({
+          id: String(it.id || `item-${idx}`).slice(0, 96),
+          title: String(it.title || 'یادآور مطب').slice(0, 140),
+          subtitle: String(it.subtitle || '').slice(0, 220),
+          dueDateKey: String(it.dueDateKey || '').slice(0, 16),
+          time: typeof it.time === 'string' && /^\d{1,2}:\d{2}$/.test(it.time) ? it.time : undefined,
+          daysLeft: Number.isFinite(Number(it.daysLeft)) ? Number(it.daysLeft) : 0,
+          urgency:
+            it.urgency === 'urgent' || it.urgency === 'soon' || it.urgency === 'normal'
+              ? it.urgency
+              : 'normal',
+          targetModule: String(it.targetModule || 'reminders').slice(0, 32),
+        }))
+      : [];
+
+    latestClinicPushDigest = {
+      items: cleanItems,
+      urgentCount: cleanItems.filter((x) => x.urgency === 'urgent').length,
+      totalCount: cleanItems.length,
+      quietHoursEnabled: Boolean(body.quietHoursEnabled),
+      quietStartHour: Math.max(0, Math.min(23, Number(body.quietStartHour ?? 22))),
+      quietEndHour: Math.max(0, Math.min(23, Number(body.quietEndHour ?? 8))),
+      updatedAtIso: new Date().toISOString(),
+    };
+    // Immediately evaluate due items in background so new urgent alerts wake locked phones right away
+    void runBackgroundPushSchedulerTick();
+    res.json({ ok: true, syncedCount: cleanItems.length });
+  });
+
+  app.post('/api/push/test', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    const myDevices = Array.from(pushDevices.values()).filter((d) => d.uid === req.user!.uid);
+    if (myDevices.length === 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'این گوشی هنوز به پوش سرور متصل نشده است. ابتدا دکمه «اتصال همیشه فعال» را بزنید.',
+      });
+      return;
+    }
+    const rawDelay = Number((req.body as { delaySeconds?: number } | undefined)?.delaySeconds ?? 0);
+    const delaySec = Math.max(0, Math.min(30, Number.isFinite(rawDelay) ? Math.round(rawDelay) : 0));
+
+    const sendNow = async () => {
+      let delivered = 0;
+      for (const dev of myDevices) {
+        const ok = await sendWebPushToDevice(dev, {
+          title: 'تست پوش ۲۴ ساعته سرور مینادنتال ✓',
+          body:
+            delaySec > 0
+              ? 'حتی با قفل صفحه یا بسته‌بودن برنامه، یادآوری‌های مطب به گوشی شما می‌رسد.'
+              : 'اتصال مستقیم پوش سرور به گوشی شما با موفقیت تایید شد.',
+          tag: `minadental-push-test-${Date.now()}`,
+          url: './?module=reminders',
+          mood: 'happy',
+          urgent: true,
+          badgeCount: Math.max(1, latestClinicPushDigest.totalCount),
+        });
+        if (ok) delivered += 1;
+      }
+      return delivered;
+    };
+
+    if (delaySec > 0) {
+      setTimeout(() => {
+        void sendNow();
+      }, delaySec * 1000);
+      res.json({
+        ok: true,
+        scheduled: true,
+        delaySeconds: delaySec,
+        devices: myDevices.length,
+        message: `پوش واقعی از سرور تا ${delaySec} ثانیه دیگر ارسال می‌شود؛ می‌توانید صفحه گوشی را قفل کنید.`,
+      });
+      return;
+    }
+
+    const delivered = await sendNow();
+    res.status(delivered > 0 ? 200 : 502).json({
+      ok: delivered > 0,
+      delivered,
+      devices: myDevices.length,
+      message:
+        delivered > 0
+          ? `پوش واقعی از سرور به ${delivered} دستگاه ارسال شد ✓`
+          : 'ارسال پوش به سرویس گوشی ناموفق بود؛ اشتراک را دوباره فعال کنید.',
+    });
   });
 
   app.post('/api/ai/chat', async (req, res) => {

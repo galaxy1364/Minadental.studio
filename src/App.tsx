@@ -19,6 +19,7 @@ import {
   initCallerIdBridge,
   subscribeCallerLifecycle,
 } from './utils/callerIdBridge';
+import { isAlwaysOnKeepaliveEnabled } from './utils/globalReminders';
 import { requestClinicWakeLock } from './utils/iosCapabilities';
 
 const VALID_MODULES: ModuleId[] = [
@@ -66,17 +67,29 @@ const MinaDentalShell: React.FC = () => {
 
   useEffect(() => {
     let releaseLock: (() => void) | null = null;
-    const acquire = () => {
+    const syncWakeLock = () => {
+      if (!isAlwaysOnKeepaliveEnabled()) {
+        releaseLock?.();
+        releaseLock = null;
+        return;
+      }
       if (document.visibilityState === 'visible') {
         void requestClinicWakeLock().then((rel) => {
-          releaseLock = rel;
+          if (rel) {
+            releaseLock?.();
+            releaseLock = rel;
+          }
         });
       }
     };
-    acquire();
-    document.addEventListener('visibilitychange', acquire);
+    syncWakeLock();
+    document.addEventListener('visibilitychange', syncWakeLock);
+    window.addEventListener('focus', syncWakeLock);
+    window.addEventListener('minadental:always-on-changed', syncWakeLock);
     return () => {
-      document.removeEventListener('visibilitychange', acquire);
+      document.removeEventListener('visibilitychange', syncWakeLock);
+      window.removeEventListener('focus', syncWakeLock);
+      window.removeEventListener('minadental:always-on-changed', syncWakeLock);
       releaseLock?.();
     };
   }, []);

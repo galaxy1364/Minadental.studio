@@ -1,9 +1,13 @@
 import {
+  ClinicBankAccount,
   ClinicExpenseCategory,
+  FinanceAuditAction,
   FinancialItem,
   ImplantCase,
   LabOrder,
+  Patient,
   SayadiCheckStatus,
+  ServiceCatalogItem,
   StaffMember,
   Treatment,
 } from '../types/clinic';
@@ -13,7 +17,7 @@ import {
   DoctorLabLedgerSummary,
   ImplantItemShareRow,
 } from './implantShareCalc';
-import { parseJalaliKey } from './jalali';
+import { diffJalaliDays, parseJalaliKey } from './jalali';
 
 export const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseCategory, string> = {
   rent: 'اجاره و شارژ',
@@ -1250,4 +1254,741 @@ export function downloadFinanceCsvExcel(
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/* ==================== FINANCE AUDIT LABELS ==================== */
+export const FINANCE_AUDIT_ACTION_LABELS: Record<FinanceAuditAction, string> = {
+  discount_applied: 'تخفیف درمان',
+  refund_issued: 'استرداد وجه',
+  payment_edited: 'ویرایش سند مالی',
+  payment_deleted: 'حذف سند مالی',
+  check_bounced: 'برگشت چک',
+  shift_closed: 'تحویل صندوق',
+};
+
+export const BANK_ACCOUNT_KIND_LABELS: Record<ClinicBankAccount['kind'], string> = {
+  pos: 'دستگاه کارتخوان (POS)',
+  bank_account: 'حساب بانکی / کارت‌به‌کارت',
+  cash_box: 'صندوق نقدی',
+};
+
+/* ==================== 1. BANK & POS RECONCILIATION ENGINE ==================== */
+export interface BankAccountReconRow {
+  accountId: string;
+  label: string;
+  bankName: string;
+  kind: ClinicBankAccount['kind'] | 'unassigned';
+  terminalId?: string;
+  cardLast4?: string;
+  inflow: number;
+  outflow: number;
+  net: number;
+  txCount: number;
+}
+
+export function computeBankAccountReconciliation(params: {
+  accounts: ClinicBankAccount[];
+  financials: FinancialItem[];
+  implants: ImplantCase[];
+  periodMode: 'day' | 'month' | 'all';
+  dateKey: string;
+  jy: number;
+  jm: number;
+}): {
+  rows: BankAccountReconRow[];
+  totalInflow: number;
+  totalOutflow: number;
+  totalNet: number;
+} {
+  const { accounts, financials, implants, periodMode, dateKey, jy, jm } = params;
+  const linkedImplantFinIds = collectLinkedImplantFinancialIds(implants);
+
+  const matchesPeriod = (dk?: string): boolean => {
+    if (periodMode === 'all') return true;
+    if (!dk) return false;
+    if (periodMode === 'day') return dk === dateKey;
+    const p = parseJalaliKey(dk);
+    return p.jy === jy && p.jm === jm;
+  };
+
+  const map = new Map<string, BankAccountReconRow>();
+  accounts.forEach((acc) => {
+    map.set(acc.id, {
+      accountId: acc.id,
+      label: acc.label,
+      bankName: acc.bankName,
+      kind: acc.kind,
+      terminalId: acc.terminalId,
+      cardLast4: acc.cardLast4,
+      inflow: 0,
+      outflow: 0,
+      net: 0,
+      txCount: 0,
+    });
+  });
+
+  const ensureUnassigned = (): BankAccountReconRow => {
+    let row = map.get('__unassigned__');
+    if (!row) {
+      row = {
+        accountId: '__unassigned__',
+        label: 'بدون تخصیص کارتخوان/حساب',
+        bankName: 'عمومی مطب',
+        kind: 'unassigned',
+        inflow: 0,
+        outflow: 0,
+        net: 0,
+        txCount: 0,
+      };
+      map.set('__unassigned__', row);
+    }
+    return row;
+  };
+
+  const resolveRow = (f: FinancialItem): BankAccountReconRow => {
+    if (f.bankAccountId && map.has(f.bankAccountId)) {
+      return map.get(f.bankAccountId)!;
+    }
+    if (f.bankAccountName) {
+      const byName = Array.from(map.values()).find(
+        (r) => r.label === f.bankAccountName || r.bankName === f.bankAccountName
+      );
+      if (byName) return byName;
+    }
+    if (f.paymentMethod === 'cash') {
+      const cashBox = Array.from(map.values()).find((r) => r.kind === 'cash_box');
+      if (cashBox) return cashBox;
+    }
+    return ensureUnassigned();
+  };
+
+  financials.forEach((f) => {
+    if (f.subType === 'shift_close' || f.subType === 'credit_usage') return;
+    const dk = f.spentDateKey || f.dueDateKey || f.issueDateKey;
+    if (!matchesPeriod(dk)) return;
+
+    const isInflow =
+      ((f.kind === 'payment' && f.status === 'paid') ||
+        (f.kind === 'check' && f.status === 'paid')) &&
+      !linkedImplantFinIds.has(f.id);
+    const isOutflow =
+      (f.kind === 'expense' && f.status === 'paid') ||
+      (f.subType === 'refund' && f.status === 'paid');
+
+    if (!isInflow && !isOutflow) return;
+    const row = resolveRow(f);
+    const amt = Math.max(0, Number(f.amount || 0));
+    if (isInflow) row.inflow += amt;
+    if (isOutflow) row.outflow += amt;
+    row.net = row.inflow - row.outflow;
+    row.txCount += 1;
+  });
+
+  const rows = Array.from(map.values());
+  const totalInflow = rows.reduce((s, r) => s + r.inflow, 0);
+  const totalOutflow = rows.reduce((s, r) => s + r.outflow, 0);
+  return {
+    rows,
+    totalInflow,
+    totalOutflow,
+    totalNet: totalInflow - totalOutflow,
+  };
+}
+
+/* ==================== 2. DEBTORS AGING ENGINE (30 / 60 / 90+ DAYS) ==================== */
+export type DebtorAgingBucket = '0_30' | '31_60' | '61_90' | '90_plus';
+
+export interface DebtorAgingRow {
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  fileNumber: string;
+  totalCharges: number;
+  totalPaid: number;
+  debtAmount: number;
+  oldestUnpaidDateKey: string;
+  overdueDays: number;
+  bucket: DebtorAgingBucket;
+  hasBouncedCheck: boolean;
+  isHighRisk: boolean;
+  pendingInstallmentsCount: number;
+}
+
+export interface DebtorsAgingSummary {
+  rows: DebtorAgingRow[];
+  totalDebt: number;
+  bucket0_30Total: number;
+  bucket31_60Total: number;
+  bucket61_90Total: number;
+  bucket90PlusTotal: number;
+  bucket0_30Count: number;
+  bucket31_60Count: number;
+  bucket61_90Count: number;
+  bucket90PlusCount: number;
+  highRiskCount: number;
+}
+
+export function computeSinglePatientAging(params: {
+  patient: Patient;
+  treatments: Treatment[];
+  implants: ImplantCase[];
+  financials: FinancialItem[];
+  debtAmount: number;
+  totalCharges: number;
+  totalPaid: number;
+  todayKey: string;
+}): DebtorAgingRow | null {
+  const { patient, treatments, implants, financials, debtAmount, totalCharges, totalPaid, todayKey } =
+    params;
+  if (debtAmount <= 0) return null;
+
+  const candidateDates: string[] = [];
+  treatments
+    .filter((t) => t.patientId === patient.id && t.status !== 'planned')
+    .forEach((t) => {
+      const due = Math.max(0, (t.finalPrice || 0) - (t.insuranceShare || 0));
+      if (due > (t.paidAmount || 0) && t.dateKey) {
+        candidateDates.push(t.dateKey);
+      }
+    });
+
+  implants
+    .filter((im) => im.patientId === patient.id && im.stage !== 'planned')
+    .forEach((im) => {
+      if (getImplantTotalFee(im) > getImplantTotalPaid(im) && im.surgeryDateKey) {
+        candidateDates.push(im.surgeryDateKey);
+      }
+    });
+
+  let hasBouncedCheck = false;
+  let pendingInstallmentsCount = 0;
+
+  financials
+    .filter((f) => f.patientId === patient.id)
+    .forEach((f) => {
+      if ((f.kind === 'check' || f.kind === 'guarantee_check') && f.status === 'bounced') {
+        hasBouncedCheck = true;
+        if (f.dueDateKey) candidateDates.push(f.dueDateKey);
+      }
+      if (f.kind === 'installment' && f.status === 'pending') {
+        pendingInstallmentsCount += 1;
+        if (f.dueDateKey && f.dueDateKey <= todayKey) {
+          candidateDates.push(f.dueDateKey);
+        }
+      }
+    });
+
+  if (candidateDates.length === 0) {
+    // Fallback to oldest treatment date of this patient
+    const anyDates = treatments
+      .filter((t) => t.patientId === patient.id && t.dateKey)
+      .map((t) => t.dateKey);
+    if (anyDates.length > 0) candidateDates.push(...anyDates);
+  }
+
+  candidateDates.sort((a, b) => a.localeCompare(b));
+  const oldestUnpaidDateKey = candidateDates[0] || todayKey;
+  const overdueDays = Math.max(0, diffJalaliDays(oldestUnpaidDateKey, todayKey));
+
+  const bucket: DebtorAgingBucket =
+    overdueDays > 90
+      ? '90_plus'
+      : overdueDays > 60
+      ? '61_90'
+      : overdueDays > 30
+      ? '31_60'
+      : '0_30';
+
+  const isHighRisk = overdueDays > 60 || hasBouncedCheck;
+
+  return {
+    patientId: patient.id,
+    patientName: patient.fullName,
+    patientPhone: patient.phone,
+    fileNumber: patient.fileNumber,
+    totalCharges,
+    totalPaid,
+    debtAmount,
+    oldestUnpaidDateKey,
+    overdueDays,
+    bucket,
+    hasBouncedCheck,
+    isHighRisk,
+    pendingInstallmentsCount,
+  };
+}
+
+export function computeDebtorsAgingReport(params: {
+  patients: Patient[];
+  treatments: Treatment[];
+  implants: ImplantCase[];
+  financials: FinancialItem[];
+  getPatientDebtInfo: (patientId?: string, patientName?: string, patientPhone?: string) => {
+    totalCost: number;
+    totalPaid: number;
+    totalDebt: number;
+  };
+  todayKey: string;
+}): DebtorsAgingSummary {
+  const { patients, treatments, implants, financials, getPatientDebtInfo, todayKey } = params;
+  const rows: DebtorAgingRow[] = [];
+
+  patients.forEach((p) => {
+    const info = getPatientDebtInfo(p.id, p.fullName, p.phone);
+    if (info.totalDebt <= 0) return;
+    const row = computeSinglePatientAging({
+      patient: p,
+      treatments,
+      implants,
+      financials,
+      debtAmount: info.totalDebt,
+      totalCharges: info.totalCost,
+      totalPaid: info.totalPaid,
+      todayKey,
+    });
+    if (row) rows.push(row);
+  });
+
+  rows.sort((a, b) => b.overdueDays - a.overdueDays || b.debtAmount - a.debtAmount);
+
+  const summary: DebtorsAgingSummary = {
+    rows,
+    totalDebt: 0,
+    bucket0_30Total: 0,
+    bucket31_60Total: 0,
+    bucket61_90Total: 0,
+    bucket90PlusTotal: 0,
+    bucket0_30Count: 0,
+    bucket31_60Count: 0,
+    bucket61_90Count: 0,
+    bucket90PlusCount: 0,
+    highRiskCount: 0,
+  };
+
+  rows.forEach((r) => {
+    summary.totalDebt += r.debtAmount;
+    if (r.isHighRisk) summary.highRiskCount += 1;
+    if (r.bucket === '0_30') {
+      summary.bucket0_30Total += r.debtAmount;
+      summary.bucket0_30Count += 1;
+    } else if (r.bucket === '31_60') {
+      summary.bucket31_60Total += r.debtAmount;
+      summary.bucket31_60Count += 1;
+    } else if (r.bucket === '61_90') {
+      summary.bucket61_90Total += r.debtAmount;
+      summary.bucket61_90Count += 1;
+    } else {
+      summary.bucket90PlusTotal += r.debtAmount;
+      summary.bucket90PlusCount += 1;
+    }
+  });
+
+  return summary;
+}
+
+/* ==================== 3. TREATMENT PROFITABILITY / REAL COST ENGINE ==================== */
+export interface TreatmentMarginRow {
+  id: string;
+  kind: 'treatment' | 'implant';
+  dateKey: string;
+  patientName: string;
+  doctorName: string;
+  title: string;
+  category: string;
+  toothPalmer: string;
+  revenue: number;
+  labCost: number;
+  materialCost: number;
+  doctorShare: number;
+  netProfit: number;
+  marginPercent: number;
+}
+
+export interface TreatmentMarginCategoryRow {
+  category: string;
+  count: number;
+  revenue: number;
+  totalDirectCost: number;
+  netProfit: number;
+  marginPercent: number;
+}
+
+export interface TreatmentProfitabilityReport {
+  rows: TreatmentMarginRow[];
+  byCategory: TreatmentMarginCategoryRow[];
+  totalRevenue: number;
+  totalLabCost: number;
+  totalMaterialCost: number;
+  totalDoctorShare: number;
+  totalNetProfit: number;
+  avgMarginPercent: number;
+}
+
+export function computeTreatmentProfitabilityReport(params: {
+  treatments: Treatment[];
+  implants: ImplantCase[];
+  labOrders: LabOrder[];
+  services: ServiceCatalogItem[];
+  staff: StaffMember[];
+  periodMode: 'month' | 'quarter' | 'year' | 'all';
+  jy: number;
+  jm: number;
+  quarter: number;
+}): TreatmentProfitabilityReport {
+  const { treatments, implants, labOrders, services, staff, periodMode, jy, jm, quarter } = params;
+
+  const inPeriod = (dk?: string): boolean => {
+    if (periodMode === 'all') return true;
+    if (!dk) return false;
+    const p = parseJalaliKey(dk);
+    if (periodMode === 'year') return p.jy === jy;
+    if (periodMode === 'quarter') {
+      const startM = (quarter - 1) * 3 + 1;
+      return p.jy === jy && p.jm >= startM && p.jm <= startM + 2;
+    }
+    return p.jy === jy && p.jm === jm;
+  };
+
+  const findDoctor = (name: string, id?: string): StaffMember | undefined =>
+    staff.find((s) => (id && s.id === id) || s.name.trim() === name.trim());
+
+  const calcDoctorShare = (doc: StaffMember | undefined, revenue: number, labCost: number): number => {
+    if (!doc || doc.role === 'admin' || doc.shareModel === 'owner_full') return 0;
+    if (doc.shareModel === 'fixed') return Math.max(0, doc.fixedSurgeryFee || 0);
+    if (doc.shareModel === 'percent') {
+      return Math.round(Math.max(0, revenue - labCost) * ((doc.sharePercent || 0) / 100));
+    }
+    return Math.round(Math.max(0, revenue - labCost) * 0.5);
+  };
+
+  const rows: TreatmentMarginRow[] = [];
+
+  treatments
+    .filter((t) => t.status !== 'planned' && inPeriod(t.dateKey))
+    .forEach((t) => {
+      const svc = services.find((s) => s.id === t.serviceId || s.title === t.title);
+      const linkedLab = labOrders.find(
+        (l) =>
+          l.linkedTreatmentId === t.id ||
+          (l.patientId === t.patientId && l.toothPalmer && l.toothPalmer === t.toothPalmer)
+      );
+      const revenue = Math.max(0, t.finalPrice || 0);
+      const labCost = Math.max(t.labCost || 0, linkedLab?.cost || 0);
+      const materialCost =
+        Math.max(0, t.materialCost || 0) +
+        Math.max(0, t.otherCost || 0) ||
+        Math.max(0, svc?.defaultMaterialCost || 0);
+      const doc = findDoctor(t.doctorName, t.doctorId);
+      const doctorShare = calcDoctorShare(doc, revenue, labCost);
+      const netProfit = revenue - labCost - materialCost - doctorShare;
+      const marginPercent = revenue > 0 ? Math.round((netProfit / revenue) * 100) : 0;
+
+      rows.push({
+        id: t.id,
+        kind: 'treatment',
+        dateKey: t.dateKey,
+        patientName: t.patientName,
+        doctorName: t.doctorName,
+        title: t.title,
+        category: svc?.category || 'درمان عمومی',
+        toothPalmer: t.toothPalmer,
+        revenue,
+        labCost,
+        materialCost,
+        doctorShare,
+        netProfit,
+        marginPercent,
+      });
+    });
+
+  getStandaloneActiveImplants(implants, treatments)
+    .filter((im) => inPeriod(im.surgeryDateKey))
+    .forEach((im) => {
+      const econ = computeImplantCaseEconomics(im, staff);
+      const revenue = econ.totalPatientFee;
+      const labCost = econ.totalLabCost;
+      const materialCost = econ.totalOwnerFixtureCost;
+      const doctorShare = econ.totalDoctorsShare;
+      const netProfit = revenue - labCost - materialCost - doctorShare;
+      const marginPercent = revenue > 0 ? Math.round((netProfit / revenue) * 100) : 0;
+
+      rows.push({
+        id: im.id,
+        kind: 'implant',
+        dateKey: im.surgeryDateKey,
+        patientName: im.patientName,
+        doctorName: im.doctorName,
+        title: `ایمپلنت ${im.brand}`,
+        category: 'ایمپلنت و جراحی',
+        toothPalmer: im.toothPalmer,
+        revenue,
+        labCost,
+        materialCost,
+        doctorShare,
+        netProfit,
+        marginPercent,
+      });
+    });
+
+  rows.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+  const catMap = new Map<string, TreatmentMarginCategoryRow>();
+  rows.forEach((r) => {
+    const existing = catMap.get(r.category) ?? {
+      category: r.category,
+      count: 0,
+      revenue: 0,
+      totalDirectCost: 0,
+      netProfit: 0,
+      marginPercent: 0,
+    };
+    existing.count += 1;
+    existing.revenue += r.revenue;
+    existing.totalDirectCost += r.labCost + r.materialCost + r.doctorShare;
+    existing.netProfit += r.netProfit;
+    existing.marginPercent =
+      existing.revenue > 0 ? Math.round((existing.netProfit / existing.revenue) * 100) : 0;
+    catMap.set(r.category, existing);
+  });
+
+  const byCategory = Array.from(catMap.values()).sort((a, b) => b.netProfit - a.netProfit);
+  const totalRevenue = rows.reduce((s, r) => s + r.revenue, 0);
+  const totalLabCost = rows.reduce((s, r) => s + r.labCost, 0);
+  const totalMaterialCost = rows.reduce((s, r) => s + r.materialCost, 0);
+  const totalDoctorShare = rows.reduce((s, r) => s + r.doctorShare, 0);
+  const totalNetProfit = rows.reduce((s, r) => s + r.netProfit, 0);
+
+  return {
+    rows,
+    byCategory,
+    totalRevenue,
+    totalLabCost,
+    totalMaterialCost,
+    totalDoctorShare,
+    totalNetProfit,
+    avgMarginPercent: totalRevenue > 0 ? Math.round((totalNetProfit / totalRevenue) * 100) : 0,
+  };
+}
+
+/* ==================== QUARTERLY TAX & SEASONAL TRANSACTIONS REPORT ==================== */
+export interface QuarterlyTaxReport {
+  jy: number;
+  quarter: 1 | 2 | 3 | 4;
+  quarterLabel: string;
+  startMonth: number;
+  endMonth: number;
+  treatmentsCount: number;
+  grossSales: number;
+  discountsTotal: number;
+  refundsTotal: number;
+  netTaxableSales: number;
+  posCollected: number;
+  transferCollected: number;
+  cashCollected: number;
+  checkCollected: number;
+  insuranceCollected: number;
+  deductibleAssociateShares: number;
+  deductibleLabCosts: number;
+  deductibleMaterialsAndFixtures: number;
+  deductiblePayroll: number;
+  deductibleRentUtilities: number;
+  deductibleEquipmentAndTax: number;
+  deductibleOther: number;
+  totalDeductibleCosts: number;
+  estimatedTaxableIncome: number;
+  transactions: Array<{
+    dateKey: string;
+    type: 'فروش / درمان' | 'دریافتی' | 'هزینه قابل قبول' | 'استرداد';
+    partyName: string;
+    title: string;
+    method: string;
+    amount: number;
+  }>;
+}
+
+const QUARTER_NAMES: Record<1 | 2 | 3 | 4, string> = {
+  1: 'فصل اول (بهار · فروردین تا خرداد)',
+  2: 'فصل دوم (تابستان · تیر تا شهریور)',
+  3: 'فصل سوم (پاییز · مهر تا آذر)',
+  4: 'فصل چهارم (زمستان · دی تا اسفند)',
+};
+
+export function computeQuarterlyTaxReport(params: {
+  treatments: Treatment[];
+  implants: ImplantCase[];
+  labOrders: LabOrder[];
+  financials: FinancialItem[];
+  staff: StaffMember[];
+  jy: number;
+  quarter: 1 | 2 | 3 | 4;
+}): QuarterlyTaxReport {
+  const { treatments, implants, labOrders, financials, staff, jy, quarter } = params;
+  const startMonth = (quarter - 1) * 3 + 1;
+  const endMonth = startMonth + 2;
+
+  const inQuarter = (dk?: string): boolean => {
+    if (!dk) return false;
+    const p = parseJalaliKey(dk);
+    return p.jy === jy && p.jm >= startMonth && p.jm <= endMonth;
+  };
+
+  const pnl = computeClinicPnLReport({
+    periodMode: 'quarter',
+    jy,
+    jm: startMonth,
+    jq: quarter,
+    periodLabel: QUARTER_NAMES[quarter],
+    treatments,
+    implants,
+    labOrders,
+    financials,
+    staff,
+  });
+
+  const periodTreatments = treatments.filter((t) => t.status !== 'planned' && inQuarter(t.dateKey));
+  const standaloneImplants = getStandaloneActiveImplants(implants, treatments);
+  const linkedImplantFinIds = collectLinkedImplantFinancialIds(standaloneImplants);
+
+  const trtBaseGross = periodTreatments.reduce(
+    (s, t) => s + Math.max(t.basePrice || 0, t.finalPrice || 0),
+    0
+  );
+  const discountsTotal = periodTreatments.reduce((s, t) => s + Math.max(0, t.discount || 0), 0);
+  const impGross = standaloneImplants
+    .filter((im) => inQuarter(im.surgeryDateKey))
+    .reduce((s, im) => s + getImplantTotalFee(im), 0);
+
+  const grossSales = Math.max(pnl.totalRevenue + discountsTotal, trtBaseGross + impGross);
+  const refundsTotal = pnl.refundsTotal;
+  const netTaxableSales = Math.max(0, grossSales - discountsTotal - refundsTotal);
+
+  let posCollected = 0;
+  let transferCollected = 0;
+  let cashCollected = 0;
+  let checkCollected = 0;
+  let insuranceCollected = 0;
+
+  const transactions: QuarterlyTaxReport['transactions'] = [];
+
+  periodTreatments.forEach((t) => {
+    if ((t.paidAmount || 0) > 0) {
+      posCollected += t.paidAmount;
+      transactions.push({
+        dateKey: t.dateKey,
+        type: 'فروش / درمان',
+        partyName: t.patientName,
+        title: t.title,
+        method: 'کارتخوان / صندوق',
+        amount: t.paidAmount,
+      });
+    }
+  });
+
+  financials.forEach((f) => {
+    if (f.subType === 'shift_close' || f.subType === 'credit_usage') return;
+    if (linkedImplantFinIds.has(f.id)) return;
+    const dk = f.spentDateKey || f.dueDateKey || f.issueDateKey;
+    if (!inQuarter(dk)) return;
+
+    if (f.kind === 'payment' && f.status === 'paid') {
+      const amt = Math.max(0, f.amount || 0);
+      if (f.subType === 'insurance_settlement') insuranceCollected += amt;
+      else if (f.paymentMethod === 'cash') cashCollected += amt;
+      else if (f.paymentMethod === 'transfer') transferCollected += amt;
+      else posCollected += amt;
+      transactions.push({
+        dateKey: dk || '',
+        type: 'دریافتی',
+        partyName: f.patientName || 'بیمار',
+        title: f.title,
+        method:
+          f.subType === 'insurance_settlement'
+            ? 'واریزی بیمه'
+            : PAYMENT_METHOD_LABELS[f.paymentMethod || 'pos'],
+        amount: amt,
+      });
+    } else if (f.kind === 'check' && f.status === 'paid') {
+      const amt = Math.max(0, f.amount || 0);
+      checkCollected += amt;
+      transactions.push({
+        dateKey: dk || '',
+        type: 'دریافتی',
+        partyName: f.patientName || 'بیمار',
+        title: f.title,
+        method: 'چک وصول‌شده',
+        amount: amt,
+      });
+    } else if (f.subType === 'refund' && f.status === 'paid') {
+      transactions.push({
+        dateKey: dk || '',
+        type: 'استرداد',
+        partyName: f.patientName || 'بیمار',
+        title: f.title,
+        method: PAYMENT_METHOD_LABELS[f.paymentMethod || 'transfer'],
+        amount: -Math.max(0, f.amount || 0),
+      });
+    } else if (f.kind === 'expense' && f.status !== 'returned') {
+      transactions.push({
+        dateKey: dk || '',
+        type: 'هزینه قابل قبول',
+        partyName: f.patientName || 'مطب',
+        title: f.title,
+        method: EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other'],
+        amount: -Math.max(0, f.amount || 0),
+      });
+    }
+  });
+
+  transactions.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+  const op = pnl.operatingExpensesByCategory;
+  const deductibleAssociateShares = pnl.associateDoctorShares;
+  const deductibleLabCosts = pnl.labCosts;
+  const deductibleMaterialsAndFixtures =
+    pnl.ownerFixtureCosts + pnl.materialsAndOtherCosts + (op.materials || 0);
+  const deductiblePayroll = pnl.payrollExpenses;
+  const deductibleRentUtilities = (op.rent || 0) + (op.utilities || 0);
+  const deductibleEquipmentAndTax = (op.equipment || 0) + (op.tax_insurance || 0);
+  const deductibleOther = op.other || 0;
+
+  const totalDeductibleCosts =
+    deductibleAssociateShares +
+    deductibleLabCosts +
+    deductibleMaterialsAndFixtures +
+    deductiblePayroll +
+    deductibleRentUtilities +
+    deductibleEquipmentAndTax +
+    deductibleOther;
+
+  const estimatedTaxableIncome = Math.max(0, netTaxableSales - totalDeductibleCosts);
+
+  return {
+    jy,
+    quarter,
+    quarterLabel: QUARTER_NAMES[quarter],
+    startMonth,
+    endMonth,
+    treatmentsCount: periodTreatments.length,
+    grossSales,
+    discountsTotal,
+    refundsTotal,
+    netTaxableSales,
+    posCollected,
+    transferCollected,
+    cashCollected,
+    checkCollected,
+    insuranceCollected,
+    deductibleAssociateShares,
+    deductibleLabCosts,
+    deductibleMaterialsAndFixtures,
+    deductiblePayroll,
+    deductibleRentUtilities,
+    deductibleEquipmentAndTax,
+    deductibleOther,
+    totalDeductibleCosts,
+    estimatedTaxableIncome,
+    transactions,
+  };
+}
+
+
 

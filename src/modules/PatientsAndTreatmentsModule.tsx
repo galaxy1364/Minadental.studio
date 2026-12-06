@@ -156,6 +156,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     financials,
     services,
     staff,
+    reminderPrefs,
     totalCloudPatients,
     loadingMorePatients,
     loadMorePatientsCloud,
@@ -996,6 +997,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     }
 
     const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
+    const maxSecDiscountPct = reminderPrefs.maxSecretaryDiscountPercent ?? 10;
+    if (!isAdminUser && trtDiscount > 0 && grossTotal > 0) {
+      const pct = Math.round((trtDiscount / grossTotal) * 100);
+      if (pct > maxSecDiscountPct) {
+        setFeedbackMsg(
+          `سقف تخفیف مجاز منشی ${toPersianDigits(maxSecDiscountPct)}٪ است (نیاز به تایید مدیر).`
+        );
+        return;
+      }
+    }
     const finalPrice = Math.max(0, grossTotal - trtDiscount);
     const safeInsurance = Math.min(finalPrice, Math.max(0, trtInsuranceShare));
     const addedUnpaid =

@@ -15,8 +15,8 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     }
   })();
 
-  if (import.meta.env.DEV || isInIframe) {
-    // Inside AI Studio preview iframe or dev mode: clear caches & unregister SW so preview always opens cleanly
+  if (isInIframe) {
+    // Inside preview iframe: clear caches & unregister SW so preview always opens cleanly
     if ('caches' in window) {
       void caches
         .keys()
@@ -30,6 +30,12 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
           await reg.unregister();
         }
       })
+      .catch(() => {});
+  } else if (import.meta.env.DEV) {
+    // Outside iframe in dev/mobile browser: register clean pass-through SW for real OS/Phone notifications
+    const baseUrl = import.meta.env.BASE_URL || './';
+    void navigator.serviceWorker
+      .register(`${baseUrl}pwa-sw.js`, { scope: baseUrl })
       .catch(() => {});
   } else {
     const baseUrl = import.meta.env.BASE_URL || './';

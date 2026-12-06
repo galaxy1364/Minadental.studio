@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
+import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import {
   Camera,
   CameraOff,
   Check,
   Flashlight,
+  ImagePlus,
   RefreshCw,
   ScanBarcode,
   Sparkles,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   IMPLANT_BRAND_PRESETS,
@@ -38,9 +42,10 @@ interface LiveBarcodeScannerModalProps {
   onDetected: (result: ScannedImplantBarcodeResult) => void;
 }
 
-// Type declaration for Web BarcodeDetector API
 interface BarcodeDetectorInstance {
-  detect: (source: HTMLVideoElement | HTMLCanvasElement) => Promise<Array<{ rawValue: string; format?: string }>>;
+  detect: (
+    source: HTMLVideoElement | HTMLCanvasElement | ImageBitmap
+  ) => Promise<Array<{ rawValue: string; format?: string }>>;
 }
 
 declare global {
@@ -49,172 +54,93 @@ declare global {
   }
 }
 
+const SUPPORTED_ZXING_FORMATS: BarcodeFormat[] = [
+  BarcodeFormat.CODE_128,
+  BarcodeFormat.DATA_MATRIX,
+  BarcodeFormat.QR_CODE,
+  BarcodeFormat.EAN_13,
+  BarcodeFormat.EAN_8,
+  BarcodeFormat.UPC_A,
+  BarcodeFormat.UPC_E,
+  BarcodeFormat.CODE_39,
+  BarcodeFormat.CODE_93,
+  BarcodeFormat.ITF,
+  BarcodeFormat.PDF_417,
+  BarcodeFormat.AZTEC,
+  BarcodeFormat.CODABAR,
+];
+
+function createZxingReader(): BrowserMultiFormatReader {
+  const hints = new Map();
+  hints.set(DecodeHintType.POSSIBLE_FORMATS, SUPPORTED_ZXING_FORMATS);
+  hints.set(DecodeHintType.TRY_HARDER, true);
+  return new BrowserMultiFormatReader(hints, {
+    delayBetweenScanAttempts: 90,
+    delayBetweenScanSuccess: 600,
+  });
+}
+
 /**
- * Pure-JS fallback 1D EAN-13 horizontal scanline decoder from live video canvas
- * (Used when the browser does not expose native window.BarcodeDetector)
+ * Parses GS1-128 / GS1 DataMatrix dental implant / medical device barcodes.
+ * Extracts GTIN (01), LOT (10), and Serial/REF (21) when encoded in GS1 format.
  */
-const EAN_L_CODES: Record<string, number> = {
-  '0001101': 0,
-  '0011001': 1,
-  '0010011': 2,
-  '0111101': 3,
-  '0100011': 4,
-  '0110001': 5,
-  '0101111': 6,
-  '0111011': 7,
-  '0110111': 8,
-  '0001011': 9,
-};
-const EAN_G_CODES: Record<string, number> = {
-  '0100111': 0,
-  '0110011': 1,
-  '0011011': 2,
-  '0100001': 3,
-  '0011101': 4,
-  '0111001': 5,
-  '0000101': 6,
-  '0010001': 7,
-  '0001001': 8,
-  '0010111': 9,
-};
-const EAN_R_CODES: Record<string, number> = {
-  '1110010': 0,
-  '1100110': 1,
-  '1101100': 2,
-  '1000010': 3,
-  '1011100': 4,
-  '1001110': 5,
-  '1010000': 6,
-  '1000100': 7,
-  '1001000': 8,
-  '1110100': 9,
-};
-const EAN_PARITY_MAP: Record<string, number> = {
-  LLLLLL: 0,
-  LLGLGG: 1,
-  LLGGLG: 2,
-  LLGGGL: 3,
-  LGLLGG: 4,
-  LGGLLG: 5,
-  LGGGLL: 6,
-  LGLGLG: 7,
-  LGLGGL: 8,
-  LGGLGL: 9,
-};
-
-function tryDecodeEan13Scanline(ctx: CanvasRenderingContext2D, width: number, height: number): string | null {
-  const rowsToTry = [Math.floor(height * 0.5), Math.floor(height * 0.45), Math.floor(height * 0.55)];
-  for (const y of rowsToTry) {
-    const img = ctx.getImageData(0, y, width, 1).data;
-    const luma = new Uint8Array(width);
-    let minL = 255;
-    let maxL = 0;
-    for (let x = 0; x < width; x++) {
-      const i = x * 4;
-      const v = Math.round(0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2]);
-      luma[x] = v;
-      if (v < minL) minL = v;
-      if (v > maxL) maxL = v;
-    }
-    if (maxL - minL < 65) continue;
-    const threshold = (minL + maxL) / 2;
-    const bits = new Uint8Array(width);
-    for (let x = 0; x < width; x++) {
-      bits[x] = luma[x] < threshold ? 1 : 0; // 1 = dark bar, 0 = light space
-    }
-
-    // Find run lengths
-    const runs: Array<{ val: number; len: number; start: number }> = [];
-    let cur = bits[0];
-    let len = 1;
-    let start = 0;
-    for (let x = 1; x < width; x++) {
-      if (bits[x] === cur) {
-        len++;
-      } else {
-        runs.push({ val: cur, len, start });
-        cur = bits[x];
-        len = 1;
-        start = x;
-      }
-    }
-    runs.push({ val: cur, len, start });
-
-    // Look for EAN-13 start guard (1-0-1 of similar module width)
-    for (let r = 1; r < runs.length - 58; r++) {
-      if (runs[r].val !== 1 || runs[r + 1].val !== 0 || runs[r + 2].val !== 1) continue;
-      const u = (runs[r].len + runs[r + 1].len + runs[r + 2].len) / 3;
-      if (u < 1.1 || u > 12) continue;
-      if (
-        Math.abs(runs[r].len - u) > u * 0.65 ||
-        Math.abs(runs[r + 1].len - u) > u * 0.65 ||
-        Math.abs(runs[r + 2].len - u) > u * 0.65
-      ) {
-        continue;
-      }
-
-      const startX = runs[r].start;
-      const totalWidth = Math.round(95 * u);
-      if (startX + totalWidth >= width) continue;
-
-      let moduleBits = '';
-      for (let m = 0; m < 95; m++) {
-        const sampleX = Math.min(width - 1, Math.round(startX + (m + 0.5) * u));
-        moduleBits += bits[sampleX] === 1 ? '1' : '0';
-      }
-
-      if (
-        moduleBits.slice(0, 3) !== '101' ||
-        moduleBits.slice(45, 50) !== '01010' ||
-        moduleBits.slice(92, 95) !== '101'
-      ) {
-        continue;
-      }
-
-      let parity = '';
-      const digits: number[] = [];
-      let valid = true;
-
-      for (let d = 0; d < 6; d++) {
-        const chunk = moduleBits.slice(3 + d * 7, 3 + (d + 1) * 7);
-        if (chunk in EAN_L_CODES) {
-          parity += 'L';
-          digits.push(EAN_L_CODES[chunk]);
-        } else if (chunk in EAN_G_CODES) {
-          parity += 'G';
-          digits.push(EAN_G_CODES[chunk]);
-        } else {
-          valid = false;
-          break;
-        }
-      }
-      if (!valid || !(parity in EAN_PARITY_MAP)) continue;
-      const firstDigit = EAN_PARITY_MAP[parity];
-
-      for (let d = 0; d < 6; d++) {
-        const chunk = moduleBits.slice(50 + d * 7, 50 + (d + 1) * 7);
-        if (chunk in EAN_R_CODES) {
-          digits.push(EAN_R_CODES[chunk]);
-        } else {
-          valid = false;
-          break;
-        }
-      }
-      if (!valid) continue;
-
-      const all13 = [firstDigit, ...digits];
-      // Verify EAN-13 checksum
-      let sum = 0;
-      for (let i = 0; i < 12; i++) {
-        sum += all13[i] * (i % 2 === 0 ? 1 : 3);
-      }
-      const check = (10 - (sum % 10)) % 10;
-      if (check === all13[12]) {
-        return all13.join('');
-      }
-    }
+function parseGs1MedicalBarcode(raw: string): {
+  barcode: string;
+  lotNumber?: string;
+  refCode?: string;
+} {
+  const cleaned = raw.replace(/^\](C1|d2|Q3)/, '').trim();
+  const parenGtin = cleaned.match(/\(01\)(\d{14})/);
+  const parenLot = cleaned.match(/\(10\)([^\(\x1d]{2,24})/);
+  const parenSerial = cleaned.match(/\(21\)([^\(\x1d]{2,24})/);
+  if (parenGtin || parenLot || parenSerial) {
+    return {
+      barcode: parenGtin ? parenGtin[1] : cleaned,
+      lotNumber: parenLot ? parenLot[1].trim() : undefined,
+      refCode: parenSerial ? parenSerial[1].trim() : undefined,
+    };
   }
-  return null;
+  // Unparenthesized GS1 starting with 01 + 14-digit GTIN (common on Straumann/Osstem/Megagen DataMatrix)
+  if (/^01\d{14}/.test(cleaned)) {
+    const gtin = cleaned.slice(2, 16);
+    const rest = cleaned.slice(16).replace(/\x1d/g, '|');
+    let lotNumber: string | undefined;
+    let refCode: string | undefined;
+    // Skip optional (17)YYMMDD expiry if present before (10)LOT
+    const afterExp = rest.replace(/^17\d{6}\|?/, '').replace(/^11\d{6}\|?/, '');
+    const lotMatch = afterExp.match(/^10([^|]{2,22})/);
+    if (lotMatch) {
+      lotNumber = lotMatch[1].trim();
+      const tail = afterExp.slice(lotMatch[0].length).replace(/^\|/, '');
+      const serMatch = tail.match(/^21([^|]{2,22})/);
+      if (serMatch) refCode = serMatch[1].trim();
+    }
+    return { barcode: gtin, lotNumber, refCode };
+  }
+  return { barcode: cleaned };
+}
+
+function playScannerBeep(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1480, ctx.currentTime);
+    gain.gain.setValueAtTime(0.14, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.13);
+    window.setTimeout(() => void ctx.close().catch(() => {}), 250);
+  } catch {
+    // ignore audio restrictions
+  }
 }
 
 export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = ({
@@ -229,15 +155,21 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
   onDetected,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const scanTimerRef = useRef<number | null>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const nativeTimerRef = useRef<number | null>(null);
+  const decodedOnceRef = useRef(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [maxZoom, setMaxZoom] = useState<number>(1);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
-  const [nativeDetectorAvailable, setNativeDetectorAvailable] = useState(false);
+  const [engineLabel, setEngineLabel] = useState<string>('موتور اسکنر اپتیکال ZXing');
+  const [decodingPhoto, setDecodingPhoto] = useState(false);
 
   const [manualCode, setManualCode] = useState(initialBarcode);
   const [manualRef, setManualRef] = useState(initialRef);
@@ -249,46 +181,77 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
   useEffect(() => {
     if (open) {
+      decodedOnceRef.current = false;
       setManualCode(initialBarcode);
       setManualLot(initialLot);
       setManualRef(initialRef);
       setLastScannedNotice(null);
+      setCameraError(null);
     }
   }, [open, initialBarcode, initialLot, initialRef]);
 
   const stopCameraStream = () => {
-    if (scanTimerRef.current) {
-      window.clearInterval(scanTimerRef.current);
-      scanTimerRef.current = null;
+    if (nativeTimerRef.current) {
+      window.clearInterval(nativeTimerRef.current);
+      nativeTimerRef.current = null;
+    }
+    if (controlsRef.current) {
+      try {
+        controlsRef.current.stop();
+      } catch {
+        // ignore stop errors
+      }
+      controlsRef.current = null;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     setCameraActive(false);
     setTorchOn(false);
+    setTorchSupported(false);
+    setZoomLevel(1);
+    setMaxZoom(1);
   };
 
-  const handleDecodedBarcode = (rawCode: string, source: 'camera_live' | 'manual_entry' | 'catalog_preset') => {
-    const clean = rawCode.trim();
-    if (!clean) return;
+  const handleDecodedBarcode = (
+    rawCode: string,
+    source: 'camera_live' | 'manual_entry' | 'catalog_preset',
+    formatName?: string
+  ) => {
+    const cleanRaw = rawCode.trim();
+    if (!cleanRaw) return;
+    if (source === 'camera_live') {
+      if (decodedOnceRef.current) return;
+      decodedOnceRef.current = true;
+      playScannerBeep();
+    }
     triggerHaptic('success');
-    const matched = matchBarcodeToImplantPreset(clean);
+
+    const gs1 = parseGs1MedicalBarcode(cleanRaw);
+    const matched = matchBarcodeToImplantPreset(gs1.barcode) || matchBarcodeToImplantPreset(cleanRaw);
+    setLastScannedNotice(
+      `اسکن موفق${formatName ? ` (${formatName})` : ''}: ${gs1.barcode}`
+    );
+
     if (matched) {
       onDetected({
-        barcode: clean,
+        barcode: gs1.barcode,
         brand: matched.preset.brand,
         size: selectedPresetSize || matched.detectedSize,
-        refCode: manualRef.trim() || matched.detectedRef,
-        lotNumber: manualLot.trim() || matched.detectedLot,
+        refCode: manualRef.trim() || gs1.refCode || matched.detectedRef,
+        lotNumber: manualLot.trim() || gs1.lotNumber || matched.detectedLot,
         matchedPreset: matched.preset,
         source,
       });
     } else {
       onDetected({
-        barcode: clean,
-        refCode: manualRef.trim() || undefined,
-        lotNumber: manualLot.trim() || undefined,
+        barcode: gs1.barcode,
+        refCode: manualRef.trim() || gs1.refCode || undefined,
+        lotNumber: manualLot.trim() || gs1.lotNumber || undefined,
         size: selectedPresetSize || undefined,
         source,
       });
@@ -297,98 +260,130 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
     onClose();
   };
 
+  const configureTrackCapabilities = (stream: MediaStream) => {
+    const track = stream.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      const caps = (track.getCapabilities?.() || {}) as MediaTrackCapabilities & {
+        torch?: boolean;
+        zoom?: { min: number; max: number; step?: number };
+        focusMode?: string[];
+      };
+      setTorchSupported(Boolean(caps.torch));
+      if (caps.zoom && caps.zoom.max > 1.2) {
+        setMaxZoom(Math.min(4, caps.zoom.max));
+        setZoomLevel(1);
+      } else {
+        setMaxZoom(1);
+      }
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+        void track
+          .applyConstraints({
+            advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // ignore unsupported capability APIs
+    }
+  };
+
   const startLiveCamera = async (preferredFacing: 'environment' | 'user' = facingMode) => {
     stopCameraStream();
+    decodedOnceRef.current = false;
     setCameraError(null);
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('مرورگر فعلی دسترسی مستقیم به استریم دوربین ندارد. از کادر ورود دستی یا لیست بارکد برندها در پایین استفاده کنید.');
+      setCameraError('دوربین زنده در این مرورگر در دسترس نیست. از دکمه «اسکن از عکس» یا ورود دستی استفاده کنید.');
       return;
     }
 
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: preferredFacing },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: preferredFacing },
+            width: { ideal: 1920, min: 640 },
+            height: { ideal: 1080, min: 480 },
+          },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: preferredFacing },
+          audio: false,
+        });
+      }
 
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
-      }
+      configureTrackCapabilities(stream);
       setCameraActive(true);
 
-      let detector: BarcodeDetectorInstance | null = null;
+      // 1) Primary Universal Optical Engine: ZXing Multi-Format Reader (works on iPhone Safari, Android Chrome, Desktop)
+      const reader = createZxingReader();
+      const controls = await reader.decodeFromStream(stream, videoEl, (result) => {
+        if (result && !decodedOnceRef.current) {
+          const text = result.getText()?.trim();
+          if (text && text.length >= 3) {
+            const fmt = BarcodeFormat[result.getBarcodeFormat()] || 'ZXing';
+            handleDecodedBarcode(text, 'camera_live', fmt);
+          }
+        }
+      });
+      controlsRef.current = controls;
+
+      // 2) Optional Parallel Hardware Booster: Native BarcodeDetector when browser provides it (Android Chrome)
+      let hasNative = false;
       if (typeof window !== 'undefined' && window.BarcodeDetector) {
         try {
-          detector = new window.BarcodeDetector({
+          const detector = new window.BarcodeDetector({
             formats: [
               'code_128',
+              'data_matrix',
+              'qr_code',
               'ean_13',
               'ean_8',
-              'code_39',
-              'qr_code',
-              'data_matrix',
               'upc_a',
+              'upc_e',
+              'code_39',
               'itf',
+              'pdf417',
             ],
           });
-          setNativeDetectorAvailable(true);
+          hasNative = true;
+          nativeTimerRef.current = window.setInterval(async () => {
+            if (decodedOnceRef.current || !videoRef.current || videoRef.current.readyState < 2) {
+              return;
+            }
+            try {
+              const codes = await detector.detect(videoRef.current);
+              if (codes.length > 0 && codes[0].rawValue) {
+                const val = codes[0].rawValue.trim();
+                if (val.length >= 3) {
+                  handleDecodedBarcode(val, 'camera_live', codes[0].format || 'Native');
+                }
+              }
+            } catch {
+              // ZXing continues seamlessly
+            }
+          }, 180);
         } catch {
-          detector = null;
-          setNativeDetectorAvailable(false);
+          hasNative = false;
         }
-      } else {
-        setNativeDetectorAvailable(false);
       }
 
-      scanTimerRef.current = window.setInterval(async () => {
-        const video = videoRef.current;
-        if (!video || video.readyState < 2) return;
-
-        // 1) Native Hardware-Accelerated BarcodeDetector on live video stream
-        if (detector) {
-          try {
-            const codes = await detector.detect(video);
-            if (codes && codes.length > 0 && codes[0].rawValue) {
-              const foundVal = codes[0].rawValue.trim();
-              if (foundVal.length >= 4) {
-                setLastScannedNotice(`بارکد شناسایی شد: ${foundVal}`);
-                handleDecodedBarcode(foundVal, 'camera_live');
-                return;
-              }
-            }
-          } catch {
-            // continue to fallback canvas scanline
-          }
-        }
-
-        // 2) Pure-JS Canvas 1D Scanline Decoder fallback on live video frames
-        const canvas = canvasRef.current;
-        if (canvas && video.videoWidth > 0 && video.videoHeight > 0) {
-          const w = Math.min(640, video.videoWidth);
-          const h = Math.min(360, video.videoHeight);
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            ctx.drawImage(video, 0, 0, w, h);
-            const ean = tryDecodeEan13Scanline(ctx, w, h);
-            if (ean) {
-              setLastScannedNotice(`بارکد اسکن شد: ${ean}`);
-              handleDecodedBarcode(ean, 'camera_live');
-            }
-          }
-        }
-      }, 110);
+      setEngineLabel(
+        hasNative
+          ? 'اسکنر دوگانه ZXing + سخت‌افزاری (GS1 / DataMatrix / EAN / QR)'
+          : 'موتور واقعی ZXing فعال (GS1 / Code-128 / DataMatrix / EAN / QR)'
+      );
     } catch {
       setCameraError(
-        'دسترسی به دوربین مجاز نشد یا دوربینی یافت نشد. می‌توانید بارکد را در کادر زیر دستی تایپ کنید یا از لیست بارکد ایمپلنت‌ها انتخاب نمایید.'
+        'دسترسی به دوربین تایید نشد یا در پیش‌نمایش محدود است. از دکمه «اسکن از عکس» یا ورود دستی استفاده کنید.'
       );
       setCameraActive(false);
     }
@@ -415,8 +410,67 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
         advanced: [{ torch: next } as MediaTrackConstraintSet],
       });
       setTorchOn(next);
+      triggerHaptic('selection');
     } catch {
       // torch not supported on this device
+    }
+  };
+
+  const cycleZoom = async () => {
+    if (!streamRef.current || maxZoom <= 1.2) return;
+    const track = streamRef.current.getVideoTracks()[0];
+    if (!track) return;
+    const next = zoomLevel >= maxZoom - 0.1 ? 1 : Math.min(maxZoom, Number((zoomLevel + 0.75).toFixed(2)));
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: next } as MediaTrackConstraintSet],
+      });
+      setZoomLevel(next);
+      triggerHaptic('selection');
+    } catch {
+      // zoom not supported
+    }
+  };
+
+  const handlePhotoScanFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setDecodingPhoto(true);
+    setCameraError(null);
+    const objUrl = URL.createObjectURL(file);
+    try {
+      // Try native BarcodeDetector first if available on bitmap
+      if (typeof window !== 'undefined' && window.BarcodeDetector && 'createImageBitmap' in window) {
+        try {
+          const bmp = await createImageBitmap(file);
+          const det = new window.BarcodeDetector({
+            formats: ['code_128', 'data_matrix', 'qr_code', 'ean_13', 'ean_8', 'upc_a', 'code_39', 'itf'],
+          });
+          const res = await det.detect(bmp);
+          bmp.close();
+          if (res[0]?.rawValue) {
+            handleDecodedBarcode(res[0].rawValue, 'camera_live', res[0].format || 'Photo');
+            return;
+          }
+        } catch {
+          // continue to ZXing image decode
+        }
+      }
+      // Decode with ZXing Multi-Format Reader (supports DataMatrix, Code-128, QR, EAN, etc. on all devices)
+      const reader = createZxingReader();
+      const res = await reader.decodeFromImageUrl(objUrl);
+      const txt = res?.getText()?.trim();
+      if (txt) {
+        handleDecodedBarcode(txt, 'camera_live', BarcodeFormat[res.getBarcodeFormat()] || 'ZXing');
+        return;
+      }
+      setCameraError('بارکدی در تصویر تشخیص داده نشد. عکس را نزدیک‌تر و با نور کافی بگیرید.');
+    } catch {
+      setCameraError('بارکدی در تصویر تشخیص داده نشد. عکس را صاف‌تر و با فوکوس واضح بگیرید.');
+    } finally {
+      URL.revokeObjectURL(objUrl);
+      setDecodingPhoto(false);
     }
   };
 
@@ -453,8 +507,8 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
         </div>
 
         <div className="p-3.5 overflow-y-auto space-y-3">
-          {/* 1) Real-Time Live Video Barcode Viewfinder (NOT photo capture) */}
-          <div className="relative rounded-2xl bg-slate-950 overflow-hidden border-2 border-cyan-500/80 aspect-[16/9] flex items-center justify-center">
+          {/* 1) Real-Time ZXing Optical Barcode Viewfinder */}
+          <div className="relative rounded-2xl bg-slate-950 overflow-hidden border-2 border-cyan-500/80 aspect-[16/10] flex items-center justify-center">
             <video
               ref={videoRef}
               playsInline
@@ -462,18 +516,14 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               autoPlay
               className={`w-full h-full object-cover ${cameraActive ? 'opacity-100' : 'opacity-20'}`}
             />
-            <canvas ref={canvasRef} className="hidden" />
 
             {/* Live Laser Viewfinder Frame */}
             {cameraActive && (
               <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-4">
-                <div className="w-4/5 h-28 rounded-2xl border-2 border-cyan-400/90 shadow-[0_0_24px_rgba(34,211,238,0.45)] relative overflow-hidden flex items-center justify-center">
-                  {/* Animated Laser Line */}
+                <div className="w-4/5 h-32 rounded-2xl border-2 border-cyan-400/90 shadow-[0_0_24px_rgba(34,211,238,0.45)] relative overflow-hidden flex items-center justify-center">
                   <div className="w-full h-0.5 bg-rose-500 shadow-[0_0_12px_#f43f5e] animate-pulse" />
-                  <span className="absolute bottom-1.5 right-2 text-[9px] font-black text-cyan-200 bg-slate-950/70 px-2 py-0.5 rounded-full">
-                    {nativeDetectorAvailable
-                      ? 'اسکنر زنده لیزری فعال (GS1 / Code-128 / EAN / QR)'
-                      : 'اسکنر زنده ویدئویی فعال'}
+                  <span className="absolute bottom-1.5 inset-x-2 text-center text-[9px] font-black text-cyan-100 bg-slate-950/75 px-2 py-0.5 rounded-full truncate">
+                    {engineLabel}
                   </span>
                 </div>
               </div>
@@ -482,17 +532,27 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
             {!cameraActive && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center text-white space-y-2">
                 <CameraOff className="w-6 h-6 text-cyan-300" />
-                <p className="text-[11px] font-bold text-slate-200">
-                  {cameraError ? 'دوربین در دسترس نیست' : 'در حال اتصال دوربین...'}
+                <p className="text-[11px] font-bold text-slate-200 max-w-xs">
+                  {cameraError || 'در حال اتصال دوربین...'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void startLiveCamera(facingMode)}
-                  className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-[11px] font-black flex items-center gap-1.5"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>اتصال دوربین</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void startLiveCamera(facingMode)}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-[11px] font-black flex items-center gap-1.5"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>تلاش مجدد دوربین</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-black flex items-center gap-1.5"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>اسکن از عکس</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -505,23 +565,61 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                   setFacingMode(next);
                   void startLiveCamera(next);
                 }}
-                className="px-2 py-1 rounded-lg bg-slate-900/75 text-white text-[10px] font-bold flex items-center gap-1 hover:bg-slate-900"
+                className="px-2 py-1 rounded-lg bg-slate-900/80 text-white text-[10px] font-bold flex items-center gap-1 hover:bg-slate-900"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>تغییر دوربین</span>
               </button>
-              <button
-                type="button"
-                onClick={() => void toggleTorch()}
-                className={`p-1.5 rounded-lg text-[10px] font-bold ${
-                  torchOn ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/75 text-white'
-                }`}
-                title="چراغ قوه"
-              >
-                <Flashlight className="w-3.5 h-3.5" />
-              </button>
+              {maxZoom > 1.2 && (
+                <button
+                  type="button"
+                  onClick={() => void cycleZoom()}
+                  className="px-2 py-1 rounded-lg bg-slate-900/80 text-cyan-200 text-[10px] font-black flex items-center gap-1"
+                  title="بزرگ‌نمایی ماکرو برای بارکد ریز"
+                >
+                  <ZoomIn className="w-3 h-3" />
+                  <span dir="ltr">{zoomLevel}x</span>
+                </button>
+              )}
+              {(torchSupported || cameraActive) && (
+                <button
+                  type="button"
+                  onClick={() => void toggleTorch()}
+                  className={`p-1.5 rounded-lg text-[10px] font-bold ${
+                    torchOn ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/80 text-white'
+                  }`}
+                  title="چراغ قوه"
+                >
+                  <Flashlight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
+
+            {/* Scan from Photo Quick Button */}
+            <button
+              type="button"
+              disabled={decodingPhoto}
+              onClick={() => photoInputRef.current?.click()}
+              className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/80 text-white text-[10px] font-black flex items-center gap-1 hover:bg-slate-900"
+            >
+              <ImagePlus className="w-3 h-3 text-cyan-300" />
+              <span>{decodingPhoto ? 'در حال خواندن...' : 'اسکن از عکس'}</span>
+            </button>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => void handlePhotoScanFile(e)}
+              className="hidden"
+            />
           </div>
+
+          {cameraError && cameraActive && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-[11px] font-black text-amber-800">
+              {cameraError}
+            </div>
+          )}
 
           {lastScannedNotice && (
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-black text-emerald-800">

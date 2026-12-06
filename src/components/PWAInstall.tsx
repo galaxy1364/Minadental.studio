@@ -1,6 +1,33 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, Share, Smartphone, WifiOff, X } from 'lucide-react';
+import {
+  BellRing,
+  Camera,
+  Check,
+  CheckCircle2,
+  CircleDot,
+  Clock,
+  Copy,
+  Download,
+  HardDrive,
+  Radio,
+  RefreshCw,
+  Share,
+  Smartphone,
+  Sparkles,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { getSavedToothMood, ToothMood } from '../utils/clinicMood';
+import {
+  activateAllPhoneCapabilities,
+  inspectPhoneCapabilitiesStatus,
+  isPhoneSetupCompleted,
+  markPhoneSetupCompleted,
+  PhoneCapabilitiesActivationResult,
+  PhoneCapabilitiesStatus,
+  scheduleDelayedPhoneNotificationTest,
+  sendServerWebPushTest,
+} from '../utils/globalReminders';
 import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -22,6 +49,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('appinstalled', () => {
     globalDeferredPrompt = null;
     promptListeners.forEach((cb) => cb(null));
+    window.dispatchEvent(new CustomEvent('minadental:pwa-installed'));
   });
 }
 
@@ -72,6 +100,7 @@ export function usePWAInstall() {
       setIsInstalled(true);
       globalDeferredPrompt = null;
       setDeferredPrompt(null);
+      window.dispatchEvent(new CustomEvent('minadental:pwa-installed'));
       return true;
     }
     return false;
@@ -198,15 +227,34 @@ export function useLiveBuildVersion() {
 }
 
 /**
- * Automatic PWA Install & Live Build Update Modal:
- * - Automatically updates the app when a new GitHub / Cloud build versionCode is published.
- * - Opens automatically when the user opens the link outside standalone mode (or with ?install=1).
+ * Automatic PWA Install, Live Build Update, and Post-Install 1-Tap Phone Connection Modal:
+ * - Opens automatically when outside standalone mode (or ?install=1).
+ * - Automatically opens the 1-Tap "اتصال خودکار به گوشی" sheet right after installation
+ *   (`appinstalled` / accepted install) AND on first launch in installed PWA standalone mode
+ *   so notifications, background sync, OS icon badge, and persistent offline storage connect in 1 tap.
  */
 export const PWAInstallAutoModal: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const { buildInfo, clearUpdateNotice } = useLiveBuildVersion();
   const [open, setOpen] = useState(false);
+  const [phoneSetupOpen, setPhoneSetupOpen] = useState(false);
+  const [phoneStatus, setPhoneStatus] = useState<PhoneCapabilitiesStatus | null>(null);
+  const [activatingPhone, setActivatingPhone] = useState(false);
+  const [activationResult, setActivationResult] =
+    useState<PhoneCapabilitiesActivationResult | null>(null);
   const [liveMood, setLiveMood] = useState<ToothMood>(() => getSavedToothMood());
+  const [copiedDirectLink, setCopiedDirectLink] = useState(false);
+  const [testingLockPush, setTestingLockPush] = useState(false);
+  const [lockPushFeedback, setLockPushFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const refreshPhoneStatus = async () => {
+    const st = await inspectPhoneCapabilitiesStatus();
+    setPhoneStatus(st);
+    return st;
+  };
 
   useEffect(() => {
     const onMood = (ev: Event) => {
@@ -216,6 +264,56 @@ export const PWAInstallAutoModal: React.FC = () => {
     window.addEventListener('minadental:mood-changed', onMood);
     return () => window.removeEventListener('minadental:mood-changed', onMood);
   }, []);
+
+  // Open 1-Tap Phone Connect immediately upon fresh PWA installation or explicit open event
+  useEffect(() => {
+    const openPhoneSetupSheet = async () => {
+      setOpen(false);
+      setActivationResult(null);
+      await refreshPhoneStatus();
+      setPhoneSetupOpen(true);
+    };
+
+    const onPwaInstalled = () => {
+      void openPhoneSetupSheet();
+    };
+    const onExplicitOpen = () => {
+      void openPhoneSetupSheet();
+    };
+
+    window.addEventListener('minadental:pwa-installed', onPwaInstalled);
+    window.addEventListener('minadental:open-phone-setup', onExplicitOpen);
+    return () => {
+      window.removeEventListener('minadental:pwa-installed', onPwaInstalled);
+      window.removeEventListener('minadental:open-phone-setup', onExplicitOpen);
+    };
+  }, []);
+
+  // Auto-open on first launch inside installed PWA (iPhone Home Screen / Android APK / PWA) or ?setup=phone
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const forcePhoneSetup = params.get('setup') === 'phone';
+    if (forcePhoneSetup) {
+      void refreshPhoneStatus().then(() => setPhoneSetupOpen(true));
+      return;
+    }
+
+    if (!isInstalled) return;
+    if (isPhoneSetupCompleted()) return;
+    if (sessionStorage.getItem('minadental_phone_setup_dismissed') === '1') return;
+
+    const timer = window.setTimeout(() => {
+      void refreshPhoneStatus().then((st) => {
+        if (st.permission !== 'granted' || !st.persistentStorage) {
+          setPhoneSetupOpen(true);
+        } else {
+          markPhoneSetupCompleted();
+        }
+      });
+    }, 900);
+
+    return () => window.clearTimeout(timer);
+  }, [isInstalled]);
 
   useEffect(() => {
     if (isInstalled) {
@@ -244,10 +342,106 @@ export const PWAInstallAutoModal: React.FC = () => {
     }
   }, [isInstalled, isInstallable, isIOS]);
 
-  const handleDismiss = () => {
+  const handleDismissInstall = () => {
     sessionStorage.setItem('minadental_install_modal_dismissed', '1');
     setOpen(false);
+    // If on non-iOS browser and phone notifications haven't been connected yet, offer 1-tap connect right away
+    if (
+      !isIOS &&
+      !isPhoneSetupCompleted() &&
+      sessionStorage.getItem('minadental_phone_setup_dismissed') !== '1'
+    ) {
+      void refreshPhoneStatus().then((st) => {
+        if (st.permission === 'default') {
+          setPhoneSetupOpen(true);
+        }
+      });
+    }
   };
+
+  const handleDismissPhoneSetup = () => {
+    sessionStorage.setItem('minadental_phone_setup_dismissed', '1');
+    setPhoneSetupOpen(false);
+  };
+
+  const handleActivateAllPhone = async () => {
+    setActivatingPhone(true);
+    setLockPushFeedback(null);
+    try {
+      const res = await activateAllPhoneCapabilities();
+      setActivationResult(res);
+      setPhoneStatus(res);
+      if (res.notificationsGranted) {
+        markPhoneSetupCompleted();
+      }
+    } finally {
+      setActivatingPhone(false);
+    }
+  };
+
+  const handleCopyDirectPhoneLink = async () => {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedDirectLink(true);
+      window.setTimeout(() => setCopiedDirectLink(false), 2600);
+    } catch {
+      const input = document.createElement('input');
+      input.value = url;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopiedDirectLink(true);
+      window.setTimeout(() => setCopiedDirectLink(false), 2600);
+    }
+  };
+
+  const handleTestLockScreenPush = async () => {
+    setTestingLockPush(true);
+    setLockPushFeedback(null);
+    try {
+      const serverRes = await sendServerWebPushTest(5);
+      if (serverRes.ok) {
+        setLockPushFeedback({
+          ok: true,
+          message: 'پوش ۵ ثانیه‌ای ارسال شد — الان صفحه گوشی را قفل کنید ✓',
+        });
+        await refreshPhoneStatus();
+        return;
+      }
+      const localRes = await scheduleDelayedPhoneNotificationTest(5, liveMood);
+      setLockPushFeedback({
+        ok: localRes.ok,
+        message: localRes.ok
+          ? 'تست ۵ ثانیه‌ای زمان‌بندی شد — الان صفحه گوشی را قفل کنید ✓'
+          : localRes.message,
+      });
+    } finally {
+      setTestingLockPush(false);
+    }
+  };
+
+  const notifReady = Boolean(
+    activationResult?.notificationsGranted || phoneStatus?.permission === 'granted'
+  );
+  // Show green ONLY when a genuine VAPID Web Push subscription exists (never swActive alone)
+  const pushReady = Boolean(
+    activationResult?.pushSubscribed || phoneStatus?.pushSubscribed
+  );
+  const storageReady = Boolean(
+    activationResult?.persistentStorage || phoneStatus?.persistentStorage
+  );
+  const cameraReady =
+    (activationResult?.cameraPermission || phoneStatus?.cameraPermission) === 'granted';
+  const wakeLockReady = Boolean(
+    activationResult?.wakeLockReady || phoneStatus?.wakeLockSupported
+  );
+  const isEmbeddedIframe = Boolean(
+    activationResult?.isEmbeddedIframe ?? phoneStatus?.isEmbeddedIframe
+  );
+  const isNotifDenied =
+    (activationResult?.permission || phoneStatus?.permission) === 'denied';
 
   return (
     <>
@@ -275,7 +469,8 @@ export const PWAInstallAutoModal: React.FC = () => {
         </div>
       )}
 
-      {!isInstalled && open && (
+      {/* Pre-Install Modal */}
+      {!isInstalled && open && !phoneSetupOpen && (
         <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-3.5">
           <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl border-2 border-violet-200 space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -295,13 +490,13 @@ export const PWAInstallAutoModal: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-xs font-bold text-slate-500 mt-0.5">
-                    امضای اختصاصی SHA-256 · نصب تمام‌صفحه روی گوشی بدون نوار مرورگر
+                    امضای اختصاصی SHA-256 · اتصال خودکار به نوتیفیکیشن گوشی
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={handleDismiss}
+                onClick={handleDismissInstall}
                 className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
               >
                 <X className="w-4 h-4" />
@@ -314,7 +509,11 @@ export const PWAInstallAutoModal: React.FC = () => {
                 type="button"
                 onClick={async () => {
                   const ok = await install();
-                  if (ok) setOpen(false);
+                  if (ok) {
+                    setOpen(false);
+                    await refreshPhoneStatus();
+                    setPhoneSetupOpen(true);
+                  }
                 }}
                 className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-l from-violet-600 to-fuchsia-600 text-white text-sm font-black shadow-md flex items-center justify-center gap-2 active:scale-98 transition"
               >
@@ -323,60 +522,270 @@ export const PWAInstallAutoModal: React.FC = () => {
               </button>
             )}
 
-        {/* iPhone / iPad (iOS) Direct Profile + Safari Add to Home Screen */}
-        <div className="space-y-2.5 text-xs">
-          <div className="rounded-2xl bg-violet-50/90 p-3.5 border border-violet-200 space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="font-black text-violet-950 flex items-center gap-1.5">
-                <Share className="w-4 h-4 text-violet-700" />
-                <span>نصب در آیفون و آیپد (iOS 27 / Safari):</span>
-              </p>
-              <a
-                href={`${import.meta.env.BASE_URL || '/'}MinaDental-iOS-Signed.mobileconfig`}
-                download="MinaDental-iOS-Signed.mobileconfig"
-                className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-[11px] font-extrabold hover:bg-violet-700"
+            {/* iPhone / iPad (iOS) Direct Profile + Safari Add to Home Screen */}
+            <div className="space-y-2.5 text-xs">
+              <div className="rounded-2xl bg-violet-50/90 p-3.5 border border-violet-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="font-black text-violet-950 flex items-center gap-1.5">
+                    <Share className="w-4 h-4 text-violet-700" />
+                    <span>نصب در آیفون و آیپد (iOS 27 / Safari):</span>
+                  </p>
+                  <a
+                    href={`${import.meta.env.BASE_URL || '/'}MinaDental-iOS-Signed.mobileconfig`}
+                    download="MinaDental-iOS-Signed.mobileconfig"
+                    className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-[11px] font-extrabold hover:bg-violet-700"
+                  >
+                    دانلود پروفایل امضاشده iOS
+                  </a>
+                </div>
+                <p className="text-slate-700 font-bold leading-relaxed">
+                  ۱. در نوار پایین Safari دکمه <strong>Share</strong> را بزنید.
+                  <br />
+                  ۲. گزینه <strong>Add to Home Screen</strong> را بزنید؛ پس از باز کردن از هوم‌اسکرین،
+                  اتصال نوتیفیکیشن گوشی خودکار باز می‌شود.
+                </p>
+              </div>
+
+              {!isInstallable && !isIOS && (
+                <div className="rounded-2xl bg-sky-50/90 p-3.5 border border-sky-200 space-y-1.5">
+                  <p className="font-black text-sky-950 flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-sky-700" />
+                    <span>نصب در اندروید و کروم (Android / Chrome):</span>
+                  </p>
+                  <p className="text-slate-700 font-bold leading-relaxed">
+                    منوی سه نقطه بالای مرورگر ← <strong>Install app</strong> یا{' '}
+                    <strong>Add to Home screen</strong>
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                <BellRing className="w-3.5 h-3.5" />
+                فعال‌سازی خودکار نوتیفیکیشن پس از نصب
+              </span>
+              <button
+                type="button"
+                onClick={handleDismissInstall}
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold hover:bg-slate-200"
               >
-                دانلود پروفایل امضاشده iOS
-              </a>
+                ورود به برنامه
+              </button>
             </div>
-            <p className="text-slate-700 font-bold leading-relaxed">
-              ۱. در نوار پایین Safari دکمه <strong>Share</strong> (مربع و فلش رو به بالا) را بزنید.
-              <br />
-              ۲. گزینه <strong>Add to Home Screen</strong> را بزنید تا آیکون بنفش مینادنتال روی صفحه
-              اصلی آیفون نصب شود.
-            </p>
           </div>
+        </div>
+      )}
 
-          {!isInstallable && !isIOS && (
-            <div className="rounded-2xl bg-sky-50/90 p-3.5 border border-sky-200 space-y-1.5">
-              <p className="font-black text-sky-950 flex items-center gap-1.5">
-                <Smartphone className="w-4 h-4 text-sky-700" />
-                <span>نصب در اندروید و کروم (Android / Chrome):</span>
-              </p>
-              <p className="text-slate-700 font-bold leading-relaxed">
-                لینک را در مرورگر <strong>Chrome</strong> باز کنید و روی دکمه{' '}
-                <strong>Install app (نصب برنامه)</strong> یا از منوی سه نقطه بالا گزینه{' '}
-                <strong>Add to Home screen</strong> بزنید.
-              </p>
+      {/* Automatic 1-Tap Phone Capabilities Onboarding Sheet (Post-Install & First Launch) */}
+      {phoneSetupOpen && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3.5"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-xl p-5 shadow-2xl border-2 border-violet-200/90 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <ExpressiveToothMascot
+                  mood={notifReady ? 'happy' : liveMood}
+                  size={48}
+                  showSparkles={false}
+                  className="shrink-0 drop-shadow-sm"
+                  label="مینادنتال"
+                />
+                <div>
+                  <h3 className="text-base font-black text-slate-900">اتصال خودکار به گوشی</h3>
+                  <p className="text-[11.5px] font-bold text-slate-500 mt-0.5">
+                    فعال‌سازی همه امکانات ضروری مطب با یک لمس
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismissPhoneSetup}
+                className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          )}
-        </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            آپدیت خودکار بیلد + سینک ابری
-          </span>
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold hover:bg-slate-200"
-          >
-            ورود به برنامه
-          </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between rounded-2xl bg-violet-50/85 border border-violet-100 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <BellRing className="w-4 h-4 text-violet-600 shrink-0" />
+                  <span className="text-xs font-black text-slate-800">
+                    نوتیفیکیشن یادآوری گوشی (چک، قسط، نوبت، لابراتوار)
+                  </span>
+                </div>
+                {notifReady ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <CircleDot className="w-4 h-4 text-amber-500 shrink-0" />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl bg-fuchsia-50/85 border border-fuchsia-100 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <RefreshCw className="w-4 h-4 text-fuchsia-600 shrink-0" />
+                  <span className="text-xs font-black text-slate-800">
+                    پوش ۲۴ ساعته سرور (حتی در قفل صفحه و بسته بودن اپ)
+                  </span>
+                </div>
+                {pushReady ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <CircleDot className="w-4 h-4 text-amber-500 shrink-0" />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl bg-emerald-50/85 border border-emerald-100 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <HardDrive className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="text-xs font-black text-slate-800">
+                    حافظه دائمی آفلاین + نشانگر عدد یادآور روی آیکون
+                  </span>
+                </div>
+                {storageReady ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <CircleDot className="w-4 h-4 text-amber-500 shrink-0" />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl bg-sky-50/85 border border-sky-100 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Camera className="w-4 h-4 text-sky-600 shrink-0" />
+                  <span className="text-xs font-black text-slate-800">
+                    دوربین اسکنر بارکد/ایمپلنت و میکروفون
+                  </span>
+                </div>
+                {cameraReady ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <CircleDot className="w-4 h-4 text-amber-500 shrink-0" />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl bg-indigo-50/85 border border-indigo-100 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Radio className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span className="text-xs font-black text-slate-800">
+                    بیدارماندن مطب (Wake Lock) + شناساگر تماس ورودی
+                  </span>
+                </div>
+                {wakeLockReady ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <CircleDot className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+              </div>
+            </div>
+
+            {/* Embedded iframe preview recovery */}
+            {isEmbeddedIframe && !notifReady && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 space-y-2">
+                <p className="text-[11.5px] font-black text-amber-900 leading-relaxed">
+                  در پنجره پیش‌نمایش، مرورگر اجازه نوتیفیکیشن نمی‌دهد. لینک مستقیم را کپی کنید و در کروم/سافاری گوشی باز کنید:
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyDirectPhoneLink}
+                  className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black flex items-center justify-center gap-1.5 transition"
+                >
+                  {copiedDirectLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>لینک مستقیم کپی شد ✓ در مرورگر گوشی Paste کنید</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>کپی لینک مستقیم گوشی</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* Blocked permission 2-step guide outside iframe */}
+            {!isEmbeddedIframe && isNotifDenied && !notifReady && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[11.5px] font-bold text-amber-950 leading-relaxed">
+                مجوز نوتیفیکیشن در مرورگر مسدود شده است:
+                <br />
+                ۱. روی آیکون تنظیمات/قفل کنار آدرس مرورگر بزنید.
+                <br />
+                ۲. بخش <strong>Notifications</strong> را روی <strong>Allow</strong> بگذارید و دوباره بزنید.
+              </div>
+            )}
+
+            {activationResult && (
+              <div
+                className={`rounded-2xl px-3.5 py-2.5 text-xs font-black border ${
+                  activationResult.notificationsGranted
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-900 border-amber-200'
+                }`}
+              >
+                {activationResult.message}
+              </div>
+            )}
+
+            {/* Immediate 5-second Lock-Screen Push Test right inside Phone Connect sheet */}
+            {notifReady && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={testingLockPush}
+                  onClick={handleTestLockScreenPush}
+                  className="w-full py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md flex items-center justify-center gap-2 transition disabled:opacity-60"
+                >
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span>
+                    {testingLockPush
+                      ? 'در حال ارسال پوش ۵ ثانیه‌ای...'
+                      : 'تست پوش ۵ ثانیه‌ای قفل صفحه (بزنید و گوشی را قفل کنید)'}
+                  </span>
+                </button>
+                {lockPushFeedback && (
+                  <p
+                    className={`text-[11px] font-black text-center ${
+                      lockPushFeedback.ok ? 'text-emerald-700' : 'text-amber-800'
+                    }`}
+                  >
+                    {lockPushFeedback.message}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={activatingPhone}
+                onClick={handleActivateAllPhone}
+                className="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-l from-violet-600 via-fuchsia-600 to-indigo-600 text-white text-sm font-black shadow-lg flex items-center justify-center gap-2 active:scale-98 transition disabled:opacity-60"
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>
+                  {activatingPhone
+                    ? 'در حال اتصال به گوشی...'
+                    : notifReady && pushReady
+                    ? 'اتصال کامل ۲۴ ساعته فعال است ✓'
+                    : notifReady
+                    ? 'تکمیل اتصال پوش ۲۴ ساعته و دوربین'
+                    : 'فعال‌سازی همه امکانات گوشی'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissPhoneSetup}
+                className="px-4 py-3.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold hover:bg-slate-200 shrink-0"
+              >
+                {notifReady ? 'ورود به برنامه' : 'فعلاً نه'}
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
       )}
     </>
   );

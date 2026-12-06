@@ -52,6 +52,7 @@ export interface ServiceCatalogItem {
   title: string;
   price: number;
   defaultLabCost: number;
+  defaultMaterialCost?: number;
   durationMin: number;
 }
 
@@ -134,6 +135,74 @@ export interface ClinicLetterhead {
   signatureDataUrl?: string;
 }
 
+export interface ClinicBankAccount {
+  id: string;
+  label: string;
+  bankName: string;
+  kind: 'pos' | 'bank_account' | 'cash_box';
+  terminalId?: string;
+  cardLast4?: string;
+  sheba?: string;
+  active?: boolean;
+}
+
+export type FinanceAuditAction =
+  | 'discount_applied'
+  | 'refund_issued'
+  | 'payment_edited'
+  | 'payment_deleted'
+  | 'check_bounced'
+  | 'shift_closed';
+
+export interface FinanceAuditEntry {
+  id: string;
+  dateKey: string;
+  time: string;
+  staffName: string;
+  staffRole: string;
+  action: FinanceAuditAction;
+  patientName: string;
+  title: string;
+  amount: number;
+  discountPercent?: number;
+  reason?: string;
+}
+
+export type ReminderCallOutcome =
+  | 'no_answer'
+  | 'promised_pay'
+  | 'booked'
+  | 'callback'
+  | 'resolved'
+  | 'other';
+
+export interface ReminderFollowupLog {
+  id: string;
+  dateKey: string;
+  time: string;
+  outcome: ReminderCallOutcome;
+  note?: string;
+  staffName: string;
+}
+
+export type ClinicComplianceCategory =
+  | 'license'
+  | 'malpractice_insurance'
+  | 'equipment_service'
+  | 'calibration'
+  | 'tax_filing';
+
+export interface ClinicComplianceItem {
+  id: string;
+  title: string;
+  category: ClinicComplianceCategory;
+  dueDateKey: string;
+  repeatMonths?: number;
+  reminderDaysBefore: number;
+  provider?: string;
+  notes?: string;
+}
+
 export interface ReminderPrefs {
   checkDaysBefore: number;
   installmentDaysBefore: number;
@@ -143,12 +212,20 @@ export interface ReminderPrefs {
   inventoryExpiryDaysBefore?: number;
   insuranceOverdueDays?: number;
   plannedFollowupDays?: number;
+  expenseDaysBefore?: number;
+  recallDaysBefore?: number;
   quietHoursEnabled?: boolean;
   quietStartHour?: number;
   quietEndHour?: number;
   autoBackupDaily: boolean;
   doctorShifts?: DoctorShiftSchedule[];
   autoclaveLogs?: AutoclaveLogEntry[];
+  bankAccounts?: ClinicBankAccount[];
+  maxSecretaryDiscountPercent?: number;
+  financeAuditLogs?: FinanceAuditEntry[];
+  lockedFinanceMonths?: string[];
+  reminderFollowups?: Record<string, ReminderFollowupLog[]>;
+  complianceItems?: ClinicComplianceItem[];
   dismissedReminderIds?: string[];
   snoozedReminders?: Record<string, string>;
   customReminders?: CustomReminder[];
@@ -673,6 +750,8 @@ export interface FinancialItem {
   dueDateKey: string;
   status: 'pending' | 'paid' | 'bounced' | 'returned';
   paymentMethod?: 'card' | 'cash' | 'transfer' | 'pos';
+  bankAccountId?: string;
+  bankAccountName?: string;
   bankName: string;
   checkNumber: string;
   checkStage?: FinancialCheckStage;
@@ -710,6 +789,7 @@ export interface FinancialItem {
   shiftExpectedCash?: number;
   shiftCountedCash?: number;
   shiftVariance?: number;
+  receiptPhotoDataUrl?: string;
   reminderDaysBefore: number;
   notes: string;
 }

@@ -53,6 +53,7 @@ import {
 import { DoctorLockField } from '../components/DoctorLockField';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
+import { computeSinglePatientAging } from '../utils/financeEngine';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { Appointment, DoctorShiftSchedule, ModuleId } from '../types/clinic';
 import {
@@ -718,6 +719,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     () => getPatientDebtInfo(aptPatientId, aptPatientName, aptPhone),
     [getPatientDebtInfo, aptPatientId, aptPatientName, aptPhone]
   );
+
+  const selectedBookingAging = useMemo(() => {
+    if (!selectedPatientProfile || selectedBookingDebt.totalDebt <= 0) return null;
+    return computeSinglePatientAging({
+      patient: selectedPatientProfile,
+      treatments,
+      implants,
+      financials,
+      debtAmount: selectedBookingDebt.totalDebt,
+      totalCharges: selectedBookingDebt.totalCost,
+      totalPaid: selectedBookingDebt.totalPaid,
+      todayKey,
+    });
+  }, [selectedPatientProfile, selectedBookingDebt, treatments, implants, financials, todayKey]);
 
   const smartPatientSuggestions = useMemo<SmartNextSessionSuggestion[]>(() => {
     const list: SmartNextSessionSuggestion[] = [];
@@ -2621,12 +2636,37 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             )}
           </div>
 
-          {/* Debtor & Medical Alerts (shown only if active) */}
+          {/* Debtor & High-Risk Aging Alerts (shown only if active) */}
           {selectedBookingDebt.totalDebt > 0 && (
-            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 flex items-center justify-between gap-2">
-              <p className="text-xs font-black text-rose-700 tabular-nums">
-                بدهی بیمار: {formatToman(selectedBookingDebt.totalDebt)}
-              </p>
+            <div
+              className={`rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2 ${
+                selectedBookingAging?.isHighRisk
+                  ? 'bg-rose-100/90 border-rose-400'
+                  : 'bg-rose-50 border-rose-200'
+              }`}
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <p className="text-xs font-black text-rose-800 tabular-nums">
+                    بدهی بیمار: {formatToman(selectedBookingDebt.totalDebt)}
+                  </p>
+                  {selectedBookingAging?.isHighRisk && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-700 text-white text-[9.5px] font-black">
+                      هشدار بدحساب
+                    </span>
+                  )}
+                  {selectedBookingAging?.hasBouncedCheck && (
+                    <span className="px-2 py-0.5 rounded-full bg-red-900 text-white text-[9.5px] font-black">
+                      چک برگشتی
+                    </span>
+                  )}
+                </div>
+                {selectedBookingAging && selectedBookingAging.overdueDays > 0 && (
+                  <p className="text-[10.5px] font-bold text-rose-700 tabular-nums">
+                    تاخیر پرداخت: {toPersianDigits(selectedBookingAging.overdueDays)} روز
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() =>
@@ -2637,7 +2677,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     preferredContext: 'debt',
                   })
                 }
-                className="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-[11px] font-black shrink-0"
+                className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black shrink-0"
               >
                 پیامک بدهی
               </button>

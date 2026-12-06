@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { formatPalmerUnicode } from './PalmerBadge';
 import { useClinic } from '../context/ClinicContext';
+import { getFirebaseIdToken } from '../firebase';
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref } from '../utils/iosCapabilities';
 import {
@@ -339,13 +340,14 @@ export const SmartSmsModal: React.FC<{
 
   const [selectedId, setSelectedId] = useState<string>('');
   const [messageBody, setMessageBody] = useState<string>('');
-  const [sentNotice, setSentNotice] = useState(false);
+  const [sentNotice, setSentNotice] = useState<string | null>(null);
+  const [sendingSms, setSendingSms] = useState(false);
 
   useEffect(() => {
     if (templates.length > 0) {
       setSelectedId(templates[0].id);
       setMessageBody(templates[0].body);
-      setSentNotice(false);
+      setSentNotice(null);
     }
   }, [templates]);
 
@@ -354,6 +356,7 @@ export const SmartSmsModal: React.FC<{
   const selectedTemplate = templates.find((t) => t.id === selectedId) ?? templates[0];
 
   const handleSendSms = async () => {
+    setSendingSms(true);
     triggerHaptic('success');
     await upsertMessage({
       targetName: patientName,
@@ -365,7 +368,33 @@ export const SmartSmsModal: React.FC<{
       sentDateKey: todayKey,
       status: 'sent',
     });
-    setSentNotice(true);
+
+    try {
+      const token = await getFirebaseIdToken();
+      const resp = await fetch('/api/sms/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ receptor: phone, message: messageBody }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        provider?: string;
+        fallbackToDevice?: boolean;
+      };
+      if (resp.ok && data.ok) {
+        setSentNotice('پیامک از طریق پنل پیامکی مطب با موفقیت ارسال شد ✓');
+        setSendingSms(false);
+        return;
+      }
+    } catch {
+      // Fallback to native device SMS app
+    }
+
+    setSentNotice('پیامک در سوابق ثبت شد و برنامه پیامک گوشی باز گردید.');
+    setSendingSms(false);
     window.location.href = buildSmsHref(phone, messageBody);
   };
 
@@ -481,7 +510,7 @@ export const SmartSmsModal: React.FC<{
           {sentNotice && (
             <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-              <span>پیامک در سوابق پیام‌های مطب ثبت شد و به برنامه پیامک گوشی ارسال گردید.</span>
+              <span>{sentNotice}</span>
             </div>
           )}
 
@@ -497,11 +526,12 @@ export const SmartSmsModal: React.FC<{
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
+                  disabled={sendingSms}
                   onClick={handleSendSms}
                   className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98"
                 >
                   <Send className="w-4 h-4" />
-                  <span>ارسال پیامک (SMS)</span>
+                  <span>{sendingSms ? 'در حال ارسال...' : 'ارسال پیامک (SMS)'}</span>
                 </button>
                 <a
                   href={waHref}
@@ -518,7 +548,7 @@ export const SmartSmsModal: React.FC<{
                       sentDateKey: todayKey,
                       status: 'sent',
                     });
-                    setSentNotice(true);
+                    setSentNotice('پیام در سوابق ثبت و واتساپ باز شد.');
                   }}
                   className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition"
                 >

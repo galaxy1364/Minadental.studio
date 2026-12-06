@@ -12,6 +12,8 @@ interface FinancialPackedMeta {
   subType?: FinancialSubType;
   issueDateKey?: string;
   paymentMethod?: FinancialItem['paymentMethod'];
+  bankAccountId?: string;
+  bankAccountName?: string;
   checkStage?: FinancialCheckStage;
   sayadiId?: string;
   sayadiStatus?: SayadiCheckStatus;
@@ -47,6 +49,7 @@ interface FinancialPackedMeta {
   shiftExpectedCash?: number;
   shiftCountedCash?: number;
   shiftVariance?: number;
+  receiptPhotoDataUrl?: string;
 }
 
 export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
@@ -55,6 +58,8 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   if (f.subType && f.subType !== 'standard') meta.subType = f.subType;
   if (f.issueDateKey) meta.issueDateKey = f.issueDateKey;
   if (f.paymentMethod) meta.paymentMethod = f.paymentMethod;
+  if (f.bankAccountId) meta.bankAccountId = f.bankAccountId;
+  if (f.bankAccountName) meta.bankAccountName = f.bankAccountName;
   if (f.checkStage) meta.checkStage = f.checkStage;
   if (f.sayadiId) meta.sayadiId = f.sayadiId;
   if (f.sayadiStatus) meta.sayadiStatus = f.sayadiStatus;
@@ -98,6 +103,7 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   if (typeof f.shiftExpectedCash === 'number') meta.shiftExpectedCash = f.shiftExpectedCash;
   if (typeof f.shiftCountedCash === 'number') meta.shiftCountedCash = f.shiftCountedCash;
   if (typeof f.shiftVariance === 'number') meta.shiftVariance = f.shiftVariance;
+  if (f.receiptPhotoDataUrl) meta.receiptPhotoDataUrl = f.receiptPhotoDataUrl;
 
   if (Object.keys(meta).length === 0) return cleanNotes;
   return `${cleanNotes}${META_MARKER}${JSON.stringify(meta)}`;
@@ -127,6 +133,8 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     subType: row.subType ?? parsed.subType,
     issueDateKey: row.issueDateKey ?? parsed.issueDateKey,
     paymentMethod: row.paymentMethod ?? parsed.paymentMethod,
+    bankAccountId: row.bankAccountId ?? parsed.bankAccountId,
+    bankAccountName: row.bankAccountName ?? parsed.bankAccountName,
     checkStage: row.checkStage ?? parsed.checkStage,
     sayadiId: row.sayadiId ?? parsed.sayadiId,
     sayadiStatus: row.sayadiStatus ?? parsed.sayadiStatus,
@@ -162,6 +170,7 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     shiftExpectedCash: row.shiftExpectedCash ?? parsed.shiftExpectedCash,
     shiftCountedCash: row.shiftCountedCash ?? parsed.shiftCountedCash,
     shiftVariance: row.shiftVariance ?? parsed.shiftVariance,
+    receiptPhotoDataUrl: row.receiptPhotoDataUrl ?? parsed.receiptPhotoDataUrl,
     notes: cleanNotes,
   };
 }
