@@ -1,4 +1,10 @@
-import { Treatment } from '../types/clinic';
+import {
+  ToothEndoRecord,
+  ToothSurfaceCondition,
+  ToothSurfaceKey,
+  Treatment,
+  TreatmentConsumableUsage,
+} from '../types/clinic';
 
 const TRT_META_MARKER = '\n[MINADENTAL_TRT_META]:';
 
@@ -14,6 +20,9 @@ interface TreatmentPackedMeta {
   insuranceSettledDateKey?: string;
   materialCost?: number;
   otherCost?: number;
+  consumedInventory?: TreatmentConsumableUsage[];
+  surfaceConditions?: Partial<Record<ToothSurfaceKey, ToothSurfaceCondition>>;
+  endoSnapshot?: ToothEndoRecord;
 }
 
 export function stripTreatmentMetaFromNotes(rawNotes: string): string {
@@ -44,6 +53,15 @@ export function packTreatmentNotesForSql(t: Partial<Treatment>): string {
   if (t.insuranceSettledDateKey) meta.insuranceSettledDateKey = t.insuranceSettledDateKey;
   if (typeof t.materialCost === 'number' && t.materialCost > 0) meta.materialCost = t.materialCost;
   if (typeof t.otherCost === 'number' && t.otherCost > 0) meta.otherCost = t.otherCost;
+  if (Array.isArray(t.consumedInventory) && t.consumedInventory.length > 0) {
+    meta.consumedInventory = t.consumedInventory;
+  }
+  if (t.surfaceConditions && Object.keys(t.surfaceConditions).length > 0) {
+    meta.surfaceConditions = t.surfaceConditions;
+  }
+  if (t.endoSnapshot && Array.isArray(t.endoSnapshot.canals) && t.endoSnapshot.canals.length > 0) {
+    meta.endoSnapshot = t.endoSnapshot;
+  }
 
   if (Object.keys(meta).length === 0) return cleanNotes;
   return `${cleanNotes}${TRT_META_MARKER}${JSON.stringify(meta)}`;
@@ -75,6 +93,9 @@ export function unpackTreatmentItem<T extends Partial<Treatment> & { notes?: str
     insuranceSettledDateKey: row.insuranceSettledDateKey ?? parsed.insuranceSettledDateKey,
     materialCost: row.materialCost ?? parsed.materialCost,
     otherCost: row.otherCost ?? parsed.otherCost,
+    consumedInventory: row.consumedInventory ?? parsed.consumedInventory,
+    surfaceConditions: row.surfaceConditions ?? parsed.surfaceConditions,
+    endoSnapshot: row.endoSnapshot ?? parsed.endoSnapshot,
     notes: cleanNotes,
   };
 }

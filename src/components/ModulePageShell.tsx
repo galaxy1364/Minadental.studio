@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
   AlertTriangle,
@@ -230,6 +229,13 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const { isKeyboardOpen } = useMobileKeyboard();
+  const touchStartRef = React.useRef<{
+    x: number;
+    y: number;
+    time: number;
+    isEdge: boolean;
+    ignore: boolean;
+  } | null>(null);
 
   const resolvedChips: IOS27ChipItem[] = useMemo(
     () =>
@@ -246,8 +252,67 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
     [chips, theme.primaryHex]
   );
 
+  // iOS 27 iPhone Gestures: Edge Swipe-Back & Horizontal Chip-Swipe
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    const ignore = Boolean(
+      target?.closest(
+        'input, textarea, select, canvas, [data-no-swipe="true"], .ios-momentum-scroll'
+      )
+    );
+    const touch = e.touches[0];
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const isEdge = touch.clientX <= 26 || touch.clientX >= vw - 26;
+    touchStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      isEdge,
+      ignore,
+    };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const dt = Date.now() - start.time;
+
+    if (dt > 650 || Math.abs(dx) < 58 || Math.abs(dx) < Math.abs(dy) * 1.75) {
+      return;
+    }
+
+    // 1. iOS 27 Edge Swipe-Back to Dashboard
+    if (start.isEdge && onBack) {
+      triggerHaptic('light');
+      onBack();
+      return;
+    }
+
+    // 2. iOS 27 Horizontal Swipe between Module Chips (RTL aware)
+    if (!start.ignore && resolvedChips.length > 1) {
+      const curIdx = resolvedChips.findIndex((c) => c.id === activeChip);
+      if (curIdx === -1) return;
+      // In RTL, swiping right (dx > 0) moves to the next chip on the left, swiping left (dx < 0) moves to previous chip on the right
+      const nextIdx = dx > 0 ? curIdx + 1 : curIdx - 1;
+      if (nextIdx >= 0 && nextIdx < resolvedChips.length) {
+        triggerHaptic('selection');
+        onSelectChip(resolvedChips[nextIdx].id);
+      } else if (nextIdx < 0 && onBack) {
+        triggerHaptic('light');
+        onBack();
+      }
+    }
+  };
+
   return (
     <div
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
       className={`relative px-1.5 sm:px-3 pt-1 ${
         isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[calc(100dvh-56px)] pb-20'
       }`}
@@ -261,21 +326,20 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <motion.div
-                whileTap={{ scale: 0.92 }}
+              <div
                 className={`${
                   isKeyboardOpen ? 'w-8.5 h-8.5 rounded-[12px]' : 'w-10 h-10 rounded-[14px]'
-                } text-white flex items-center justify-center shrink-0 transition-all`}
+                } text-white flex items-center justify-center shrink-0`}
                 style={{
                   background: `linear-gradient(145deg, ${theme.primaryHex}, ${theme.primaryHex}dd)`,
-                  boxShadow: `0 6px 16px ${theme.primaryHex}42, inset 0 1px 0 rgba(255,255,255,0.4)`,
+                  boxShadow: `0 4px 10px ${theme.primaryHex}35, inset 0 1px 0 rgba(255,255,255,0.4)`,
                 }}
               >
                 <ClinicModuleIcon
                   moduleId={theme.id}
                   className={isKeyboardOpen ? 'w-4 h-4' : 'w-4.5 h-4.5'}
                 />
-              </motion.div>
+              </div>
               <div className="min-w-0">
                 <h1 className="text-[15px] sm:text-base font-black text-slate-900 truncate leading-tight">
                   {theme.title}
@@ -290,10 +354,8 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
 
             <div className="flex items-center gap-1.5 shrink-0">
               {headerAction}
-              <motion.button
+              <button
                 type="button"
-                whileTap={{ scale: 0.9, y: 1 }}
-                transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                 onClick={() => {
                   triggerHaptic('selection');
                   setSearchOpen((prev) => {
@@ -301,56 +363,44 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     return !prev;
                   });
                 }}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition ${
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-100 active:scale-90 ${
                   searchOpen
                     ? 'bg-slate-900 text-white shadow-sm'
-                    : 'bg-white/95 text-slate-700 border border-slate-200/80 hover:bg-white shadow-xs'
+                    : 'bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50 shadow-2xs'
                 }`}
                 aria-label="جستجو"
               >
                 {searchOpen ? <X className="w-4.5 h-4.5" /> : <Search className="w-4.5 h-4.5" />}
-              </motion.button>
+              </button>
               {showBack && onBack && (
-                <motion.button
+                <button
                   type="button"
-                  whileTap={{ scale: 0.9, y: 1 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     onBack();
                   }}
-                  className="w-10 h-10 rounded-full bg-white/95 text-slate-700 border border-slate-200/80 hover:bg-white shadow-xs flex items-center justify-center"
+                  className="w-10 h-10 rounded-full bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50 shadow-2xs flex items-center justify-center transition-transform duration-100 active:scale-90"
                   aria-label="بازگشت"
                 >
                   <ArrowRight className="w-4.5 h-4.5" />
-                </motion.button>
+                </button>
               )}
             </div>
           </div>
 
-          <AnimatePresence initial={false}>
-            {searchOpen && (
-              <motion.div
-                initial={{ height: 0, opacity: 0, scale: 0.98 }}
-                animate={{ height: 'auto', opacity: 1, scale: 1 }}
-                exit={{ height: 0, opacity: 0, scale: 0.98 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="overflow-hidden"
-              >
-                <div className="relative flex items-center">
-                  <Search className="w-4 h-4 text-slate-400 absolute right-3.5 pointer-events-none" />
-                  <input
-                    type="text"
-                    autoFocus
-                    value={searchQuery}
-                    onChange={(e) => onSearchChange(e.target.value)}
-                    placeholder={searchPlaceholder}
-                    className="w-full rounded-2xl bg-white py-2.5 pr-9.5 pl-4 text-xs sm:text-sm font-semibold text-slate-800 border border-slate-200/80 focus:outline-none focus:border-slate-400 shadow-inner"
-                  />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {searchOpen && (
+            <div className="relative flex items-center animate-ios27-view">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 pointer-events-none" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full rounded-2xl bg-white py-2.5 pr-9.5 pl-4 text-xs sm:text-sm font-semibold text-slate-800 border border-slate-200/80 focus:outline-none focus:border-slate-400 shadow-inner"
+              />
+            </div>
+          )}
 
           {/* Unified Global iOS 27 Liquid Glass Horizontal Chip Track */}
           {resolvedChips.length > 0 && (
@@ -364,15 +414,10 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
           )}
         </section>
 
-        {/* Smooth iOS 27 Spring Tab Content Transition */}
-        <motion.div
-          key={activeChip}
-          initial={{ opacity: 0, y: 7, scale: 0.994 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 430, damping: 34, mass: 0.8 }}
-        >
+        {/* 60fps iOS 27 Tab Content Container */}
+        <div key={activeChip} className="animate-ios27-view">
           {children}
-        </motion.div>
+        </div>
       </div>
     </div>
   );

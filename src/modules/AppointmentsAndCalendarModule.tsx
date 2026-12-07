@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   ArrowRight,
+  Ban,
   BellRing,
   CalendarDays,
   CalendarPlus,
@@ -12,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Edit3,
   Filter,
   FlaskConical,
@@ -23,10 +25,12 @@ import {
   MoreHorizontal,
   Phone,
   Plus,
+  QrCode,
   Repeat,
   Search,
   Send,
   Settings,
+  Share2,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -36,6 +40,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { ClockTimePickerModal, formatPersianTime12 } from '../components/ClockTimePickerModal';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
@@ -52,6 +57,7 @@ import {
 } from '../components/StepConfirmPopup';
 import { DoctorLockField } from '../components/DoctorLockField';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import { computeSinglePatientAging } from '../utils/financeEngine';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -439,6 +445,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     reminderPrefs,
     getPatientDebtInfo,
     updateClinicCatalogs,
+    addIntradayBlock,
+    deleteIntradayBlock,
     upsertPatient,
     upsertAppointment,
     deleteAppointment,
@@ -619,6 +627,34 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [bookingTypeTab, setBookingTypeTab] = useState<'quick' | 'specialist'>('quick');
   const [bookingAdvancedOpen, setBookingAdvancedOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
+
+  // Intraday hourly block draft & online booking QR modal state
+  const [blockDoctor, setBlockDoctor] = useState('');
+  const [blockDateKey, setBlockDateKey] = useState(todayKey);
+  const [blockStartTime, setBlockStartTime] = useState('13:00');
+  const [blockEndTime, setBlockEndTime] = useState('14:00');
+  const [blockReason, setBlockReason] = useState('نهار و استراحت بین روز');
+  const [blockSaving, setBlockSaving] = useState(false);
+  const [onlineBookingShareOpen, setOnlineBookingShareOpen] = useState(false);
+  const [onlineBookingQrUrl, setOnlineBookingQrUrl] = useState('');
+  const [onlineBookingCopied, setOnlineBookingCopied] = useState(false);
+
+  const intradayBlocks = reminderPrefs.intradayBlocks ?? [];
+  const publicBookingUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}?book=clinic` : '?book=clinic';
+
+  useEffect(() => {
+    if (!onlineBookingShareOpen) return;
+    let active = true;
+    QRCode.toDataURL(publicBookingUrl, { width: 220, margin: 1 })
+      .then((url) => {
+        if (active) setOnlineBookingQrUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [onlineBookingShareOpen, publicBookingUrl]);
 
   useEffect(() => {
     const raw = sessionStorage.getItem('minadental_focus_patient_module');
@@ -989,6 +1025,21 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     });
   }, [aptTime, effectiveDurationMin, dayActiveAppointments, doctors]);
 
+  const activeIntradayBlockConflict = useMemo(() => {
+    if (!aptDateKey || !aptTime) return null;
+    const start = timeToMinutes(aptTime);
+    const end = start + effectiveDurationMin;
+    return (
+      intradayBlocks.find((blk) => {
+        if (blk.dateKey !== aptDateKey) return false;
+        if (blk.doctorName && aptDoctor && blk.doctorName !== aptDoctor) return false;
+        const bStart = timeToMinutes(blk.startTime);
+        const bEnd = timeToMinutes(blk.endTime);
+        return start < bEnd && end > bStart;
+      }) || null
+    );
+  }, [intradayBlocks, aptDateKey, aptTime, effectiveDurationMin, aptDoctor]);
+
   const slotAvailability = useMemo(() => {
     return STANDARD_CLINIC_SLOTS.map((slot) => {
       const slotStart = timeToMinutes(slot);
@@ -1003,15 +1054,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         const aEnd = aStart + (a.durationMin || 45);
         return slotStart < aEnd && slotEnd > aStart;
       });
+      const blockConflict = intradayBlocks.find((blk) => {
+        if (blk.dateKey !== aptDateKey) return false;
+        if (blk.doctorName && aptDoctor && blk.doctorName !== aptDoctor) return false;
+        return slotStart < timeToMinutes(blk.endTime) && slotEnd > timeToMinutes(blk.startTime);
+      });
       const conflict = docConflict || unitConflict || null;
       return {
         slot,
-        isFree: !conflict,
+        isFree: !conflict && !blockConflict,
         conflictAppointment: conflict,
         isUnitOnlyConflict: !docConflict && Boolean(unitConflict),
       };
     });
-  }, [doctorDayAppointments, unitDayAppointments, effectiveDurationMin]);
+  }, [doctorDayAppointments, unitDayAppointments, effectiveDurationMin, intradayBlocks, aptDateKey, aptDoctor]);
 
   const firstFreeSlot = useMemo(
     () => slotAvailability.find((s) => s.isFree)?.slot || '19:15',
@@ -1299,6 +1355,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     if (finalStatus !== 'waitlist') {
       if (activeHolidayConflict.isClosed && !allowHolidayOverride) {
         setFeedback(`تاریخ ${formatJalaliDisplay(aptDateKey)} تعطیل است.`);
+        return;
+      }
+      if (activeIntradayBlockConflict) {
+        setFeedback(
+          `بازه مسدود ساعتی (${activeIntradayBlockConflict.reason || 'زمان مسدود'}): ${toPersianDigits(
+            activeIntradayBlockConflict.startTime
+          )} تا ${toPersianDigits(activeIntradayBlockConflict.endTime)}`
+        );
         return;
       }
       if (activeTimeConflict || activeUnitConflict || activePatientConflict) {
@@ -3003,9 +3067,35 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
+          {activeIntradayBlockConflict && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="font-black text-amber-800 flex items-center gap-1.5">
+                <Ban className="w-4 h-4 shrink-0" />
+                <span>
+                  بازه مسدود ({activeIntradayBlockConflict.reason || 'استراحت'}):{' '}
+                  {toPersianDigits(activeIntradayBlockConflict.startTime)} تا{' '}
+                  {toPersianDigits(activeIntradayBlockConflict.endTime)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setAptTime(firstFreeSlot)}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold shrink-0"
+              >
+                ساعت آزاد ({toPersianDigits(firstFreeSlot)})
+              </button>
+            </div>
+          )}
+
           {/* Notes */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">یادداشت</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] font-bold text-slate-600">یادداشت</label>
+              <VoiceDictationButton
+                compact
+                onTranscript={(t) => setAptNotes((prev) => (prev ? `${prev} ${t}` : t))}
+              />
+            </div>
             <textarea
               rows={2}
               value={aptNotes}
@@ -4483,22 +4573,35 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setTomorrowSmsOpen(true);
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-white/90 border border-slate-200/80 text-slate-800 hover:border-[#0066FF]/40 text-[11px] font-black flex items-center gap-1.5 transition whitespace-nowrap"
-                >
-                  <BellRing className="w-3.5 h-3.5 text-[#0066FF]" />
-                  <span>
-                    یادآور فردا
-                    {tomorrowAppointments.length > 0
-                      ? ` (${toPersianDigits(tomorrowAppointments.length)})`
-                      : ''}
-                  </span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setOnlineBookingShareOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-100 text-[11px] font-black flex items-center gap-1 transition whitespace-nowrap"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>رزرو آنلاین</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setTomorrowSmsOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-white/90 border border-slate-200/80 text-slate-800 hover:border-[#0066FF]/40 text-[11px] font-black flex items-center gap-1.5 transition whitespace-nowrap"
+                  >
+                    <BellRing className="w-3.5 h-3.5 text-[#0066FF]" />
+                    <span>
+                      یادآور فردا
+                      {tomorrowAppointments.length > 0
+                        ? ` (${toPersianDigits(tomorrowAppointments.length)})`
+                        : ''}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {filterPanelOpen && (
@@ -4674,17 +4777,40 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               <div className="space-y-0">
                 {timelineRows.map(({ hour, items }, idx) => {
                   const hasItems = items.length > 0;
-                  const canBookSlot = canWriteAppointments && ribbonDateKey >= todayKey;
+                  const hourMin = timeToMinutes(hour);
+                  const activeHourBlock = intradayBlocks.find((blk) => {
+                    if (blk.dateKey !== ribbonDateKey) return false;
+                    if (filterDoctor && blk.doctorName && blk.doctorName !== filterDoctor) return false;
+                    return (
+                      hourMin >= timeToMinutes(blk.startTime) &&
+                      hourMin < timeToMinutes(blk.endTime)
+                    );
+                  });
+                  const canBookSlot =
+                    canWriteAppointments && ribbonDateKey >= todayKey && !activeHourBlock;
                   return (
                     <div
                       key={`${hour}-${idx}`}
                       className="flex items-stretch gap-1.5 sm:gap-2.5 min-h-[40px]"
                     >
-                      {/* Right: Appointment Cards or Empty Dashed Tap Slot */}
+                      {/* Right: Appointment Cards or Blocked Band or Empty Dashed Tap Slot */}
                       <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
                         {hasItems ? (
                           <div className="space-y-1.5">
                             {items.map((apt) => renderPastelAppointmentCard(apt, false))}
+                          </div>
+                        ) : activeHourBlock ? (
+                          <div className="w-full rounded-xl bg-amber-50/90 border border-dashed border-amber-300 px-3 py-1.5 flex items-center justify-between text-[11px] font-black text-amber-800">
+                            <span className="flex items-center gap-1.5 truncate">
+                              <Ban className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                              <span className="truncate">
+                                مسدود: {activeHourBlock.reason || 'استراحت / جلسه'}
+                                {activeHourBlock.doctorName ? ` (${activeHourBlock.doctorName})` : ''}
+                              </span>
+                            </span>
+                            <span className="tabular-nums shrink-0 text-[10px] text-amber-700">
+                              {toPersianDigits(activeHourBlock.startTime)}–{toPersianDigits(activeHourBlock.endTime)}
+                            </span>
                           </div>
                         ) : canBookSlot ? (
                           <button
@@ -4991,9 +5117,174 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   );
                 })}
               </div>
+
+              {/* Intraday Hourly Blocks Management */}
+              <div className="rounded-[22px] bg-white p-3.5 border border-slate-200/80 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">بازه مسدود ساعتی بین روز</h3>
+                    <p className="text-[11px] font-bold text-slate-500">
+                      مسدودسازی ساعات نهار، استراحت یا جلسات برای کل مطب یا یک پزشک
+                    </p>
+                  </div>
+                  <Ban className="w-4 h-4 text-amber-600 shrink-0" />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <select
+                    value={blockDoctor}
+                    onChange={(e) => setBlockDoctor(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold"
+                  >
+                    <option value="">همه پزشکان / کل مطب</option>
+                    {doctors.map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  <JalaliDatePicker value={blockDateKey} onChange={setBlockDateKey} />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">از ساعت</span>
+                    <input
+                      type="time"
+                      value={blockStartTime}
+                      onChange={(e) => setBlockStartTime(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-black tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">تا ساعت</span>
+                    <input
+                      type="time"
+                      value={blockEndTime}
+                      onChange={(e) => setBlockEndTime(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-black tabular-nums"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">علت مسدودی</span>
+                    <input
+                      type="text"
+                      value={blockReason}
+                      onChange={(e) => setBlockReason(e.target.value)}
+                      placeholder="نهار، جلسه داخلی، تعمیر یونیت..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-bold"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={blockSaving || !blockStartTime || !blockEndTime || blockStartTime >= blockEndTime}
+                  onClick={async () => {
+                    setBlockSaving(true);
+                    try {
+                      await addIntradayBlock({
+                        doctorName: blockDoctor,
+                        dateKey: blockDateKey,
+                        startTime: blockStartTime,
+                        endTime: blockEndTime,
+                        reason: blockReason.trim() || 'زمان مسدود',
+                      });
+                      setFeedback('بازه مسدود ساعتی با موفقیت ثبت شد.');
+                    } finally {
+                      setBlockSaving(false);
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black"
+                >
+                  {blockSaving ? 'در حال ثبت...' : '+ ثبت بازه مسدود ساعتی'}
+                </button>
+
+                {intradayBlocks.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                    {intradayBlocks.map((blk) => (
+                      <div
+                        key={blk.id}
+                        className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-black text-amber-900 truncate">
+                            {blk.reason || 'زمان مسدود'} · {blk.doctorName || 'کل مطب'}
+                          </div>
+                          <div className="text-[10.5px] font-bold text-amber-700 tabular-nums">
+                            {formatJalaliDisplay(blk.dateKey)} · {toPersianDigits(blk.startTime)} تا{' '}
+                            {toPersianDigits(blk.endTime)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void deleteIntradayBlock(blk.id)}
+                          className="p-1.5 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 shrink-0"
+                          aria-label="حذف بازه مسدود"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
+
+        {/* Online Self-Booking QR & Share Modal */}
+        <GlassBottomSheet
+          open={onlineBookingShareOpen}
+          onClose={() => setOnlineBookingShareOpen(false)}
+          title="پورتال رزرو آنلاین نوبت بیمار"
+          subtitle="لینک اختصاصی و بارکد QR برای وب‌سایت و اینستاگرام مطب"
+          icon={<QrCode className="w-5 h-5" />}
+          accentHex="#0284C7"
+        >
+          <div className="space-y-4 text-center">
+            {onlineBookingQrUrl && (
+              <div className="inline-block p-3 bg-white rounded-3xl border border-slate-200 shadow-sm">
+                <img
+                  src={onlineBookingQrUrl}
+                  alt="QR رزرو آنلاین نوبت"
+                  className="w-44 h-44 mx-auto rounded-xl"
+                />
+              </div>
+            )}
+            <div className="bg-slate-50 rounded-2xl border border-slate-200 p-3 text-left" dir="ltr">
+              <p className="text-[11px] font-mono font-bold text-slate-700 break-all">
+                {publicBookingUrl}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(publicBookingUrl);
+                  setOnlineBookingCopied(true);
+                  window.setTimeout(() => setOnlineBookingCopied(false), 2000);
+                }}
+                className="py-2.5 rounded-2xl bg-sky-600 text-white text-xs font-black flex items-center justify-center gap-1.5"
+              >
+                <Copy className="w-4 h-4" />
+                <span>{onlineBookingCopied ? 'کپی شد!' : 'کپی لینک رزرو'}</span>
+              </button>
+              <a
+                href={publicBookingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black flex items-center justify-center gap-1.5"
+              >
+                <Share2 className="w-4 h-4" />
+                <span>پیش‌نمایش پورتال</span>
+              </a>
+            </div>
+            <p className="text-[11px] font-bold text-slate-500">
+              ساعات آزاد به‌صورت خودکار با تقویم پزشکان و بازه‌های مسدود ساعتی همگام‌سازی می‌شوند. تنظیمات ساعات کاری از بخش «تنظیمات ← رزرو آنلاین» قابل تغییر است.
+            </p>
+          </div>
+        </GlassBottomSheet>
 
         {renderSharedModals()}
       </div>

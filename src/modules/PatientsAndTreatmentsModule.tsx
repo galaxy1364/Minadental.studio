@@ -55,6 +55,8 @@ import { PatientDetailSheet, PatientHubTab } from '../components/PatientDetailSh
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { ToothSurfaceEndoPanel } from '../components/ToothSurfaceEndoPanel';
+import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
@@ -154,6 +156,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     labOrders,
     implants,
     financials,
+    inventory,
     services,
     staff,
     reminderPrefs,
@@ -161,6 +164,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     loadingMorePatients,
     loadMorePatientsCloud,
     searchPatientsCloud,
+    treatmentsHasMore,
+    loadingMoreTreatments,
+    loadMoreTreatmentsCloud,
+    searchTreatmentsCloud,
     hydratePatientDossier,
     getPatientDebtInfo,
     hasPermission,
@@ -170,10 +177,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     upsertAppointment,
     upsertTreatment,
     deleteTreatment,
+    consumeInventoryForTreatment,
     upsertLabOrder,
     upsertImplant,
     isAdminUser,
     defaultDoctorIdForStaff,
+    defaultDoctorNameForStaff,
     strictAdminOnlyEdit,
   } = useClinic();
 
@@ -295,6 +304,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [trtOtherCost, setTrtOtherCost] = useState<number>(0);
   const [trtStatus, setTrtStatus] = useState<'planned' | 'in_progress' | 'completed'>('completed');
   const [trtNotes, setTrtNotes] = useState('');
+  const [trtConsumables, setTrtConsumables] = useState<
+    Array<{ inventoryItemId: string; itemName: string; quantityPieces: number; unitName?: string }>
+  >([]);
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [linkedAppointmentId, setLinkedAppointmentId] = useState<string | null>(null);
 
@@ -377,12 +389,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
   useEffect(() => {
     const q = searchQuery.trim();
-    if (mode !== 'patients' || q.length < 2) return;
+    if (q.length < 2) return;
     const timer = window.setTimeout(() => {
-      void searchPatientsCloud(q);
+      if (mode === 'patients') {
+        void searchPatientsCloud(q);
+      } else {
+        void searchTreatmentsCloud(q);
+      }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [mode, searchQuery, searchPatientsCloud]);
+  }, [mode, searchQuery, searchPatientsCloud, searchTreatmentsCloud]);
 
   const matchPatientRecord = (
     p: Patient,
@@ -931,6 +947,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtPaidAmount(0);
     setTrtStatus('planned');
     setTrtNotes('');
+    setTrtConsumables([]);
     setTreatmentSheetOpen(true);
   };
 
@@ -956,6 +973,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtPaidAmount(t.paidAmount);
     setTrtStatus(t.status);
     setTrtNotes(t.notes);
+    setTrtConsumables(
+      (t.consumedInventory ?? []).map((c) => ({
+        inventoryItemId: c.itemId,
+        itemName: c.itemName,
+        quantityPieces: c.quantity,
+      }))
+    );
     setTreatmentSheetOpen(true);
   };
 
@@ -1034,7 +1058,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       ? treatments.find((x) => x.id === editingTreatmentId)
       : undefined;
 
-    await upsertTreatment({
+    const savedTrt = await upsertTreatment({
       id: editingTreatmentId,
       patientId: patient.id,
       patientName: patient.fullName,
@@ -1052,6 +1076,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       labCost: trtLabCost,
       insuranceShare: safeInsurance > 0 ? safeInsurance : undefined,
       insuranceClaimStatus: safeInsurance > 0 ? trtInsuranceClaimStatus : 'none',
+      consumedInventory:
+        trtConsumables.length > 0
+          ? trtConsumables.map((c) => ({
+              itemId: c.inventoryItemId,
+              itemName: c.itemName,
+              quantity: c.quantityPieces,
+              unit: inventory.find((x) => x.id === c.inventoryItemId)?.unit || 'عدد',
+            }))
+          : existingTrt?.consumedInventory,
       materialCost: trtMaterialCost || undefined,
       otherCost: trtOtherCost || undefined,
       dateKey: trtDateKey || existingTrt?.dateKey || getTodayJalaliKey(),
@@ -1059,6 +1092,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       priceLocked: true,
       notes: trtNotes.trim(),
     });
+
+    if (!editingTreatmentId && trtConsumables.length > 0) {
+      await consumeInventoryForTreatment({
+        patientId: patient.id,
+        patientName: patient.fullName,
+        treatmentId: savedTrt.id,
+        consumables: trtConsumables,
+      });
+    }
 
     const linkedApt = linkedAppointmentId
       ? appointments.find(
@@ -1075,6 +1117,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     }
 
     setTreatmentSheetOpen(false);
+    setTrtConsumables([]);
     setFeedbackMsg(`درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)}) ذخیره شد.`);
   };
 
@@ -1858,26 +1901,69 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               </button>
             )}
           </div>
-          <PalmerChart
-            selectedTooth={selectedTooth}
-            onSelectTooth={setSelectedTooth}
-            treatedTeeth={selectedPatientTeeth}
-            onSetToothStatus={
-              canWritePatients && canEditExistingRecords
-                ? (toothCode, status) => {
-                    const activePat = patients.find((p) => p.id === (selectedPatientId || trtPatientId));
-                    if (!activePat) return;
-                    const nextMap = { ...(activePat.toothStatuses || {}) };
-                    if (!status) {
-                      delete nextMap[toothCode];
-                    } else {
-                      nextMap[toothCode] = status;
-                    }
-                    void upsertPatient({ ...activePat, toothStatuses: nextMap });
+          {(() => {
+            const activePat = patients.find((p) => p.id === (selectedPatientId || trtPatientId));
+            return (
+              <>
+                <PalmerChart
+                  selectedTooth={selectedTooth}
+                  onSelectTooth={setSelectedTooth}
+                  treatedTeeth={selectedPatientTeeth}
+                  toothSurfaceMap={activePat?.toothSurfaceMap}
+                  endoRecords={activePat?.endoRecords}
+                  onSetToothStatus={
+                    canWritePatients && canEditExistingRecords
+                      ? (toothCode, status) => {
+                          if (!activePat) return;
+                          const nextMap = { ...(activePat.toothStatuses || {}) };
+                          if (!status) {
+                            delete nextMap[toothCode];
+                          } else {
+                            nextMap[toothCode] = status;
+                          }
+                          void upsertPatient({ ...activePat, toothStatuses: nextMap });
+                        }
+                      : undefined
                   }
-                : undefined
-            }
-          />
+                />
+                {activePat && (
+                  <ToothSurfaceEndoPanel
+                    toothPalmer={selectedTooth}
+                    patientName={activePat.fullName}
+                    patientPhone={activePat.phone}
+                    fileNumber={activePat.fileNumber}
+                    doctorName={defaultDoctorNameForStaff}
+                    toothSurfaceMap={activePat.toothSurfaceMap}
+                    endoRecords={activePat.endoRecords}
+                    canEdit={canWritePatients && canEditExistingRecords}
+                    onSaveSurfaceMap={async (nextMap) => {
+                      await upsertPatient(
+                        { ...activePat, toothSurfaceMap: nextMap },
+                        { skipConfirmation: true }
+                      );
+                    }}
+                    onSaveEndoRecord={async (toothCode, record) => {
+                      const nextEndo = { ...(activePat.endoRecords || {}) };
+                      if (!record) {
+                        delete nextEndo[toothCode];
+                      } else {
+                        nextEndo[toothCode] = record;
+                      }
+                      const nextStatuses = { ...(activePat.toothStatuses || {}) };
+                      if (record && !nextStatuses[toothCode]) {
+                        nextStatuses[toothCode] = 'endo';
+                      }
+                      await upsertPatient(
+                        { ...activePat, endoRecords: nextEndo, toothStatuses: nextStatuses },
+                        { skipConfirmation: true }
+                      );
+                    }}
+                    onPrintEndoSlip={(slip) => setPrintSlip(slip)}
+                  />
+                )}
+              </>
+            );
+          })()}
           {(() => {
             const activePat = patients.find((p) => p.id === (selectedPatientId || trtPatientId));
             if (!activePat) return null;
@@ -2311,6 +2397,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           <PaginatedCardList
             items={filteredTreatments}
             pageSize={30}
+            hasMoreCloudOverride={treatmentsHasMore}
+            loadingMoreCloud={loadingMoreTreatments}
+            onLoadMoreCloud={loadMoreTreatmentsCloud}
             renderItem={(t) => {
               const remaining = Math.max(0, t.finalPrice - t.paidAmount);
               const pct = t.finalPrice > 0 ? Math.min(100, Math.round((t.paidAmount / t.finalPrice) * 100)) : 100;
@@ -3018,13 +3107,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">سایر حساسیت‌ها</label>
-                  <input
-                    type="text"
-                    value={medicalAlerts}
-                    onChange={(e) => setMedicalAlerts(e.target.value)}
-                    placeholder="حساسیت دارویی یا غذایی..."
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={medicalAlerts}
+                      onChange={(e) => setMedicalAlerts(e.target.value)}
+                      placeholder="حساسیت دارویی یا غذایی..."
+                      className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    />
+                    <VoiceDictationButton
+                      compact
+                      onTranscript={(txt) =>
+                        setMedicalAlerts((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                      }
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -3247,7 +3344,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-600">یادداشت</label>
+                    <VoiceDictationButton
+                      compact
+                      onTranscript={(txt) =>
+                        setPatientNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                      }
+                    />
+                  </div>
                   <textarea
                     rows={2}
                     value={patientNotes}
@@ -3321,13 +3426,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">تشخیص</label>
-              <input
-                type="text"
-                value={trtDiagnosis}
-                onChange={(e) => setTrtDiagnosis(e.target.value)}
-                placeholder="تشخیص..."
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={trtDiagnosis}
+                  onChange={(e) => setTrtDiagnosis(e.target.value)}
+                  placeholder="تشخیص..."
+                  className="flex-1 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                />
+                <VoiceDictationButton
+                  compact
+                  onTranscript={(txt) =>
+                    setTrtDiagnosis((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                  }
+                />
+              </div>
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">وضعیت</label>
@@ -3487,6 +3600,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             const parts: string[] = [];
             if (trtLabCost > 0) parts.push(`لب ${shortToman(trtLabCost)}`);
             if (trtMaterialCost > 0) parts.push(`مواد ${shortToman(trtMaterialCost)}`);
+            if (trtConsumables.length > 0) parts.push(`${toPersianDigits(trtConsumables.length)} قلم انبار`);
             if (trtOtherCost > 0) parts.push(`سایر ${shortToman(trtOtherCost)}`);
             if (trtDiscount > 0) parts.push(`تخفیف ${shortToman(trtDiscount)}`);
             if (trtInsuranceShare > 0) parts.push(`بیمه ${shortToman(trtInsuranceShare)}`);
@@ -3496,7 +3610,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               <SheetDrillRow
                 icon={<Wallet className="w-4 h-4" />}
                 iconBgClass="bg-violet-50 text-violet-600"
-                label="لابراتوار، مواد، تخفیف، بیمه و طرح درمان"
+                label="لابراتوار، مواد مصرفی انبار، تخفیف و بیمه"
                 value={parts.length > 0 ? parts.slice(0, 2).join(' · ') : 'اختیاری'}
                 valueTone={parts.length > 0 ? 'violet' : 'slate'}
                 onClick={() => {
@@ -3641,6 +3755,84 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
           </div>
 
+          {!editingTreatmentId && inventory.length > 0 && (
+            <div className="rounded-2xl bg-cyan-50/60 border border-cyan-200/80 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-cyan-900 inline-flex items-center gap-1.5">
+                  <Package className="w-4 h-4 text-cyan-600" />
+                  کسر متریال مصرفی از انبار (FEFO)
+                </span>
+                {trtConsumables.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-cyan-600 text-white text-[10px] font-black">
+                    {toPersianDigits(trtConsumables.length)} قلم
+                  </span>
+                )}
+              </div>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const inv = inventory.find((x) => x.id === e.target.value);
+                  e.target.value = '';
+                  if (!inv) return;
+                  setTrtConsumables((prev) => {
+                    const idx = prev.findIndex((c) => c.inventoryItemId === inv.id);
+                    if (idx >= 0) {
+                      return prev.map((c, i) =>
+                        i === idx ? { ...c, quantityPieces: c.quantityPieces + 1 } : c
+                      );
+                    }
+                    return [
+                      ...prev,
+                      {
+                        inventoryItemId: inv.id,
+                        itemName: inv.name,
+                        quantityPieces: 1,
+                        unitName: inv.location || 'انبار مرکزی',
+                      },
+                    ];
+                  });
+                }}
+                className="w-full rounded-xl border border-cyan-200 bg-white px-2.5 py-2 text-xs font-bold"
+              >
+                <option value="">+ انتخاب متریال مصرفی جلسه درمان...</option>
+                {inventory
+                  .filter((i) => i.quantity > 0)
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name} (موجودی: {toPersianDigits(i.quantity)} {i.baseUnitName || i.unit})
+                    </option>
+                  ))}
+              </select>
+              {trtConsumables.map((c, idx) => (
+                <div
+                  key={c.inventoryItemId}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-white border border-cyan-100 px-2.5 py-1.5 text-xs"
+                >
+                  <span className="font-bold text-slate-800 truncate flex-1">{c.itemName}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={c.quantityPieces}
+                    onChange={(e) => {
+                      const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                      setTrtConsumables((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, quantityPieces: q } : x))
+                      );
+                    }}
+                    className="w-14 rounded-lg bg-slate-100 px-1.5 py-1 text-center font-black tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setTrtConsumables((prev) => prev.filter((_, i) => i !== idx))}
+                    className="text-rose-600 font-black text-[11px]"
+                  >
+                    حذف
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <input
             type="text"
             value={trtPlan}
@@ -3648,13 +3840,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             placeholder="طرح درمان..."
             className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
           />
-          <textarea
-            rows={2}
-            value={trtNotes}
-            onChange={(e) => setTrtNotes(e.target.value)}
-            placeholder="یادداشت..."
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-          />
+          <div className="flex items-start gap-1.5">
+            <textarea
+              rows={2}
+              value={trtNotes}
+              onChange={(e) => setTrtNotes(e.target.value)}
+              placeholder="یادداشت..."
+              className="flex-1 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+            />
+            <VoiceDictationButton
+              compact
+              onTranscript={(txt) =>
+                setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+              }
+            />
+          </div>
         </div>
       </GlassBottomSheet>
 

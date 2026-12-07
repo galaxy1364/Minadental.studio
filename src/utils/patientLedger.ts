@@ -87,7 +87,7 @@ export function buildPatientRunningLedger(params: {
       !treatments.some(
         (t) =>
           t.toothPalmer === im.toothPalmer &&
-          (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+          (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
       )
   );
   const linkedImplantFinIds = new Set<string>();
@@ -125,7 +125,13 @@ export function buildPatientRunningLedger(params: {
 
   financials.forEach((f, idx) => {
     if (linkedImplantFinIds.has(f.id)) return;
-    if (f.subType === 'shift_close' || f.subType === 'credit_usage') return;
+    if (
+      f.subType === 'shift_close' ||
+      f.subType === 'credit_usage' ||
+      f.subType === 'insurance_settlement'
+    ) {
+      return;
+    }
     if (f.subType === 'refund' && f.status === 'paid') {
       rawEvents.push({
         id: `led-ref-${f.id}`,

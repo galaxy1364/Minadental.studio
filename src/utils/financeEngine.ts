@@ -57,7 +57,7 @@ export function isImplantCoveredByTreatment(
         (Boolean(im.patientName?.trim()) &&
           t.patientName.trim() === im.patientName.trim())) &&
       t.toothPalmer === im.toothPalmer &&
-      (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+      (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
   );
 }
 
@@ -65,9 +65,22 @@ export function getStandaloneActiveImplants(
   implants: ImplantCase[],
   treatments: Treatment[]
 ): ImplantCase[] {
-  return implants.filter(
-    (im) => im.stage !== 'planned' && !isImplantCoveredByTreatment(im, treatments)
-  );
+  const byIdTooth = new Set<string>();
+  const byNameTooth = new Set<string>();
+  for (const t of treatments) {
+    if (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp')) {
+      if (t.patientId) byIdTooth.add(`${t.patientId}::${t.toothPalmer}`);
+      const nm = String(t.patientName || '').trim();
+      if (nm) byNameTooth.add(`${nm}::${t.toothPalmer}`);
+    }
+  }
+  return implants.filter((im) => {
+    if (im.stage === 'planned') return false;
+    if (im.patientId && byIdTooth.has(`${im.patientId}::${im.toothPalmer}`)) return false;
+    const nm = (im.patientName || '').trim();
+    if (nm && byNameTooth.has(`${nm}::${im.toothPalmer}`)) return false;
+    return true;
+  });
 }
 
 export function collectLinkedImplantFinancialIds(implants: ImplantCase[]): Set<string> {
@@ -243,59 +256,56 @@ export function computeClinicCashflowSummary(params: {
 
   const clinicManualExpenses = realExpenses.reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
 
+  // Indexed lab orders lookup O(L)
+  const labOrderTrtIds = new Set<string>();
+  const labOrderCostsByPatTooth = new Map<string, number[]>();
+  for (const l of labOrders) {
+    if (l.linkedTreatmentId) labOrderTrtIds.add(l.linkedTreatmentId);
+    const key = `${l.patientId}::${l.toothPalmer}`;
+    let costs = labOrderCostsByPatTooth.get(key);
+    if (!costs) {
+      costs = [];
+      labOrderCostsByPatTooth.set(key, costs);
+    }
+    costs.push(l.cost || 0);
+  }
+
   // Lab orders not already booked as an expense record in financials
   const unbookedLabOrdersCost = labOrders
     .filter((l) => !l.linkedFinancialId || !expenseFinIds.has(l.linkedFinancialId))
     .reduce((s, l) => s + Math.max(0, l.cost || 0), 0);
 
   // Treatment labCost not already represented in labOrders
-  const extraTreatmentLabCost = activeTreatments
-    .filter(
-      (t) =>
-        (t.labCost || 0) > 0 &&
-        !labOrders.some(
-          (l) =>
-            l.linkedTreatmentId === t.id ||
-            (l.patientId === t.patientId &&
-              l.toothPalmer === t.toothPalmer &&
-              Math.abs((l.cost || 0) - (t.labCost || 0)) < 1000)
-        )
-    )
-    .reduce((s, t) => s + Math.max(0, t.labCost || 0), 0);
+  let extraTreatmentLabCost = 0;
+  for (const t of activeTreatments) {
+    if ((t.labCost || 0) <= 0) continue;
+    if (labOrderTrtIds.has(t.id)) continue;
+    const patCosts = labOrderCostsByPatTooth.get(`${t.patientId}::${t.toothPalmer}`);
+    const matched = patCosts?.some((c) => Math.abs(c - (t.labCost || 0)) < 1000);
+    if (!matched) {
+      extraTreatmentLabCost += Math.max(0, t.labCost || 0);
+    }
+  }
 
-  // Performed implant labCost not already in labOrders
-  const extraImplantLabCost = implants
-    .filter((im) => im.stage !== 'planned')
-    .reduce((s, im) => {
-      const econ = computeImplantCaseEconomics(im, staff);
-      const performedLab = econ.itemRows
-        .filter((r) => r.isPerformed && r.labCost > 0)
-        .reduce((sub, r) => {
-          const inLabOrders = labOrders.some(
-            (l) =>
-              l.patientId === im.patientId &&
-              l.toothPalmer === im.toothPalmer &&
-              Math.abs((l.cost || 0) - r.labCost) < 1000
-          );
-          return sub + (inLabOrders ? 0 : r.labCost);
-        }, 0);
-      return s + performedLab;
-    }, 0);
+  // Single pass over performed implants for both lab deduplication and owner fixture costs
+  let extraImplantLabCost = 0;
+  let ownerFixtureCosts = 0;
+  for (const im of implants) {
+    if (im.stage === 'planned') continue;
+    const econ = computeImplantCaseEconomics(im, staff);
+    const patCosts = labOrderCostsByPatTooth.get(`${im.patientId}::${im.toothPalmer}`);
+    for (const r of econ.itemRows) {
+      if (!r.isPerformed) continue;
+      ownerFixtureCosts += r.fixtureOwnerCost;
+      if (r.labCost > 0) {
+        const inLabOrders = patCosts?.some((c) => Math.abs(c - r.labCost) < 1000);
+        if (!inLabOrders) extraImplantLabCost += r.labCost;
+      }
+    }
+  }
 
   const totalLabCosts =
     unbookedLabOrdersCost + extraTreatmentLabCost + extraImplantLabCost;
-
-  // Owner fixture costs (فقط هزینه فیکسچر با مطب است)
-  const ownerFixtureCosts = implants
-    .filter((im) => im.stage !== 'planned')
-    .reduce(
-      (s, im) =>
-        s +
-        computeImplantCaseEconomics(im, staff)
-          .itemRows.filter((r) => r.isPerformed)
-          .reduce((sub, r) => sub + r.fixtureOwnerCost, 0),
-      0
-    );
 
   const totalExpenses = totalLabCosts + ownerFixtureCosts + clinicManualExpenses + totalRefunds;
   const netBalance = totalCollected - totalExpenses;
@@ -324,7 +334,9 @@ export function computeClinicCashflowSummary(params: {
     pendingChecksTotal + pendingInstallmentsTotal + pendingPromissoryTotal;
 
   const heldGuaranteesTotal = financials
-    .filter((f) => f.kind === 'guarantee_check' && f.status === 'pending')
+    .filter(
+      (f) => f.kind === 'guarantee_check' && f.status === 'pending' && f.sayadiStatus !== 'replaced'
+    )
     .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
 
   const bouncedTotal = financials
@@ -357,15 +369,61 @@ export function computeClinicCashflowSummary(params: {
       0
     );
 
-  // 6. Total active patient debt (net of insurance share, receipts, cleared checks, refunds)
-  const totalActiveCharges =
-    activeTreatments.reduce((s, t) => {
-      const gross = Math.max(0, t.finalPrice || 0);
-      const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-      return s + Math.max(0, gross - ins);
-    }, 0) + standaloneImplants.reduce((s, im) => s + getImplantTotalFee(im), 0);
-
-  const totalPatientDebt = Math.max(0, totalActiveCharges - Math.max(0, totalCollected - totalRefunds));
+  // 6. Total active patient debt (strictly per-patient so Patient A credit never cancels Patient B debt,
+  // insurance_settlement never reduces patient co-pay debt, and bounced/pending non-guarantee instruments are honored)
+  const patAccMap = new Map<string, { charges: number; paid: number; finDebt: number }>();
+  const touchPat = (pid?: string, pname?: string) => {
+    const key = pid || (pname || '').trim() || '__unknown__';
+    let acc = patAccMap.get(key);
+    if (!acc) {
+      acc = { charges: 0, paid: 0, finDebt: 0 };
+      patAccMap.set(key, acc);
+    }
+    return acc;
+  };
+  for (const t of activeTreatments) {
+    const gross = Math.max(0, t.finalPrice || 0);
+    const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+    const acc = touchPat(t.patientId, t.patientName);
+    acc.charges += Math.max(0, gross - ins);
+    acc.paid += Math.max(0, t.paidAmount || 0);
+  }
+  for (const im of standaloneImplants) {
+    const acc = touchPat(im.patientId, im.patientName);
+    acc.charges += getImplantTotalFee(im);
+    acc.paid += getImplantTotalPaid(im);
+  }
+  for (const f of financials) {
+    const acc = touchPat(f.patientId, f.patientName);
+    if (
+      f.kind === 'payment' &&
+      f.status === 'paid' &&
+      f.subType !== 'credit_usage' &&
+      f.subType !== 'shift_close' &&
+      f.subType !== 'insurance_settlement' &&
+      !linkedImplantFinIds.has(f.id)
+    ) {
+      acc.paid += Math.max(0, f.amount || 0);
+    } else if (f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id)) {
+      acc.paid += Math.max(0, f.amount || 0);
+    } else if (f.subType === 'refund' && f.status === 'paid') {
+      acc.paid -= Math.max(0, f.amount || 0);
+    } else if (
+      f.kind !== 'expense' &&
+      f.kind !== 'payment' &&
+      f.sayadiStatus !== 'replaced' &&
+      (f.status === 'pending' || f.status === 'bounced') &&
+      (f.kind !== 'guarantee_check' || f.status === 'bounced')
+    ) {
+      acc.finDebt += Math.max(0, f.amount || 0);
+    }
+  }
+  let totalPatientDebt = 0;
+  patAccMap.forEach((acc) => {
+    const netPatPaid = Math.max(0, acc.paid);
+    const trtDebt = Math.max(0, acc.charges - netPatPaid);
+    totalPatientDebt += Math.max(trtDebt, acc.finDebt);
+  });
 
   return {
     treatmentCollected,
@@ -550,75 +608,183 @@ export function computeDoctorSharesReport(params: {
 
   const docs = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
   const periodLabOrders = labOrders.filter((l) => inPeriod(l.sendDateKey || l.dueDateKey));
+  const periodTreatmentsAll = treatments.filter((t) => inPeriod(t.dateKey));
   const perDoctorLabLedger = computePerDoctorLabLedger(
     periodLabOrders,
     implants,
-    treatments.filter((t) => inPeriod(t.dateKey)),
+    periodTreatmentsAll,
     staff
   );
+  const labRowByDocName = new Map<string, DoctorLabLedgerSummary>();
+  perDoctorLabLedger.forEach((r) => labRowByDocName.set(r.doctorName, r));
 
-  const allImplantEconomics = implants.map((im) => ({
-    im,
-    econ: computeImplantCaseEconomics(im, staff),
-  }));
+  // Pre-group treatments by doctor ID and trimmed doctor name in O(T)
+  const trtsByDocId = new Map<string, Treatment[]>();
+  const trtsByDocName = new Map<string, Treatment[]>();
+  for (const t of periodTreatmentsAll) {
+    if (t.doctorId) {
+      let arr = trtsByDocId.get(t.doctorId);
+      if (!arr) {
+        arr = [];
+        trtsByDocId.set(t.doctorId, arr);
+      }
+      arr.push(t);
+    }
+    const dn = t.doctorName.trim();
+    if (dn) {
+      let arr = trtsByDocName.get(dn);
+      if (!arr) {
+        arr = [];
+        trtsByDocName.set(dn, arr);
+      }
+      arr.push(t);
+    }
+  }
+
+  // Pre-index implants for quick lab-order deduplication O(I)
+  const implantKeysAll = new Set<string>();
+  const implantItemPatToothCosts = new Map<string, number[]>();
+  const allImplantEconomics = implants.map((im) => {
+    if (im.patientId && im.toothPalmer) {
+      implantKeysAll.add(`${im.patientId}::${im.toothPalmer}`);
+      let arr = implantItemPatToothCosts.get(`${im.patientId}::${im.toothPalmer}`);
+      if (!arr) {
+        arr = [];
+        implantItemPatToothCosts.set(`${im.patientId}::${im.toothPalmer}`, arr);
+      }
+      (im.surgeryItems || []).forEach((it) => arr!.push(it.labCost || 0));
+    }
+    return {
+      im,
+      econ: computeImplantCaseEconomics(im, staff),
+    };
+  });
+
+  // Pre-bucket implant stage entries by doctor name and compute owner aggregate fixture/associate stats once O(I * items)
+  const implantItemsByDoc = new Map<string, DoctorImplantStageEntry[]>();
+  let totalPeriodOwnerFixtureCostBorne = 0;
+  const totalOwnerShareExcludingDoc = new Map<string, number>();
+  let grandTotalPerformedOwnerNet = 0;
+
+  for (const { im, econ } of allImplantEconomics) {
+    for (const r of econ.itemRows) {
+      const itemDk = r.dateKey || im.surgeryDateKey;
+      if (!inPeriod(itemDk)) continue;
+      const dName = r.item.doctorName.trim();
+      let arr = implantItemsByDoc.get(dName);
+      if (!arr) {
+        arr = [];
+        implantItemsByDoc.set(dName, arr);
+      }
+      arr.push({
+        caseId: im.id,
+        patientName: im.patientName,
+        toothPalmer: im.toothPalmer,
+        brand: im.brand,
+        row: r,
+      });
+      if (r.isPerformed) {
+        totalPeriodOwnerFixtureCostBorne += r.fixtureOwnerCost;
+        grandTotalPerformedOwnerNet += r.ownerNetShare;
+        totalOwnerShareExcludingDoc.set(
+          dName,
+          (totalOwnerShareExcludingDoc.get(dName) || 0) + r.ownerNetShare
+        );
+      }
+    }
+  }
+
+  // Pre-index period lab orders by doctor name
+  const labOrdersByDocName = new Map<string, LabOrder[]>();
+  for (const l of periodLabOrders) {
+    const dn = (l.doctorName || '').trim();
+    let arr = labOrdersByDocName.get(dn);
+    if (!arr) {
+      arr = [];
+      labOrdersByDocName.set(dn, arr);
+    }
+    arr.push(l);
+  }
+
+  // Pre-sum payouts by period once
+  const periodPayouts: FinancialItem[] = [];
+  for (const f of financials) {
+    if (f.kind === 'expense' && inPeriod(f.dueDateKey || f.issueDateKey)) {
+      periodPayouts.push(f);
+    }
+  }
 
   return docs.map((doc) => {
     const docNameTrim = doc.name.trim();
     const isOwnerDoc = doc.shareModel === 'owner_full' || doc.role === 'admin';
 
-    const docTrts = treatments.filter(
-      (t) =>
-        (t.doctorId === doc.id || t.doctorName.trim() === docNameTrim) &&
-        inPeriod(t.dateKey)
-    );
+    const byIdList = trtsByDocId.get(doc.id) ?? [];
+    const byNameList = trtsByDocName.get(docNameTrim) ?? [];
+    let docTrts: Treatment[];
+    if (byIdList.length === 0) {
+      docTrts = byNameList;
+    } else if (byNameList.length === 0) {
+      docTrts = byIdList;
+    } else {
+      const seen = new Set<string>();
+      docTrts = [];
+      for (const t of byIdList) {
+        seen.add(t.id);
+        docTrts.push(t);
+      }
+      for (const t of byNameList) {
+        if (!seen.has(t.id)) docTrts.push(t);
+      }
+    }
 
     const completedTrts = docTrts.filter((t) => t.status === 'completed');
     const inProgressTrts = docTrts.filter((t) => t.status !== 'completed');
 
-    const trtGross = completedTrts.reduce((s, t) => s + Math.max(0, t.finalPrice || 0), 0);
+    const completedTrtIds = new Set<string>();
+    const completedTrtLabPatTooth = new Set<string>();
+    let trtGross = 0;
+    let trtLabDirect = 0;
+    let materials = 0;
+    let other = 0;
+    let discount = 0;
+    let patientDebtToClinicOnDocWorks = 0;
+
+    for (const t of completedTrts) {
+      completedTrtIds.add(t.id);
+      if ((t.labCost || 0) > 0 && t.patientId && t.toothPalmer) {
+        completedTrtLabPatTooth.add(`${t.patientId}::${t.toothPalmer}`);
+      }
+      const fp = Math.max(0, t.finalPrice || 0);
+      trtGross += fp;
+      trtLabDirect += Math.max(0, t.labCost || 0);
+      materials += Math.max(0, t.materialCost ?? 0);
+      other += Math.max(0, t.otherCost ?? 0);
+      discount += Math.max(0, t.discount || 0);
+      const ins = Math.min(fp, Math.max(0, t.insuranceShare || 0));
+      patientDebtToClinicOnDocWorks += Math.max(0, Math.max(0, fp - ins) - (t.paidAmount || 0));
+    }
+
     const inProgressGross = inProgressTrts.reduce(
       (s, t) => s + Math.max(0, t.finalPrice || 0),
       0
     );
-    const trtLabDirect = completedTrts.reduce(
-      (s, t) => s + Math.max(0, t.labCost || 0),
-      0
-    );
-    const materials = completedTrts.reduce(
-      (s, t) => s + Math.max(0, t.materialCost ?? 0),
-      0
-    );
-    const other = completedTrts.reduce((s, t) => s + Math.max(0, t.otherCost ?? 0), 0);
-    const discount = completedTrts.reduce((s, t) => s + Math.max(0, t.discount || 0), 0);
 
-    // Extra non-implant labOrders for this doctor not already inside completedTrts.labCost
-    const docLabRow = perDoctorLabLedger.find((r) => r.doctorName === docNameTrim);
-    const extraNonImplantLabOrders = periodLabOrders
-      .filter((l) => {
-        if ((l.doctorName || '').trim() !== docNameTrim) return false;
-        // Skip orders already counted in completedTrts.labCost
-        const coveredByTrt = completedTrts.some(
-          (t) =>
-            t.id === l.linkedTreatmentId ||
-            (t.patientId === l.patientId &&
-              t.toothPalmer === l.toothPalmer &&
-              t.labCost > 0)
-        );
-        if (coveredByTrt) return false;
-        // Skip orders already counted as implant prosthetic labCost inside implant itemRows
-        const coveredByImplant = implants.some(
-          (im) =>
-            im.patientId === l.patientId &&
-            im.toothPalmer === l.toothPalmer &&
-            (l.workType.includes('ایمپلنت') ||
-              (im.surgeryItems || []).some(
-                (it) => Math.abs((it.labCost || 0) - (l.cost || 0)) < 1000
-              ))
-        );
-        if (coveredByImplant) return false;
-        return true;
-      })
-      .reduce((s, l) => s + Math.max(0, l.cost || 0), 0);
+    const docLabRow = labRowByDocName.get(docNameTrim);
+    const docPeriodLabs = labOrdersByDocName.get(docNameTrim) ?? [];
+    let extraNonImplantLabOrders = 0;
+    for (const l of docPeriodLabs) {
+      if (l.linkedTreatmentId && completedTrtIds.has(l.linkedTreatmentId)) continue;
+      if (l.patientId && l.toothPalmer && completedTrtLabPatTooth.has(`${l.patientId}::${l.toothPalmer}`)) {
+        continue;
+      }
+      const impKey = `${l.patientId}::${l.toothPalmer}`;
+      if (implantKeysAll.has(impKey)) {
+        if (l.workType.includes('ایمپلنت')) continue;
+        const costs = implantItemPatToothCosts.get(impKey);
+        if (costs?.some((c) => Math.abs(c - (l.cost || 0)) < 1000)) continue;
+      }
+      extraNonImplantLabOrders += Math.max(0, l.cost || 0);
+    }
 
     const trtLabTotal = trtLabDirect + extraNonImplantLabOrders;
     const trtNet = Math.max(0, trtGross - trtLabTotal - materials - other);
@@ -634,110 +800,56 @@ export function computeDoctorSharesReport(params: {
       trtDoctorShare = Math.round((trtNet * doc.sharePercent) / 100);
     }
 
-    // Multi-doctor Implant stage rows assigned to this doctor in period
-    const docImplantItems: DoctorImplantStageEntry[] = allImplantEconomics.flatMap(
-      ({ im, econ }) =>
-        econ.itemRows
-          .filter(
-            (r) =>
-              r.item.doctorName.trim() === docNameTrim &&
-              inPeriod(r.dateKey || im.surgeryDateKey)
-          )
-          .map((r) => ({
-            caseId: im.id,
-            patientName: im.patientName,
-            toothPalmer: im.toothPalmer,
-            brand: im.brand,
-            row: r,
-          }))
-    );
+    const docImplantItems = implantItemsByDoc.get(docNameTrim) ?? [];
+    let performedCount = 0;
+    let pendingCount = 0;
+    let implantGross = 0;
+    let pendingImplantGross = 0;
+    let implantLab = 0;
+    let implantDoctorShare = 0;
+    let ownerOwnFixtureCost = 0;
 
-    const performedImplantItems = docImplantItems.filter((x) => x.row.isPerformed);
-    const pendingImplantItems = docImplantItems.filter((x) => !x.row.isPerformed);
+    for (const x of docImplantItems) {
+      if (x.row.isPerformed) {
+        performedCount += 1;
+        implantGross += x.row.patientFee;
+        implantLab += x.row.labCost;
+        implantDoctorShare += x.row.doctorShare;
+        if (isOwnerDoc) ownerOwnFixtureCost += x.row.fixtureOwnerCost;
+      } else {
+        pendingCount += 1;
+        pendingImplantGross += x.row.patientFee;
+      }
+    }
 
-    const implantGross = performedImplantItems.reduce(
-      (s, x) => s + x.row.patientFee,
-      0
-    );
-    const pendingImplantGross = pendingImplantItems.reduce(
-      (s, x) => s + x.row.patientFee,
-      0
-    );
-    const implantLab = performedImplantItems.reduce((s, x) => s + x.row.labCost, 0);
-    // Note: computeSingleImplantItemShare ALREADY deducts fixtureOwnerCost ONCE for owner_full/admin
-    // and NEVER deducts fixtureOwnerCost for associate doctors.
-    const implantDoctorShare = performedImplantItems.reduce(
-      (s, x) => s + x.row.doctorShare,
-      0
-    );
-
-    // Clinic Owner bears fixture costs across all performed implant surgeries in period
-    // and receives ownerNetShare (already net of associate share + lab + fixture cost!) from associates' stages
-    const ownerFixtureCostBorne = isOwnerDoc
-      ? allImplantEconomics.reduce(
-          (s, { im, econ }) =>
-            s +
-            econ.itemRows
-              .filter((r) => r.isPerformed && inPeriod(r.dateKey || im.surgeryDateKey))
-              .reduce((sub, r) => sub + r.fixtureOwnerCost, 0),
-          0
-        )
-      : 0;
-
+    const ownerFixtureCostBorne = isOwnerDoc ? totalPeriodOwnerFixtureCostBorne : 0;
     const ownerShareFromAssociateImplants = isOwnerDoc
-      ? allImplantEconomics.reduce(
-          (s, { im, econ }) =>
-            s +
-            econ.itemRows
-              .filter(
-                (r) =>
-                  r.isPerformed &&
-                  r.item.doctorName.trim() !== docNameTrim &&
-                  inPeriod(r.dateKey || im.surgeryDateKey)
-              )
-              .reduce((sub, r) => sub + r.ownerNetShare, 0),
-          0
-        )
+      ? grandTotalPerformedOwnerNet - (totalOwnerShareExcludingDoc.get(docNameTrim) || 0)
       : 0;
 
-    // Informational only: how much patient debt remains on this doctor's completed works (clinic owns this debt)
-    const patientDebtToClinicOnDocWorks = completedTrts.reduce((s, t) => {
-      const ins = Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0));
-      return s + Math.max(0, Math.max(0, t.finalPrice - ins) - (t.paidAmount || 0));
-    }, 0);
-
-    const completedCount = completedTrts.length + performedImplantItems.length;
-    const inProgressCount = inProgressTrts.length + pendingImplantItems.length;
+    const completedCount = completedTrts.length + performedCount;
+    const inProgressCount = inProgressTrts.length + pendingCount;
 
     const totalLabForDoctor = trtLabTotal + implantLab;
     const gross = trtGross + implantGross;
     const pendingGross = inProgressGross + pendingImplantGross;
 
-    // Net base for display:
-    // For associates: gross - lab - materials - other (fixture cost is NEVER deducted from associates!)
-    // For owner: gross - lab - materials - other - ownerOwnFixtureCost
-    const ownerOwnFixtureCost = isOwnerDoc
-      ? performedImplantItems.reduce((s, x) => s + x.row.fixtureOwnerCost, 0)
-      : 0;
     const net = Math.max(
       0,
       gross - totalLabForDoctor - materials - other - ownerOwnFixtureCost
     );
 
-    // Exact doctorShare (NO double fixture deduction!)
     const doctorShare = Math.max(
       0,
       Math.round(trtDoctorShare + implantDoctorShare + ownerShareFromAssociateImplants)
     );
 
-    // Payouts already disbursed to this doctor in period
-    const doctorPaidOut = financials
-      .filter(
-        (f) =>
-          isDoctorPayoutExpense(f, docNameTrim) &&
-          inPeriod(f.dueDateKey || f.issueDateKey)
-      )
-      .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+    let doctorPaidOut = 0;
+    for (const f of periodPayouts) {
+      if (isDoctorPayoutExpense(f, docNameTrim)) {
+        doctorPaidOut += Math.max(0, f.amount || 0);
+      }
+    }
 
     const remainingPayableToDoctor = Math.max(0, doctorShare - doctorPaidOut);
 
@@ -1084,7 +1196,7 @@ export function computeClinicPnLReport(params: {
 
   const totalRevenue = treatmentAndImplantCash + receiptsAndChecksCash + insuranceCollected;
 
-  // Associate doctor shares accrued in period
+  // Associate doctor shares accrued in period (single-pass monthly grouping instead of 12x full scans)
   const monthsToSum =
     periodMode === 'month'
       ? [jm]
@@ -1092,13 +1204,53 @@ export function computeClinicPnLReport(params: {
       ? [(jq - 1) * 3 + 1, (jq - 1) * 3 + 2, (jq - 1) * 3 + 3]
       : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
+  const trtsByM = new Map<number, Treatment[]>();
+  const labsByM = new Map<number, LabOrder[]>();
+  const finsByM = new Map<number, FinancialItem[]>();
+  for (const t of treatments) {
+    if (!t.dateKey) continue;
+    const p = parseJalaliKey(t.dateKey);
+    if (p.jy !== jy) continue;
+    let arr = trtsByM.get(p.jm);
+    if (!arr) {
+      arr = [];
+      trtsByM.set(p.jm, arr);
+    }
+    arr.push(t);
+  }
+  for (const l of labOrders) {
+    const dk = l.sendDateKey || l.dueDateKey;
+    if (!dk) continue;
+    const p = parseJalaliKey(dk);
+    if (p.jy !== jy) continue;
+    let arr = labsByM.get(p.jm);
+    if (!arr) {
+      arr = [];
+      labsByM.set(p.jm, arr);
+    }
+    arr.push(l);
+  }
+  for (const f of financials) {
+    if (f.kind !== 'expense') continue;
+    const dk = f.dueDateKey || f.issueDateKey;
+    if (!dk) continue;
+    const p = parseJalaliKey(dk);
+    if (p.jy !== jy) continue;
+    let arr = finsByM.get(p.jm);
+    if (!arr) {
+      arr = [];
+      finsByM.set(p.jm, arr);
+    }
+    arr.push(f);
+  }
+
   const associateDoctorShares = monthsToSum.reduce((total, m) => {
     const rows = computeDoctorSharesReport({
       staff,
-      treatments,
+      treatments: trtsByM.get(m) ?? [],
       implants,
-      labOrders,
-      financials,
+      labOrders: labsByM.get(m) ?? [],
+      financials: finsByM.get(m) ?? [],
       scope: 'month',
       perfYear: jy,
       perfMonth: m,
@@ -1121,6 +1273,13 @@ export function computeClinicPnLReport(params: {
   );
   const expenseIds = new Set(periodExpenses.map((f) => f.id));
 
+  const labLinkedTrtIds = new Set<string>();
+  const labPatToothKeys = new Set<string>();
+  for (const l of labOrders) {
+    if (l.linkedTreatmentId) labLinkedTrtIds.add(l.linkedTreatmentId);
+    if (l.patientId && l.toothPalmer) labPatToothKeys.add(`${l.patientId}::${l.toothPalmer}`);
+  }
+
   const unbookedLabOrdersCost = labOrders
     .filter(
       (l) =>
@@ -1137,11 +1296,8 @@ export function computeClinicPnLReport(params: {
     .filter(
       (t) =>
         (t.labCost || 0) > 0 &&
-        !labOrders.some(
-          (l) =>
-            l.linkedTreatmentId === t.id ||
-            (l.patientId === t.patientId && l.toothPalmer === t.toothPalmer)
-        )
+        !labLinkedTrtIds.has(t.id) &&
+        !labPatToothKeys.has(`${t.patientId}::${t.toothPalmer}`)
     )
     .reduce((s, t) => s + Math.max(0, t.labCost || 0), 0);
 
@@ -1532,14 +1688,46 @@ export function computeDebtorsAgingReport(params: {
   const { patients, treatments, implants, financials, getPatientDebtInfo, todayKey } = params;
   const rows: DebtorAgingRow[] = [];
 
+  // Pre-group by patientId in O(T + I + F) instead of O(P * (T + I + F))
+  const trtByPat = new Map<string, Treatment[]>();
+  for (const t of treatments) {
+    if (!t.patientId) continue;
+    let arr = trtByPat.get(t.patientId);
+    if (!arr) {
+      arr = [];
+      trtByPat.set(t.patientId, arr);
+    }
+    arr.push(t);
+  }
+  const impByPat = new Map<string, ImplantCase[]>();
+  for (const im of implants) {
+    if (!im.patientId) continue;
+    let arr = impByPat.get(im.patientId);
+    if (!arr) {
+      arr = [];
+      impByPat.set(im.patientId, arr);
+    }
+    arr.push(im);
+  }
+  const finByPat = new Map<string, FinancialItem[]>();
+  for (const f of financials) {
+    if (!f.patientId) continue;
+    let arr = finByPat.get(f.patientId);
+    if (!arr) {
+      arr = [];
+      finByPat.set(f.patientId, arr);
+    }
+    arr.push(f);
+  }
+
   patients.forEach((p) => {
     const info = getPatientDebtInfo(p.id, p.fullName, p.phone);
     if (info.totalDebt <= 0) return;
     const row = computeSinglePatientAging({
       patient: p,
-      treatments,
-      implants,
-      financials,
+      treatments: trtByPat.get(p.id) ?? [],
+      implants: impByPat.get(p.id) ?? [],
+      financials: finByPat.get(p.id) ?? [],
       debtAmount: info.totalDebt,
       totalCharges: info.totalCost,
       totalPaid: info.totalPaid,
@@ -1648,8 +1836,31 @@ export function computeTreatmentProfitabilityReport(params: {
     return p.jy === jy && p.jm === jm;
   };
 
+  const staffById = new Map<string, StaffMember>();
+  const staffByName = new Map<string, StaffMember>();
+  staff.forEach((s) => {
+    staffById.set(s.id, s);
+    staffByName.set(s.name.trim(), s);
+  });
+  const svcById = new Map<string, ServiceCatalogItem>();
+  const svcByTitle = new Map<string, ServiceCatalogItem>();
+  services.forEach((s) => {
+    svcById.set(s.id, s);
+    svcByTitle.set(s.title, s);
+  });
+  const labByTrtId = new Map<string, LabOrder>();
+  const labByPatTooth = new Map<string, LabOrder>();
+  labOrders.forEach((l) => {
+    if (l.linkedTreatmentId && !labByTrtId.has(l.linkedTreatmentId)) {
+      labByTrtId.set(l.linkedTreatmentId, l);
+    }
+    if (l.patientId && l.toothPalmer && !labByPatTooth.has(`${l.patientId}::${l.toothPalmer}`)) {
+      labByPatTooth.set(`${l.patientId}::${l.toothPalmer}`, l);
+    }
+  });
+
   const findDoctor = (name: string, id?: string): StaffMember | undefined =>
-    staff.find((s) => (id && s.id === id) || s.name.trim() === name.trim());
+    (id ? staffById.get(id) : undefined) || staffByName.get(name.trim());
 
   const calcDoctorShare = (doc: StaffMember | undefined, revenue: number, labCost: number): number => {
     if (!doc || doc.role === 'admin' || doc.shareModel === 'owner_full') return 0;
@@ -1665,12 +1876,10 @@ export function computeTreatmentProfitabilityReport(params: {
   treatments
     .filter((t) => t.status !== 'planned' && inPeriod(t.dateKey))
     .forEach((t) => {
-      const svc = services.find((s) => s.id === t.serviceId || s.title === t.title);
-      const linkedLab = labOrders.find(
-        (l) =>
-          l.linkedTreatmentId === t.id ||
-          (l.patientId === t.patientId && l.toothPalmer && l.toothPalmer === t.toothPalmer)
-      );
+      const svc = svcById.get(t.serviceId) || svcByTitle.get(t.title);
+      const linkedLab =
+        labByTrtId.get(t.id) ||
+        (t.patientId && t.toothPalmer ? labByPatTooth.get(`${t.patientId}::${t.toothPalmer}`) : undefined);
       const revenue = Math.max(0, t.finalPrice || 0);
       const labCost = Math.max(t.labCost || 0, linkedLab?.cost || 0);
       const materialCost =

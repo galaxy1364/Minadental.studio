@@ -3,6 +3,8 @@ import {
   PatientInsuranceDetail,
   PatientMedicalChecklist,
   PatientTagId,
+  ToothEndoRecord,
+  ToothSurfaceMap,
 } from '../types/clinic';
 
 const PATIENT_META_MARKER = '\n[MINADENTAL_PAT_META]:';
@@ -24,6 +26,8 @@ interface PatientPackedMeta {
   recallDateKey?: string;
   recallMonths?: number;
   toothStatuses?: Record<string, string>;
+  toothSurfaceMap?: ToothSurfaceMap;
+  endoRecords?: Record<string, ToothEndoRecord>;
   tags?: PatientTagId[];
   lastIntakeAtIso?: string;
   birthMonth?: number;
@@ -60,6 +64,12 @@ export function packPatientNotesForSql(p: Partial<Patient>): string {
   if (typeof p.recallMonths === 'number' && p.recallMonths > 0) meta.recallMonths = p.recallMonths;
   if (p.toothStatuses && Object.keys(p.toothStatuses).length > 0) {
     meta.toothStatuses = p.toothStatuses;
+  }
+  if (p.toothSurfaceMap && Object.keys(p.toothSurfaceMap).length > 0) {
+    meta.toothSurfaceMap = p.toothSurfaceMap;
+  }
+  if (p.endoRecords && Object.keys(p.endoRecords).length > 0) {
+    meta.endoRecords = p.endoRecords;
   }
   if (p.tags && p.tags.length > 0) {
     meta.tags = Array.from(new Set(p.tags));
@@ -109,6 +119,8 @@ export function unpackPatientItem<T extends Partial<Patient> & { notes?: string 
     recallDateKey: row.recallDateKey ?? parsed.recallDateKey,
     recallMonths: row.recallMonths ?? parsed.recallMonths,
     toothStatuses: row.toothStatuses ?? parsed.toothStatuses,
+    toothSurfaceMap: row.toothSurfaceMap ?? parsed.toothSurfaceMap,
+    endoRecords: row.endoRecords ?? parsed.endoRecords,
     tags: row.tags ?? parsed.tags,
     lastIntakeAtIso: row.lastIntakeAtIso ?? parsed.lastIntakeAtIso,
     birthMonth: row.birthMonth ?? parsed.birthMonth,

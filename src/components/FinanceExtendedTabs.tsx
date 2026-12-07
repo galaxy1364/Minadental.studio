@@ -4,7 +4,9 @@ import {
   ArrowUpRight,
   BarChart3,
   Briefcase,
+  Building2,
   CheckCircle2,
+  Clock,
   Download,
   Plus,
   Printer,
@@ -24,6 +26,7 @@ import { useClinic } from '../context/ClinicContext';
 import {
   ClinicExpenseCategory,
   FinancialItem,
+  StaffAttendanceLog,
   StaffMember,
   Treatment,
 } from '../types/clinic';
@@ -49,6 +52,7 @@ import {
 export type ExtendedFinanceTab =
   | 'cash_register'
   | 'expenses_payroll'
+  | 'ap_vendors'
   | 'insurance'
   | 'wallets_refunds'
   | 'pnl_report';
@@ -97,9 +101,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
     financials,
     staff,
     activeStaff,
+    reminderPrefs,
     upsertFinancial,
     deleteFinancial,
     upsertTreatment,
+    saveStaffAttendanceLog,
     getPatientDebtInfo,
   } = useClinic();
 
@@ -237,6 +243,105 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const [payMethod, setPayMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
   const [payNote, setPayNote] = useState('');
 
+  // Staff Attendance Logging State
+  const [attModalStaff, setAttModalStaff] = useState<StaffMember | null>(null);
+  const [attDateKey, setAttDateKey] = useState(today);
+  const [attClockIn, setAttClockIn] = useState('09:00');
+  const [attClockOut, setAttClockOut] = useState('18:00');
+  const [attLateMinutes, setAttLateMinutes] = useState(0);
+  const [attOvertimeMinutes, setAttOvertimeMinutes] = useState(0);
+  const [attStatus, setAttStatus] = useState<StaffAttendanceLog['status']>('present');
+
+  // Accounts Payable Vendor Settlement State
+  const [apFilterKind, setApFilterKind] = useState<'all' | 'lab' | 'supplier'>('all');
+  const [apSettleTarget, setApSettleTarget] = useState<{
+    vendorName: string;
+    vendorType: 'lab' | 'supplier';
+    balanceDue: number;
+  } | null>(null);
+  const [apSettleAmount, setApSettleAmount] = useState(0);
+  const [apSettleMethod, setApSettleMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
+  const [apSettleNotes, setApSettleNotes] = useState('');
+
+  const attendanceLogs = useMemo(
+    () => reminderPrefs.staffAttendance ?? [],
+    [reminderPrefs.staffAttendance]
+  );
+
+  const vendorPayables = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        vendorName: string;
+        vendorType: 'lab' | 'supplier';
+        totalBilled: number;
+        totalSettled: number;
+        orderCount: number;
+        unpaidOrders: number;
+      }
+    >();
+
+    const ensure = (name: string, kind: 'lab' | 'supplier') => {
+      const key = `${kind}:${name.trim()}`;
+      let cur = map.get(key);
+      if (!cur) {
+        cur = {
+          vendorName: name.trim(),
+          vendorType: kind,
+          totalBilled: 0,
+          totalSettled: 0,
+          orderCount: 0,
+          unpaidOrders: 0,
+        };
+        map.set(key, cur);
+      }
+      return cur;
+    };
+
+    for (const lo of labOrders) {
+      if (!lo.labName?.trim() || (lo.cost || 0) <= 0) continue;
+      const entry = ensure(lo.labName, 'lab');
+      entry.totalBilled += lo.cost || 0;
+      entry.orderCount += 1;
+      if (lo.paymentStatus === 'paid') {
+        entry.totalSettled += lo.cost || 0;
+      } else {
+        entry.unpaidOrders += 1;
+      }
+    }
+
+    for (const po of reminderPrefs.purchaseOrders ?? []) {
+      if (!po.supplierName?.trim() || (po.totalAmount || 0) <= 0) continue;
+      const entry = ensure(po.supplierName, 'supplier');
+      entry.totalBilled += po.totalAmount || 0;
+      entry.orderCount += 1;
+      if (po.status !== 'received') entry.unpaidOrders += 1;
+    }
+
+    for (const f of financials) {
+      if (f.kind !== 'expense' && f.kind !== 'check') continue;
+      if (f.kind === 'check' && !f.endorsedTo) continue;
+      const vName = (f.vendorName || f.endorsedTo || '').trim();
+      if (!vName) continue;
+      const labMatch = map.get(`lab:${vName}`);
+      const supMatch = map.get(`supplier:${vName}`);
+      const target = labMatch || supMatch;
+      if (target && !f.linkedLabOrderId) {
+        target.totalSettled += f.amount || 0;
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    return Array.from(map.values())
+      .map((r) => ({ ...r, balanceDue: Math.max(0, r.totalBilled - r.totalSettled) }))
+      .filter((r) => {
+        if (apFilterKind !== 'all' && r.vendorType !== apFilterKind) return false;
+        if (q && !r.vendorName.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => b.balanceDue - a.balanceDue);
+  }, [labOrders, reminderPrefs.purchaseOrders, financials, apFilterKind, searchQuery]);
+
   const clinicExpensesList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return financials
@@ -257,10 +362,23 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   }, [financials, expCategoryFilter, searchQuery]);
 
   const salariedStaffRows = useMemo(() => {
+    const monthPrefix = `${payrollYear}-${String(payrollMonth).padStart(2, '0')}`;
+    const altPrefix = payrollMonthKey;
     return staff
       .filter((s) => s.active && (s.role === 'secretary' || s.role === 'assistant'))
       .map((member) => {
         const baseSalary = Math.max(0, member.monthlySalary || 0);
+        const memberLogs = attendanceLogs.filter(
+          (l) =>
+            l.staffId === member.id &&
+            (l.dateKey.startsWith(monthPrefix) || l.dateKey.startsWith(altPrefix))
+        );
+        const totalLateMin = memberLogs.reduce((s, l) => s + (l.lateMinutes || 0), 0);
+        const totalOvertimeMin = memberLogs.reduce((s, l) => s + (l.overtimeMinutes || 0), 0);
+        const hourlyRate = baseSalary > 0 ? baseSalary / (26 * 8) : 0;
+        const attendanceAdj = Math.round(((totalOvertimeMin * 1.4 - totalLateMin) / 60) * hourlyRate);
+        const netSalary = Math.max(0, baseSalary + attendanceAdj);
+
         const payments = financials.filter(
           (f) =>
             f.kind === 'expense' &&
@@ -273,12 +391,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         return {
           member,
           baseSalary,
+          totalLateMin,
+          totalOvertimeMin,
+          attendanceAdj,
+          netSalary,
           paid,
-          remaining: Math.max(0, baseSalary - paid),
+          remaining: Math.max(0, netSalary - paid),
           payments,
         };
       });
-  }, [staff, financials, payrollMonthKey]);
+  }, [staff, financials, payrollMonthKey, attendanceLogs, payrollYear, payrollMonth]);
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1184,6 +1306,25 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <span className="text-slate-500">حقوق پایه</span>
                         <strong className="font-black text-cyan-700">{shortToman(row.baseSalary)}</strong>
                       </div>
+                      {(row.totalLateMin > 0 || row.totalOvertimeMin > 0) && (
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-500">
+                            تاخیر {toPersianDigits(row.totalLateMin)} د / اضافه‌کاری {toPersianDigits(row.totalOvertimeMin)} د
+                          </span>
+                          <strong
+                            className={`font-black ${
+                              row.attendanceAdj >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                            }`}
+                          >
+                            {row.attendanceAdj >= 0 ? '+' : ''}
+                            {shortToman(row.attendanceAdj)}
+                          </strong>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">خالص قابل پرداخت</span>
+                        <strong className="font-black text-slate-900">{shortToman(row.netSalary)}</strong>
+                      </div>
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500">پرداخت‌شده</span>
                         <strong className="font-black text-emerald-600">{shortToman(row.paid)}</strong>
@@ -1195,23 +1336,137 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     </div>
 
                     {canManageFinance && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPayrollTarget(row.member);
-                          setPayAmount(row.remaining > 0 ? row.remaining : row.baseSalary);
-                          setPayNote('');
-                        }}
-                        className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
-                      >
-                        <Briefcase className="w-3.5 h-3.5" />
-                        <span>ثبت فیش حقوق</span>
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttModalStaff(row.member);
+                            setAttDateKey(today);
+                            setAttClockIn('09:00');
+                            setAttClockOut('18:00');
+                            setAttLateMinutes(0);
+                            setAttOvertimeMinutes(0);
+                            setAttStatus('present');
+                          }}
+                          className="py-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 text-xs font-black flex items-center justify-center gap-1"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>حضور و غیاب</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayrollTarget(row.member);
+                            setPayAmount(row.remaining > 0 ? row.remaining : row.netSalary);
+                            setPayNote('');
+                          }}
+                          className="py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                        >
+                          <Briefcase className="w-3.5 h-3.5" />
+                          <span>ثبت فیش حقوق</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))
               )}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 2B: ACCOUNTS PAYABLE (LABS & SUPPLIERS) ==================== */}
+      {activeTab === 'ap_vendors' && (
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">دفتر حساب و بدهی لابراتوارها و فروشندگان</h3>
+                  <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                    جمع مانده بستانکاری طرف‌حساب‌ها:{' '}
+                    {shortToman(vendorPayables.reduce((s, r) => s + r.balanceDue, 0))}
+                  </span>
+                </div>
+              </div>
+              <select
+                value={apFilterKind}
+                onChange={(e) => setApFilterKind(e.target.value as 'all' | 'lab' | 'supplier')}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-black"
+              >
+                <option value="all">همه طرف‌حساب‌ها</option>
+                <option value="lab">لابراتوارها</option>
+                <option value="supplier">تامین‌کنندگان انبار</option>
+              </select>
+            </div>
+          </div>
+
+          {vendorPayables.length === 0 ? (
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
+              بدهی فعال لابراتوار یا تامین‌کننده‌ای یافت نشد.
+            </div>
+          ) : (
+            vendorPayables.map((row) => (
+              <div
+                key={`${row.vendorType}-${row.vendorName}`}
+                className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900">{row.vendorName}</h4>
+                    <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                      {row.vendorType === 'lab' ? 'لابراتوار پروتز' : 'فروشنده مواد و تجهیزات'} ·{' '}
+                      {toPersianDigits(row.orderCount)} سفارش
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${
+                      row.balanceDue === 0
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {row.balanceDue === 0 ? 'تسویه کامل' : 'بدهکار'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-2.5 text-[11px] font-bold tabular-nums border border-slate-100">
+                  <div>
+                    <span className="text-slate-400 block">کل صورتحساب</span>
+                    <span className="font-black text-slate-800">{shortToman(row.totalBilled)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">پرداخت / چک</span>
+                    <span className="font-black text-emerald-700">{shortToman(row.totalSettled)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">مانده بدهی مطب</span>
+                    <span className="font-black text-rose-600">{shortToman(row.balanceDue)}</span>
+                  </div>
+                </div>
+
+                {canManageFinance && row.balanceDue > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApSettleTarget({
+                        vendorName: row.vendorName,
+                        vendorType: row.vendorType,
+                        balanceDue: row.balanceDue,
+                      });
+                      setApSettleAmount(row.balanceDue);
+                      setApSettleNotes('');
+                    }}
+                    className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black"
+                  >
+                    ثبت پرداخت / تسویه بدهی به {row.vendorName}
+                  </button>
+                )}
+              </div>
+            ))
           )}
         </div>
       )}
@@ -2083,6 +2338,177 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
           />
         </form>
+      </GlassBottomSheet>
+
+      {/* Staff Attendance Modal */}
+      <GlassBottomSheet
+        open={Boolean(attModalStaff)}
+        onClose={() => setAttModalStaff(null)}
+        title="ثبت حضور و غیاب و اضافه‌کاری"
+        subtitle={attModalStaff?.name}
+        accentHex="#0284C7"
+        icon={<Clock className="w-5 h-5" />}
+      >
+        {attModalStaff && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await saveStaffAttendanceLog({
+                staffId: attModalStaff.id,
+                staffName: attModalStaff.name,
+                dateKey: attDateKey,
+                clockIn: attClockIn,
+                clockOut: attClockOut,
+                lateMinutes: Math.max(0, attLateMinutes),
+                overtimeMinutes: Math.max(0, attOvertimeMinutes),
+                status: attStatus,
+              });
+              setAttModalStaff(null);
+              onFeedback(`ساعت کاری ${attModalStaff.name} ثبت شد و در حقوق محاسبه گردید.`);
+            }}
+            className="space-y-3"
+          >
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">تاریخ</label>
+                <JalaliDatePicker value={attDateKey} onChange={setAttDateKey} />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">وضعیت</label>
+                <select
+                  value={attStatus}
+                  onChange={(e) => setAttStatus(e.target.value as StaffAttendanceLog['status'])}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black"
+                >
+                  <option value="present">حاضر</option>
+                  <option value="late">با تاخیر</option>
+                  <option value="leave">مرخصی</option>
+                  <option value="absent">غیبت</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">ساعت ورود</label>
+                <input
+                  type="time"
+                  value={attClockIn}
+                  onChange={(e) => setAttClockIn(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">ساعت خروج</label>
+                <input
+                  type="time"
+                  value={attClockOut}
+                  onChange={(e) => setAttClockOut(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">تاخیر (دقیقه)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={attLateMinutes}
+                  onChange={(e) => setAttLateMinutes(Number(e.target.value) || 0)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black text-center tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">اضافه‌کاری (دقیقه)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={attOvertimeMinutes}
+                  onChange={(e) => setAttOvertimeMinutes(Number(e.target.value) || 0)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black text-center tabular-nums"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-2xl bg-sky-600 text-white text-xs font-black shadow-md"
+            >
+              ثبت حضور و بروزرسانی حقوق
+            </button>
+          </form>
+        )}
+      </GlassBottomSheet>
+
+      {/* Accounts Payable Vendor Settlement Modal */}
+      <GlassBottomSheet
+        open={Boolean(apSettleTarget)}
+        onClose={() => setApSettleTarget(null)}
+        title="تسویه حساب طرف‌حساب"
+        subtitle={apSettleTarget?.vendorName}
+        accentHex="#D97706"
+        icon={<Building2 className="w-5 h-5" />}
+      >
+        {apSettleTarget && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (apSettleAmount <= 0) return;
+              await upsertFinancial(
+                {
+                  patientId: '',
+                  patientName: apSettleTarget.vendorName,
+                  vendorName: apSettleTarget.vendorName,
+                  doctorName: '',
+                  toothPalmer: '',
+                  kind: 'expense',
+                  subType: apSettleTarget.vendorType === 'lab' ? 'lab_payment' : 'standard',
+                  expenseCategory: apSettleTarget.vendorType === 'lab' ? 'lab' : 'materials',
+                  title: `تسویه حساب ${apSettleTarget.vendorName}`,
+                  amount: apSettleAmount,
+                  issueDateKey: today,
+                  dueDateKey: today,
+                  status: 'paid',
+                  paymentMethod: apSettleMethod,
+                  bankName: '',
+                  checkNumber: '',
+                  reminderDaysBefore: 0,
+                  notes: apSettleNotes.trim(),
+                },
+                { skipConfirmation: true }
+              );
+              setApSettleTarget(null);
+              onFeedback(`پرداخت به ${apSettleTarget.vendorName} ثبت و از بدهی کسر شد.`);
+            }}
+            className="space-y-3"
+          >
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ پرداختی (تومان)</label>
+              <TomanAmountInput value={apSettleAmount} onChange={setApSettleAmount} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+              <select
+                value={apSettleMethod}
+                onChange={(e) => setApSettleMethod(e.target.value as 'transfer' | 'pos' | 'cash')}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
+              >
+                <option value="transfer">کارت‌به‌کارت / پایا</option>
+                <option value="pos">کارت‌خوان</option>
+                <option value="cash">نقدی</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              value={apSettleNotes}
+              onChange={(e) => setApSettleNotes(e.target.value)}
+              placeholder="شماره فاکتور یا یادداشت..."
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            />
+            <button
+              type="submit"
+              disabled={apSettleAmount <= 0}
+              className="w-full py-3 rounded-2xl bg-amber-600 text-white text-xs font-black shadow-md disabled:opacity-50"
+            >
+              ثبت پرداخت و کاهش مانده بدهکار
+            </button>
+          </form>
+        )}
       </GlassBottomSheet>
     </>
   );

@@ -1,6 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import type { ImplantCase, LabOrder, Treatment } from '../types/clinic';
+import type {
+  ImplantCase,
+  LabOrder,
+  ToothEndoRecord,
+  ToothSurfaceMap,
+  Treatment,
+} from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import { toPersianDigits } from '../utils/jalali';
 import { formatPalmerUnicode, PalmerBadge, PalmerInline } from './PalmerBadge';
@@ -231,6 +237,8 @@ interface PalmerChartProps {
   onSelectTooth: (palmerCode: string) => void;
   treatedTeeth?: Record<string, TreatedToothInfo>;
   onSetToothStatus?: (toothCode: string, status: ToothClinicalCategory | null) => void;
+  toothSurfaceMap?: ToothSurfaceMap;
+  endoRecords?: Record<string, ToothEndoRecord>;
 }
 
 const PERMANENT_NUMS = ['8', '7', '6', '5', '4', '3', '2', '1'];
@@ -243,6 +251,8 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
   onSelectTooth,
   treatedTeeth = {},
   onSetToothStatus,
+  toothSurfaceMap,
+  endoRecords,
 }) => {
   const [dentition, setDentition] = useState<'permanent' | 'deciduous'>('permanent');
   const [highlightCat, setHighlightCat] = useState<ToothClinicalCategory | null>(null);
@@ -324,6 +334,26 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
             className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${CATEGORY_DOT_CLASSES[resolvedCat]}`}
           />
         )}
+
+        {toothSurfaceMap?.[code] && Object.keys(toothSurfaceMap[code] || {}).length > 0 && (
+          <span
+            className={`absolute top-1 left-1 w-1.5 h-1.5 rounded-full ${
+              isSelected ? 'bg-amber-300' : 'bg-sky-500'
+            }`}
+            title="دارای ثبت ۵ سطحی MODBL"
+          />
+        )}
+
+        {endoRecords?.[code]?.canals?.length ? (
+          <span
+            className={`absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full text-[8px] font-black leading-tight tabular-nums ${
+              isSelected ? 'bg-white text-purple-700' : 'bg-purple-600 text-white'
+            }`}
+            title={`${toPersianDigits(endoRecords[code].canals.length)} کانال ریشه`}
+          >
+            {toPersianDigits(endoRecords[code].canals.length)}ک
+          </span>
+        ) : null}
 
         {isLower ? (
           <>

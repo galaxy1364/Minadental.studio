@@ -31,6 +31,10 @@ import {
   fetchPatientConsentsSql,
 } from '../utils/sqlSyncClient';
 import { useClinic } from '../context/ClinicContext';
+import {
+  idbReadPatientConsentsLocal,
+  idbSavePatientConsentsLocal,
+} from '../utils/clinicIndexedDb';
 import { DigitalSignaturePad } from './DigitalSignaturePad';
 import { DoctorLockField } from './DoctorLockField';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from './PalmerBadge';
@@ -88,7 +92,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'none' | 'link' | 'in_person'>('none');
 
-  const { defaultDoctorNameForStaff } = useClinic();
+  const { defaultDoctorNameForStaff, queueOfflineOutboxMutation } = useClinic();
   const [templateId, setTemplateId] = useState<PatientConsentTemplateId>('surgery');
   const [doctorName, setDoctorName] = useState(defaultDoctorNameForStaff || doctors[0]?.name || 'دکتر مهدی امیری');
   const [tooth, setTooth] = useState(defaultTooth);
@@ -119,14 +123,25 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
     setConsents(readLocalConsents(patient.id));
     setSignerFullName(patient.fullName);
     setSignerNationalId(patient.nationalId || '');
-    if (!cloudConnected) return;
     let active = true;
+    void idbReadPatientConsentsLocal(patient.id).then((cached) => {
+      if (active && cached.length > 0) {
+        setConsents((prev) => {
+          const map = new Map<string, PatientConsent>();
+          cached.forEach((c) => map.set(c.id, c));
+          prev.forEach((p) => map.set(p.id, p));
+          return Array.from(map.values());
+        });
+      }
+    });
+    if (!cloudConnected || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     setLoading(true);
     fetchPatientConsentsSql(patient.id)
       .then((res) => {
         if (!active) return;
         setConsents(res);
         writeLocalConsents(patient.id, res);
+        void idbSavePatientConsentsLocal(patient.id, res);
       })
       .catch(() => {})
       .finally(() => {
@@ -259,41 +274,64 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
     setBusy(true);
     try {
-      let savedConsent: PatientConsent;
-      if (cloudConnected) {
-        const res = await createConsentRequestSqlApi({
-          patientId: patient.id,
-          patientName: patient.fullName,
-          fileNumber: patient.fileNumber,
-          nationalId: patient.nationalId || '',
-          patientPhone: patient.phone || '',
-          doctorName,
-          templateId,
-          title: activeTemplate.title,
-          toothPalmer: tooth,
-          treatmentTitle: treatmentTitle.trim() || undefined,
-          estimatedCost: estimatedCost > 0 ? estimatedCost : undefined,
-          legalClauses: activeTemplate.legalClauses,
-          requirePhoto,
-          requireOtp: false,
-          createdDateKey: today,
-          inPersonSubmission: {
-            signedDateKey: today,
-            signedTime,
-            signerFullName: signerFullName.trim(),
-            signerFatherName: signerFatherName.trim(),
-            signerNationalId: cleanId,
-            signerRole,
-            guardianRelation: signerRole === 'guardian' ? guardianRelation.trim() : undefined,
-            witnessName: witnessName.trim() || doctorName,
-            signatureDataUrl,
-            photoDataUrl: photoDataUrl || undefined,
-          },
-        });
-        savedConsent = res.consent;
+      const reqPayload = {
+        id: `con_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        patientId: patient.id,
+        patientName: patient.fullName,
+        fileNumber: patient.fileNumber,
+        nationalId: patient.nationalId || '',
+        patientPhone: patient.phone || '',
+        doctorName,
+        templateId,
+        title: activeTemplate.title,
+        toothPalmer: tooth,
+        treatmentTitle: treatmentTitle.trim() || undefined,
+        estimatedCost: estimatedCost > 0 ? estimatedCost : undefined,
+        legalClauses: activeTemplate.legalClauses,
+        requirePhoto,
+        requireOtp: false,
+        createdDateKey: today,
+        inPersonSubmission: {
+          signedDateKey: today,
+          signedTime,
+          signerFullName: signerFullName.trim(),
+          signerFatherName: signerFatherName.trim(),
+          signerNationalId: cleanId,
+          signerRole,
+          guardianRelation: signerRole === 'guardian' ? guardianRelation.trim() : undefined,
+          witnessName: witnessName.trim() || doctorName,
+          signatureDataUrl,
+          photoDataUrl: photoDataUrl || undefined,
+        },
+      };
+      const online = typeof navigator === 'undefined' || navigator.onLine;
+      let savedConsent: PatientConsent | null = null;
+      if (cloudConnected && online) {
+        try {
+          const res = await createConsentRequestSqlApi(reqPayload);
+          savedConsent = res.consent;
+        } catch {
+          await queueOfflineOutboxMutation({
+            id: `con:${reqPayload.id}`,
+            method: 'CONSENT_CREATE',
+            entityId: reqPayload.id,
+            payload: reqPayload,
+            createdAt: Date.now(),
+          });
+        }
       } else {
+        await queueOfflineOutboxMutation({
+          id: `con:${reqPayload.id}`,
+          method: 'CONSENT_CREATE',
+          entityId: reqPayload.id,
+          payload: reqPayload,
+          createdAt: Date.now(),
+        });
+      }
+
+      if (!savedConsent) {
         savedConsent = {
-          id: `con_${Date.now()}`,
+          id: reqPayload.id,
           patientId: patient.id,
           patientName: patient.fullName,
           fileNumber: patient.fileNumber,
@@ -329,6 +367,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       const next = [savedConsent, ...consents];
       setConsents(next);
       writeLocalConsents(patient.id, next);
+      await idbSavePatientConsentsLocal(patient.id, next);
       setMode('none');
       setSignatureDataUrl('');
       setPhotoDataUrl('');

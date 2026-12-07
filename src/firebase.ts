@@ -147,7 +147,81 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
+export interface StaffPasswordSessionUser {
+  uid: string;
+  email: string;
+  displayName: string;
+  staffId: string;
+  role: string;
+  expiresAtIso: string;
+}
+
+// Keep custom staff session Bearer tokens strictly in JS memory (never localStorage/sessionStorage)
+let inMemoryStaffToken: string | null = null;
+let inMemoryStaffUser: StaffPasswordSessionUser | null = null;
+const staffSessionListeners = new Set<(u: StaffPasswordSessionUser | null) => void>();
+
+function notifyStaffSessionListeners() {
+  staffSessionListeners.forEach((cb) => cb(inMemoryStaffUser));
+}
+
+export function subscribeStaffPasswordSession(
+  cb: (u: StaffPasswordSessionUser | null) => void
+): () => void {
+  staffSessionListeners.add(cb);
+  cb(inMemoryStaffUser);
+  return () => {
+    staffSessionListeners.delete(cb);
+  };
+}
+
+export function getStaffPasswordSessionUser(): StaffPasswordSessionUser | null {
+  return inMemoryStaffUser;
+}
+
+export async function signInWithStaffCredentials(
+  identifier: string,
+  password: string
+): Promise<{ ok: boolean; user?: StaffPasswordSessionUser; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/staff-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: identifier.trim(), password }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      token?: string;
+      expiresAtIso?: string;
+      staff?: { id: string; name: string; email: string; role: string };
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.token || !data.staff) {
+      return {
+        ok: false,
+        error: data.error || 'ایمیل/موبایل یا رمز عبور پرسنلی نامعتبر است.',
+      };
+    }
+    inMemoryStaffToken = data.token;
+    inMemoryStaffUser = {
+      uid: `staff:${data.staff.id}`,
+      email: data.staff.email,
+      displayName: data.staff.name,
+      staffId: data.staff.id,
+      role: data.staff.role,
+      expiresAtIso: data.expiresAtIso || '',
+    };
+    notifyStaffSessionListeners();
+    return { ok: true, user: inMemoryStaffUser };
+  } catch {
+    return { ok: false, error: 'خطا در ارتباط با سرور احرازهویت مطب.' };
+  }
+}
+
 export async function signInWithGoogleClinic() {
+  inMemoryStaffToken = null;
+  inMemoryStaffUser = null;
+  notifyStaffSessionListeners();
   const result = await signInWithPopup(auth, googleProvider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (credential?.accessToken) {
@@ -161,6 +235,9 @@ export function getDriveAccessToken(): string | null {
 }
 
 export async function getFirebaseIdToken(): Promise<string | null> {
+  if (inMemoryStaffToken) {
+    return inMemoryStaffToken;
+  }
   const user = auth.currentUser;
   if (!user) return null;
   try {
@@ -172,5 +249,13 @@ export async function getFirebaseIdToken(): Promise<string | null> {
 
 export async function signOutClinic() {
   cachedDriveAccessToken = null;
-  return fbSignOut(auth);
+  const hadStaffSession = Boolean(inMemoryStaffToken || inMemoryStaffUser);
+  inMemoryStaffToken = null;
+  inMemoryStaffUser = null;
+  if (hadStaffSession) {
+    notifyStaffSessionListeners();
+  }
+  if (auth.currentUser) {
+    return fbSignOut(auth);
+  }
 }

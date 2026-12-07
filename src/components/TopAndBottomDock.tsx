@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
@@ -31,7 +31,9 @@ import {
 import { computeClinicMood } from '../utils/clinicMood';
 import { syncIOSThemeColor } from '../utils/iosCapabilities';
 import { ClinicModuleIcon } from './ClinicModuleIcons';
+import { AIAgentWorkspace } from './AIAgentWorkspace';
 import { ExpressiveToothMascot } from './ExpressiveToothMascot';
+import { GlassBottomSheet } from './GlassBottomSheet';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { PWAInstallButton } from './PWAInstall';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
@@ -57,6 +59,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     pendingSyncCount,
     syncNow,
     signInGoogle,
+    signInStaffPassword,
     signOut,
     notifications,
     appointments,
@@ -72,22 +75,66 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [aiSheetOpen, setAiSheetOpen] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'finance' | 'clinical'>('all');
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
   const [syncingManual, setSyncingManual] = useState(false);
+  const [staffIdentifier, setStaffIdentifier] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [staffLoginBusy, setStaffLoginBusy] = useState(false);
+  const [staffLoginError, setStaffLoginError] = useState('');
+  const [manualStageOverride, setManualStageOverride] = useState<1 | 2 | 3 | null>(null);
+  const [nowClock, setNowClock] = useState(() => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  });
   const { isKeyboardOpen } = useMobileKeyboard();
 
-  const clinicMood = computeClinicMood({
-    appointments,
-    treatments,
-    labOrders,
-    implants,
-    financials,
-    inventory,
-    notifications,
-    reminderPrefs,
-  });
+  useEffect(() => {
+    const updateClock = () => {
+      const d = new Date();
+      setNowClock(
+        `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      );
+    };
+    const timer = window.setInterval(updateClock, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const clinicMood = useMemo(
+    () =>
+      computeClinicMood({
+        appointments,
+        treatments,
+        labOrders,
+        implants,
+        financials,
+        inventory,
+        notifications,
+        reminderPrefs,
+      }),
+    [
+      appointments,
+      treatments,
+      labOrders,
+      implants,
+      financials,
+      inventory,
+      notifications,
+      reminderPrefs,
+    ]
+  );
+
+  const effectiveToothStage: 1 | 2 | 3 = manualStageOverride ?? clinicMood.escalationStage;
+  const effectiveToothMood =
+    effectiveToothStage === 3
+      ? 'angry'
+      : effectiveToothStage === 2
+      ? 'crying'
+      : clinicMood.mood === 'surprised'
+      ? 'surprised'
+      : 'happy';
 
   const activeTheme = MODULE_THEMES[activeModule] ?? MODULE_THEMES.dashboard;
 
@@ -95,11 +142,15 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     syncIOSThemeColor(activeModule === 'dashboard' ? clinicMood.themeColorHex : activeTheme.primaryHex);
   }, [activeModule, activeTheme.primaryHex, clinicMood.themeColorHex]);
 
-  const filteredNotifs = notifications.filter((n) => {
-    if (notifFilter === 'finance') return n.category === 'check' || n.category === 'installment';
-    if (notifFilter === 'clinical') return n.category !== 'check' && n.category !== 'installment';
-    return true;
-  });
+  const filteredNotifs = useMemo(
+    () =>
+      notifications.filter((n) => {
+        if (notifFilter === 'finance') return n.category === 'check' || n.category === 'installment';
+        if (notifFilter === 'clinical') return n.category !== 'check' && n.category !== 'installment';
+        return true;
+      }),
+    [notifications, notifFilter]
+  );
 
   const roleLabels: Record<string, string> = {
     admin: 'مدیر و پزشک',
@@ -220,14 +271,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       let bestWidth = cRect.width / 5;
       dockItems.forEach((_, idx) => {
         const m = slotMetrics[idx];
-        const btn = slotRefs.current[idx];
-        let left = m?.left ?? 0;
-        let width = m?.width ?? bestWidth;
-        if (btn) {
-          const r = btn.getBoundingClientRect();
-          left = r.left - cRect.left;
-          width = r.width;
-        }
+        const left = m?.left ?? idx * bestWidth;
+        const width = m?.width ?? bestWidth;
         const center = left + width / 2;
         const dist = Math.abs(relX - center);
         if (dist < bestDist) {
@@ -342,7 +387,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
   return (
     <>
-      {/* Edge-to-Edge Clean Frosted Top Header Bar (auto-hides on mobile keyboard open for full search visibility) */}
+      {/* Edge-to-Edge 3D iOS 27 Sculpted Glass Top Dock (auto-hides on mobile keyboard open) */}
       <div
         className={
           isKeyboardOpen
@@ -350,64 +395,90 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             : 'sticky top-0 z-30 px-1.5 sm:px-3 pt-1 pb-0.5'
         }
       >
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[18px] px-2.5 sm:px-3.5 py-1 flex items-center justify-between gap-2">
-          {/* Right (RTL Start): Compact Borderless 3D Tooth Mascot + MinaDental + Jalali Date */}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => {
-              triggerHaptic('light');
-              onNavigate('dashboard');
-            }}
-            className="flex items-center gap-1.5 min-w-0 focus-visible:outline-none"
-          >
-            <ExpressiveToothMascot
-              mood={clinicMood.mood}
-              size={32}
-              showSparkles={false}
-              className="shrink-0 drop-shadow-xs"
-              label="مینادنتال"
-            />
-            <div className="text-right min-w-0">
-              <span className="block text-[14px] sm:text-[15px] font-black text-slate-900 leading-tight truncate">
-                مینادنتال
-              </span>
-              <span className="block text-[9.5px] font-bold text-slate-500 leading-tight truncate tabular-nums">
-                {formatJalaliDisplay(getTodayJalaliKey())}
-              </span>
+        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
+          {/* Right (RTL Start): Dedicated Non-Overlapping 3D Tooth Stage Slot + Compact Smooth Wave MinaDental + Live Clock & Date Underneath */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {/* Dedicated right-hand stage box so 2x (Stage 2) and ~3x (Stage 3) 3D tooth pop-out never covers MinaDental or cards below */}
+            <div
+              className="w-[56px] sm:w-[62px] h-[44px] flex items-center justify-center shrink-0 overflow-visible"
+              title="کلیک برای مشاهده ۳ مرحله واکنش سه‌بعدی دندان (عادی، ناراحت، عصبانی)"
+            >
+              <ExpressiveToothMascot
+                mood={effectiveToothMood}
+                escalationStage={effectiveToothStage}
+                enableEscalationScale
+                size={36}
+                interactive
+                onTap={() => {
+                  setManualStageOverride((prev) => {
+                    const current = prev ?? clinicMood.escalationStage;
+                    return current === 1 ? 2 : current === 2 ? 3 : 1;
+                  });
+                }}
+                showSparkles={false}
+                label="کاراکتر سه‌بعدی دندان مینادنتال"
+              />
             </div>
-          </motion.button>
 
-          {/* Left (RTL End): AI, User Account Icon, Swinging Colorful Notification Bell */}
-          <div className="flex items-center gap-1.5 shrink-0">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97, y: 1 }}
+              onClick={() => {
+                triggerHaptic('light');
+                onNavigate('dashboard');
+              }}
+              className="text-right min-w-0 flex flex-col items-start focus-visible:outline-none"
+            >
+              <span
+                aria-label="مینادنتال"
+                className="minadental-kashida-word text-[14px] sm:text-[15.5px] select-none pr-0.5"
+              >
+                {['مـ', 'یـ', 'نـا', 'د', 'نـ', 'تـا', 'ل'].map((seg, idx) => (
+                  <span
+                    key={idx}
+                    className="minadental-kashida-letter"
+                    style={{
+                      animationDelay: `${(idx * -0.5).toFixed(2)}s, ${(idx * -0.26).toFixed(2)}s`,
+                    }}
+                  >
+                    {seg}
+                  </span>
+                ))}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 mt-0.5 rounded-md bg-sky-100/90 border border-sky-200/85 text-[10px] sm:text-[10.5px] font-black text-sky-950 leading-none truncate tabular-nums">
+                <span>ساعت {toPersianDigits(nowClock)}</span>
+                <span className="text-sky-400">·</span>
+                <span>{formatJalaliDisplay(getTodayJalaliKey())}</span>
+              </span>
+            </motion.button>
+          </div>
+
+          {/* Left (RTL End): Frameless Larger Icons for AI, User Account & Swinging Notification Bell */}
+          <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0 pl-0.5">
             <PWAInstallButton compact />
 
-            <motion.button
+            {/* Frameless Amethyst AI Assistant Icon */}
+            <button
               type="button"
-              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 triggerHaptic('selection');
-                onNavigate('ai');
+                setAiSheetOpen(true);
               }}
-              className={`w-8.5 h-8.5 rounded-xl flex items-center justify-center transition ${
-                activeModule === 'ai'
-                  ? 'bg-violet-600 text-white shadow-sm'
-                  : 'bg-violet-50 text-violet-600 hover:bg-violet-100'
-              }`}
-              aria-label="هوش مصنوعی"
-              title="هوش مصنوعی"
+              className="p-1 text-violet-600 hover:text-violet-700 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none"
+              aria-label="دستیار دستوری هوشمند"
+              title="دستیار دستوری هوشمند (Gemini 4 Hydro)"
             >
-              <Sparkles className="w-4 h-4" />
-            </motion.button>
+              <Sparkles className="w-6 h-6" strokeWidth={2.3} />
+            </button>
 
-            <motion.button
+            {/* Frameless Sapphire User Account Icon */}
+            <button
               type="button"
-              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 triggerHaptic('light');
                 setAccountOpen(true);
               }}
-              className="relative w-8.5 h-8.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 flex items-center justify-center transition"
+              className="relative p-1 text-sky-600 hover:text-sky-700 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none"
               aria-label="حساب کاربری"
               title={
                 pendingSyncCount > 0
@@ -415,10 +486,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   : activeStaff.name
               }
             >
-              <UserRound className="w-4 h-4" />
+              <UserRound className="w-6 h-6" strokeWidth={2.3} />
               {(firebaseUser || pendingSyncCount > 0) && (
                 <span
-                  className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ring-2 ring-white ${
+                  className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
                     hasPendingCloudWrites || pendingSyncCount > 0
                       ? 'bg-amber-400'
                       : cloudSynced
@@ -427,26 +498,36 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   }`}
                 />
               )}
-            </motion.button>
+            </button>
 
-            <motion.button
+            {/* Frameless Golden Amber Swinging Notification Bell Icon */}
+            <button
               type="button"
-              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 triggerHaptic('medium');
                 setNotifOpen(true);
               }}
-              className="relative w-8.5 h-8.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-500 flex items-center justify-center transition"
+              className="relative p-1 text-amber-500 hover:text-amber-600 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none"
               aria-label="اعلان‌ها"
               title="اعلان‌ها"
             >
-              <Bell className={`w-4 h-4 ${notifications.length > 0 ? 'animate-bell-swing' : ''}`} />
+              <Bell
+                className={`w-6 h-6 ${
+                  notifications.length > 0 ? 'animate-bell-swing' : ''
+                }`}
+                strokeWidth={2.3}
+              />
               {notifications.length > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-black flex items-center justify-center tabular-nums shadow">
+                <span
+                  style={{
+                    background: 'linear-gradient(135deg, #F43F5E 0%, #BE123C 100%)',
+                  }}
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[9.5px] font-black flex items-center justify-center tabular-nums ring-1.5 ring-white"
+                >
                   {toPersianDigits(notifications.length)}
                 </span>
               )}
-            </motion.button>
+            </button>
           </div>
         </header>
       </div>
@@ -482,7 +563,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* iOS 27 Liquid Glass 5-Item Floating Bottom Dock Pill (finger-slide water droplet + hidden on keyboard) */}
+      {/* iOS 27 3D Tactile Liquid Glass 5-Item Floating Bottom Dock (Frameless Large Icons, 60fps Hardware Accelerated) */}
       <nav
         aria-label="منوی اصلی"
         className={
@@ -491,7 +572,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             : 'fixed bottom-1.5 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
         }
       >
-        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-full px-1.5 py-1 select-none">
+        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-[26px] px-1.5 py-1 select-none">
           <div
             ref={dockInnerRef}
             onPointerDown={handleDockPointerDown}
@@ -501,11 +582,11 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             style={{ touchAction: 'none' }}
             className="relative grid grid-cols-5 items-center gap-1"
           >
-            {/* Gliding Liquid Water-Droplet Pill */}
+            {/* 3D Raised Jewel Water-Droplet Active Keycap Pill */}
             {dropletWidthPx > 0 && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 rounded-full z-0"
+                className="pointer-events-none absolute top-0 bottom-0.5 rounded-[20px] z-0"
                 style={{
                   left: 0,
                   width: `${dropletWidthPx}px`,
@@ -513,15 +594,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     dragState.active ? 1 / Math.sqrt(dragState.stretchX) : 1
                   })`,
                   transition: dragState.active
-                    ? 'transform 60ms linear, background-color 140ms ease, box-shadow 140ms ease'
-                    : 'transform 360ms cubic-bezier(0.22, 1.28, 0.36, 1), width 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease',
-                  background: `linear-gradient(155deg, rgba(255,255,255,0.88) 0%, ${displayTheme.lightHex}F2 55%, ${displayTheme.primaryHex}24 100%)`,
-                  backdropFilter: 'blur(14px) saturate(180%)',
-                  WebkitBackdropFilter: 'blur(14px) saturate(180%)',
-                  boxShadow: dragState.active
-                    ? `inset 0 1.5px 2px rgba(255,255,255,0.98), inset 0 -1px 2px ${displayTheme.primaryHex}30, 0 8px 20px ${displayTheme.primaryHex}33`
-                    : `inset 0 1.5px 1.5px rgba(255,255,255,0.96), 0 3px 10px ${displayTheme.primaryHex}22`,
-                  border: `1px solid ${displayTheme.primaryHex}33`,
+                    ? 'transform 50ms linear'
+                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  background: `linear-gradient(145deg, ${displayTheme.primaryHex} 0%, ${displayTheme.textDarkHex} 100%)`,
+                  boxShadow: `0 3px 0 ${displayTheme.textDarkHex}, inset 0 1.5px 1px rgba(255,255,255,0.55)`,
                 }}
               />
             )}
@@ -530,15 +606,14 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               const isHighlighted = dragState.active
                 ? dragState.hoverIdx === idx
                 : item.activeModules.includes(activeModule);
-              const pillTheme = isHighlighted ? displayTheme : MODULE_THEMES[item.id];
+              const itemTheme = MODULE_THEMES[item.id];
               return (
-                <motion.button
+                <button
                   key={item.id}
                   ref={(el) => {
                     slotRefs.current[idx] = el;
                   }}
                   type="button"
-                  whileTap={{ scale: 0.92, y: 2 }}
                   onClick={() => {
                     if (Date.now() < pointerTrackerRef.current.suppressClickUntil) return;
                     triggerHaptic('selection');
@@ -548,31 +623,43 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   style={
                     isHighlighted
                       ? {
-                          color: pillTheme.primaryHex,
-                          transform: dragState.active ? 'translateY(-1.5px) scale(1.06)' : undefined,
+                          color: '#FFFFFF',
+                          transform: dragState.active
+                            ? 'translate3d(0, -1.5px, 0) scale(1.04)'
+                            : 'translate3d(0, -1px, 0)',
                         }
                       : undefined
                   }
-                  className={`relative z-10 flex flex-col items-center justify-center py-1 px-1 rounded-full transition-all min-h-[42px] focus-visible:outline-none ${
-                    isHighlighted ? '' : 'text-slate-500 hover:text-slate-800'
-                  }`}
+                  className="relative z-10 flex flex-col items-center justify-center py-0.5 px-1 rounded-[20px] transition-transform duration-100 active:translate-y-0.5 active:scale-95 min-h-[44px] focus-visible:outline-none"
                 >
-                  <span className="flex items-center justify-center">
+                  {/* Frameless Enlarged Dock Icon (zero filter drop-shadow for 60fps speed) */}
+                  <span
+                    className="flex items-center justify-center"
+                    style={
+                      isHighlighted
+                        ? { color: '#FFFFFF' }
+                        : { color: itemTheme.primaryHex }
+                    }
+                  >
                     <ClinicModuleIcon
                       moduleId={item.id}
-                      className="w-4.5 h-4.5"
-                      strokeWidth={isHighlighted ? 2.25 : 1.9}
+                      className="w-6.5 h-6.5"
+                      strokeWidth={isHighlighted ? 2.45 : 2.25}
                     />
                   </span>
                   <span
-                    style={isHighlighted ? { color: pillTheme.textDarkHex } : undefined}
-                    className={`text-[10px] leading-none mt-0.5 whitespace-nowrap ${
-                      isHighlighted ? 'font-black' : 'font-bold text-slate-500'
+                    style={
+                      isHighlighted
+                        ? { color: '#FFFFFF' }
+                        : { color: itemTheme.textDarkHex }
+                    }
+                    className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
+                      isHighlighted ? 'font-black' : 'font-extrabold'
                     }`}
                   >
                     {item.label}
                   </span>
-                </motion.button>
+                </button>
               );
             })}
           </div>
@@ -983,8 +1070,62 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               </div>
 
               {!firebaseUser && (
-                <div className="space-y-2">
-                  <p className="text-xs font-extrabold text-slate-700">تغییر کاربر:</p>
+                <div className="space-y-3">
+                  {/* Direct Staff Login (Email or Mobile + Password set by Admin) */}
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setStaffLoginError('');
+                      setStaffLoginBusy(true);
+                      try {
+                        const res = await signInStaffPassword(staffIdentifier, staffPassword);
+                        if (!res.ok) {
+                          setStaffLoginError(res.error || 'اطلاعات ورود اشتباه است.');
+                          triggerHaptic('warning');
+                        } else {
+                          setStaffIdentifier('');
+                          setStaffPassword('');
+                          triggerHaptic('success');
+                          setAccountOpen(false);
+                        }
+                      } finally {
+                        setStaffLoginBusy(false);
+                      }
+                    }}
+                    className="rounded-2xl bg-violet-50/75 border border-violet-200/80 p-3 space-y-2"
+                  >
+                    <p className="text-xs font-black text-violet-950">
+                      ورود پرسنل با جیمیل یا موبایل + رمز اختصاصی
+                    </p>
+                    <input
+                      type="text"
+                      value={staffIdentifier}
+                      onChange={(e) => setStaffIdentifier(e.target.value)}
+                      placeholder="جیمیل یا شماره موبایل پرسنل..."
+                      autoComplete="username"
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 dir-ltr text-right focus:outline-none focus:border-violet-500"
+                    />
+                    <input
+                      type="password"
+                      value={staffPassword}
+                      onChange={(e) => setStaffPassword(e.target.value)}
+                      placeholder="رمز عبور تعیین‌شده توسط مدیر..."
+                      autoComplete="current-password"
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 dir-ltr text-right focus:outline-none focus:border-violet-500"
+                    />
+                    {staffLoginError && (
+                      <p className="text-[11px] font-black text-rose-600">{staffLoginError}</p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={staffLoginBusy || !staffIdentifier.trim() || !staffPassword}
+                      className="w-full py-2 rounded-xl bg-gradient-to-l from-violet-600 to-indigo-600 text-white text-xs font-black shadow-xs disabled:opacity-50"
+                    >
+                      {staffLoginBusy ? 'در حال بررسی رمز...' : 'ورود پرسنلی به مطب'}
+                    </button>
+                  </form>
+
+                  <p className="text-xs font-extrabold text-slate-700">تغییر نمای محلی:</p>
                   <div className="space-y-1.5">
                     {staff.filter((s) => s.active).map((member) => (
                       <button
@@ -1053,6 +1194,23 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
           </div>
         )}
       </AnimatePresence>
+
+      <GlassBottomSheet
+        open={aiSheetOpen}
+        onClose={() => setAiSheetOpen(false)}
+        title="دستیار فوری مینادنتال"
+        subtitle="فرمان عامیانه، ویس و اسکن تصویر با پیش‌نمایش ثبت"
+        accentHex="#7C3AED"
+        icon={<Sparkles className="w-5 h-5" />}
+      >
+        <AIAgentWorkspace
+          compact
+          activeModule={activeModule}
+          onNavigate={(mod) => onNavigate(mod)}
+          onOpenFullAI={() => onNavigate('ai')}
+          onClose={() => setAiSheetOpen(false)}
+        />
+      </GlassBottomSheet>
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
     </>

@@ -23,11 +23,18 @@ import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../util
 import {
   deletePatientAttachmentSqlApi,
   fetchPatientAttachmentsSql,
+  runAiVisionApi,
   upsertPatientAttachmentSqlApi,
 } from '../utils/sqlSyncClient';
+import { useClinic } from '../context/ClinicContext';
+import {
+  idbReadPatientAttachmentsLocal,
+  idbSavePatientAttachmentsLocal,
+} from '../utils/clinicIndexedDb';
 import { IOS27ChipBar } from './IOS27ChipBar';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PalmerBadge, PalmerInline, PalmerToothPicker } from './PalmerBadge';
+import { VoiceDictationButton } from './VoiceDictationButton';
 
 const CATEGORY_META: Record<
   PatientAttachmentCategory,
@@ -76,6 +83,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   cloudConnected,
   defaultTooth = 'UR 6',
 }) => {
+  const { queueOfflineOutboxMutation } = useClinic();
   const [items, setItems] = useState<PatientAttachment[]>(() =>
     readLocalAttachmentsFallback(patient.id)
   );
@@ -84,8 +92,12 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   const [showUpload, setShowUpload] = useState(false);
   const [previewItem, setPreviewItem] = useState<PatientAttachment | null>(null);
   const [compareMode, setCompareMode] = useState(false);
-  const [compareView, setCompareView] = useState<'slider' | 'side'>('slider');
+  const [compareView, setCompareView] = useState<'slider' | 'side'>('side');
   const [compareSplit, setCompareSplit] = useState(50);
+  const [compareZoom, setCompareZoom] = useState(1);
+  const [compareBrightness, setCompareBrightness] = useState(100);
+  const [compareContrast, setCompareContrast] = useState(100);
+  const [compareInvert, setCompareInvert] = useState(false);
   const [compareBeforeId, setCompareBeforeId] = useState('');
   const [compareAfterId, setCompareAfterId] = useState('');
 
@@ -97,17 +109,31 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   const [dataUrl, setDataUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [visionBusy, setVisionBusy] = useState(false);
+  const [visionReply, setVisionReply] = useState('');
+  const [visionErr, setVisionErr] = useState('');
 
   useEffect(() => {
     setItems(readLocalAttachmentsFallback(patient.id));
-    if (!cloudConnected) return;
     let active = true;
+    void idbReadPatientAttachmentsLocal(patient.id).then((cached) => {
+      if (active && cached.length > 0) {
+        setItems((prev) => {
+          const map = new Map<string, PatientAttachment>();
+          cached.forEach((c) => map.set(c.id, c));
+          prev.forEach((p) => map.set(p.id, p));
+          return Array.from(map.values());
+        });
+      }
+    });
+    if (!cloudConnected || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     setLoading(true);
     fetchPatientAttachmentsSql(patient.id)
       .then((res) => {
         if (!active) return;
         setItems(res);
         writeLocalAttachmentsFallback(patient.id, res);
+        void idbSavePatientAttachmentsLocal(patient.id, res);
       })
       .catch(() => {})
       .finally(() => {
@@ -158,12 +184,32 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
       createdAtIso: new Date().toISOString(),
     };
     try {
-      if (cloudConnected) {
-        await upsertPatientAttachmentSqlApi(record);
+      const online = typeof navigator === 'undefined' || navigator.onLine;
+      if (cloudConnected && online) {
+        try {
+          await upsertPatientAttachmentSqlApi(record);
+        } catch {
+          await queueOfflineOutboxMutation({
+            id: `att:${record.id}`,
+            method: 'ATTACHMENT_CREATE',
+            entityId: record.id,
+            payload: record,
+            createdAt: Date.now(),
+          });
+        }
+      } else {
+        await queueOfflineOutboxMutation({
+          id: `att:${record.id}`,
+          method: 'ATTACHMENT_CREATE',
+          entityId: record.id,
+          payload: record,
+          createdAt: Date.now(),
+        });
       }
       const next = [record, ...items];
       setItems(next);
       writeLocalAttachmentsFallback(patient.id, next);
+      await idbSavePatientAttachmentsLocal(patient.id, next);
       setShowUpload(false);
       setDataUrl('');
       setNotes('');
@@ -398,26 +444,109 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10.5px] font-black">
-                  قبل · {formatJalaliDisplay(beforeImg.dateKey)}
-                </span>
-                <img
-                  src={beforeImg.dataUrl}
-                  alt="قبل از درمان"
-                  className="w-full h-40 object-cover rounded-xl border border-slate-200"
-                />
+            <div className="space-y-2.5">
+              {/* Radiograph Enhancement Controls */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2 grid grid-cols-2 sm:grid-cols-4 gap-2 items-center text-[10px] font-bold text-slate-700">
+                <label className="flex flex-col gap-0.5">
+                  <span>بزرگ‌نمایی: {toPersianDigits(compareZoom.toFixed(1))}×</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={2.5}
+                    step={0.1}
+                    value={compareZoom}
+                    onChange={(e) => setCompareZoom(parseFloat(e.target.value))}
+                    className="accent-indigo-600"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span>روشنایی: {toPersianDigits(compareBrightness)}٪</span>
+                  <input
+                    type="range"
+                    min={60}
+                    max={170}
+                    step={5}
+                    value={compareBrightness}
+                    onChange={(e) => setCompareBrightness(parseInt(e.target.value, 10))}
+                    className="accent-indigo-600"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span>کنتراست: {toPersianDigits(compareContrast)}٪</span>
+                  <input
+                    type="range"
+                    min={60}
+                    max={200}
+                    step={5}
+                    value={compareContrast}
+                    onChange={(e) => setCompareContrast(parseInt(e.target.value, 10))}
+                    className="accent-indigo-600"
+                  />
+                </label>
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setCompareInvert((v) => !v)}
+                    className={`px-2 py-1.5 rounded-lg border text-[10px] font-black transition ${
+                      compareInvert
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    نگاتیو گرافی
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompareZoom(1);
+                      setCompareBrightness(100);
+                      setCompareContrast(100);
+                      setCompareInvert(false);
+                    }}
+                    className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-[10px] font-black"
+                  >
+                    ریست
+                  </button>
+                </div>
               </div>
-              <div className="space-y-1">
-                <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
-                  بعد · {formatJalaliDisplay(afterImg.dateKey)}
-                </span>
-                <img
-                  src={afterImg.dataUrl}
-                  alt="بعد از درمان"
-                  className="w-full h-40 object-cover rounded-xl border border-slate-200"
-                />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10.5px] font-black">
+                    تصویر اول · {formatJalaliDisplay(beforeImg.dateKey)}
+                  </span>
+                  <div className="w-full h-52 rounded-xl border border-slate-200 bg-slate-950 overflow-auto">
+                    <img
+                      src={beforeImg.dataUrl}
+                      alt="قبل از درمان"
+                      className="w-full h-full object-contain transition-transform origin-center"
+                      style={{
+                        transform: `scale(${compareZoom})`,
+                        filter: `brightness(${compareBrightness}%) contrast(${compareContrast}%) ${
+                          compareInvert ? 'invert(100%)' : ''
+                        }`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
+                    تصویر دوم · {formatJalaliDisplay(afterImg.dateKey)}
+                  </span>
+                  <div className="w-full h-52 rounded-xl border border-slate-200 bg-slate-950 overflow-auto">
+                    <img
+                      src={afterImg.dataUrl}
+                      alt="بعد از درمان"
+                      className="w-full h-full object-contain transition-transform origin-center"
+                      style={{
+                        transform: `scale(${compareZoom})`,
+                        filter: `brightness(${compareBrightness}%) contrast(${compareContrast}%) ${
+                          compareInvert ? 'invert(100%)' : ''
+                        }`,
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -487,13 +616,19 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
             />
           )}
 
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="توضیح بالینی (مثال: ضایعه پری‌اپیکال، ارتفاع استخوان ایمپلنت، مقایسه رنگ)"
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="توضیح بالینی (مثال: ضایعه پری‌اپیکال، ارتفاع استخوان ایمپلنت، مقایسه رنگ)"
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+            />
+            <VoiceDictationButton
+              compact
+              onTranscript={(txt) => setNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))}
+            />
+          </div>
 
           <div className="flex justify-end gap-2">
             <button
@@ -586,10 +721,14 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
       {previewItem && (
         <div
           className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3"
-          onClick={() => setPreviewItem(null)}
+          onClick={() => {
+            setPreviewItem(null);
+            setVisionReply('');
+            setVisionErr('');
+          }}
         >
           <div
-            className="max-w-2xl w-full rounded-3xl bg-slate-900 border border-white/15 p-4 space-y-3 text-white"
+            className="max-w-2xl w-full max-h-[92dvh] overflow-y-auto rounded-3xl bg-slate-900 border border-white/15 p-4 space-y-3 text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
@@ -605,21 +744,106 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreviewItem(null)}
-                className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={visionBusy}
+                  onClick={async () => {
+                    triggerHaptic('selection');
+                    setVisionBusy(true);
+                    setVisionErr('');
+                    try {
+                      const dUrl = previewItem.dataUrl;
+                      const b64 = dUrl.includes(',') ? dUrl.split(',')[1] : dUrl;
+                      const mime = dUrl.startsWith('data:')
+                        ? dUrl.slice(5, dUrl.indexOf(';')) || 'image/jpeg'
+                        : 'image/jpeg';
+                      const res = await runAiVisionApi({
+                        imageBase64: b64,
+                        mimeType: mime,
+                        analysisType: 'radiography',
+                        patientName: patient.fullName,
+                        toothPalmer: previewItem.toothPalmer,
+                        userNote: previewItem.notes || previewItem.title,
+                      });
+                      setVisionReply(res.reply || 'تحلیل دریافت نشد.');
+                      triggerHaptic('success');
+                    } catch (err) {
+                      setVisionErr(
+                        err instanceof Error ? err.message : 'خطا در تحلیل تصویر با Gemini 4 Hydro'
+                      );
+                    } finally {
+                      setVisionBusy(false);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-[11px] font-black inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{visionBusy ? 'در حال تحلیل...' : 'تحلیل هوشمند گرافی (Gemini 4)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewItem(null);
+                    setVisionReply('');
+                    setVisionErr('');
+                  }}
+                  className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             <img
               src={previewItem.dataUrl}
               alt={previewItem.title}
-              className="w-full max-h-[65dvh] object-contain rounded-2xl bg-black"
+              className="w-full max-h-[52dvh] object-contain rounded-2xl bg-black"
             />
+            {visionErr && (
+              <div className="rounded-xl bg-rose-950/70 border border-rose-500/40 px-3 py-2 text-xs font-bold text-rose-200">
+                {visionErr}
+              </div>
+            )}
+            {visionReply && (
+              <div className="rounded-2xl bg-violet-950/60 border border-violet-400/30 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black text-violet-200 inline-flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+                    گزارش بالینی Gemini 4 Hydro (پیشنهادی — نیازمند تایید پزشک)
+                  </span>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const mergedNotes = [previewItem.notes, `تحلیل AI: ${visionReply}`]
+                          .filter(Boolean)
+                          .join('\n');
+                        const updated: PatientAttachment = {
+                          ...previewItem,
+                          notes: mergedNotes,
+                        };
+                        setItems((prev) =>
+                          prev.map((x) => (x.id === updated.id ? updated : x))
+                        );
+                        setPreviewItem(updated);
+                        if (cloudConnected) {
+                          await upsertPatientAttachmentSqlApi(updated).catch(() => {});
+                        }
+                        triggerHaptic('success');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black"
+                    >
+                      ذخیره در یادداشت تصویر
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs text-slate-100 whitespace-pre-wrap leading-relaxed">
+                  {visionReply}
+                </p>
+              </div>
+            )}
             {previewItem.notes && (
-              <p className="text-xs font-bold text-slate-200 bg-white/5 rounded-xl px-3 py-2">
+              <p className="text-xs font-bold text-slate-200 bg-white/5 rounded-xl px-3 py-2 whitespace-pre-wrap">
                 {previewItem.notes}
               </p>
             )}

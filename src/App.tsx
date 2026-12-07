@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion, MotionConfig } from 'motion/react';
+import { MotionConfig } from 'motion/react';
 import { ClinicSplashScreen } from './components/ClinicSplashScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CallerBookPrefill, IncomingCallModal } from './components/IncomingCallModal';
@@ -16,11 +16,13 @@ import { SettingsBackupStaffModule } from './modules/SettingsBackupStaffModule';
 import { ModuleId } from './types/clinic';
 import {
   CallerLifecycleEvent,
+  emitCallerLifecycleEvent,
   initCallerIdBridge,
   subscribeCallerLifecycle,
 } from './utils/callerIdBridge';
 import { isAlwaysOnKeepaliveEnabled } from './utils/globalReminders';
 import { requestClinicWakeLock } from './utils/iosCapabilities';
+import { initNativeCapacitorBridge } from './utils/nativeCapacitorBridge';
 
 const VALID_MODULES: ModuleId[] = [
   'dashboard',
@@ -52,9 +54,14 @@ const MinaDentalShell: React.FC = () => {
   const [incomingCallEvent, setIncomingCallEvent] = useState<CallerLifecycleEvent | null>(null);
   const [appointmentPrefill, setAppointmentPrefill] = useState<CallerBookPrefill | null>(null);
 
-  // Initialize global Caller ID bridge (native Android/iOS JS bridge, URL deep-link, tel: return detector)
+  // Initialize global Caller ID bridge & Capacitor native bridge
   useEffect(() => {
     const teardownBridge = initCallerIdBridge();
+    const teardownNative = initNativeCapacitorBridge({
+      onIncomingPhone: (phone) => {
+        emitCallerLifecycleEvent({ type: 'ringing', phone, direction: 'incoming' });
+      },
+    });
     const unsub = subscribeCallerLifecycle((ev) => {
       setIncomingCallEvent(ev);
       setIncomingCallOpen(true);
@@ -62,6 +69,7 @@ const MinaDentalShell: React.FC = () => {
     return () => {
       unsub();
       teardownBridge();
+      teardownNative();
     };
   }, []);
 
@@ -108,12 +116,7 @@ const MinaDentalShell: React.FC = () => {
       />
 
       <main>
-        <motion.div
-          key={activeModule}
-          initial={{ opacity: 0, y: 10, scale: 0.992 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 410, damping: 34, mass: 0.82 }}
-        >
+        <div key={activeModule} className="animate-ios27-view">
             {(activeModule === 'dashboard' || activeModule === 'more') && (
               <DashboardAndMoreView
                 mode={activeModule}
@@ -176,7 +179,7 @@ const MinaDentalShell: React.FC = () => {
             {activeModule === 'settings' && (
               <SettingsBackupStaffModule onBack={() => navigate('dashboard')} />
             )}
-        </motion.div>
+        </div>
       </main>
 
       <IncomingCallModal
@@ -214,12 +217,16 @@ const MinaDentalShell: React.FC = () => {
 
 import { PatientConsentPortal } from './components/PatientConsentPortal';
 import { PatientIntakePortal } from './components/PatientIntakePortal';
+import { PublicBookingPortal } from './components/PublicBookingPortal';
+import { PublicCourierQrPortal } from './components/PublicCourierQrPortal';
 
 export default function App() {
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const consentToken = searchParams?.get('consent')?.trim() || '';
   const intakeToken = searchParams?.get('intake')?.trim() || '';
+  const bookClinic = searchParams?.get('book')?.trim() || '';
+  const courierCode = searchParams?.get('courier')?.trim() || '';
 
   if (consentToken) {
     return (
@@ -236,6 +243,26 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
           <PatientIntakePortal token={intakeToken} />
+        </ErrorBoundary>
+      </MotionConfig>
+    );
+  }
+
+  if (bookClinic === 'clinic') {
+    return (
+      <MotionConfig reducedMotion="user">
+        <ErrorBoundary>
+          <PublicBookingPortal />
+        </ErrorBoundary>
+      </MotionConfig>
+    );
+  }
+
+  if (courierCode) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <ErrorBoundary>
+          <PublicCourierQrPortal trackingCode={courierCode} />
         </ErrorBoundary>
       </MotionConfig>
     );

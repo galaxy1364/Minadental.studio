@@ -55,6 +55,7 @@ import {
   PhoneNotifAndSmsTestPanel,
   ReminderFollowupLogModal,
 } from '../components/RemindersComplianceAndTestPanel';
+import { ClinicAutoPilotPanel } from '../components/ClinicAutoPilotPanel';
 import { compressImageFile } from '../utils/imageCompress';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
@@ -73,11 +74,13 @@ import {
   CustomReminder,
   FinancialCheckStage,
   FinancialItem,
+  ImplantCase,
   ImplantStage,
   ModuleId,
   ReminderRecurrence,
   SayadiCheckStatus,
   ShareModel,
+  Treatment,
 } from '../types/clinic';
 import { getSavedToothMood } from '../utils/clinicMood';
 import {
@@ -122,6 +125,7 @@ import {
   PERSIAN_MONTHS,
   toPersianDigits,
 } from '../utils/jalali';
+import { chargePosTerminalApi } from '../utils/sqlSyncClient';
 
 interface FinanceAndRemindersModuleProps {
   mode: 'finance' | 'reminders';
@@ -196,6 +200,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     upsertCustomReminder,
     deleteCustomReminder,
     toggleCustomReminderDone,
+    financialsHasMore,
+    loadingMoreFinancials,
+    loadMoreFinancialsCloud,
+    searchFinancialsCloud,
     upsertFinancial,
     deleteFinancial,
     upsertImplant,
@@ -270,6 +278,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [finRemDays, setFinRemDays] = useState(reminderPrefs.checkDaysBefore);
   const [finPaymentMethod, setFinPaymentMethod] = useState<'pos' | 'transfer' | 'cash'>('pos');
   const [finBankAccountId, setFinBankAccountId] = useState('');
+  const [posSending, setPosSending] = useState(false);
+  const [posBridgeStatus, setPosBridgeStatus] = useState('');
   const [finExpenseCategory, setFinExpenseCategory] = useState<ClinicExpenseCategory>('other');
   const bankAccounts = reminderPrefs.bankAccounts ?? [];
   const [finSayadiId, setFinSayadiId] = useState('');
@@ -345,9 +355,50 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     }
   }, [mode]);
 
-  const todayRemCount = notifications.filter((n) => n.daysLeft === 0).length;
-  const overdueRemCount = notifications.filter((n) => n.daysLeft < 0).length;
-  const urgentRemCount = notifications.filter((n) => n.urgency === 'urgent').length;
+  const notificationCounts = useMemo(() => {
+    let todayRemCount = 0;
+    let overdueRemCount = 0;
+    let urgentRemCount = 0;
+    let myAssignedCount = 0;
+    let finRemCount = 0;
+    let clinRemCount = 0;
+    let invRemCount = 0;
+    for (const n of notifications) {
+      if (n.daysLeft === 0) todayRemCount += 1;
+      if (n.daysLeft < 0) overdueRemCount += 1;
+      if (n.urgency === 'urgent') urgentRemCount += 1;
+      if (
+        (n.assignedToStaffId && n.assignedToStaffId === activeStaff?.id) ||
+        (n.assignedToName && activeStaff?.name && n.assignedToName === activeStaff.name)
+      ) {
+        myAssignedCount += 1;
+      }
+      if (n.category === 'check' || n.category === 'installment') finRemCount += 1;
+      if (n.category === 'appointment' || n.category === 'lab' || n.category === 'implant') {
+        clinRemCount += 1;
+      }
+      if (n.category === 'inventory') invRemCount += 1;
+    }
+    return {
+      todayRemCount,
+      overdueRemCount,
+      urgentRemCount,
+      myAssignedCount,
+      finRemCount,
+      clinRemCount,
+      invRemCount,
+    };
+  }, [notifications, activeStaff]);
+  const {
+    todayRemCount,
+    overdueRemCount,
+    urgentRemCount,
+    myAssignedCount,
+    finRemCount,
+    clinRemCount,
+    invRemCount,
+  } = notificationCounts;
+
   const tomorrowKey = useMemo(() => addDaysToJalaliKey(today, 1), [today]);
   const tomorrowAppointments = useMemo(
     () =>
@@ -363,15 +414,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         .sort((a, b) => a.time.localeCompare(b.time)),
     [appointments, tomorrowKey]
   );
-  const myAssignedCount = useMemo(
-    () =>
-      notifications.filter(
-        (n) =>
-          (n.assignedToStaffId && n.assignedToStaffId === activeStaff?.id) ||
-          (n.assignedToName && activeStaff?.name && n.assignedToName === activeStaff.name)
-      ).length,
-    [notifications, activeStaff]
-  );
   const completedCustomReminders = useMemo(
     () =>
       customReminders
@@ -380,33 +422,50 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     [customReminders]
   );
 
-  const totalDebtorsCount = useMemo(
-    () =>
-      patients.filter((p) => getPatientDebtInfo(p.id, p.fullName, p.phone).totalDebt > 0)
-        .length,
-    [patients, getPatientDebtInfo]
-  );
-  const walletPatientsCount = useMemo(
-    () =>
-      patients.filter((p) => getPatientDebtInfo(p.id, p.fullName, p.phone).creditBalance > 0)
-        .length,
-    [patients, getPatientDebtInfo]
-  );
-  const visibleFinancialsCount = useMemo(
-    () => financials.filter((f) => f.subType !== 'shift_close').length,
-    [financials]
-  );
-  const expensesPayrollCount = useMemo(
-    () =>
-      financials.filter(
-        (f) =>
-          f.kind === 'expense' &&
-          f.subType !== 'shift_close' &&
-          f.subType !== 'refund' &&
-          f.subType !== 'credit_usage'
-      ).length,
-    [financials]
-  );
+  const patientMetricsAndMap = useMemo(() => {
+    let debtorsCount = 0;
+    let walletCount = 0;
+    const byId = new Map<string, (typeof patients)[number]>();
+    const byName = new Map<string, (typeof patients)[number]>();
+    for (const p of patients) {
+      byId.set(p.id, p);
+      if (p.fullName) byName.set(p.fullName.trim(), p);
+      const info = getPatientDebtInfo(p.id, p.fullName, p.phone);
+      if (info.totalDebt > 0) debtorsCount += 1;
+      if (info.creditBalance > 0) walletCount += 1;
+    }
+    return { debtorsCount, walletCount, byId, byName };
+  }, [patients, getPatientDebtInfo]);
+  const totalDebtorsCount = patientMetricsAndMap.debtorsCount;
+  const walletPatientsCount = patientMetricsAndMap.walletCount;
+
+  const finCounts = useMemo(() => {
+    let visible = 0;
+    let expensesPayroll = 0;
+    let installments = 0;
+    let checks = 0;
+    let guarantee = 0;
+    let promissory = 0;
+    for (const f of financials) {
+      if (f.subType !== 'shift_close') visible += 1;
+      if (
+        f.kind === 'expense' &&
+        f.subType !== 'shift_close' &&
+        f.subType !== 'refund' &&
+        f.subType !== 'credit_usage'
+      ) {
+        expensesPayroll += 1;
+      }
+      if (f.kind === 'installment') installments += 1;
+      else if (f.kind === 'check') checks += 1;
+      else if (f.kind === 'guarantee_check') guarantee += 1;
+      else if (f.kind === 'promissory_note') promissory += 1;
+    }
+    return { visible, expensesPayroll, installments, checks, guarantee, promissory };
+  }, [financials]);
+  const visibleFinancialsCount = finCounts.visible;
+  const expensesPayrollCount = finCounts.expensesPayroll;
+
   const openInsuranceClaimsCount = useMemo(
     () =>
       treatments.filter(
@@ -426,30 +485,15 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           { id: 'overview', label: 'تراکنش‌ها', count: visibleFinancialsCount },
           { id: 'cash_register', label: 'صندوق و شیفت' },
           { id: 'bank_accounts', label: 'حساب و POS', count: bankAccounts.length },
-          {
-            id: 'installments',
-            label: 'اقساط',
-            count: financials.filter((f) => f.kind === 'installment').length,
-          },
-          {
-            id: 'checks',
-            label: 'چک پاس‌شدنی',
-            count: financials.filter((f) => f.kind === 'check').length,
-          },
-          {
-            id: 'guarantee',
-            label: 'چک ضمانت',
-            count: financials.filter((f) => f.kind === 'guarantee_check').length,
-          },
-          {
-            id: 'promissory',
-            label: 'سفته',
-            count: financials.filter((f) => f.kind === 'promissory_note').length,
-          },
+          { id: 'installments', label: 'اقساط', count: finCounts.installments },
+          { id: 'checks', label: 'چک پاس‌شدنی', count: finCounts.checks },
+          { id: 'guarantee', label: 'چک ضمانت', count: finCounts.guarantee },
+          { id: 'promissory', label: 'سفته', count: finCounts.promissory },
           { id: 'debtors', label: 'بدهکاران', count: totalDebtorsCount },
           { id: 'aging', label: 'عمر بدهی', count: totalDebtorsCount },
           { id: 'wallets_refunds', label: 'بستانکاری و عودت', count: walletPatientsCount },
           { id: 'expenses_payroll', label: 'هزینه و حقوق', count: expensesPayrollCount },
+          { id: 'ap_vendors', label: 'طلب لب و فروشنده' },
           { id: 'insurance', label: 'مطالبات بیمه', count: openInsuranceClaimsCount },
           ...(canViewShares ? [{ id: 'shares', label: 'کارکرد پزشک', count: activeDoctorsCount }] : []),
           ...(canViewShares || isAdminUser ? [{ id: 'profitability', label: 'سود درمان‌ها' }] : []),
@@ -467,30 +511,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         ]
       : [
           { id: 'all_rem', label: 'همه', count: notifications.length },
+          { id: 'autopilot', label: 'هوشمند ۳۶۰°' },
           { id: 'today_rem', label: 'امروز', count: todayRemCount },
           { id: 'overdue_rem', label: 'گذشته', count: overdueRemCount },
           { id: 'my_rem', label: 'کارهای من', count: myAssignedCount },
-          {
-            id: 'fin_rem',
-            label: 'چک و اقساط',
-            count: notifications.filter((n) => n.category === 'check' || n.category === 'installment')
-              .length,
-          },
-          {
-            id: 'clin_rem',
-            label: 'درمانی',
-            count: notifications.filter(
-              (n) =>
-                n.category === 'appointment' ||
-                n.category === 'lab' ||
-                n.category === 'implant'
-            ).length,
-          },
-          {
-            id: 'inv_rem',
-            label: 'انبار و اتوکلاو',
-            count: notifications.filter((n) => n.category === 'inventory').length,
-          },
+          { id: 'fin_rem', label: 'چک و اقساط', count: finRemCount },
+          { id: 'clin_rem', label: 'درمانی', count: clinRemCount },
+          { id: 'inv_rem', label: 'انبار و اتوکلاو', count: invRemCount },
           {
             id: 'compliance',
             label: 'مجوز و تجهیزات',
@@ -503,6 +530,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           },
           { id: 'rem_settings', label: 'تنظیمات' },
         ];
+
+  useEffect(() => {
+    if (mode !== 'finance') return;
+    const q = searchQuery.trim();
+    if (q.length < 2) return;
+    const t = window.setTimeout(() => {
+      void searchFinancialsCloud(q);
+    }, 280);
+    return () => window.clearTimeout(t);
+  }, [mode, searchQuery, searchFinancialsCloud]);
 
   const cashflow = useMemo(
     () =>
@@ -594,52 +631,84 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
   const debtors = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return patients
-      .map((p) => {
-        const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
-        const pTrts = treatments.filter(
-          (t) =>
-            t.status !== 'planned' &&
-            (t.patientId === p.id || t.patientName.trim() === p.fullName.trim())
-        );
-        const pImps = implants.filter(
-          (im) =>
-            im.stage !== 'planned' &&
-            (im.patientId === p.id || im.patientName.trim() === p.fullName.trim()) &&
-            !pTrts.some(
-              (t) =>
-                t.toothPalmer === im.toothPalmer &&
-                (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
-            )
-        );
-        const coverage = evaluatePatientGuaranteeCoverage({
-          patientId: p.id,
-          patientName: p.fullName,
-          financials,
-          treatments,
-          implants,
-        });
-        return {
-          patient: p,
-          treatments: pTrts,
-          implants: pImps,
-          debtInfo,
-          coverage,
-          total: debtInfo.totalCost,
-          paid: debtInfo.totalPaid,
-          remaining: debtInfo.totalDebt,
-        };
-      })
-      .filter((d) => {
-        if (d.remaining <= 0) return false;
-        if (!q) return true;
-        return (
-          d.patient.fullName.toLowerCase().includes(q) ||
-          d.patient.phone.includes(q) ||
-          d.patient.fileNumber.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => b.remaining - a.remaining);
+    // Pre-group once in O(T + I + F) instead of scanning full clinic arrays per patient
+    const allTrtsByPat = new Map<string, Treatment[]>();
+    for (const t of treatments) {
+      const k = t.patientId || t.patientName.trim();
+      if (!k) continue;
+      let arr = allTrtsByPat.get(k);
+      if (!arr) {
+        arr = [];
+        allTrtsByPat.set(k, arr);
+      }
+      arr.push(t);
+    }
+    const allImpsByPat = new Map<string, ImplantCase[]>();
+    for (const im of implants) {
+      const k = im.patientId || im.patientName.trim();
+      if (!k) continue;
+      let arr = allImpsByPat.get(k);
+      if (!arr) {
+        arr = [];
+        allImpsByPat.set(k, arr);
+      }
+      arr.push(im);
+    }
+    const allFinsByPat = new Map<string, FinancialItem[]>();
+    for (const f of financials) {
+      const k = f.patientId || f.patientName.trim();
+      if (!k) continue;
+      let arr = allFinsByPat.get(k);
+      if (!arr) {
+        arr = [];
+        allFinsByPat.set(k, arr);
+      }
+      arr.push(f);
+    }
+
+    const result = [];
+    for (const p of patients) {
+      const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+      if (debtInfo.totalDebt <= 0) continue;
+      if (q) {
+        const matchedQ =
+          p.fullName.toLowerCase().includes(q) ||
+          p.phone.includes(q) ||
+          p.fileNumber.toLowerCase().includes(q);
+        if (!matchedQ) continue;
+      }
+      const pAllTrts = allTrtsByPat.get(p.id) ?? allTrtsByPat.get(p.fullName.trim()) ?? [];
+      const pAllImps = allImpsByPat.get(p.id) ?? allImpsByPat.get(p.fullName.trim()) ?? [];
+      const pAllFins = allFinsByPat.get(p.id) ?? allFinsByPat.get(p.fullName.trim()) ?? [];
+      const pTrts = pAllTrts.filter((t) => t.status !== 'planned');
+      const pImps = pAllImps.filter(
+        (im) =>
+          im.stage !== 'planned' &&
+          !pTrts.some(
+            (t) =>
+              t.toothPalmer === im.toothPalmer &&
+              (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+          )
+      );
+      const coverage = evaluatePatientGuaranteeCoverage({
+        patientId: p.id,
+        patientName: p.fullName,
+        financials: pAllFins,
+        treatments: pAllTrts,
+        implants: pAllImps,
+      });
+      result.push({
+        patient: p,
+        treatments: pTrts,
+        implants: pImps,
+        debtInfo,
+        coverage,
+        total: debtInfo.totalCost,
+        paid: debtInfo.totalPaid,
+        remaining: debtInfo.totalDebt,
+      });
+    }
+    return result.sort((a, b) => b.remaining - a.remaining);
   }, [patients, treatments, implants, financials, getPatientDebtInfo, searchQuery]);
 
   const doctorShares = useMemo(
@@ -1779,6 +1848,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       {mode === 'finance' &&
         (activeChip === 'cash_register' ||
           activeChip === 'expenses_payroll' ||
+          activeChip === 'ap_vendors' ||
           activeChip === 'insurance' ||
           activeChip === 'wallets_refunds' ||
           activeChip === 'pnl_report') && (
@@ -1931,6 +2001,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           <PaginatedCardList
             items={filteredOverviewFinancials}
             pageSize={30}
+            hasMoreCloudOverride={financialsHasMore}
+            onLoadMoreCloud={loadMoreFinancialsCloud}
+            loadingMoreCloud={loadingMoreFinancials}
             renderItem={(f) => {
               const isExpense = f.kind === 'expense';
               return (
@@ -3292,6 +3365,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         </div>
       )}
 
+      {/* ==================== 360-DEGREE CLINIC AUTO-PILOT ENGINE TAB ==================== */}
+      {mode === 'reminders' && activeChip === 'autopilot' && (
+        <ClinicAutoPilotPanel
+          onFeedback={setFeedback}
+          onOpenSms={setSmsTarget}
+        />
+      )}
+
       {/* ==================== CLINIC COMPLIANCE TAB (LICENSES, INSURANCE, EQUIPMENT SERVICE) ==================== */}
       {mode === 'reminders' && activeChip === 'compliance' && (
         <ClinicComplianceTab
@@ -3305,7 +3386,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       {mode === 'reminders' &&
         activeChip !== 'rem_settings' &&
         activeChip !== 'done_rem' &&
-        activeChip !== 'compliance' && (
+        activeChip !== 'compliance' &&
+        activeChip !== 'autopilot' && (
         <div className="space-y-3">
           {/* 3 Crisp KPI Cards: Today / Overdue / Urgent */}
           <div className="grid grid-cols-3 gap-2">
@@ -3420,9 +3502,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   ? { label: 'مهم', cls: 'bg-amber-100 text-amber-800', iconBg: 'bg-amber-50 text-amber-600' }
                   : { label: 'در انتظار', cls: 'bg-sky-100 text-sky-700', iconBg: 'bg-sky-50 text-sky-600' };
 
-              const matchedPat = patients.find(
-                (p) => (n.patientId && p.id === n.patientId) || (n.patientName && p.fullName === n.patientName)
-              );
+              const matchedPat =
+                (n.patientId ? patientMetricsAndMap.byId.get(n.patientId) : undefined) ||
+                (n.patientName ? patientMetricsAndMap.byName.get(n.patientName.trim()) : undefined);
               const contactPhone = n.patientPhone || matchedPat?.phone || '';
               const waMessage = `سلام ${n.patientName || 'بیمار گرامی'} عزیز، یادآوری کلینیک مینادنتال: ${n.title} (${n.subtitle || ''}) · تاریخ ${formatJalaliDisplay(n.dueDateKey)}`;
               const recLabel =
@@ -4112,6 +4194,50 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           </option>
                         ))}
                       </select>
+                    </div>
+                  )}
+                  {finPaymentMethod === 'pos' && finAmount > 0 && (
+                    <div className="col-span-full space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={posSending}
+                        onClick={async () => {
+                          setPosSending(true);
+                          setPosBridgeStatus('');
+                          try {
+                            const selectedAcc = bankAccounts.find((b) => b.id === finBankAccountId);
+                            const pat = patients.find((p) => p.id === finPatientId);
+                            const res = await chargePosTerminalApi({
+                              amountToman: finAmount,
+                              terminalId: selectedAcc?.terminalId,
+                              posBridgeHost: selectedAcc?.posBridgeHost,
+                              patientName: pat?.fullName,
+                            });
+                            setPosBridgeStatus(
+                              `${res.message || 'مبلغ به کارتخوان ارسال شد'} · کد مرجع: ${res.referenceId}`
+                            );
+                          } catch (err) {
+                            setPosBridgeStatus(
+                              err instanceof Error ? err.message : 'خطا در اتصال به کارتخوان'
+                            );
+                          } finally {
+                            setPosSending(false);
+                          }
+                        }}
+                        className="w-full py-2 rounded-xl bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 text-[11px] font-black flex items-center justify-center gap-1.5"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>
+                          {posSending
+                            ? 'در حال ارسال به کارتخوان...'
+                            : `ارسال مبلغ (${formatToman(finAmount)}) به کارتخوان PC-POS`}
+                        </span>
+                      </button>
+                      {posBridgeStatus && (
+                        <p className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5">
+                          {posBridgeStatus}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

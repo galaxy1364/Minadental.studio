@@ -6,51 +6,88 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { toGregorian, toJalaali } from 'jalaali-js';
 import * as webpush from 'web-push';
 import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
+import { signStaffSessionToken } from './src/lib/staffSession.ts';
 import {
   assertClinicStaffAccess,
   type ClinicEntityType,
   createConsentRequestSql,
   createPatientIntakeSql,
+  createPublicBookingSql,
   deleteEntitySql,
   deletePatientAttachmentSql,
   deletePatientConsentSql,
   getArchivedPatientsSql,
+  getClinicAnalyticsSummarySql,
   getClinicBootstrapSql,
   getClinicRevision,
   getClinicSecurityConfigSql,
+  getGlobalAuditLogsSql,
   getOrCreateUser,
   getPatientAuditLogsSql,
   getPatientDossierSql,
+  getPublicAvailableSlotsSql,
+  getPublicBookingPortalDataSql,
   getPublicConsentByTokenSql,
   getPublicIntakeByTokenSql,
+  getPublicLabCourierViewSql,
+  getRemindersSummarySql,
+  handoverLabCourierByTrackingCodeSql,
+  hasStaffPermission,
   isClinicAdmin,
+  listDueActiveRemindersSql,
+  listFinancialsPageSql,
   listPatientAttachmentsSql,
   listPatientConsentsSql,
   listPatientsPageSql,
+  listRemindersPageSql,
+  listTreatmentsPageSql,
   lookupCallerByPhoneSql,
+  processIncomingSmsReplySql,
   restoreArchivedPatientSql,
   restoreSnapshotSql,
+  runPostgresStressBenchmarkSql,
   saveBackupSql,
+  searchFinancialsSql,
   searchPatientsSql,
+  searchRemindersSql,
+  searchTreatmentsSql,
   seedClinicIfEmpty,
   setClinicDeletePasswordSql,
+  setStaffPasswordSql,
   submitPublicConsentSql,
   submitPublicIntakeSql,
   updateClinicCatalogsSql,
+  updateClinicExtendedOpsSql,
+  updateInventoryOpsSql,
   upsertEntitySql,
   upsertPatientAttachmentSql,
   verifyClinicDeletePasswordSql,
   verifyConsentByTrackingCodeSql,
+  verifyStaffCredentialsSql,
 } from './src/db/clinicRepo.ts';
+import {
+  runAiAgent,
+  runVisionAnalysisWithGemini,
+  transcribeAudioWithGemini,
+} from './src/server/aiAgent.ts';
 import type {
   ClinicBackup,
+  ClinicBookingSettings,
+  ClinicCampaignRecord,
   ClinicSnapshotPayload,
+  CustomReminder,
+  DoctorIntradayBlock,
+  InventoryMovement,
+  InventoryPurchaseOrder,
+  InventoryStocktakeSession,
   PatientAttachment,
   PatientConsentTemplateId,
   PatientInsuranceDetail,
   PatientMedicalChecklist,
+  StaffAttendanceLog,
 } from './src/types/clinic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -79,6 +116,7 @@ const VALID_ENTITY_TYPES = new Set<ClinicEntityType>([
   'financial',
   'inventory',
   'message',
+  'reminder',
   'staff',
 ]);
 
@@ -153,7 +191,7 @@ function broadcastClinicRevision(
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '12mb' }));
+  app.use(express.json({ limit: '20mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'MinaDental' });
@@ -230,13 +268,19 @@ async function startServer() {
     if (!ctx) return;
     try {
       const boot = await getClinicBootstrapSql({ patientsLimit: 50 });
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
+
       const activeApts = (boot.appointments || []).filter(
         (a) => a.status !== 'cancelled' && a.status !== 'completed' && a.status !== 'waitlist'
       );
-      const pendingFins = (boot.financials || []).filter(
-        (f) => f.kind !== 'payment' && f.kind !== 'expense' && (f.status === 'pending' || f.status === 'bounced')
-      );
-      const bouncedCount = pendingFins.filter((f) => f.status === 'bounced').length;
+      const pendingFins = canFinance
+        ? (boot.financials || []).filter(
+            (f) => f.kind !== 'payment' && f.kind !== 'expense' && (f.status === 'pending' || f.status === 'bounced')
+          )
+        : [];
+      const bouncedCount = canFinance ? pendingFins.filter((f) => f.status === 'bounced').length : 0;
       const lowInvCount = (boot.inventory || []).filter((i) => i.quantity <= i.minQuantity).length;
       const activeLabs = (boot.labOrders || []).filter((l) => l.stage !== 'delivered').length;
       const activeImplants = (boot.implants || []).filter((im) => im.stage !== 'delivered').length;
@@ -246,13 +290,14 @@ async function startServer() {
           : activeApts.length + activeLabs + activeImplants > 0
           ? 'surprised'
           : 'happy';
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         appName: 'مینادنتال',
         mood,
         iconUrl: `tooth-${mood}-192x192.png`,
         badgeUrl: 'tooth-badge-96x96.png',
         activeAppointmentsCount: activeApts.length,
-        openFinancialsCount: pendingFins.length,
+        openFinancialsCount: canFinance ? pendingFins.length : 0,
         activeLabsCount: activeLabs,
         activeImplantsCount: activeImplants,
         updatedAtIso: new Date().toISOString(),
@@ -262,6 +307,133 @@ async function startServer() {
     }
   });
 
+  // Rate limiter for staff password login (max 10 attempts per 15 min per IP + identifier)
+  const staffLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.post('/api/auth/staff-login', async (req, res) => {
+    try {
+      const body = (req.body || {}) as { identifier?: string; password?: string };
+      const identifier = String(body.identifier || '').trim();
+      const password = String(body.password || '');
+      if (!identifier || !password) {
+        res.status(400).json({ ok: false, error: 'ایمیل یا شماره موبایل و رمز عبور را وارد کنید.' });
+        return;
+      }
+
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local')
+        .split(',')[0]
+        .trim();
+      const rateKey = `${ip}:${identifier.toLowerCase()}`;
+      const now = Date.now();
+      const entry = staffLoginAttempts.get(rateKey);
+      if (entry && entry.resetAt > now && entry.count >= 10) {
+        res.status(429).json({
+          ok: false,
+          error: 'تعداد تلاش‌های ناموفق زیاد است. لطفاً ۱۵ دقیقه دیگر دوباره امتحان کنید.',
+        });
+        return;
+      }
+
+      let staffMember = null;
+      try {
+        staffMember = await verifyStaffCredentialsSql({ identifier, password });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'FORBIDDEN_STAFF_INACTIVE') {
+          res.status(403).json({
+            ok: false,
+            error: 'حساب پرسنلی شما توسط مدیر کلینیک غیرفعال شده است.',
+          });
+          return;
+        }
+        throw err;
+      }
+
+      if (!staffMember) {
+        const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
+        staffLoginAttempts.set(rateKey, { count: nextCount, resetAt: now + 15 * 60 * 1000 });
+        res.status(401).json({
+          ok: false,
+          error: 'ایمیل/موبایل یا رمز عبور اشتباه است یا هنوز برای این پرسنل رمز تعیین نشده.',
+        });
+        return;
+      }
+
+      staffLoginAttempts.delete(rateKey);
+      const signed = signStaffSessionToken({
+        staffId: staffMember.id,
+        email: staffMember.email,
+        name: staffMember.name,
+        role: staffMember.role,
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        token: signed.token,
+        expiresAtIso: signed.expiresAtIso,
+        staff: {
+          id: staffMember.id,
+          name: staffMember.name,
+          email: staffMember.email,
+          phone: staffMember.phone,
+          role: staffMember.role,
+          permissions: staffMember.permissions,
+        },
+      });
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        error: error instanceof Error ? error.message : 'خطا در ورود پرسنل',
+      });
+    }
+  });
+
+  app.post('/api/auth/staff-password', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ ok: false, error: 'تعیین رمز عبور پرسنل فقط در اختیار مدیر مطب است.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as { staffId?: string; newPassword?: string };
+      const result = await setStaffPasswordSql({
+        staffId: String(body.staffId || ''),
+        newPassword: String(body.newPassword || ''),
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json(result);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'خطا در ثبت رمز پرسنل';
+      if (msg === 'BAD_REQUEST_PASSWORD_TOO_SHORT') {
+        res.status(400).json({ ok: false, error: 'رمز عبور پرسنل باید حداقل ۶ کاراکتر باشد.' });
+        return;
+      }
+      if (msg === 'NOT_FOUND_STAFF') {
+        res.status(404).json({ ok: false, error: 'پرسنل انتخاب‌شده در سیستم یافت نشد.' });
+        return;
+      }
+      res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
+  app.get('/api/sql/audit', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'مشاهده گزارش حسابرسی کل مطب فقط برای مدیر مجاز است.' });
+      return;
+    }
+    const entityType = typeof req.query.entityType === 'string' ? req.query.entityType : 'all';
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const limit = Number(req.query.limit || 200);
+    const logs = await getGlobalAuditLogsSql({ entityType, search, limit });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, logs });
+  });
+
   app.get('/api/sql/bootstrap', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
@@ -269,8 +441,61 @@ async function startServer() {
       const patientsLimit = Number(req.query.patientsLimit || 300);
       const patientsOffset = Number(req.query.patientsOffset || 0);
       const sinceIso = typeof req.query.since === 'string' ? req.query.since : undefined;
-      const data = await getClinicBootstrapSql({ patientsLimit, patientsOffset, sinceIso });
-      res.json({ ...data, activeStaff: ctx.staff, isOwner: ctx.isOwner });
+      const rawData = await getClinicBootstrapSql({ patientsLimit, patientsOffset, sinceIso });
+
+      // Enterprise server-side RBAC redaction before sending payload over the wire
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
+      const canShares = admin || perms.has('doctor_shares_view');
+      const canStaffOrBackup = admin || perms.has('settings_manage') || perms.has('backup_manage');
+
+      const redactedFinancials = canFinance ? rawData.financials : [];
+      const redactedTotalOpenFinancials = canFinance ? rawData.totalOpenFinancials : 0;
+      const redactedStaff = canShares
+        ? rawData.staff
+        : (rawData.staff || []).map((s) =>
+            s.id === ctx.staff.id
+              ? s
+              : {
+                  ...s,
+                  sharePercent: 0,
+                  fixedSurgeryFee: 0,
+                  monthlySalary: 0,
+                }
+          );
+      const redactedTreatments =
+        canFinance || ctx.staff.role !== 'doctor'
+          ? rawData.treatments
+          : (rawData.treatments || []).map((t) => {
+              const isOwn =
+                (t.doctorId && t.doctorId === ctx.staff.id) ||
+                (t.doctorName && t.doctorName === ctx.staff.name);
+              if (isOwn) return t;
+              return {
+                ...t,
+                basePrice: 0,
+                discount: 0,
+                finalPrice: 0,
+                paidAmount: 0,
+                labCost: 0,
+              };
+            });
+      const redactedBackups = canStaffOrBackup
+        ? rawData.backups
+        : (rawData.backups || []).map((b) => ({ ...b, payloadJson: '' }));
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ...rawData,
+        financials: redactedFinancials,
+        totalOpenFinancials: redactedTotalOpenFinancials,
+        staff: redactedStaff,
+        treatments: redactedTreatments,
+        backups: redactedBackups,
+        activeStaff: ctx.staff,
+        isOwner: ctx.isOwner,
+      });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Bootstrap error' });
     }
@@ -294,8 +519,11 @@ async function startServer() {
     try {
       const phone = typeof req.query.phone === 'string' ? req.query.phone : '';
       const result = await lookupCallerByPhoneSql(phone);
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
       res.setHeader('Cache-Control', 'no-store');
-      res.json(result);
+      res.json(canFinance ? result : { ...result, debtByPatientId: {} });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Caller lookup error' });
     }
@@ -330,8 +558,12 @@ async function startServer() {
         res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
         return;
       }
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
+      const safeDossier = canFinance ? dossier : { ...dossier, financials: [] };
       res.setHeader('Cache-Control', 'no-store');
-      res.json(dossier);
+      res.json(safeDossier);
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Dossier error' });
     }
@@ -408,30 +640,197 @@ async function startServer() {
     }
   });
 
+  app.get('/api/sql/reminders/summary', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const { jalaliKey } = getIranNowParts();
+      const summary = await getRemindersSummarySql(jalaliKey);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, todayJalaliKey: jalaliKey, ...summary });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Reminders summary error' });
+    }
+  });
+
+  app.get('/api/sql/reminders/page', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const limit = Number(req.query.limit || 100);
+      const done = req.query.done === 'true';
+      const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const staffId = typeof req.query.staffId === 'string' ? req.query.staffId : undefined;
+      const cursorDueDateKey =
+        typeof req.query.cursorDueDateKey === 'string' ? req.query.cursorDueDateKey : undefined;
+      const cursorId = typeof req.query.cursorId === 'string' ? req.query.cursorId : undefined;
+      const page = await listRemindersPageSql({
+        limit,
+        done,
+        category,
+        staffId,
+        cursorDueDateKey,
+        cursorId,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(page);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Reminders page error' });
+    }
+  });
+
+  app.get('/api/sql/reminders/search', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const limit = Number(req.query.limit || 50);
+      const reminders = await searchRemindersSql(q, limit);
+      res.json({ reminders });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Reminders search error' });
+    }
+  });
+
+  app.post('/api/sql/reminders', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const body = req.body as Partial<CustomReminder>;
+    if (!body || typeof body !== 'object' || !body.id || !body.title || !body.dueDateKey) {
+      res.status(400).json({ error: 'اطلاعات یادآور ناقص است.' });
+      return;
+    }
+    try {
+      const rev = await upsertEntitySql({
+        entityType: 'reminder',
+        record: body as Record<string, unknown>,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Reminder save error';
+      if (msg === 'FORBIDDEN_ADMIN_ONLY_EDIT') {
+        res.status(403).json({ error: 'تغییر یادآور ثبت‌شده قفل است — فقط مدیر کلینیک مجاز است.' });
+        return;
+      }
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'مجوز ثبت یا ویرایش یادآور ندارید.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/sql/reminders/:id', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'شناسه یادآور نامعتبر است.' });
+      return;
+    }
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'حذف یادآور فقط توسط مدیر کلینیک مجاز است.' });
+      return;
+    }
+    try {
+      const sec = await getClinicSecurityConfigSql();
+      if (!sec.hasDeletePassword) {
+        res.status(423).json({
+          error: 'قفل حذف فعال است. ابتدا مدیر کلینیک باید رمز قفل حذف تعریف کند.',
+          code: 'DELETE_LOCKED_NO_PASSWORD',
+        });
+        return;
+      }
+      const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
+      if (!unlockToken || !verifyDeleteUnlockToken(unlockToken, req.user.uid)) {
+        res.status(423).json({
+          error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.',
+          code: 'DELETE_LOCKED',
+        });
+        return;
+      }
+      const rev = await deleteEntitySql({
+        entityType: 'reminder',
+        id,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Reminder delete error' });
+    }
+  });
+
+  app.get('/api/sql/analytics', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const { jalaliKey } = getIranNowParts();
+      const raw = await getClinicAnalyticsSummarySql(jalaliKey);
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(
+        canFinance
+          ? { ok: true, ...raw }
+          : {
+              ok: true,
+              todayJalaliKey: raw.todayJalaliKey,
+              patientsCount: raw.patientsCount,
+              appointments: raw.appointments,
+              labOrders: { total: raw.labOrders.total, activeCount: raw.labOrders.activeCount, totalCost: 0 },
+              implants: raw.implants,
+              treatments: { total: raw.treatments.total, activeRevenue: 0, activeLabCost: 0, directPaid: 0 },
+              financials: { total: 0, pendingCount: 0, bouncedCount: 0, pendingAmount: 0, bouncedAmount: 0 },
+              reminders: raw.reminders,
+            }
+      );
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Analytics error' });
+    }
+  });
+
   app.get('/api/reminders/digest', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
     try {
-      const boot = await getClinicBootstrapSql({ patientsLimit: 200 });
+      const { jalaliKey } = getIranNowParts();
+      const [boot, remSummary] = await Promise.all([
+        getClinicBootstrapSql({ patientsLimit: 200 }),
+        getRemindersSummarySql(jalaliKey),
+      ]);
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
       const activeApts = (boot.appointments || []).filter(
         (a) => a.status !== 'cancelled' && a.status !== 'completed' && a.status !== 'waitlist'
       );
-      const pendingFins = (boot.financials || []).filter(
-        (f) => f.status === 'pending' || f.status === 'bounced'
-      );
+      const pendingFins = canFinance
+        ? (boot.financials || []).filter((f) => f.status === 'pending' || f.status === 'bounced')
+        : [];
       const activeLabs = (boot.labOrders || []).filter((l) => l.stage !== 'delivered');
       const activeImplants = (boot.implants || []).filter((im) => im.stage !== 'delivered');
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
         generatedAt: new Date().toISOString(),
         counts: {
           appointments: activeApts.length,
-          financials: pendingFins.length,
+          financials: canFinance ? pendingFins.length : 0,
           labOrders: activeLabs.length,
           implants: activeImplants.length,
+          customRemindersActive: remSummary.totalActive,
+          customRemindersOverdue: remSummary.overdueCount,
         },
         appointments: activeApts.slice(0, 50),
-        financials: pendingFins.slice(0, 50),
+        financials: canFinance ? pendingFins.slice(0, 50) : [],
       });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Digest error' });
@@ -1255,9 +1654,451 @@ async function startServer() {
     }
   });
 
+  app.post('/api/sql/inventory/ops', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    try {
+      const { inventoryMovements, purchaseOrders, clinicUnits } = req.body as {
+        inventoryMovements?: InventoryMovement[];
+        purchaseOrders?: InventoryPurchaseOrder[];
+        clinicUnits?: string[];
+      };
+      const rev = await updateInventoryOpsSql({
+        inventoryMovements,
+        purchaseOrders,
+        clinicUnits,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Inventory ops error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'تغییر عملیات انبار بدون مجوز انبار مجاز نیست.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // Server-side keyset pagination & search for Treatments and Financials
+  app.get('/api/sql/treatments/page', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const limit = Number(req.query.limit || 200);
+      const cursorUpdatedAt = typeof req.query.cursorUpdatedAt === 'string' ? req.query.cursorUpdatedAt : undefined;
+      const cursorId = typeof req.query.cursorId === 'string' ? req.query.cursorId : undefined;
+      const page = await listTreatmentsPageSql({ limit, cursorUpdatedAt, cursorId });
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
+      const safeTreatments =
+        canFinance || ctx.staff.role !== 'doctor'
+          ? page.treatments
+          : page.treatments.map((t) =>
+              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
+                ? t
+                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
+            );
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ...page, treatments: safeTreatments });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Treatments page error' });
+    }
+  });
+
+  app.get('/api/sql/treatments/search', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const rows = await searchTreatmentsSql(q, Number(req.query.limit || 80));
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
+      const safeRows =
+        canFinance || ctx.staff.role !== 'doctor'
+          ? rows
+          : rows.map((t) =>
+              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
+                ? t
+                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
+            );
+      res.json({ treatments: safeRows });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Treatments search error' });
+    }
+  });
+
+  app.get('/api/sql/financials/page', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const admin = isClinicAdmin(ctx);
+    const perms = new Set(ctx.staff.permissions || []);
+    if (!admin && !perms.has('finance_view') && !perms.has('finance_manage')) {
+      res.status(403).json({ error: 'مشاهده اسناد مالی در سطح دسترسی شما فعال نیست.' });
+      return;
+    }
+    try {
+      const page = await listFinancialsPageSql({
+        limit: Number(req.query.limit || 200),
+        cursorUpdatedAt: typeof req.query.cursorUpdatedAt === 'string' ? req.query.cursorUpdatedAt : undefined,
+        cursorId: typeof req.query.cursorId === 'string' ? req.query.cursorId : undefined,
+        kind: typeof req.query.kind === 'string' ? req.query.kind : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(page);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Financials page error' });
+    }
+  });
+
+  app.get('/api/sql/financials/search', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const admin = isClinicAdmin(ctx);
+    const perms = new Set(ctx.staff.permissions || []);
+    if (!admin && !perms.has('finance_view') && !perms.has('finance_manage')) {
+      res.status(403).json({ error: 'جستجوی مالی در سطح دسترسی شما فعال نیست.' });
+      return;
+    }
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const rows = await searchFinancialsSql(q, Number(req.query.limit || 80));
+      res.json({ financials: rows });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Financials search error' });
+    }
+  });
+
+  app.post('/api/sql/extended-ops', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    try {
+      const body = (req.body || {}) as {
+        staffAttendance?: StaffAttendanceLog[];
+        stocktakes?: InventoryStocktakeSession[];
+        campaigns?: ClinicCampaignRecord[];
+        intradayBlocks?: DoctorIntradayBlock[];
+        publicBooking?: ClinicBookingSettings;
+      };
+      const rev = await updateClinicExtendedOpsSql({
+        staffAttendance: body.staffAttendance,
+        stocktakes: body.stocktakes,
+        campaigns: body.campaigns,
+        intradayBlocks: body.intradayBlocks,
+        publicBooking: body.publicBooking,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
+      res.json({ ok: true, ...rev });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Extended ops error';
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'دسترسی کافی برای ثبت این عملیات وجود ندارد.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/sql/diagnostics/benchmark', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'اجرای تست استرس پایگاه داده فقط توسط مدیر کلینیک مجاز است.' });
+      return;
+    }
+    try {
+      const batchSize = Number((req.body as { batchSize?: number } | undefined)?.batchSize || 1000);
+      const { jalaliKey } = getIranNowParts();
+      const report = await runPostgresStressBenchmarkSql({
+        batchSize,
+        todayJalaliKey: jalaliKey,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(report);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Benchmark failed' });
+    }
+  });
+
+  // Public Online Patient Self-Booking Endpoints (isolated, rate-limited, conflict-checked)
+  const publicBookingAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.get('/api/booking/public/info', async (_req, res) => {
+    try {
+      const info = await getPublicBookingPortalDataSql();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(info);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Booking info error' });
+    }
+  });
+
+  app.get('/api/booking/public/slots', async (req, res) => {
+    try {
+      const dateKey = typeof req.query.dateKey === 'string' ? req.query.dateKey : '';
+      const doctorName = typeof req.query.doctorName === 'string' ? req.query.doctorName : '';
+      if (!dateKey || !doctorName) {
+        res.status(400).json({ error: 'تاریخ و پزشک انتخاب نشده است.' });
+        return;
+      }
+      const data = await getPublicAvailableSlotsSql({ dateKey, doctorName });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Slots error' });
+    }
+  });
+
+  app.post('/api/booking/public/book', async (req, res) => {
+    const rawIp =
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const now = Date.now();
+    const bucket = publicBookingAttempts.get(rawIp);
+    if (bucket && now < bucket.resetAt && bucket.count >= 10) {
+      res.status(429).json({ error: 'تعداد درخواست‌های رزرو بیش از حد مجاز است. دقایقی دیگر تلاش کنید.' });
+      return;
+    }
+    if (!bucket || now >= bucket.resetAt) {
+      publicBookingAttempts.set(rawIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      bucket.count += 1;
+    }
+
+    try {
+      const body = (req.body || {}) as {
+        fullName?: string;
+        phone?: string;
+        doctorName?: string;
+        dateKey?: string;
+        time?: string;
+        reason?: string;
+        notes?: string;
+      };
+      const out = await createPublicBookingSql({
+        fullName: body.fullName || '',
+        phone: body.phone || '',
+        doctorName: body.doctorName || '',
+        dateKey: body.dateKey || '',
+        time: body.time || '',
+        reason: body.reason || '',
+        notes: body.notes,
+      });
+      broadcastClinicRevision(out.revision, out.serverTime, 'public_online_booking');
+      res.json(out);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Booking error';
+      if (msg === 'BOOKING_INVALID_NAME') {
+        res.status(400).json({ error: 'لطفاً نام و نام خانوادگی کامل را وارد کنید.' });
+        return;
+      }
+      if (msg === 'BOOKING_INVALID_PHONE') {
+        res.status(400).json({ error: 'شماره موبایل معتبر ۱۱ رقمی (با ۰۹) وارد کنید.' });
+        return;
+      }
+      if (msg === 'BOOKING_INVALID_DATETIME') {
+        res.status(400).json({ error: 'تاریخ و ساعت انتخابی نامعتبر است.' });
+        return;
+      }
+      if (msg === 'BOOKING_SLOT_TAKEN') {
+        res.status(409).json({ error: 'این ساعت لحظاتی پیش رزرو یا مسدود شده است؛ ساعت دیگری را انتخاب کنید.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // Public Lab Courier QR Tracking & Handover Endpoints
+  const courierAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.get('/api/lab/public/:trackingCode', async (req, res) => {
+    try {
+      const code = String(req.params.trackingCode || '').trim();
+      const order = await getPublicLabCourierViewSql(code);
+      if (!order) {
+        res.status(404).json({ error: 'کد رهگیری سفارش لابراتوار یافت نشد.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ order });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Courier view error' });
+    }
+  });
+
+  app.post('/api/lab/public/:trackingCode/handover', async (req, res) => {
+    const rawIp =
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const rateKey = `${req.params.trackingCode}:${rawIp}`;
+    const now = Date.now();
+    const bucket = courierAttempts.get(rateKey);
+    if (bucket && now < bucket.resetAt && bucket.count >= 12) {
+      res.status(429).json({ error: 'تعداد تلاش بیش از حد مجاز است.' });
+      return;
+    }
+    if (!bucket || now >= bucket.resetAt) {
+      courierAttempts.set(rateKey, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      bucket.count += 1;
+    }
+
+    try {
+      const body = (req.body || {}) as {
+        pin?: string;
+        action?: 'dispatch_to_lab' | 'receive_at_clinic';
+        courierName?: string;
+        note?: string;
+      };
+      const { jalaliKey, iranTimeLabel } = getIranNowParts();
+      const out = await handoverLabCourierByTrackingCodeSql({
+        trackingCode: String(req.params.trackingCode || ''),
+        pin: body.pin,
+        action: body.action === 'dispatch_to_lab' ? 'dispatch_to_lab' : 'receive_at_clinic',
+        courierName: body.courierName,
+        note: body.note,
+        dateKey: jalaliKey,
+        time: iranTimeLabel,
+      });
+      broadcastClinicRevision(out.revision, out.serverTime, 'lab_qr_courier');
+      res.json(out);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Handover error';
+      if (msg === 'LAB_NOT_FOUND') {
+        res.status(404).json({ error: 'سفارش لابراتوار یافت نشد.' });
+        return;
+      }
+      if (msg === 'LAB_INVALID_PIN') {
+        res.status(403).json({ error: 'پین کد تایید تحویل پیک اشتباه است.' });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // PC-POS Card Terminal Bridge (SSRF-safe LAN/local POS gateway proxy)
+  app.post('/api/pos/charge', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_manage') && !hasStaffPermission(ctx, 'finance_view')) {
+      res.status(403).json({ error: 'شما مجوز ارسال تراکنش به کارت‌خوان را ندارید.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as {
+        amountToman?: number;
+        terminalId?: string;
+        posBridgeHost?: string;
+        patientName?: string;
+        referenceId?: string;
+      };
+      const amountToman = Math.round(Number(body.amountToman || 0));
+      if (!Number.isFinite(amountToman) || amountToman <= 0) {
+        res.status(400).json({ ok: false, error: 'مبلغ تراکنش کارت‌خوان نامعتبر است.' });
+        return;
+      }
+      const amountRial = amountToman * 10;
+      const terminalId = String(body.terminalId || '').trim().slice(0, 32);
+      const referenceId = String(body.referenceId || `POS-${Date.now().toString().slice(-6)}`).slice(0, 40);
+
+      // Strict SSRF safeguard: only accept configured POS_BRIDGE_URL or explicit RFC1918/loopback clinic LAN host
+      let targetUrl = String(process.env.POS_BRIDGE_URL || '').trim();
+      if (!targetUrl && body.posBridgeHost) {
+        const rawHost = String(body.posBridgeHost).trim();
+        const safeHostMatch = rawHost.match(
+          /^(https?:\/\/)?(127\.0\.0\.1|localhost|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(?::(\d{2,5}))?(\/[A-Za-z0-9_/-]*)?$/
+        );
+        if (safeHostMatch) {
+          const proto = safeHostMatch[1] || 'http://';
+          const host = safeHostMatch[2];
+          const portNum = safeHostMatch[3] ? Number(safeHostMatch[3]) : 9090;
+          const validOctets =
+            host === 'localhost' ||
+            host.split('.').every((oct) => {
+              const n = Number(oct);
+              return Number.isInteger(n) && n >= 0 && n <= 255;
+            });
+          const blockedPorts = new Set([22, 25, 3306, 5432, 6379, 27017]);
+          if (validOctets && portNum >= 80 && portNum <= 65535 && !blockedPorts.has(portNum)) {
+            const pathPart = safeHostMatch[4] || '/api/v1/pos/sale';
+            targetUrl = `${proto}${host}:${portNum}${pathPart}`;
+          }
+        }
+      }
+
+      if (!targetUrl) {
+        res.json({
+          ok: true,
+          mode: 'manual_or_local_agent',
+          terminalId,
+          amountToman,
+          amountRial,
+          referenceId,
+          message: 'سرویس PC-POS ابری متصل نیست؛ مبلغ روی فرم ثبت آماده و جهت ارسال به نرم‌افزار کارت‌خوان محلی یا ثبت دستی است.',
+        });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const posRes = await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          redirect: 'error',
+          body: JSON.stringify({
+            amountRial,
+            amountToman,
+            terminalId,
+            referenceId,
+            patientName: body.patientName || '',
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const posJson = (await posRes.json().catch(() => ({}))) as Record<string, unknown>;
+        res.status(posRes.ok ? 200 : 502).json({
+          ok: posRes.ok,
+          mode: 'bridge_connected',
+          terminalId,
+          amountToman,
+          amountRial,
+          referenceId: String(posJson.rrn || posJson.traceNo || referenceId),
+          bridgeResponse: posJson,
+        });
+      } catch (fetchErr) {
+        clearTimeout(timer);
+        res.status(502).json({
+          ok: false,
+          mode: 'bridge_unreachable',
+          amountToman,
+          amountRial,
+          referenceId,
+          error:
+            fetchErr instanceof Error && fetchErr.name === 'AbortError'
+              ? 'پاسخ از دستگاه کارت‌خوان دریافت نشد (Timeout).'
+              : 'دستگاه PC-POS در شبکه کلینیک در دسترس نیست.',
+        });
+      }
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'POS error' });
+    }
+  });
+
   app.post('/api/sql/backups', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
+    if (!hasStaffPermission(ctx, 'backup_manage')) {
+      res.status(403).json({ error: 'شما مجوز ثبت نسخه پشتیبان را ندارید.' });
+      return;
+    }
     try {
       const backup = req.body as ClinicBackup;
       if (!backup?.id || !backup?.payloadJson) {
@@ -1285,6 +2126,10 @@ async function startServer() {
   app.post('/api/sql/restore', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'فقط مدیر مجاز به بازیابی نسخه پشتیبان است.' });
+      return;
+    }
     try {
       const { payload, preRestoreBackup } = req.body as {
         payload?: ClinicSnapshotPayload;
@@ -1468,6 +2313,8 @@ async function startServer() {
   });
 
   app.post('/api/sms/send', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
     try {
       const { receptor, message } = req.body as {
         receptor?: string;
@@ -1601,18 +2448,221 @@ async function startServer() {
     }
   });
 
+  // Two-Way Incoming SMS Webhook (تایید ۱ یا لغو ۲ نوبت بیمار از پنل پیامک)
+  app.post('/api/sms/webhook/incoming', async (req, res) => {
+    const configuredSecret = (process.env.SMS_WEBHOOK_SECRET || '').trim();
+    if (!configuredSecret) {
+      res.status(503).json({
+        ok: false,
+        error: 'کلید وب‌هوک دوطرفه پیامک (SMS_WEBHOOK_SECRET) در تنظیمات سرور ثبت نشده است.',
+      });
+      return;
+    }
+    const headerSecret = String(
+      req.headers['x-webhook-secret'] ||
+        (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
+          ? req.headers.authorization.slice(7)
+          : '') ||
+        (typeof req.query.secret === 'string' ? req.query.secret : '')
+    ).trim();
+
+    const aDigest = crypto.createHash('sha256').update(headerSecret, 'utf8').digest();
+    const bDigest = crypto.createHash('sha256').update(configuredSecret, 'utf8').digest();
+    if (!headerSecret || !crypto.timingSafeEqual(aDigest, bDigest)) {
+      res.status(401).json({ ok: false, error: 'Unauthorized webhook secret' });
+      return;
+    }
+
+    try {
+      const body = (req.body || {}) as {
+        from?: string;
+        sender?: string;
+        phone?: string;
+        message?: string;
+        text?: string;
+      };
+      const fromPhone = String(body.from || body.sender || body.phone || '');
+      const text = String(body.message || body.text || '');
+      if (!fromPhone || !text) {
+        res.status(400).json({ ok: false, error: 'فرستنده یا متن پیامک ارسال نشده است.' });
+        return;
+      }
+      const { jalaliKey } = getIranNowParts();
+      const out = await processIncomingSmsReplySql({
+        fromPhone,
+        text,
+        todayJalaliKey: jalaliKey,
+      });
+      if ('revision' in out && out.revision) {
+        broadcastClinicRevision(out.revision, out.serverTime, 'sms_incoming_webhook');
+      }
+      res.json(out);
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Webhook error' });
+    }
+  });
+
+  // Batch Campaign SMS Sender
+  app.post('/api/sms/batch', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (
+      !isClinicAdmin(ctx) &&
+      !hasStaffPermission(ctx, 'appointments_write') &&
+      !hasStaffPermission(ctx, 'patients_write') &&
+      !hasStaffPermission(ctx, 'settings_manage')
+    ) {
+      res.status(403).json({ ok: false, error: 'مجوز ارسال پیامک گروهی ندارید.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      recipients?: Array<{ name?: string; phone: string; message: string }>;
+    };
+    const items = Array.isArray(body.recipients) ? body.recipients.slice(0, 100) : [];
+    if (items.length === 0) {
+      res.status(400).json({ ok: false, error: 'لیست مخاطبین پیامک خالی است.' });
+      return;
+    }
+
+    const provider = (process.env.SMS_PROVIDER || '').trim().toLowerCase();
+    const apiKey = (process.env.SMS_API_KEY || '').trim();
+    const sender = (process.env.SMS_SENDER || '').trim();
+
+    if (!provider || !apiKey) {
+      res.status(503).json({
+        ok: false,
+        fallbackToLocalLog: true,
+        error: 'پنل پیامک سرور (SMS_PROVIDER / SMS_API_KEY) تنظیم نشده است؛ پیامک‌ها فقط در تاریخچه مطب ذخیره می‌شوند.',
+      });
+      return;
+    }
+
+    let sentCount = 0;
+    let failedCount = 0;
+    for (const item of items) {
+      const cleanPhone = String(item.phone || '').replace(/\D/g, '');
+      const cleanMsg = String(item.message || '').trim();
+      if (!/^09\d{9}$/.test(cleanPhone) || !cleanMsg) {
+        failedCount += 1;
+        continue;
+      }
+      try {
+        if (provider === 'kavenegar') {
+          const params = new URLSearchParams({ receptor: cleanPhone, message: cleanMsg });
+          if (sender) params.set('sender', sender);
+          const r = await fetch(
+            `https://api.kavenegar.com/v1/${encodeURIComponent(apiKey)}/sms/send.json`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: params.toString(),
+            }
+          );
+          if (r.ok) sentCount += 1;
+          else failedCount += 1;
+        } else if (provider === 'farazsms' || provider === 'ippanel') {
+          const r = await fetch('https://api2.ippanel.com/api/v1/sms/send/webservice/single', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: apiKey },
+            body: JSON.stringify({ recipient: [cleanPhone], sender: sender || '+983000505', message: cleanMsg }),
+          });
+          if (r.ok) sentCount += 1;
+          else failedCount += 1;
+        } else if (provider === 'melipayamak') {
+          const r = await fetch(
+            `https://console.melipayamak.com/api/send/simple/${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ from: sender, to: cleanPhone, text: cleanMsg }),
+            }
+          );
+          if (r.ok) sentCount += 1;
+          else failedCount += 1;
+        } else if (provider === 'webhook' && process.env.SMS_WEBHOOK_URL) {
+          const r = await fetch(process.env.SMS_WEBHOOK_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+            body: JSON.stringify({ receptor: cleanPhone, sender, message: cleanMsg }),
+          });
+          if (r.ok) sentCount += 1;
+          else failedCount += 1;
+        } else {
+          failedCount += 1;
+        }
+      } catch {
+        failedCount += 1;
+      }
+    }
+
+    res.json({ ok: sentCount > 0, sentCount, failedCount, provider });
+  });
+
+  // Capacitor Native API Prep Endpoints (Push Token, Caller Hook & Native Plugin Manifest)
+  const nativePushTokens = new Map<string, { uid: string; email: string; platform: string; token: string; updatedAtIso: string }>();
+
+  app.get('/api/platform/capacitor-manifest', (_req, res) => {
+    const capConfig = readJsonSafe('capacitor.config.json');
+    res.json({
+      ok: true,
+      capacitor: capConfig,
+      endpoints: {
+        pushTokenRegister: '/api/native/push-token',
+        callerHook: '/api/native/caller-hook',
+        publicBookingPortal: '/api/booking/public/info',
+        twoWaySmsWebhook: '/api/sms/webhook/incoming',
+        courierQrHandover: '/api/lab/public/:trackingCode',
+        posBridge: '/api/pos/charge',
+      },
+      requiredNativePermissions: {
+        android: ['READ_PHONE_STATE', 'READ_CALL_LOG', 'POST_NOTIFICATIONS', 'CAMERA', 'RECORD_AUDIO', 'USE_BIOMETRIC'],
+        ios: ['NSCameraUsageDescription', 'NSMicrophoneUsageDescription', 'NSFaceIDUsageDescription', 'CallDirectoryExtension', 'aps-environment'],
+      },
+    });
+  });
+
+  app.post('/api/native/push-token', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid || !req.user?.email) return;
+    const body = (req.body || {}) as { platform?: string; token?: string };
+    const token = String(body.token || '').trim();
+    const platform = body.platform === 'ios' || body.platform === 'android' ? body.platform : 'web';
+    if (!token || token.length < 16 || token.length > 512) {
+      res.status(400).json({ ok: false, error: 'توکن نوتیفیکیشن دستگاه معتبر نیست.' });
+      return;
+    }
+    nativePushTokens.set(`${req.user.uid}:${platform}`, {
+      uid: req.user.uid,
+      email: req.user.email.toLowerCase(),
+      platform,
+      token,
+      updatedAtIso: new Date().toISOString(),
+    });
+    res.json({ ok: true, platform, stored: true });
+  });
+
+  app.post('/api/native/caller-hook', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const body = (req.body || {}) as { phone?: string };
+      const phone = String(body.phone || '').trim();
+      const lookup = await lookupCallerByPhoneSql(phone);
+      const admin = isClinicAdmin(ctx);
+      const perms = new Set(ctx.staff.permissions || []);
+      const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
+      res.json(canFinance ? lookup : { ...lookup, debtByPatientId: {} });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Caller hook error' });
+    }
+  });
+
   // ============================================================================
-  // Always-On Background Web Push (VAPID) + 24/7 Server Reminder Scheduler
-  // Works on iPhone (iOS 16.4+/27 Home Screen PWA) & Android even when app is closed!
+  // Always-On Background Web Push (VAPID) + Durable Disk Store + Autonomous 24/7
+  // Iran-Time Jalali Scheduler (Survives Restarts & Works When App Is Closed)
   // ============================================================================
-  const envVapidPublic = String(process.env.VAPID_PUBLIC_KEY || '').trim();
-  const envVapidPrivate = String(process.env.VAPID_PRIVATE_KEY || '').trim();
-  const hasEnvVapid = Boolean(envVapidPublic && envVapidPrivate);
-  const vapidKeys = hasEnvVapid
-    ? { publicKey: envVapidPublic, privateKey: envVapidPrivate }
-    : webpush.generateVAPIDKeys();
-  const vapidSubject = String(process.env.VAPID_SUBJECT || 'mailto:clinic@minadental.ir').trim();
-  webpush.setVapidDetails(vapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
+  const PUSH_RUNTIME_DIR = path.resolve(process.cwd(), '.minadental-runtime');
+  const PUSH_STATE_FILE = path.join(PUSH_RUNTIME_DIR, 'push-state.json');
 
   interface StoredPushDigestItem {
     id: string;
@@ -1636,16 +2686,74 @@ async function startServer() {
     sentIds: Set<string>;
   }
 
+  interface PersistedPushStateFile {
+    vapidKeys?: { publicKey: string; privateKey: string };
+    devices: Array<{
+      key: string;
+      uid: string;
+      email: string;
+      subscription: webpush.PushSubscription;
+      createdAtIso: string;
+      lastSeenIso: string;
+      sentTodayDate: string;
+      sentIds: string[];
+    }>;
+    digest: {
+      items: StoredPushDigestItem[];
+      urgentCount: number;
+      totalCount: number;
+      quietHoursEnabled: boolean;
+      quietStartHour: number;
+      quietEndHour: number;
+      updatedAtIso: string;
+    };
+    lastPushSchedulerRunIso: string;
+  }
+
+  function loadPersistedPushState(): PersistedPushStateFile | null {
+    try {
+      if (!fs.existsSync(PUSH_STATE_FILE)) return null;
+      const raw = fs.readFileSync(PUSH_STATE_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as PersistedPushStateFile;
+      if (!parsed || typeof parsed !== 'object') return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  const persistedPushState = loadPersistedPushState();
+
+  const envVapidPublic = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+  const envVapidPrivate = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+  const hasEnvVapid = Boolean(envVapidPublic && envVapidPrivate);
+  const vapidKeys = hasEnvVapid
+    ? { publicKey: envVapidPublic, privateKey: envVapidPrivate }
+    : persistedPushState?.vapidKeys?.publicKey && persistedPushState?.vapidKeys?.privateKey
+    ? persistedPushState.vapidKeys
+    : webpush.generateVAPIDKeys();
+  const vapidSubject = String(process.env.VAPID_SUBJECT || 'mailto:clinic@minadental.ir').trim();
+  webpush.setVapidDetails(vapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
+
   const pushDevices = new Map<string, StoredPushDevice>();
-  let latestClinicPushDigest: {
-    items: StoredPushDigestItem[];
-    urgentCount: number;
-    totalCount: number;
-    quietHoursEnabled: boolean;
-    quietStartHour: number;
-    quietEndHour: number;
-    updatedAtIso: string;
-  } = {
+  if (Array.isArray(persistedPushState?.devices)) {
+    for (const dev of persistedPushState.devices) {
+      if (dev?.key && dev?.uid && dev?.subscription?.endpoint) {
+        pushDevices.set(dev.key, {
+          key: dev.key,
+          uid: dev.uid,
+          email: dev.email || '',
+          subscription: dev.subscription,
+          createdAtIso: dev.createdAtIso || new Date().toISOString(),
+          lastSeenIso: dev.lastSeenIso || new Date().toISOString(),
+          sentTodayDate: dev.sentTodayDate || '',
+          sentIds: new Set(Array.isArray(dev.sentIds) ? dev.sentIds : []),
+        });
+      }
+    }
+  }
+
+  let latestClinicPushDigest: PersistedPushStateFile['digest'] = persistedPushState?.digest || {
     items: [],
     urgentCount: 0,
     totalCount: 0,
@@ -1654,7 +2762,107 @@ async function startServer() {
     quietEndHour: 8,
     updatedAtIso: '',
   };
-  let lastPushSchedulerRunIso = '';
+  let lastPushSchedulerRunIso = persistedPushState?.lastPushSchedulerRunIso || '';
+  let lastLiveScanSummary: {
+    evaluatedCount: number;
+    dueNowCount: number;
+    deliveredCount: number;
+    iranJalaliToday: string;
+    iranTimeLabel: string;
+    ranAtIso: string;
+  } | null = null;
+  let durableStoreActive = false;
+
+  function persistPushStateAtomic(): void {
+    try {
+      if (!fs.existsSync(PUSH_RUNTIME_DIR)) {
+        fs.mkdirSync(PUSH_RUNTIME_DIR, { recursive: true, mode: 0o700 });
+      }
+      const payload: PersistedPushStateFile = {
+        vapidKeys: hasEnvVapid ? undefined : vapidKeys,
+        devices: Array.from(pushDevices.values()).map((d) => ({
+          key: d.key,
+          uid: d.uid,
+          email: d.email,
+          subscription: d.subscription,
+          createdAtIso: d.createdAtIso,
+          lastSeenIso: d.lastSeenIso,
+          sentTodayDate: d.sentTodayDate,
+          sentIds: Array.from(d.sentIds).slice(-250),
+        })),
+        digest: latestClinicPushDigest,
+        lastPushSchedulerRunIso,
+      };
+      const tmpFile = `${PUSH_STATE_FILE}.tmp.${process.pid}`;
+      fs.writeFileSync(tmpFile, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpFile, PUSH_STATE_FILE);
+      durableStoreActive = true;
+    } catch {
+      durableStoreActive = false;
+    }
+  }
+
+  // Persist immediately on startup so generated VAPID keys survive any restart
+  persistPushStateAtomic();
+
+  function getIranNowParts() {
+    const nowUtc = new Date();
+    // Iran Standard Time = UTC+3:30 (210 minutes)
+    const iranMs = nowUtc.getTime() + 210 * 60 * 1000;
+    const iranPseudo = new Date(iranMs);
+    const gy = iranPseudo.getUTCFullYear();
+    const gm = iranPseudo.getUTCMonth() + 1;
+    const gd = iranPseudo.getUTCDate();
+    const hh = iranPseudo.getUTCHours();
+    const mm = iranPseudo.getUTCMinutes();
+    const j = toJalaali(gy, gm, gd);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return {
+      gy,
+      gm,
+      gd,
+      hh,
+      mm,
+      iranNowMin: hh * 60 + mm,
+      iranTimeLabel: `${pad(hh)}:${pad(mm)}`,
+      jalaliKey: `${j.jy}-${pad(j.jm)}-${pad(j.jd)}`,
+      gregorianDayUtcMs: Date.UTC(gy, gm - 1, gd),
+    };
+  }
+
+  function parseAnyDateKeyToUtcDayMs(rawKey?: string): number | null {
+    if (!rawKey || typeof rawKey !== 'string') return null;
+    const normalized = rawKey
+      .trim()
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/\//g, '-');
+    const match = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (!match) return null;
+    const y = Number(match[1]);
+    const m = Number(match[2]);
+    const d = Number(match[3]);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
+    try {
+      if (y >= 1300 && y <= 1550) {
+        const g = toGregorian(y, m, d);
+        return Date.UTC(g.gy, g.gm - 1, g.gd);
+      }
+      if (y >= 1970 && y <= 2150) {
+        return Date.UTC(y, m - 1, d);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function computeLiveDaysLeftIran(dueDateKey: string | undefined, fallbackDaysLeft: number): number {
+    const targetMs = parseAnyDateKeyToUtcDayMs(dueDateKey);
+    if (targetMs === null) return fallbackDaysLeft;
+    const { gregorianDayUtcMs } = getIranNowParts();
+    return Math.round((targetMs - gregorianDayUtcMs) / (24 * 60 * 60 * 1000));
+  }
 
   const ALLOWED_PUSH_HOST_SUFFIXES = [
     '.push.apple.com',
@@ -1693,12 +2901,9 @@ async function startServer() {
 
   function isQuietHourNow(enabled: boolean, startHour: number, endHour: number): boolean {
     if (!enabled) return false;
-    // Iran standard time UTC+3:30
-    const nowUtc = new Date();
-    const iranMin = (nowUtc.getUTCHours() * 60 + nowUtc.getUTCMinutes() + 210) % (24 * 60);
-    const h = Math.floor(iranMin / 60);
+    const { hh } = getIranNowParts();
     if (startHour === endHour) return false;
-    return startHour > endHour ? h >= startHour || h < endHour : h >= startHour && h < endHour;
+    return startHour > endHour ? hh >= startHour || hh < endHour : hh >= startHour && hh < endHour;
   }
 
   async function sendWebPushToDevice(
@@ -1723,28 +2928,266 @@ async function startServer() {
       const statusCode = (err as { statusCode?: number })?.statusCode;
       if (statusCode === 404 || statusCode === 410) {
         pushDevices.delete(device.key);
+        persistPushStateAtomic();
       }
       return false;
     }
   }
 
-  async function runBackgroundPushSchedulerTick(): Promise<void> {
-    lastPushSchedulerRunIso = new Date().toISOString();
-    if (pushDevices.size === 0) return;
-    if (
-      isQuietHourNow(
-        latestClinicPushDigest.quietHoursEnabled,
-        latestClinicPushDigest.quietStartHour,
-        latestClinicPushDigest.quietEndHour
-      )
-    ) {
-      return;
+  async function collectAutonomousServerDueItems(): Promise<StoredPushDigestItem[]> {
+    const { jalaliKey } = getIranNowParts();
+    const mergedById = new Map<string, StoredPushDigestItem>();
+
+    // 1. Recalculate live Iran daysLeft for every synced digest item (never trust stale daysLeft)
+    for (const raw of latestClinicPushDigest.items) {
+      const liveDays = computeLiveDaysLeftIran(raw.dueDateKey, raw.daysLeft);
+      const liveUrgency: StoredPushDigestItem['urgency'] =
+        liveDays <= 0 ? 'urgent' : liveDays <= 2 ? 'soon' : raw.urgency;
+      mergedById.set(raw.id, {
+        ...raw,
+        daysLeft: liveDays,
+        urgency: liveUrgency,
+      });
     }
 
-    const nowUtc = new Date();
-    const iranNowMin = (nowUtc.getUTCHours() * 60 + nowUtc.getUTCMinutes() + 210) % (24 * 60);
-    const todayStr = nowUtc.toISOString().slice(0, 10);
-    let dueItems = latestClinicPushDigest.items.filter((it) => {
+    // 2. Always scan live PostgreSQL clinic database autonomously so alerts fire even if app stays closed for weeks
+    try {
+      const boot = await getClinicBootstrapSql({ patientsLimit: 200 });
+      const prefs = (boot.reminderPrefs || {}) as {
+        checkDaysBefore?: number;
+        installmentDaysBefore?: number;
+        appointmentDaysBefore?: number;
+        labDaysBefore?: number;
+        implantDaysBefore?: number;
+      };
+      const checkLead = Number(prefs.checkDaysBefore ?? 3);
+      const instLead = Number(prefs.installmentDaysBefore ?? 2);
+      const aptLead = Number(prefs.appointmentDaysBefore ?? 1);
+      const labLead = Number(prefs.labDaysBefore ?? 1);
+      const impLead = Number(prefs.implantDaysBefore ?? 3);
+
+      // 2a. Appointments (today & upcoming within lead days)
+      for (const apt of boot.appointments || []) {
+        if (apt.status === 'cancelled' || apt.status === 'completed' || apt.status === 'no_show') continue;
+        const dLeft = computeLiveDaysLeftIran(apt.dateKey, 99);
+        if (dLeft >= 0 && dLeft <= aptLead) {
+          const id = `srv-apt-${apt.id}`;
+          if (!mergedById.has(id)) {
+            mergedById.set(id, {
+              id,
+              title: `نوبت ${apt.patientName || 'بیمار'}${apt.time ? ` ساعت ${apt.time}` : ''}`,
+              subtitle: `${apt.reason || 'ویزیت دندانپزشکی'} · ${apt.doctorName || 'پزشک مطب'}`,
+              dueDateKey: apt.dateKey || jalaliKey,
+              time: apt.time,
+              daysLeft: dLeft,
+              urgency: dLeft === 0 ? 'urgent' : 'soon',
+              targetModule: 'appointments',
+            });
+          }
+        }
+      }
+
+      // 2b. Checks, Guarantee Checks, Installments & Unregistered Sayadi Escalation
+      for (const fin of boot.financials || []) {
+        if (fin.kind === 'payment' || fin.kind === 'expense') continue;
+        if (fin.status === 'paid' || fin.status === 'returned') continue;
+        if (fin.sayadiStatus === 'replaced') continue;
+        const dLeft = computeLiveDaysLeftIran(fin.dueDateKey, 99);
+        const isCheck = fin.kind === 'check' || fin.kind === 'guarantee_check';
+        const sayadiDigits = typeof fin.sayadiId === 'string' ? fin.sayadiId.replace(/\D/g, '') : '';
+        const unregisteredSayadi =
+          isCheck && (sayadiDigits.length < 16 || fin.sayadiStatus === 'unregistered');
+        const lead = isCheck ? checkLead : instLead;
+
+        if (fin.status === 'bounced' || dLeft <= lead || (unregisteredSayadi && dLeft <= 10)) {
+          const id = `srv-fin-${fin.id}`;
+          if (!mergedById.has(id)) {
+            const label =
+              fin.status === 'bounced'
+                ? 'چک برگشتی فوری'
+                : unregisteredSayadi && dLeft <= 10
+                ? 'چک صیادی ثبت‌نشده (اخطار)'
+                : isCheck
+                ? 'سررسید چک'
+                : 'سررسید قسط';
+            mergedById.set(id, {
+              id,
+              title: `${label} · ${fin.patientName || fin.title || 'مالی'}`,
+              subtitle: `${fin.title || ''} · مبلغ ${Number(fin.amount || 0).toLocaleString('fa-IR')} تومان`,
+              dueDateKey: fin.dueDateKey || jalaliKey,
+              daysLeft: dLeft,
+              urgency:
+                fin.status === 'bounced' || dLeft <= 0 || (unregisteredSayadi && dLeft <= 10)
+                  ? 'urgent'
+                  : 'soon',
+              targetModule: 'finance',
+            });
+          }
+        }
+      }
+
+      // 2c. Lab Orders (expected delivery due or delayed)
+      for (const lab of boot.labOrders || []) {
+        if (lab.stage === 'delivered' || lab.stage === 'received') continue;
+        const dLeft = computeLiveDaysLeftIran(lab.dueDateKey, 99);
+        if (dLeft <= labLead) {
+          const id = `srv-lab-${lab.id}`;
+          if (!mergedById.has(id)) {
+            mergedById.set(id, {
+              id,
+              title:
+                dLeft < 0
+                  ? `تاخیر لابراتوار · ${lab.patientName || 'بیمار'}`
+                  : `تحویل لابراتوار · ${lab.patientName || 'بیمار'}`,
+              subtitle: `${lab.workType || 'کار لابراتوار'} · ${lab.labName || 'لابراتوار'}`,
+              dueDateKey: lab.dueDateKey || jalaliKey,
+              daysLeft: dLeft,
+              urgency: dLeft <= 0 ? 'urgent' : 'soon',
+              targetModule: 'lab',
+            });
+          }
+        }
+      }
+
+      // 2d. Implant Surgical Milestones (healing, impression, delivery)
+      for (const imp of boot.implants || []) {
+        if (imp.stage === 'delivered') continue;
+        const nextDate =
+          imp.stage === 'surgery' || imp.stage === 'osseointegration'
+            ? imp.healingDateKey
+            : imp.stage === 'healing'
+            ? imp.impressionDateKey
+            : imp.deliveryDateKey;
+        if (!nextDate) continue;
+        const dLeft = computeLiveDaysLeftIran(nextDate, 99);
+        if (dLeft <= impLead) {
+          const id = `srv-imp-${imp.id}`;
+          if (!mergedById.has(id)) {
+            mergedById.set(id, {
+              id,
+              title: `مرحله بعدی ایمپلنت · ${imp.patientName || 'بیمار'}`,
+              subtitle: `${imp.brand || 'ایمپلنت'} · دندان ${imp.toothPalmer || '-'}`,
+              dueDateKey: nextDate,
+              daysLeft: dLeft,
+              urgency: dLeft <= 0 ? 'urgent' : 'soon',
+              targetModule: 'implant',
+            });
+          }
+        }
+      }
+
+      // 2e. Inventory Low Stock & Near Expiry
+      const lowInv = (boot.inventory || []).filter((i) => i.quantity <= i.minQuantity);
+      if (lowInv.length > 0) {
+        mergedById.set(`srv-inv-low-${jalaliKey}`, {
+          id: `srv-inv-low-${jalaliKey}`,
+          title: `کمبود ${lowInv.length} قلم در انبار مطب`,
+          subtitle: lowInv
+            .slice(0, 3)
+            .map((x) => x.name)
+            .join('، '),
+          dueDateKey: jalaliKey,
+          daysLeft: 0,
+          urgency: 'urgent',
+          targetModule: 'inventory',
+        });
+      }
+      for (const inv of boot.inventory || []) {
+        if (!inv.expiryKey) continue;
+        const dLeft = computeLiveDaysLeftIran(inv.expiryKey, 999);
+        if (dLeft <= 30) {
+          const id = `srv-inv-exp-${inv.id}`;
+          if (!mergedById.has(id)) {
+            mergedById.set(id, {
+              id,
+              title: dLeft < 0 ? `انقضای گذشته: ${inv.name}` : `نزدیک به انقضا: ${inv.name}`,
+              subtitle: `تاریخ انقضا ${inv.expiryKey}`,
+              dueDateKey: inv.expiryKey,
+              daysLeft: dLeft,
+              urgency: dLeft <= 7 ? 'urgent' : 'soon',
+              targetModule: 'inventory',
+            });
+          }
+        }
+      }
+
+      // 2f. Custom clinic reminders stored in indexed `reminders` table (scales to 1,000,000+ rows)
+      const [jyN, jmN, jdN] = jalaliKey.split('-').map(Number);
+      const gToday = toGregorian(jyN, jmN, jdN);
+      const gTomorrow = new Date(Date.UTC(gToday.gy, gToday.gm - 1, gToday.gd + 1));
+      const jTomorrow = toJalaali(
+        gTomorrow.getUTCFullYear(),
+        gTomorrow.getUTCMonth() + 1,
+        gTomorrow.getUTCDate()
+      );
+      const maxDueKey = `${jTomorrow.jy}-${String(jTomorrow.jm).padStart(2, '0')}-${String(
+        jTomorrow.jd
+      ).padStart(2, '0')}`;
+      const dueCustomRems = await listDueActiveRemindersSql(maxDueKey, 250);
+      for (const cr of dueCustomRems) {
+        if (cr.done || !cr.dueDateKey) continue;
+        const dLeft = computeLiveDaysLeftIran(cr.dueDateKey, 99);
+        if (dLeft <= 1) {
+          const id = `srv-cr-${cr.id}`;
+          if (!mergedById.has(id)) {
+            mergedById.set(id, {
+              id,
+              title: cr.title || 'یادآور اختصاصی مطب',
+              subtitle: cr.notes || cr.patientName || 'پیگیری یادآور',
+              dueDateKey: cr.dueDateKey,
+              time: cr.time,
+              daysLeft: dLeft,
+              urgency: dLeft <= 0 || cr.priority === 'high' ? 'urgent' : 'soon',
+              targetModule: 'reminders',
+            });
+          }
+        }
+      }
+    } catch {
+      // ignore transient DB read error; synced digest items still run
+    }
+
+    return Array.from(mergedById.values());
+  }
+
+  async function runBackgroundPushSchedulerTick(opts?: {
+    forceScan?: boolean;
+  }): Promise<{
+    evaluatedCount: number;
+    dueNowCount: number;
+    deliveredCount: number;
+    skippedQuietHours: boolean;
+    iranJalaliToday: string;
+    iranTimeLabel: string;
+    durableStoreActive: boolean;
+    subscribedDevicesCount: number;
+  }> {
+    const nowIso = new Date().toISOString();
+    lastPushSchedulerRunIso = nowIso;
+    const { jalaliKey, iranNowMin, iranTimeLabel } = getIranNowParts();
+
+    const quietNow = isQuietHourNow(
+      latestClinicPushDigest.quietHoursEnabled,
+      latestClinicPushDigest.quietStartHour,
+      latestClinicPushDigest.quietEndHour
+    );
+
+    // Avoid waking idle Cloud SQL connections every 60s when no phone is subscribed yet (unless manual sweep)
+    if (pushDevices.size === 0 && !opts?.forceScan) {
+      return {
+        evaluatedCount: latestClinicPushDigest.items.length,
+        dueNowCount: 0,
+        deliveredCount: 0,
+        skippedQuietHours: quietNow,
+        iranJalaliToday: jalaliKey,
+        iranTimeLabel,
+        durableStoreActive,
+        subscribedDevicesCount: 0,
+      };
+    }
+
+    const allItems = await collectAutonomousServerDueItems();
+    const dueItems = allItems.filter((it) => {
       if (it.daysLeft < 0) return true;
       if (it.daysLeft === 0 && it.time && /^\d{1,2}:\d{2}$/.test(it.time)) {
         const [hh, mm] = it.time.split(':').map(Number);
@@ -1755,83 +3198,83 @@ async function startServer() {
       return it.urgency === 'urgent' || it.daysLeft <= 0;
     });
 
-    // Fallback to live Postgres clinic state if no recent client digest was uploaded
-    if (dueItems.length === 0) {
-      try {
-        const boot = await getClinicBootstrapSql({ patientsLimit: 50 });
-        const pendingFins = (boot.financials || []).filter(
-          (f) => f.kind !== 'payment' && f.kind !== 'expense' && f.status === 'bounced'
-        );
-        const lowInv = (boot.inventory || []).filter((i) => i.quantity <= i.minQuantity);
-        if (pendingFins.length > 0) {
-          dueItems.push({
-            id: `srv-bounced-${todayStr}`,
-            title: `هشدار ${pendingFins.length} چک/سند برگشتی`,
-            subtitle: 'برای پیگیری سریع بخش مالی مینادنتال را باز کنید.',
-            dueDateKey: todayStr,
-            daysLeft: 0,
-            urgency: 'urgent',
-            targetModule: 'finance',
-          });
+    let deliveredCount = 0;
+    if (!quietNow && pushDevices.size > 0 && dueItems.length > 0) {
+      let dirty = false;
+      for (const device of pushDevices.values()) {
+        if (device.sentTodayDate !== jalaliKey) {
+          device.sentTodayDate = jalaliKey;
+          device.sentIds.clear();
+          dirty = true;
         }
-        if (lowInv.length > 0) {
-          dueItems.push({
-            id: `srv-inv-${todayStr}`,
-            title: `کمبود ${lowInv.length} قلم در انبار مطب`,
-            subtitle: 'برخی مواد به زیر حداقل موجودی رسیده‌اند.',
-            dueDateKey: todayStr,
-            daysLeft: 0,
-            urgency: 'urgent',
-            targetModule: 'inventory',
-          });
-        }
-      } catch {
-        // ignore transient DB read error in background tick
-      }
-    }
+        const unsent = dueItems.filter((it) => !device.sentIds.has(it.id));
+        if (unsent.length === 0) continue;
 
-    if (dueItems.length === 0) return;
-
-    for (const device of pushDevices.values()) {
-      if (device.sentTodayDate !== todayStr) {
-        device.sentTodayDate = todayStr;
-        device.sentIds.clear();
-      }
-      const unsent = dueItems.filter((it) => !device.sentIds.has(it.id));
-      if (unsent.length === 0) continue;
-
-      const urgentCount = unsent.filter((it) => it.urgency === 'urgent').length;
-      if (unsent.length > 2) {
-        const ok = await sendWebPushToDevice(device, {
-          title: `مینادنتال · ${unsent.length} یادآور فوری فعال`,
-          body: `${unsent[0].title} و ${unsent.length - 1} مورد دیگر نیازمند پیگیری است.`,
-          tag: `minadental-srv-digest-${todayStr}`,
-          url: './?module=reminders',
-          mood: urgentCount > 0 ? 'crying' : 'surprised',
-          urgent: urgentCount > 0,
-          badgeCount: latestClinicPushDigest.totalCount || unsent.length,
-        });
-        if (ok) {
-          unsent.forEach((it) => device.sentIds.add(it.id));
-        }
-      } else {
-        for (const item of unsent) {
+        const urgentCount = unsent.filter((it) => it.urgency === 'urgent').length;
+        if (unsent.length > 2) {
           const ok = await sendWebPushToDevice(device, {
-            title: `مینادنتال · ${item.title}`,
-            body: item.subtitle,
-            tag: `minadental-srv-${item.id}`,
-            url: `./?module=${item.targetModule || 'reminders'}`,
-            mood: item.daysLeft < 0 || item.urgency === 'urgent' ? 'crying' : 'surprised',
-            urgent: item.urgency === 'urgent',
-            badgeCount: latestClinicPushDigest.totalCount || unsent.length,
+            title: `مینادنتال · ${unsent.length} یادآور فوری فعال`,
+            body: `${unsent[0].title} و ${unsent.length - 1} مورد دیگر نیازمند پیگیری است.`,
+            tag: `minadental-srv-digest-${jalaliKey}`,
+            url: './?module=reminders',
+            mood: urgentCount > 0 ? 'crying' : 'surprised',
+            urgent: urgentCount > 0,
+            badgeCount: Math.max(latestClinicPushDigest.totalCount, unsent.length),
           });
-          if (ok) device.sentIds.add(item.id);
+          if (ok) {
+            unsent.forEach((it) => device.sentIds.add(it.id));
+            deliveredCount += 1;
+            dirty = true;
+          }
+        } else {
+          for (const item of unsent) {
+            const ok = await sendWebPushToDevice(device, {
+              title: `مینادنتال · ${item.title}`,
+              body: item.subtitle,
+              tag: `minadental-srv-${item.id}`,
+              url: `./?module=${item.targetModule || 'reminders'}`,
+              mood: item.daysLeft < 0 || item.urgency === 'urgent' ? 'crying' : 'surprised',
+              urgent: item.urgency === 'urgent',
+              badgeCount: Math.max(latestClinicPushDigest.totalCount, unsent.length),
+            });
+            if (ok) {
+              device.sentIds.add(item.id);
+              deliveredCount += 1;
+              dirty = true;
+            }
+          }
         }
       }
+      if (dirty) {
+        persistPushStateAtomic();
+      }
     }
+
+    lastLiveScanSummary = {
+      evaluatedCount: allItems.length,
+      dueNowCount: dueItems.length,
+      deliveredCount,
+      iranJalaliToday: jalaliKey,
+      iranTimeLabel,
+      ranAtIso: nowIso,
+    };
+
+    return {
+      evaluatedCount: allItems.length,
+      dueNowCount: dueItems.length,
+      deliveredCount,
+      skippedQuietHours: quietNow,
+      iranJalaliToday: jalaliKey,
+      iranTimeLabel,
+      durableStoreActive,
+      subscribedDevicesCount: pushDevices.size,
+    };
   }
 
-  // Run 24/7 server background push scheduler every 60 seconds so lock-screen alerts fire immediately
+  // Run an initial autonomous sweep 8 seconds after boot (only queries DB if devices are subscribed), then every 60 seconds 24/7
+  setTimeout(() => {
+    void runBackgroundPushSchedulerTick();
+  }, 8000);
   setInterval(() => {
     void runBackgroundPushSchedulerTick();
   }, 60 * 1000);
@@ -1840,17 +3283,118 @@ async function startServer() {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.uid) return;
     const myDevices = Array.from(pushDevices.values()).filter((d) => d.uid === req.user!.uid);
+    const { jalaliKey, iranTimeLabel } = getIranNowParts();
     res.json({
       ok: true,
       configured: true,
       hasEnvVapid,
+      durableStoreActive,
       publicKey: vapidKeys.publicKey,
       subscribedDevicesCount: myDevices.length,
       totalClinicDevicesCount: pushDevices.size,
       schedulerIntervalMin: 1,
       lastSchedulerRunIso: lastPushSchedulerRunIso || null,
       digestItemsCount: latestClinicPushDigest.totalCount,
+      iranJalaliToday: jalaliKey,
+      iranTimeLabel,
+      lastLiveScanSummary,
     });
+  });
+
+  // Autonomous 24/7 Server Daily Auto-Backup (runs even when no browser is open)
+  let lastAutoBackupJalaliDay = '';
+  async function runServerAutoBackupIfDue(force = false): Promise<{
+    created: boolean;
+    jalaliDateKey: string;
+    label?: string;
+    reason?: string;
+  }> {
+    const { jalaliKey, iranTimeLabel } = getIranNowParts();
+    if (!force && lastAutoBackupJalaliDay === jalaliKey) {
+      return { created: false, jalaliDateKey: jalaliKey, reason: 'already_ran_today' };
+    }
+    try {
+      const boot = await getClinicBootstrapSql({ patientsLimit: 1000 });
+      const prefs = (boot.reminderPrefs || {}) as { autoBackupDaily?: boolean };
+      if (!force && prefs.autoBackupDaily === false) {
+        return { created: false, jalaliDateKey: jalaliKey, reason: 'disabled' };
+      }
+      const alreadyExists = (boot.backups || []).some(
+        (b) => b.jalaliDateKey === jalaliKey && b.createdBy === 'سرور ۲۴ ساعته'
+      );
+      if (!force && alreadyExists) {
+        lastAutoBackupJalaliDay = jalaliKey;
+        return { created: false, jalaliDateKey: jalaliKey, reason: 'already_exists_in_db' };
+      }
+      const ownerStaff =
+        (boot.staff || []).find((s) => s.role === 'admin' && s.active) || boot.staff?.[0];
+      const systemCtx = await assertClinicStaffAccess(
+        ownerStaff?.email || 'mehdi.amiri19851364@gmail.com'
+      );
+      const snapshotPayload = {
+        clinicName: boot.clinicName,
+        services: boot.services,
+        labs: boot.labs,
+        reminderPrefs: boot.reminderPrefs,
+        staff: boot.staff,
+        patients: boot.patients,
+        appointments: boot.appointments,
+        treatments: boot.treatments,
+        labOrders: boot.labOrders,
+        implants: boot.implants,
+        financials: boot.financials,
+        inventory: boot.inventory,
+        messages: boot.messages,
+      };
+      const label = force
+        ? `پشتیبان فوری سرور (${jalaliKey} · ${iranTimeLabel})`
+        : `پشتیبان خودکار روزانه سرور (${jalaliKey})`;
+      await saveBackupSql({
+        backup: {
+          id: `bkp-srv-${Date.now()}`,
+          label,
+          jalaliDateKey: jalaliKey,
+          jalaliTime: iranTimeLabel,
+          createdBy: 'سرور ۲۴ ساعته',
+          summary: `${boot.patients.length} بیمار · ${boot.treatments.length} درمان · ${boot.financials.length} رکورد مالی`,
+          payloadJson: JSON.stringify(snapshotPayload),
+        },
+        actorUid: 'system:auto-backup',
+        actorEmail: systemCtx.staff.email,
+        ctx: systemCtx,
+      });
+      lastAutoBackupJalaliDay = jalaliKey;
+      return { created: true, jalaliDateKey: jalaliKey, label };
+    } catch (err) {
+      return {
+        created: false,
+        jalaliDateKey: jalaliKey,
+        reason: err instanceof Error ? err.message : 'backup_failed',
+      };
+    }
+  }
+
+  // Check once every 6 hours for autonomous 24/7 server daily backup
+  setInterval(() => {
+    void runServerAutoBackupIfDue(false);
+  }, 6 * 60 * 60 * 1000);
+
+  app.post('/api/sql/backups/server-auto-now', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ ok: false, error: 'فقط مدیر مجاز به اجرای پشتیبان‌گیری سرور است.' });
+      return;
+    }
+    const result = await runServerAutoBackupIfDue(true);
+    res.json({ ok: result.created, ...result });
+  });
+
+  app.post('/api/push/run-now', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    const summary = await runBackgroundPushSchedulerTick({ forceScan: true });
+    res.json({ ok: true, ...summary });
   });
 
   app.post('/api/push/subscribe', requireAuth, async (req: AuthRequest, res) => {
@@ -1896,9 +3440,11 @@ async function startServer() {
       sentTodayDate: existing?.sentTodayDate || '',
       sentIds: existing?.sentIds || new Set<string>(),
     });
+    persistPushStateAtomic();
 
     res.json({
       ok: true,
+      durableStoreActive,
       subscribedDevicesCount: Array.from(pushDevices.values()).filter((d) => d.uid === req.user!.uid)
         .length,
     });
@@ -1911,6 +3457,7 @@ async function startServer() {
     if (endpoint) {
       const endpointHash = crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 20);
       pushDevices.delete(`${req.user.uid}:${endpointHash}`);
+      persistPushStateAtomic();
     }
     res.json({ ok: true });
   });
@@ -1949,9 +3496,10 @@ async function startServer() {
       quietEndHour: Math.max(0, Math.min(23, Number(body.quietEndHour ?? 8))),
       updatedAtIso: new Date().toISOString(),
     };
+    persistPushStateAtomic();
     // Immediately evaluate due items in background so new urgent alerts wake locked phones right away
     void runBackgroundPushSchedulerTick();
-    res.json({ ok: true, syncedCount: cleanItems.length });
+    res.json({ ok: true, syncedCount: cleanItems.length, durableStoreActive });
   });
 
   app.post('/api/push/test', requireAuth, async (req: AuthRequest, res) => {
@@ -2014,7 +3562,9 @@ async function startServer() {
     });
   });
 
-  app.post('/api/ai/chat', async (req, res) => {
+  app.post('/api/ai/chat', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
     try {
       const { prompt, context, mode } = req.body as {
         prompt?: string;
@@ -2066,6 +3616,123 @@ async function startServer() {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'خطا در ارتباط با سرویس هوش مصنوعی';
       console.error('Gemini API error:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/agent', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({
+          error: 'کلید هوش مصنوعی پیکربندی نشده است. لطفاً در تنظیمات سرور GEMINI_API_KEY را وارد کنید.',
+        });
+        return;
+      }
+      const { prompt, history, activePatientId, activeModule } = req.body as {
+        prompt?: string;
+        history?: Array<{ role: 'user' | 'model'; text: string }>;
+        activePatientId?: string;
+        activeModule?: string;
+      };
+      if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+        res.status(400).json({ error: 'لطفاً دستور یا پرسش خود را وارد کنید.' });
+        return;
+      }
+      const ai = getGeminiClient();
+      const result = await runAiAgent({
+        ai,
+        prompt: prompt.trim(),
+        history: Array.isArray(history)
+          ? history.map((h) => ({
+              role: h.role === 'model' ? ('assistant' as const) : ('user' as const),
+              text: String(h.text || ''),
+            }))
+          : [],
+        activePatientId: typeof activePatientId === 'string' ? activePatientId : undefined,
+        activeModule: typeof activeModule === 'string' ? activeModule : undefined,
+        ctx,
+      });
+      res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'خطا در اجرای دستیار هوشمند Gemini 4 Hydro';
+      console.error('Gemini Agent error:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/vision', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({
+          error: 'کلید هوش مصنوعی پیکربندی نشده است. لطفاً GEMINI_API_KEY را بررسی کنید.',
+        });
+        return;
+      }
+      const { imageBase64, mimeType, analysisType, patientName, toothPalmer, userNote } = req.body as {
+        imageBase64?: string;
+        mimeType?: string;
+        analysisType?: 'radiography' | 'check_ocr' | 'invoice_ocr';
+        patientName?: string;
+        toothPalmer?: string;
+        userNote?: string;
+      };
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
+        res.status(400).json({ error: 'تصویر جهت تحلیل ارسال نشده است.' });
+        return;
+      }
+      const allowedTypes = new Set(['radiography', 'check_ocr', 'invoice_ocr']);
+      const safeType = analysisType && allowedTypes.has(analysisType) ? analysisType : 'radiography';
+      const ai = getGeminiClient();
+      const result = await runVisionAnalysisWithGemini({
+        ai,
+        imageBase64,
+        mimeType: mimeType || 'image/jpeg',
+        analysisType: safeType,
+        patientName,
+        toothPalmer,
+        userNote,
+        ctx,
+      });
+      res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'خطا در تحلیل تصویر با Gemini 4 Hydro';
+      console.error('Gemini Vision error:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/transcribe', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({
+          error: 'کلید هوش مصنوعی پیکربندی نشده است. لطفاً GEMINI_API_KEY را بررسی کنید.',
+        });
+        return;
+      }
+      const { audioBase64, mimeType } = req.body as {
+        audioBase64?: string;
+        mimeType?: string;
+      };
+      if (!audioBase64 || typeof audioBase64 !== 'string') {
+        res.status(400).json({ error: 'فایل صوتی ارسال نشده است.' });
+        return;
+      }
+      const ai = getGeminiClient();
+      const transcript = await transcribeAudioWithGemini({
+        ai,
+        audioBase64,
+        mimeType: mimeType || 'audio/webm',
+      });
+      res.json({ transcript });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'خطا در تبدیل گفتار به متن';
+      console.error('Gemini Transcribe error:', message);
       res.status(500).json({ error: message });
     }
   });

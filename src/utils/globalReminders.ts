@@ -549,12 +549,36 @@ export interface ServerWebPushStatus {
   ok: boolean;
   configured: boolean;
   hasEnvVapid: boolean;
+  durableStoreActive?: boolean;
   publicKey: string;
   subscribedDevicesCount: number;
   totalClinicDevicesCount: number;
   schedulerIntervalMin: number;
   lastSchedulerRunIso: string | null;
   digestItemsCount: number;
+  iranJalaliToday?: string;
+  iranTimeLabel?: string;
+  lastLiveScanSummary?: {
+    evaluatedCount: number;
+    dueNowCount: number;
+    deliveredCount: number;
+    iranJalaliToday: string;
+    iranTimeLabel: string;
+    ranAtIso: string;
+  } | null;
+}
+
+export interface ServerSweepResult {
+  ok: boolean;
+  evaluatedCount: number;
+  dueNowCount: number;
+  deliveredCount: number;
+  skippedQuietHours: boolean;
+  iranJalaliToday: string;
+  iranTimeLabel: string;
+  durableStoreActive: boolean;
+  subscribedDevicesCount: number;
+  error?: string;
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -579,6 +603,24 @@ export async function getServerWebPushStatus(): Promise<ServerWebPushStatus | nu
     });
     if (!res.ok) return null;
     return (await res.json()) as ServerWebPushStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function triggerServerPushSweepNow(): Promise<ServerSweepResult | null> {
+  try {
+    const token = await getFirebaseIdToken();
+    if (!token) return null;
+    const res = await fetch('/api/push/run-now', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ServerSweepResult;
   } catch {
     return null;
   }

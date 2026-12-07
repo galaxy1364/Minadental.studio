@@ -110,6 +110,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   const [accBankName, setAccBankName] = useState('بانک ملت');
   const [accKind, setAccKind] = useState<ClinicBankAccount['kind']>('pos');
   const [accTerminalId, setAccTerminalId] = useState('');
+  const [accPosBridgeHost, setAccPosBridgeHost] = useState('');
   const [accCardLast4, setAccCardLast4] = useState('');
   const [accSheba, setAccSheba] = useState('');
 
@@ -138,6 +139,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       bankName: accBankName.trim() || 'بانک مطب',
       kind: accKind,
       terminalId: accTerminalId.trim() || undefined,
+      posBridgeHost: accPosBridgeHost.trim() || undefined,
       cardLast4: accCardLast4.trim() || undefined,
       sheba: accSheba.trim() || undefined,
       active: true,
@@ -150,6 +152,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
     });
     setAccLabel('');
     setAccTerminalId('');
+    setAccPosBridgeHost('');
     setAccCardLast4('');
     setAccSheba('');
     setBankModalOpen(false);
@@ -558,6 +561,19 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
                 />
               </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                آدرس بریج کارتخوان PC-POS (اختیاری)
+              </label>
+              <input
+                type="url"
+                dir="ltr"
+                value={accPosBridgeHost}
+                onChange={(e) => setAccPosBridgeHost(e.target.value)}
+                placeholder="http://127.0.0.1:9191/pos"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-mono"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">شماره شبا</label>

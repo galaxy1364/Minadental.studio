@@ -237,8 +237,9 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
                 حالت همیشه فعال گوشی (۲۴ ساعته حتی قفل صفحه)
               </span>
               <span className="text-[10px] font-bold text-slate-500 tabular-nums">
-                زمان‌بند سرور هر {toPersianDigits(pushServer?.schedulerIntervalMin ?? 5)} دقیقه ·{' '}
+                زمان‌بند سرور هر {toPersianDigits(pushServer?.schedulerIntervalMin ?? 1)} دقیقه ·{' '}
                 {toPersianDigits(pushServer?.subscribedDevicesCount ?? (isPushConnected ? 1 : 0))} دستگاه متصل
+                {pushServer?.durableStoreActive ? ' · ذخیره دائمی ✓' : ''}
               </span>
             </div>
           </div>

@@ -79,6 +79,88 @@ export interface DoctorShiftSchedule {
   blockedDates?: string[];
 }
 
+export interface DoctorIntradayBlock {
+  id: string;
+  dateKey: string;
+  startTime: string;
+  endTime: string;
+  doctorName: string; // 'همه' یا نام پزشک مشخص
+  unitName?: string;
+  reason: string;
+  createdBy?: string;
+}
+
+export interface StaffAttendanceLog {
+  id: string;
+  staffId: string;
+  staffName: string;
+  dateKey: string;
+  clockIn: string; // HH:MM
+  clockOut?: string; // HH:MM
+  expectedStart?: string; // HH:MM e.g. 09:00
+  expectedEnd?: string; // HH:MM e.g. 18:00
+  breakMin?: number;
+  lateMinutes?: number;
+  overtimeMinutes?: number;
+  status: 'present' | 'late' | 'leave' | 'absent';
+  note?: string;
+}
+
+export interface StocktakeCountLine {
+  itemId: string;
+  itemName: string;
+  unit: string;
+  systemQty: number;
+  countedQty: number;
+  variance: number;
+  unitCost: number;
+  varianceValue: number;
+  note?: string;
+}
+
+export interface InventoryStocktakeSession {
+  id: string;
+  dateKey: string;
+  time: string;
+  unitScope: string; // 'انبار مرکزی' یا کل
+  conductedBy: string;
+  totalVarianceValue: number;
+  lines: StocktakeCountLine[];
+  notes?: string;
+}
+
+export type CrmSegmentId =
+  | 'inactive_6m'
+  | 'overdue_recall'
+  | 'debtors'
+  | 'incomplete_planned'
+  | 'vip_patients';
+
+export interface ClinicCampaignRecord {
+  id: string;
+  title: string;
+  segment: CrmSegmentId;
+  dateKey: string;
+  time: string;
+  targetPatientIds: string[];
+  recipientCount: number;
+  messageBody: string;
+  channel: 'sms' | 'internal';
+  estimatedCost: number;
+  createdBy: string;
+}
+
+export interface ClinicBookingSettings {
+  enabled: boolean;
+  clinicHeadline?: string;
+  slotDurationMin: number;
+  advanceDays: number;
+  workStartTime: string;
+  workEndTime: string;
+  allowedServices?: string[];
+  requirePhoneOtp?: boolean;
+}
+
 export type ReminderRecurrence = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface CustomReminder {
@@ -110,6 +192,8 @@ export interface AutoclaveLogEntry {
   sporeTestDone: boolean;
   sporeTestResult?: 'pending' | 'negative_ok' | 'positive_fail';
   operatorName: string;
+  packBarcodes?: string[];
+  linkedPatientIds?: string[];
   notes?: string;
 }
 
@@ -141,6 +225,9 @@ export interface ClinicBankAccount {
   bankName: string;
   kind: 'pos' | 'bank_account' | 'cash_box';
   terminalId?: string;
+  merchantId?: string;
+  posBridgeProtocol?: 'iran_pcpos_http' | 'serial_local' | 'webhook';
+  posBridgeHost?: string; // LAN/localhost agent host e.g. 127.0.0.1:9090 or 192.168.1.50:8080
   cardLast4?: string;
   sheba?: string;
   active?: boolean;
@@ -229,7 +316,16 @@ export interface ReminderPrefs {
   dismissedReminderIds?: string[];
   snoozedReminders?: Record<string, string>;
   customReminders?: CustomReminder[];
+  inventoryMovements?: InventoryMovement[];
+  purchaseOrders?: InventoryPurchaseOrder[];
+  clinicUnits?: string[];
+  intradayBlocks?: DoctorIntradayBlock[];
+  staffAttendance?: StaffAttendanceLog[];
+  stocktakes?: InventoryStocktakeSession[];
+  campaigns?: ClinicCampaignRecord[];
+  publicBooking?: ClinicBookingSettings;
   securityLock?: ClinicSecurityPrefs;
+  staffPasswordConfiguredIds?: string[];
   letterhead?: ClinicLetterhead;
 }
 
@@ -365,6 +461,47 @@ export interface PatientIntakeLink {
   submittedPatientId?: string;
 }
 
+export type ToothSurfaceKey = 'M' | 'O' | 'D' | 'B' | 'L';
+
+export type ToothSurfaceCondition =
+  | 'healthy'
+  | 'caries'
+  | 'composite'
+  | 'amalgam'
+  | 'crown'
+  | 'temp'
+  | 'sealant';
+
+export type ToothSurfaceMap = Record<string, Partial<Record<ToothSurfaceKey, ToothSurfaceCondition>>>;
+
+export interface EndoCanalRecord {
+  id?: string;
+  canalName: string; // e.g., MB, MB2, ML, DB, DL, P, Single
+  workingLengthMm?: number;
+  referencePoint?: string; // e.g., MB cusp, Incisal edge
+  mafSize?: string; // e.g., 25 / .06, 30 / .04
+  obturationSize?: string; // e.g., 25 / .06 GP
+  note?: string;
+}
+
+export interface ToothEndoRecord {
+  toothPalmer: string;
+  diagnosis?: string;
+  vitalityTest?: string;
+  canals: EndoCanalRecord[];
+  irrigant?: string;
+  medicament?: string;
+  obturationMethod?: string;
+  sealer?: string;
+  apexLocatorUsed?: boolean;
+  xrayConfirmed?: boolean;
+  sessionCount?: number;
+  obturationDateKey?: string;
+  doctorName?: string;
+  notes?: string;
+  updatedAtKey?: string;
+}
+
 export interface Patient {
   id: string;
   fileNumber: string;
@@ -392,6 +529,8 @@ export interface Patient {
   recallDateKey?: string;
   recallMonths?: number;
   toothStatuses?: Record<string, string>;
+  toothSurfaceMap?: ToothSurfaceMap;
+  endoRecords?: Record<string, ToothEndoRecord>;
   tags?: PatientTagId[];
   lastIntakeAtIso?: string;
   notes: string;
@@ -434,6 +573,15 @@ export interface TreatmentServiceLine {
   note?: string;
 }
 
+export interface TreatmentConsumableUsage {
+  itemId: string;
+  itemName: string;
+  quantity: number;
+  unit: string;
+  lotNumber?: string;
+  unitCost?: number;
+}
+
 export interface Treatment {
   id: string;
   patientId: string;
@@ -460,6 +608,9 @@ export interface Treatment {
   insuranceSettledDateKey?: string;
   materialCost?: number;
   otherCost?: number;
+  consumedInventory?: TreatmentConsumableUsage[];
+  surfaceConditions?: Partial<Record<ToothSurfaceKey, ToothSurfaceCondition>>;
+  endoSnapshot?: ToothEndoRecord;
   dateKey: string;
   status: 'planned' | 'in_progress' | 'completed';
   priceLocked: boolean;
@@ -517,6 +668,7 @@ export interface LabOrder {
   remakeReason?: string;
   courierName?: string;
   courierPhone?: string;
+  handoverPin?: string;
   courierSmsSentAt?: string;
   courierSmsCount?: number;
   stageHistory?: LabStageHistoryEntry[];
@@ -778,6 +930,9 @@ export interface FinancialItem {
   payrollMonthKey?: string;
   refundReason?: string;
   linkedTreatmentId?: string;
+  linkedLabOrderId?: string;
+  linkedPurchaseOrderId?: string;
+  vendorName?: string;
   shiftName?: string;
   shiftHandoverTo?: string;
   shiftPosTotal?: number;
@@ -794,6 +949,80 @@ export interface FinancialItem {
   notes: string;
 }
 
+export interface InventoryLotBatch {
+  id: string;
+  lotNumber: string;
+  expiryKey: string;
+  quantity: number;
+  unitCost?: number;
+  receivedDateKey?: string;
+  unitLocation?: string;
+  unitName?: string;
+}
+
+export type InventoryMovementType =
+  | 'in_purchase'
+  | 'out_treatment'
+  | 'out_implant'
+  | 'transfer'
+  | 'adjust'
+  | 'waste_expired';
+
+export interface InventoryMovement {
+  id: string;
+  dateKey: string;
+  time: string;
+  itemId: string;
+  itemName: string;
+  type: InventoryMovementType;
+  quantityDelta: number;
+  balanceBefore?: number;
+  balanceAfter?: number;
+  unit?: string;
+  unitName?: string;
+  targetUnitName?: string;
+  lotNumber?: string;
+  expiryKey?: string;
+  fromUnit?: string;
+  toUnit?: string;
+  patientId?: string;
+  patientName?: string;
+  treatmentId?: string;
+  supplierName?: string;
+  invoiceNumber?: string;
+  staffName: string;
+  unitCost?: number;
+  reason?: string;
+  note?: string;
+}
+
+export interface PurchaseOrderLine {
+  id: string;
+  itemId?: string;
+  inventoryItemId?: string;
+  itemName: string;
+  quantity: number;
+  unit: string;
+  unitCost: number;
+  lotNumber?: string;
+  expiryKey?: string;
+}
+
+export interface InventoryPurchaseOrder {
+  id: string;
+  orderNumber: string;
+  supplier?: string;
+  supplierName?: string;
+  createdDateKey: string;
+  expectedDateKey?: string;
+  receivedDateKey?: string;
+  status: 'draft' | 'ordered' | 'received' | 'cancelled';
+  lines: PurchaseOrderLine[];
+  totalAmount: number;
+  linkedExpenseId?: string;
+  notes?: string;
+}
+
 export interface InventoryItem {
   id: string;
   name: string;
@@ -803,11 +1032,17 @@ export interface InventoryItem {
   unit: string;
   expiryKey: string;
   supplier: string;
+  location?: string;
   barcode?: string;
   refCode?: string;
   lotNumber?: string;
   brand?: string;
   sizeSpec?: string;
+  packSize?: number;
+  baseUnitName?: string;
+  unitCost?: number;
+  lots?: InventoryLotBatch[];
+  unitStock?: Record<string, number>;
 }
 
 export interface ClinicMessage {
@@ -850,6 +1085,7 @@ export interface ClinicSnapshotPayload {
   financials: FinancialItem[];
   inventory: InventoryItem[];
   messages: ClinicMessage[];
+  customReminders?: CustomReminder[];
 }
 
 export interface ClinicNotification {
@@ -879,3 +1115,218 @@ export interface ClinicNotification {
   recurrence?: ReminderRecurrence;
   subBadge?: string;
 }
+
+// ==================== GEMINI 4 HYDRO AGENTIC AI PREVIEW TYPES ====================
+
+export type AiActionKind =
+  | 'appointment'
+  | 'financial'
+  | 'treatment'
+  | 'patient'
+  | 'reminder'
+  | 'labOrder'
+  | 'implant'
+  | 'inventory'
+  | 'sms';
+
+export interface AiMatchedPatientCandidate {
+  id: string;
+  fileNumber: string;
+  fullName: string;
+  phone: string;
+}
+
+export interface AiActionProposalBase {
+  id: string;
+  kind: AiActionKind;
+  title: string;
+  summary: string;
+  warnings: string[];
+  permissionsOk: boolean;
+  permissionError?: string;
+  patientMissing?: boolean;
+  matchedPatientCandidates?: AiMatchedPatientCandidate[];
+}
+
+export interface AiAppointmentProposal extends AiActionProposalBase {
+  kind: 'appointment';
+  payload: {
+    patientId: string;
+    patientName: string;
+    patientPhone: string;
+    doctorName: string;
+    unitName: string;
+    dateKey: string;
+    time: string;
+    durationMin: number;
+    reason: string;
+    toothPalmer?: string;
+    estimatedCost?: number;
+    notes: string;
+  };
+}
+
+export interface AiFinancialProposal extends AiActionProposalBase {
+  kind: 'financial';
+  payload: {
+    patientId: string;
+    patientName: string;
+    doctorName: string;
+    toothPalmer: string;
+    financialKind: FinancialItem['kind'];
+    title: string;
+    amount: number;
+    issueDateKey: string;
+    dueDateKey: string;
+    status: FinancialItem['status'];
+    paymentMethod?: FinancialItem['paymentMethod'];
+    bankName: string;
+    checkNumber: string;
+    sayadiId?: string;
+    sayadiStatus?: FinancialItem['sayadiStatus'];
+    checkStage?: FinancialItem['checkStage'];
+    guarantorName?: string;
+    guarantorPhone?: string;
+    installmentTotalCount?: number;
+    reminderDaysBefore: number;
+    notes: string;
+  };
+}
+
+export interface AiTreatmentProposal extends AiActionProposalBase {
+  kind: 'treatment';
+  payload: {
+    patientId: string;
+    patientName: string;
+    doctorId: string;
+    doctorName: string;
+    toothPalmer: string;
+    serviceId: string;
+    title: string;
+    diagnosis?: string;
+    basePrice: number;
+    discount: number;
+    labCost: number;
+    paidAmount: number;
+    dateKey: string;
+    status: Treatment['status'];
+    notes: string;
+  };
+}
+
+export interface AiPatientProposal extends AiActionProposalBase {
+  kind: 'patient';
+  payload: {
+    fullName: string;
+    phone: string;
+    nationalId: string;
+    birthYear: string;
+    insurance?: string;
+    medicalAlerts: string;
+    notes: string;
+  };
+}
+
+export interface AiReminderProposal extends AiActionProposalBase {
+  kind: 'reminder';
+  payload: {
+    title: string;
+    patientId?: string;
+    patientName?: string;
+    dueDateKey: string;
+    time?: string;
+    category: CustomReminder['category'];
+    priority: CustomReminder['priority'];
+    notes?: string;
+  };
+}
+
+export interface AiLabOrderProposal extends AiActionProposalBase {
+  kind: 'labOrder';
+  payload: {
+    patientId: string;
+    patientName: string;
+    toothPalmer: string;
+    doctorName: string;
+    labName: string;
+    labType: 'fixed' | 'mobile';
+    workType: string;
+    shade: string;
+    sendDateKey: string;
+    dueDateKey: string;
+    cost: number;
+    patientCharge?: number;
+    notes: string;
+  };
+}
+
+export interface AiImplantProposal extends AiActionProposalBase {
+  kind: 'implant';
+  payload: {
+    patientId: string;
+    patientName: string;
+    toothPalmer: string;
+    doctorName: string;
+    brand: string;
+    implantSize?: string;
+    surgeryDateKey: string;
+    osseoMonths?: number;
+    totalCost?: number;
+    notes: string;
+  };
+}
+
+export interface AiInventoryProposal extends AiActionProposalBase {
+  kind: 'inventory';
+  payload: {
+    itemId?: string;
+    itemName: string;
+    action: 'in_purchase' | 'out_treatment' | 'adjust';
+    quantityDelta: number;
+    unit: string;
+    lotNumber?: string;
+    expiryKey?: string;
+    unitCost?: number;
+    supplier?: string;
+    note?: string;
+  };
+}
+
+export interface AiSmsProposal extends AiActionProposalBase {
+  kind: 'sms';
+  payload: {
+    patientId?: string;
+    targetName: string;
+    targetPhone: string;
+    title: string;
+    body: string;
+  };
+}
+
+export type AiActionProposal =
+  | AiAppointmentProposal
+  | AiFinancialProposal
+  | AiTreatmentProposal
+  | AiPatientProposal
+  | AiReminderProposal
+  | AiLabOrderProposal
+  | AiImplantProposal
+  | AiInventoryProposal
+  | AiSmsProposal;
+
+export interface AiAgentResponse {
+  ok: boolean;
+  reply: string;
+  proposals: AiActionProposal[];
+  modelUsed?: string;
+  error?: string;
+}
+
+export interface AiVisionResponse {
+  ok: boolean;
+  analysisType: 'radiography' | 'check_ocr' | 'invoice_ocr';
+  reply: string;
+  proposals: AiActionProposal[];
+  error?: string;
+}
+

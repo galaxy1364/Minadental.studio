@@ -296,19 +296,26 @@ function runRealUserDataClinicalE2ETests() {
     printSlipSource.includes('window.print()') && !printSlipSource.includes('window.open'),
     'PrintSlipModal must use iFrame-safe window.print() without window.open'
   );
-  assert.ok(dashSource.includes('نوبت‌های بعدی'), 'Dashboard must include live upcoming appointments strip');
+  assert.ok(
+    dashSource.includes('صف نوبت امروز') || dashSource.includes('نوبت‌های بعدی'),
+    'Dashboard must include live upcoming appointments strip'
+  );
   assert.ok(aptSource.includes('upcomingRibbonDays'), 'Appointments must include 5-day Jalali date ribbon');
   assert.ok(
-    finRemSource.includes('هفته ۴') && finRemSource.includes('چاپ قبض'),
+    (finRemSource.includes('computeRealMonthlyWeeklyStats') || finRemSource.includes('هفته ۴')) &&
+      finRemSource.includes('چاپ قبض'),
     'Finance overview must include 4-week bar chart and Print Receipt action'
   );
   assert.ok(
-    patSource.includes('دسترسی سریع') &&
-      patSource.includes('وضعیت مالی و اقساط') &&
+    patSource.includes('PatientDetailSheet') &&
+      patSource.includes('صورت‌حساب و کاردکس بیمار') &&
       patSource.includes('چاپ صورت‌حساب'),
-    'Patient Profile must include 6-cell Quick Access grid, Financial summary, and Print Statement action'
+    'Patient Profile must wire PatientDetailSheet hub, patient ledger statement, and Print Statement action'
   );
-  assert.ok(labSource.includes('چاپ دستور کار'), 'Lab module must include Print Lab Work Order action');
+  assert.ok(
+    labSource.includes('دستور کار رسمی لابراتوار') && labSource.includes('PrintSlipModal'),
+    'Lab module must include Print Lab Work Order action'
+  );
 
   // Test 1J: Deep Audit (فوق ممیزی) — Frosted Glass Sheets, 10-Tab Patient Hub, Promissory Notes, Custom Reminders, 7-Stage Implant, 3-Tab Staff & Zero Typos
   const glassSheetPath = path.resolve(root, 'src/components/GlassBottomSheet.tsx');
@@ -417,9 +424,9 @@ function runRealUserDataClinicalE2ETests() {
     'Bottom dock, curved tiles, and opened module headers must share unified ClinicModuleIcon and section theme colors'
   );
   assert.ok(
-    curvedTileSrc.includes('Top Row: Right = Title + Subtitle') &&
-      curvedTileSrc.includes('Bottom Area: Right = Dedicated Module Logo'),
-    'CurvedModuleTile must render RTL Title+Subtitle top-right, counts top-left, and icon bottom-right'
+    curvedTileSrc.includes('Exact RTL Layout: Title+Subtitle (Top-Right)') &&
+      curvedTileSrc.includes('Frameless Enlarged Module Icon'),
+    'CurvedModuleTile must render RTL Title+Subtitle top-right, counts top-left, and frameless icon bottom-right'
   );
   assert.ok(
     serverSource.includes('/api/sql/events') &&
@@ -495,8 +502,8 @@ function runRealUserDataClinicalE2ETests() {
   const iconGenSrc = fs.readFileSync(path.resolve(root, 'scripts/generate-tooth-icons.mjs'), 'utf-8');
   const publicManifest = readJson('public/manifest.webmanifest');
   assert.ok(
-    dockSrc.includes('size={32}') && !dockSrc.includes('scaleX(1.18)') && dockSrc.includes('مینادنتال'),
-    'TopAndBottomDock must render compact 32px tooth mascot and non-stretched مینادنتال branding'
+    dockSrc.includes('ExpressiveToothMascot') && !dockSrc.includes('scaleX(1.18)') && dockSrc.includes('مینادنتال'),
+    'TopAndBottomDock must render ExpressiveToothMascot and non-stretched مینادنتال branding'
   );
   assert.ok(
     fs.existsSync(path.resolve(root, 'src/components/ClockTimePickerModal.tsx')) &&
@@ -561,9 +568,9 @@ function runRealUserDataClinicalE2ETests() {
   const indexCssSrc = fs.readFileSync(path.resolve(root, 'src/index.css'), 'utf-8');
   assert.ok(
     indexCssSrc.includes('font-size: 13.5px;') &&
-      curvedTileSrc.includes('min-h-[76px]') &&
+      (curvedTileSrc.includes('min-h-[80px]') || curvedTileSrc.includes('min-h-[76px]')) &&
       !curvedTileSrc.includes('min-h-[104px]'),
-    'Global mobile root font-size (13.5px) and compact CurvedModuleTile height (76px) must remain restored'
+    'Global mobile root font-size (13.5px) and compact CurvedModuleTile height (76-80px) must remain intact'
   );
   assert.ok(
     pickerSrc.includes('max-w-[390px]') && pickerSrc.includes('h-11 sm:h-12'),

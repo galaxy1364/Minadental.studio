@@ -28,6 +28,7 @@ import {
   Lock,
   MapPin,
   MessageSquareText,
+  Package,
   Phone,
   Pill,
   Play,
@@ -113,6 +114,9 @@ import { PatientPrescriptionTab } from './PatientPrescriptionTab';
 import { PrintSlipData, PrintSlipModal } from './PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 import { TomanAmountInput } from './TomanAmountInput';
+import { ToothSurfaceEndoPanel } from './ToothSurfaceEndoPanel';
+import { VoiceDictationButton } from './VoiceDictationButton';
+import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
 
 export type PatientHubTab =
   | 'info'
@@ -244,6 +248,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     upsertImplant,
     deleteImplant,
     upsertInventory,
+    consumeInventoryForTreatment,
     upsertCustomReminder,
     deleteCustomReminder,
     toggleCustomReminderDone,
@@ -317,6 +322,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [trtNotes, setTrtNotes] = useState('');
   const [trtError, setTrtError] = useState('');
   const [trtAuto24hReminder, setTrtAuto24hReminder] = useState(false);
+  const [trtShowConsumables, setTrtShowConsumables] = useState(false);
+  const [trtConsumables, setTrtConsumables] = useState<
+    Array<{ inventoryItemId: string; itemName: string; quantityPieces: number; unitName?: string }>
+  >([]);
 
   useEffect(() => {
     setIntakeUrl('');
@@ -439,6 +448,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setSelectedTooth(defaultTooth);
     setTrtTooth(defaultTooth);
     setTrtDiscount(0);
+    setTrtConsumables([]);
+    setTrtShowConsumables(false);
     setPayAmount(0);
     setPayTreatmentId('');
     setPayNotes('');
@@ -1030,8 +1041,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     implants,
   });
 
+  const systemicRiskEval = useMemo(
+    () => evaluateDentalDrugInteractions(patient, [], showAddTrt ? trtTitle : 'جراحی ایمپلنت'),
+    [patient, showAddTrt, trtTitle]
+  );
+
   const hasClinicalMedicalAlert =
     medicalRedFlags.length > 0 ||
+    systemicRiskEval.alerts.length > 0 ||
+    systemicRiskEval.anesthesiaAlerts.length > 0 ||
     Boolean(patient.medicalAlerts && patient.medicalAlerts !== 'ندارد');
 
   return (
@@ -1172,6 +1190,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             )}
             {patient.medicalAlerts && patient.medicalAlerts !== 'ندارد' && (
               <p className="text-[11px] font-bold text-rose-900 leading-snug">{patient.medicalAlerts}</p>
+            )}
+            {(systemicRiskEval.alerts.length > 0 || systemicRiskEval.anesthesiaAlerts.length > 0) && (
+              <div className="pt-1 border-t border-rose-200/70 space-y-1 text-[10.5px] font-bold text-rose-900">
+                {[...systemicRiskEval.alerts, ...systemicRiskEval.anesthesiaAlerts].map((al) => (
+                  <p key={al.id}>
+                    • <strong>{al.title}:</strong> {al.recommendation}
+                  </p>
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -2092,6 +2119,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               selectedTooth={selectedTooth}
               onSelectTooth={setSelectedTooth}
               treatedTeeth={treatedTeethMap}
+              toothSurfaceMap={patient.toothSurfaceMap}
+              endoRecords={patient.endoRecords}
               onSetToothStatus={
                 canEditExistingRecords
                   ? (toothCode, status) => {
@@ -2105,6 +2134,39 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     }
                   : undefined
               }
+            />
+            <ToothSurfaceEndoPanel
+              toothPalmer={selectedTooth}
+              patientName={patient.fullName}
+              patientPhone={patient.phone}
+              fileNumber={patient.fileNumber}
+              doctorName={defaultDoctorNameForStaff}
+              toothSurfaceMap={patient.toothSurfaceMap}
+              endoRecords={patient.endoRecords}
+              canEdit={canEditExistingRecords}
+              onSaveSurfaceMap={async (nextMap) => {
+                await upsertPatient(
+                  { ...patient, toothSurfaceMap: nextMap },
+                  { skipConfirmation: true }
+                );
+              }}
+              onSaveEndoRecord={async (toothCode, record) => {
+                const nextEndo = { ...(patient.endoRecords || {}) };
+                if (!record) {
+                  delete nextEndo[toothCode];
+                } else {
+                  nextEndo[toothCode] = record;
+                }
+                const nextStatuses = { ...(patient.toothStatuses || {}) };
+                if (record && !nextStatuses[toothCode]) {
+                  nextStatuses[toothCode] = 'endo';
+                }
+                await upsertPatient(
+                  { ...patient, endoRecords: nextEndo, toothStatuses: nextStatuses },
+                  { skipConfirmation: true }
+                );
+              }}
+              onPrintEndoSlip={(slip) => setPrintSlip(slip)}
             />
             <div className="rounded-[20px] bg-white p-3.5 flex items-center justify-between gap-2">
               <span className="text-xs font-black text-slate-900">عملیات سریع دندان انتخاب‌شده</span>
@@ -2361,13 +2423,115 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </div>
                   )}
                 </div>
-                <input
-                  type="text"
-                  value={trtNotes}
-                  onChange={(e) => setTrtNotes(e.target.value)}
-                  placeholder="یادداشت درمان..."
-                  className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={trtNotes}
+                    onChange={(e) => setTrtNotes(e.target.value)}
+                    placeholder="یادداشت درمان..."
+                    className="flex-1 rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
+                  />
+                  <VoiceDictationButton
+                    compact
+                    onTranscript={(txt) =>
+                      setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                    }
+                  />
+                </div>
+                {!editingTrtId && inventory.length > 0 && (
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setTrtShowConsumables((v) => !v)}
+                      className="w-full flex items-center justify-between text-[11px] font-black text-slate-800"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Package className="w-3.5 h-3.5 text-cyan-600" />
+                        کسر متریال مصرفی از انبار (FEFO)
+                        {trtConsumables.length > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px]">
+                            {toPersianDigits(trtConsumables.length)} قلم
+                          </span>
+                        )}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-500 transition ${
+                          trtShowConsumables ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {trtShowConsumables && (
+                      <div className="space-y-1.5 pt-1">
+                        <select
+                          defaultValue=""
+                          onChange={(e) => {
+                            const inv = inventory.find((x) => x.id === e.target.value);
+                            e.target.value = '';
+                            if (!inv) return;
+                            setTrtConsumables((prev) => {
+                              const existingIdx = prev.findIndex((c) => c.inventoryItemId === inv.id);
+                              if (existingIdx >= 0) {
+                                return prev.map((c, idx) =>
+                                  idx === existingIdx
+                                    ? { ...c, quantityPieces: c.quantityPieces + 1 }
+                                    : c
+                                );
+                              }
+                              return [
+                                ...prev,
+                                {
+                                  inventoryItemId: inv.id,
+                                  itemName: inv.name,
+                                  quantityPieces: 1,
+                                  unitName: inv.location || 'انبار مرکزی',
+                                },
+                              ];
+                            });
+                          }}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold"
+                        >
+                          <option value="">+ افزودن متریال مصرف‌شده...</option>
+                          {inventory
+                            .filter((i) => i.quantity > 0)
+                            .map((i) => (
+                              <option key={i.id} value={i.id}>
+                                {i.name} (موجودی: {toPersianDigits(i.quantity)} {i.baseUnitName || i.unit})
+                              </option>
+                            ))}
+                        </select>
+                        {trtConsumables.map((c, idx) => (
+                          <div
+                            key={c.inventoryItemId}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                          >
+                            <span className="font-bold text-slate-800 truncate flex-1">{c.itemName}</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={c.quantityPieces}
+                              onChange={(e) => {
+                                const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                setTrtConsumables((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, quantityPieces: q } : x))
+                                );
+                              }}
+                              className="w-12 rounded-lg bg-slate-100 px-1 py-0.5 text-center font-black text-xs tabular-nums"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTrtConsumables((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-rose-600 text-[10.5px] font-black"
+                            >
+                              حذف
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {!editingTrtId && trtStatus !== 'planned' && (
                   <label className="flex items-center justify-between gap-2 rounded-2xl bg-teal-50/80 border border-teal-200/80 px-3 py-2 cursor-pointer">
                     <span className="text-[11px] font-black text-teal-900 flex items-center gap-1.5">
@@ -2429,7 +2593,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       }
                     }
                     const savedDateKey = trtDateKey || existingTrt?.dateKey || today;
-                    await upsertTreatment({
+                    const savedTrt = await upsertTreatment({
                       id: editingTrtId,
                       patientId: patient.id,
                       patientName: patient.fullName,
@@ -2445,11 +2609,29 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       labCost: trtLabCost,
                       insuranceShare: safeIns > 0 ? safeIns : undefined,
                       insuranceClaimStatus: safeIns > 0 ? trtInsuranceClaimStatus : 'none',
+                      consumedInventory:
+                        trtConsumables.length > 0
+                          ? trtConsumables.map((c) => ({
+                              itemId: c.inventoryItemId,
+                              itemName: c.itemName,
+                              quantity: c.quantityPieces,
+                              unit:
+                                inventory.find((x) => x.id === c.inventoryItemId)?.unit || 'عدد',
+                            }))
+                          : existingTrt?.consumedInventory,
                       dateKey: savedDateKey,
                       status: trtStatus,
                       priceLocked: true,
                       notes: trtNotes.trim(),
                     });
+                    if (!editingTrtId && trtConsumables.length > 0) {
+                      await consumeInventoryForTreatment({
+                        patientId: patient.id,
+                        patientName: patient.fullName,
+                        treatmentId: savedTrt.id,
+                        consumables: trtConsumables,
+                      });
+                    }
                     if (!editingTrtId && trtStatus !== 'planned' && trtAuto24hReminder) {
                       await upsertCustomReminder({
                         title: `تماس حال‌پرسی ۲۴ ساعته: ${trtTitle.trim()}`,
@@ -2466,6 +2648,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     setShowAddTrt(false);
                     setEditingTrtId(undefined);
                     setTrtNotes('');
+                    setTrtConsumables([]);
+                    setTrtShowConsumables(false);
                   }}
                   className="w-full py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-black"
                 >

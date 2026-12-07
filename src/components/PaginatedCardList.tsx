@@ -8,6 +8,7 @@ interface PaginatedCardListProps<T> {
   renderItem: (item: T, index: number) => React.ReactNode;
   emptyState?: React.ReactNode;
   totalCloudCount?: number;
+  hasMoreCloudOverride?: boolean;
   onLoadMoreCloud?: () => Promise<void> | void;
   loadingMoreCloud?: boolean;
 }
@@ -18,6 +19,7 @@ export function PaginatedCardList<T>({
   renderItem,
   emptyState,
   totalCloudCount,
+  hasMoreCloudOverride,
   onLoadMoreCloud,
   loadingMoreCloud = false,
 }: PaginatedCardListProps<T>) {
@@ -34,7 +36,10 @@ export function PaginatedCardList<T>({
   const visibleItems = items.slice(0, visibleCount);
   const hasMoreLocal = visibleCount < items.length;
   const hasMoreCloud =
-    typeof totalCloudCount === 'number' && totalCloudCount > items.length && !!onLoadMoreCloud;
+    Boolean(onLoadMoreCloud) &&
+    (typeof totalCloudCount === 'number'
+      ? totalCloudCount > items.length
+      : Boolean(hasMoreCloudOverride));
 
   return (
     <div className="space-y-3">

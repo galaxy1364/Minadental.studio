@@ -13,7 +13,14 @@ const BACKUPS_KEY = 'backups_v3';
 
 export interface OutboxMutation {
   id: string;
-  method: 'UPSERT' | 'DELETE' | 'CATALOGS';
+  method:
+    | 'UPSERT'
+    | 'DELETE'
+    | 'CATALOGS'
+    | 'INVENTORY_OPS'
+    | 'EXTENDED_OPS'
+    | 'ATTACHMENT_CREATE'
+    | 'CONSENT_CREATE';
   entityType?: string;
   entityId?: string;
   payload: unknown;
@@ -458,6 +465,74 @@ export async function idbRemoveOutboxItem(id: string): Promise<void> {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
       tx.objectStore(OUTBOX_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function idbReadPatientAttachmentsLocal(
+  patientId: string
+): Promise<import('../types/clinic').PatientAttachment[]> {
+  try {
+    const db = await openClinicDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
+      const req = tx.objectStore(SNAPSHOT_STORE).get(`att_${patientId}`);
+      req.onsuccess = () =>
+        resolve((req.result as import('../types/clinic').PatientAttachment[]) ?? []);
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function idbSavePatientAttachmentsLocal(
+  patientId: string,
+  list: import('../types/clinic').PatientAttachment[]
+): Promise<void> {
+  try {
+    const db = await openClinicDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+      tx.objectStore(SNAPSHOT_STORE).put(list.slice(0, 80), `att_${patientId}`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function idbReadPatientConsentsLocal(
+  patientId: string
+): Promise<import('../types/clinic').PatientConsent[]> {
+  try {
+    const db = await openClinicDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
+      const req = tx.objectStore(SNAPSHOT_STORE).get(`con_${patientId}`);
+      req.onsuccess = () =>
+        resolve((req.result as import('../types/clinic').PatientConsent[]) ?? []);
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function idbSavePatientConsentsLocal(
+  patientId: string,
+  list: import('../types/clinic').PatientConsent[]
+): Promise<void> {
+  try {
+    const db = await openClinicDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+      tx.objectStore(SNAPSHOT_STORE).put(list.slice(0, 60), `con_${patientId}`);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });

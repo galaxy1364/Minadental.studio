@@ -1,9 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
+import { isStaffSessionToken, verifyStaffSessionToken } from '../lib/staffSession.ts';
 
 export interface AuthRequest extends Request {
-  user?: DecodedIdToken;
+  user?: DecodedIdToken & { authMethod?: 'firebase' | 'staff_password'; staffId?: string };
 }
 
 export const requireAuth = async (
@@ -17,10 +18,38 @@ export const requireAuth = async (
     return;
   }
 
-  const token = authHeader.split('Bearer ')[1];
+  const token = authHeader.split('Bearer ')[1].trim();
+  if (!token) {
+    res.status(401).json({ error: 'Unauthorized: Missing token' });
+    return;
+  }
+
+  if (isStaffSessionToken(token)) {
+    const claims = verifyStaffSessionToken(token);
+    if (!claims) {
+      res.status(401).json({ error: 'نشست پرسنلی منقضی شده است؛ لطفاً دوباره وارد شوید.' });
+      return;
+    }
+    req.user = {
+      uid: claims.uid,
+      email: claims.email,
+      aud: 'minadental-staff',
+      auth_time: claims.iat,
+      exp: claims.exp,
+      iat: claims.iat,
+      iss: 'minadental-staff-session',
+      sub: claims.uid,
+      firebase: { identities: {}, sign_in_provider: 'password' },
+      authMethod: 'staff_password',
+      staffId: claims.staffId,
+    };
+    next();
+    return;
+  }
+
   try {
     const decodedToken = await adminAuth.verifyIdToken(token);
-    req.user = decodedToken;
+    req.user = { ...decodedToken, authMethod: 'firebase' };
     next();
   } catch (error) {
     console.error('Error verifying Firebase ID token:', error);

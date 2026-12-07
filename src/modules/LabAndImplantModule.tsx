@@ -33,6 +33,7 @@ import {
   UserCheck,
   Wallet,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { ImplantStage3DIcon } from '../components/Clinical3DIcons';
 import { DentalShadePicker } from '../components/DentalShadePicker';
 import { DoctorLockField } from '../components/DoctorLockField';
@@ -49,6 +50,7 @@ import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../componen
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import {
   computeImplantTimelineDates,
@@ -225,6 +227,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [expandedDoctorLab, setExpandedDoctorLab] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState('');
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
+  const [courierQrOrder, setCourierQrOrder] = useState<LabOrder | null>(null);
+  const [courierQrDataUrl, setCourierQrDataUrl] = useState('');
+  const [courierLinkCopied, setCourierLinkCopied] = useState(false);
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
   const [labSheetOpen, setLabSheetOpen] = useState(false);
   const [labSubSheet, setLabSubSheet] = useState<
@@ -885,7 +890,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setOrderVerifyCheck2(false);
     setSendCourierSmsOnSave(false);
     setPendingTrackingCode(l.trackingCode || generateLabTrackingCode());
-    setPendingHandoverPin(generateHandoverPin());
+    setPendingHandoverPin(l.handoverPin || generateHandoverPin());
 
     setLabPatientId(l.patientId);
     setLabPatientSnapshot(foundPat);
@@ -1752,6 +1757,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           ? (prevOrder?.courierSmsCount ?? 0) + 1
           : prevOrder?.courierSmsCount,
         stageHistory: nextHistory,
+        handoverPin: pendingHandoverPin.trim() || prevOrder?.handoverPin || undefined,
         notes: labNotes.trim(),
       },
       { skipConfirmation: true }
@@ -2311,7 +2317,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           }`,
         },
         {
-          label: 'تقویم کامل مراحل درمان (صفر تا صد)',
+          label: 'تقویم کامل مراحل درمان',
           value: `جراحی: ${formatJalaliDisplay(im.surgeryDateKey)} ← هیلینگ (${toPersianDigits(
             im.osseoMonths || 3
           )} ماه): ${formatJalaliDisplay(im.healingDateKey)} ← قالب‌گیری: ${formatJalaliDisplay(
@@ -3231,6 +3237,26 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         >
                           <Printer className="w-3.5 h-3.5" />
                           <span>چاپ</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const code = l.trackingCode || `MD-${l.id.slice(-5).toUpperCase()}`;
+                            const url = `${window.location.origin}?courier=${encodeURIComponent(code)}`;
+                            setCourierQrOrder({ ...l, trackingCode: code });
+                            setCourierLinkCopied(false);
+                            try {
+                              const qrUrl = await QRCode.toDataURL(url, { width: 220, margin: 1 });
+                              setCourierQrDataUrl(qrUrl);
+                            } catch {
+                              setCourierQrDataUrl('');
+                            }
+                          }}
+                          className="px-2.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-black flex items-center gap-1 hover:bg-amber-100"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>QR پیک</span>
                         </button>
 
                         {isAdminUser && (
@@ -5984,7 +6010,27 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت تکنسین</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    پین امنیتی تحویل پیک ۴ رقمی (اختیاری)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={pendingHandoverPin}
+                    onChange={(e) => setPendingHandoverPin(e.target.value.replace(/\s/g, ''))}
+                    placeholder="مثلاً 4821"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-black tracking-widest"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-slate-600">یادداشت تکنسین</label>
+                    <VoiceDictationButton
+                      compact
+                      onTranscript={(t) => setLabNotes((prev) => (prev ? `${prev} ${t}` : t))}
+                    />
+                  </div>
                   <textarea
                     rows={3}
                     value={labNotes}
@@ -6614,7 +6660,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                 {/* Notes */}
                 <div className="rounded-2xl bg-white border border-slate-200/80 p-3">
-                  <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-slate-600">یادداشت</label>
+                    <VoiceDictationButton
+                      compact
+                      onTranscript={(t) => setImpNotes((prev) => (prev ? `${prev} ${t}` : t))}
+                    />
+                  </div>
                   <textarea
                     rows={2}
                     value={impNotes}
@@ -7660,6 +7712,75 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           }
         }}
       />
+
+      <GlassBottomSheet
+        open={Boolean(courierQrOrder)}
+        onClose={() => setCourierQrOrder(null)}
+        title="بارکد QR تایید تحویل پیک لابراتوار"
+        subtitle={
+          courierQrOrder
+            ? `${courierQrOrder.workType} · ${courierQrOrder.labName}`
+            : undefined
+        }
+        icon={<QrCode className="w-5 h-5" />}
+        accentHex="#D97706"
+      >
+        {courierQrOrder && (
+          <div className="space-y-4 text-center">
+            {courierQrDataUrl && (
+              <div className="inline-block p-3 bg-white rounded-3xl border border-amber-200 shadow-sm">
+                <img
+                  src={courierQrDataUrl}
+                  alt="کد QR تحویل پیک"
+                  className="w-44 h-44 mx-auto rounded-xl"
+                />
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-2xl border border-slate-200 p-3">
+              <div>
+                <span className="text-[10px] text-slate-400 block">کد رهگیری</span>
+                <span className="font-mono font-black text-slate-900">
+                  {courierQrOrder.trackingCode}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 block">پین امنیتی تحویل</span>
+                <span className="font-mono font-black text-amber-700 tracking-widest">
+                  {courierQrOrder.handoverPin || 'بدون پین'}
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const link = `${window.location.origin}?courier=${encodeURIComponent(
+                    courierQrOrder.trackingCode || ''
+                  )}`;
+                  void navigator.clipboard?.writeText(link);
+                  setCourierLinkCopied(true);
+                }}
+                className="py-2.5 rounded-2xl bg-amber-600 text-white text-xs font-black flex items-center justify-center gap-1.5"
+              >
+                <Copy className="w-4 h-4" />
+                <span>{courierLinkCopied ? 'کپی شد!' : 'کپی لینک پیک'}</span>
+              </button>
+              <a
+                href={`?courier=${encodeURIComponent(courierQrOrder.trackingCode || '')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black flex items-center justify-center gap-1.5"
+              >
+                <Truck className="w-4 h-4" />
+                <span>باز کردن صفحه پیک</span>
+              </a>
+            </div>
+            <p className="text-[11px] font-bold text-slate-500">
+              پیک یا تکنسین لابراتوار با اسکن این بارکد وضعیت ارسال یا دریافت را بدون مشاهده شماره تماس یا قیمت ثبت می‌کند.
+            </p>
+          </div>
+        )}
+      </GlassBottomSheet>
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />

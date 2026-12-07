@@ -37,11 +37,13 @@ import {
 import { ClinicModuleIcon } from '../components/ClinicModuleIcons';
 import { ExpressiveToothMascot } from '../components/ExpressiveToothMascot';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
+import { GlobalAuditTrailTab } from '../components/GlobalAuditTrailTab';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
+import { getFirebaseIdToken } from '../firebase';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ClinicLetterhead,
@@ -92,6 +94,11 @@ import {
   PlatformCheckItem,
   runRealPlatformDiagnostics,
 } from '../utils/pwaUpdater';
+import { getCapacitorRuntimeStatus } from '../utils/nativeCapacitorBridge';
+import {
+  PostgresStressBenchmarkReport,
+  runPostgresStressBenchmarkApi,
+} from '../utils/sqlSyncClient';
 
 interface SettingsBackupStaffModuleProps {
   onBack: () => void;
@@ -490,8 +497,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     restoreFromGoogleDriveFile,
     deleteFromGoogleDriveFile,
     updateClinicCatalogs,
+    updatePublicBookingSettings,
     upsertStaff,
     deleteStaff,
+    setStaffMemberPassword,
     createBackup,
     restoreFromBackupPayload,
     exportClinicJson,
@@ -537,6 +546,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [runningDiagnostics, setRunningDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState<PlatformCheckItem[] | null>(null);
+  const [benchmarkBusy, setBenchmarkBusy] = useState(false);
+  const [benchmarkReport, setBenchmarkReport] = useState<PostgresStressBenchmarkReport | null>(null);
   const [ghUser, setGhUser] = useState('mehdi-amiri');
   const [ghRepo, setGhRepo] = useState('minadental');
   const [callerPrefs, setCallerPrefs] = useState<CallerIdPrefs>(() => getCallerIdPrefs());
@@ -595,7 +606,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   // Backup Label
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
+  const [serverAutoBackupBusy, setServerAutoBackupBusy] = useState(false);
   const [samplePrintSlip, setSamplePrintSlip] = useState<PrintSlipData | null>(null);
+
+  // Admin Staff Password Assignment Sheet
+  const [passTargetStaff, setPassTargetStaff] = useState<StaffMember | null>(null);
+  const [passDraft, setPassDraft] = useState('');
+  const [passSaving, setPassSaving] = useState(false);
 
   const chips: ModuleChip[] = [
     ...(canManageSettings ? [{ id: 'staff', label: 'پرسنل', count: staff.length }] : []),
@@ -605,6 +622,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             id: 'security',
             label: 'امنیت و قفل',
             count: archivedPatients.length,
+          },
+          {
+            id: 'global_audit',
+            label: 'حسابرسی کل مطب',
           },
         ]
       : []),
@@ -905,6 +926,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           {m.phone && <span>·</span>}
                           <span className="truncate">{m.email}</span>
                         </p>
+                        {(reminderPrefs.staffPasswordConfiguredIds || []).includes(m.id) && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                            <KeyRound className="w-2.5 h-2.5" />
+                            رمز ورود اختصاصی فعال ✓
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -916,6 +943,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           className="px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black hover:bg-slate-200"
                         >
                           ویرایش
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPassTargetStaff(m);
+                            setPassDraft('');
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-violet-50 text-violet-700 text-[11px] font-black hover:bg-violet-100 flex items-center justify-center gap-1"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          رمز ورود
                         </button>
                         {m.role !== 'admin' && (
                           <button
@@ -1082,6 +1120,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           )}
         </div>
       )}
+
+      {/* ==================== GLOBAL CROSS-MODULE AUDIT TRAIL TAB ==================== */}
+      {activeChip === 'global_audit' && isAdminUser && <GlobalAuditTrailTab />}
 
       {/* ==================== ADMIN SECURITY, DELETE-LOCK & PATIENT ARCHIVE ==================== */}
       {activeChip === 'security' && isAdminUser && (
@@ -1474,6 +1515,42 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               >
                 بکاپ آنی (SQL و لوکال)
               </button>
+              {isAdminUser && (
+                <button
+                  type="button"
+                  disabled={serverAutoBackupBusy}
+                  onClick={async () => {
+                    setServerAutoBackupBusy(true);
+                    try {
+                      const token = await getFirebaseIdToken();
+                      if (!token) {
+                        setFeedback('ابتدا با حساب مدیر وارد شوید.');
+                        return;
+                      }
+                      const res = await fetch('/api/sql/backups/server-auto-now', {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                      const data = (await res.json().catch(() => ({}))) as {
+                        ok?: boolean;
+                        label?: string;
+                        error?: string;
+                      };
+                      if (res.ok && data.ok) {
+                        triggerHaptic('success');
+                        setFeedback(`بکاپ ۲۴ ساعته سرور ثبت شد ✓ (${data.label || ''})`);
+                      } else {
+                        setFeedback(data.error || 'خطا در بکاپ سرور');
+                      }
+                    } finally {
+                      setServerAutoBackupBusy(false);
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-black disabled:opacity-60"
+                >
+                  {serverAutoBackupBusy ? 'در حال ثبت بکاپ سرور...' : 'بکاپ ۲۴ ساعته سرور'}
+                </button>
+              )}
               {driveConnected && (
                 <button
                   type="button"
@@ -2211,6 +2288,90 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               https://{ghUser || 'username'}.github.io/{ghRepo || 'minadental'}/?install=1
             </p>
           </div>
+
+          {/* Real PostgreSQL Stress Benchmark & Capacitor Native Readiness */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-black text-slate-900">تست استرس واقعی دیتابیس (PostgreSQL Benchmark)</h4>
+                <p className="text-[11px] font-bold text-slate-500">
+                  سنجش واقعی سرعت درج ۱۰۰۰ رکورد، جستجوی تلفن و صفحه‌بندی ابری با پاکسازی خودکار
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={benchmarkBusy}
+                onClick={async () => {
+                  setBenchmarkBusy(true);
+                  try {
+                    const report = await runPostgresStressBenchmarkApi(1000);
+                    setBenchmarkReport(report);
+                    setFeedback('بنچمارک استرس PostgreSQL با موفقیت تکمیل و پاکسازی شد.');
+                  } catch (err) {
+                    setFeedback(err instanceof Error ? err.message : 'خطا در اجرای بنچمارک');
+                  } finally {
+                    setBenchmarkBusy(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-black disabled:opacity-50"
+              >
+                {benchmarkBusy ? 'در حال تست ۱۰۰۰ رکورد...' : 'اجرای تست استرس DB'}
+              </button>
+            </div>
+
+            {benchmarkReport && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-50 rounded-2xl p-3 border border-slate-200">
+                <div>
+                  <span className="text-slate-500 block">بیماران / درمان / مالی</span>
+                  <span className="font-black text-slate-900 tabular-nums">
+                    {toPersianDigits(benchmarkReport.counts.patients)} /{' '}
+                    {toPersianDigits(benchmarkReport.counts.treatments)} /{' '}
+                    {toPersianDigits(benchmarkReport.counts.financials)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">درج دسته‌ای (۱۰۰۰)</span>
+                  <span className="font-black text-emerald-700 tabular-nums">
+                    {toPersianDigits(benchmarkReport.timingsMs.syntheticInsertBatch)} ms
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">جستجوی شماره کالرآیدی</span>
+                  <span className="font-black text-sky-700 tabular-nums">
+                    {toPersianDigits(benchmarkReport.timingsMs.callerIdPhoneLookup)} ms
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">صفحه‌بندی درمان / مالی</span>
+                  <span className="font-black text-indigo-700 tabular-nums">
+                    {toPersianDigits(benchmarkReport.timingsMs.treatmentsPage200)} /{' '}
+                    {toPersianDigits(benchmarkReport.timingsMs.financialsPage200)} ms
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {(() => {
+              const cap = getCapacitorRuntimeStatus();
+              return (
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="font-bold text-slate-600">
+                    وضعیت Capacitor API:{' '}
+                    <span className="font-black text-slate-900 uppercase">{cap.platform}</span>{' '}
+                    ({cap.isNative ? 'Native Bridge' : 'Web / PWA Ready'})
+                  </div>
+                  <a
+                    href="/api/platform/capacitor-manifest"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 font-black"
+                  >
+                    مشاهده Capacitor Manifest
+                  </a>
+                </div>
+              );
+            })()}
+          </div>
         </div>
       )}
 
@@ -2297,6 +2458,110 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </button>
             </div>
           </div>
+
+          {/* Public Online Self-Booking Settings */}
+          {(() => {
+            const pb = reminderPrefs.publicBooking ?? {
+              enabled: true,
+              clinicHeadline: 'رزرو نوبت آنلاین کلینیک دندانپزشکی مینادنتال',
+              workStartTime: '09:00',
+              workEndTime: '20:00',
+              slotDurationMin: 30,
+              advanceDays: 14,
+              allowedServices: ['معاینه و ویزیت', 'جرم‌گیری و بروساژ', 'ترمیم دندان', 'عصب‌کشی', 'مشاوره ایمپلنت'],
+            };
+            return (
+              <div className="rounded-[22px] bg-white/95 border border-sky-200/80 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">تنظیمات رزرو آنلاین نوبت بیماران</h3>
+                    <p className="text-[11px] font-bold text-slate-500">
+                      پورتال اینترنتی اتصال مستقیم به سایت و اینستاگرام مطب (?book=clinic)
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={pb.enabled}
+                    onChange={(e) =>
+                      void updatePublicBookingSettings({ ...pb, enabled: e.target.checked })
+                    }
+                    className="w-4 h-4 rounded"
+                  />
+                </div>
+                <input
+                  key={pb.clinicHeadline}
+                  type="text"
+                  defaultValue={pb.clinicHeadline}
+                  onBlur={(e) => {
+                    if (e.target.value.trim() !== pb.clinicHeadline) {
+                      void updatePublicBookingSettings({ ...pb, clinicHeadline: e.target.value.trim() });
+                    }
+                  }}
+                  placeholder="تیتر صفحه رزرو آنلاین..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">شروع کار</span>
+                    <input
+                      type="time"
+                      value={pb.workStartTime}
+                      onChange={(e) =>
+                        void updatePublicBookingSettings({ ...pb, workStartTime: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">پایان کار</span>
+                    <input
+                      type="time"
+                      value={pb.workEndTime}
+                      onChange={(e) =>
+                        void updatePublicBookingSettings({ ...pb, workEndTime: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">بازه (دقیقه)</span>
+                    <select
+                      value={pb.slotDurationMin}
+                      onChange={(e) =>
+                        void updatePublicBookingSettings({
+                          ...pb,
+                          slotDurationMin: Number(e.target.value),
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black"
+                    >
+                      <option value={15}>۱۵ دقیقه</option>
+                      <option value={30}>۳۰ دقیقه</option>
+                      <option value={45}>۴۵ دقیقه</option>
+                      <option value={60}>۶۰ دقیقه</option>
+                    </select>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">افق رزرو (روز)</span>
+                    <input
+                      key={`adv-${pb.advanceDays}`}
+                      type="number"
+                      min={1}
+                      max={60}
+                      defaultValue={pb.advanceDays}
+                      onBlur={(e) =>
+                        void updatePublicBookingSettings({
+                          ...pb,
+                          advanceDays: Math.max(1, Number(e.target.value) || 14),
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black text-center tabular-nums"
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <ClinicLetterheadEditor
             clinicName={clinicName}
@@ -2638,6 +2903,59 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           </div>
         </div>
       )}
+      {/* Admin Staff Login Password Assignment Sheet */}
+      <GlassBottomSheet
+        open={Boolean(passTargetStaff)}
+        onClose={() => setPassTargetStaff(null)}
+        title={`رمز ورود اختصاصی · ${passTargetStaff?.name || ''}`}
+        accentHex="#7C3AED"
+      >
+        <div className="space-y-3" dir="rtl">
+          <div className="rounded-2xl bg-violet-50/90 border border-violet-200 p-3 text-xs font-bold text-violet-950 leading-relaxed">
+            پرسنل انتخاب‌شده می‌تواند با{' '}
+            <strong className="dir-ltr inline-block">{passTargetStaff?.email}</strong>
+            {passTargetStaff?.phone ? ` یا شماره ${toPersianDigits(passTargetStaff.phone)}` : ''} و این رمز عبور،
+            بدون نیاز به گوگل وارد مطب شود و فقط به بخش‌های مجاز خودش دسترسی داشته باشد.
+          </div>
+          <div>
+            <label className="block text-xs font-black text-slate-700 mb-1">
+              رمز عبور جدید (حداقل ۶ کاراکتر)
+            </label>
+            <input
+              type="password"
+              value={passDraft}
+              onChange={(e) => setPassDraft(e.target.value)}
+              placeholder="مثلاً Mina@2026"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold dir-ltr text-right focus:outline-none focus:border-violet-500"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={passSaving || passDraft.trim().length < 6 || !passTargetStaff}
+            onClick={async () => {
+              if (!passTargetStaff) return;
+              setPassSaving(true);
+              try {
+                const res = await setStaffMemberPassword(passTargetStaff.id, passDraft.trim());
+                if (res.ok) {
+                  triggerHaptic('success');
+                  setFeedback(`رمز ورود اختصاصی برای ${passTargetStaff.name} ثبت شد ✓`);
+                  setPassTargetStaff(null);
+                  setPassDraft('');
+                } else {
+                  setFeedback(res.error || 'خطا در ثبت رمز ورود');
+                }
+              } finally {
+                setPassSaving(false);
+              }
+            }}
+            className="w-full py-3 rounded-2xl bg-gradient-to-l from-violet-600 to-indigo-600 text-white text-xs font-black shadow-md disabled:opacity-50"
+          >
+            {passSaving ? 'در حال رمزنگاری و ذخیره...' : 'ذخیره امن رمز ورود پرسنل'}
+          </button>
+        </div>
+      </GlassBottomSheet>
+
       <PrintSlipModal slip={samplePrintSlip} onClose={() => setSamplePrintSlip(null)} />
     </ModulePageShell>
   );

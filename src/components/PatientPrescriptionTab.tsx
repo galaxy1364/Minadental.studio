@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { AlertTriangle, FileText, Pill, Plus, Printer, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, FileText, Pill, Plus, Printer, ShieldAlert, Trash2 } from 'lucide-react';
 import { Patient, PrescriptionLine, StaffMember } from '../types/clinic';
+import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
 import { triggerHaptic } from '../utils/haptics';
 import {
   IRAN_DENTAL_RX_PRESETS,
@@ -11,6 +12,7 @@ import { useClinic } from '../context/ClinicContext';
 import { DoctorLockField } from './DoctorLockField';
 import { formatPalmerUnicode, PalmerToothPicker } from './PalmerBadge';
 import { PrintSlipData } from './PrintSlipModal';
+import { VoiceDictationButton } from './VoiceDictationButton';
 
 interface PatientPrescriptionTabProps {
   patient: Patient;
@@ -36,14 +38,10 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   const [customQty, setCustomQty] = useState('۱۰ عدد');
   const [customInst, setCustomInst] = useState('هر ۸ ساعت یک عدد');
 
-  const checklist = patient.medicalChecklist || {};
-  const hasPenicillinWarning =
-    checklist.penicillinAllergy ||
-    /پنی|amox|penicillin/i.test(`${patient.medicalAlerts || ''} ${patient.medications || ''}`);
-  const hasPregnancyWarning =
-    checklist.pregnantOrNursing || /باردار|شیرد/i.test(patient.medicalAlerts || '');
-  const hasBloodThinnerWarning =
-    checklist.bloodThinners || /وارفارین|آسپرین|پلاویکس/i.test(patient.medications || '');
+  const riskEvaluation = useMemo(
+    () => evaluateDentalDrugInteractions(patient, rxLines),
+    [patient, rxLines]
+  );
 
   const addPreset = (preset: (typeof IRAN_DENTAL_RX_PRESETS)[number]) => {
     triggerHaptic('selection');
@@ -112,22 +110,52 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Clinical Drug Safety Alerts */}
-      {(hasPenicillinWarning || hasPregnancyWarning || hasBloodThinnerWarning) && (
-        <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs font-extrabold text-rose-800 space-y-1">
-          <div className="flex items-center gap-1.5 font-black text-rose-900">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>هشدار تداخل و ایمنی تجویز دارو:</span>
-          </div>
-          {hasPenicillinWarning && (
-            <p>• حساسیت به پنی‌سیلین ثبت شده: به جای آموکسی‌سیلین، کلیندامایسین یا آزیترومایسین انتخاب کنید.</p>
-          )}
-          {hasPregnancyWarning && (
-            <p>• بارداری / شیردهی ثبت شده: از تجویز ایبوپروفن (سه‌ماهه سوم) و داروهای پرخطر پرهیز شود.</p>
-          )}
-          {hasBloodThinnerWarning && (
-            <p>• مصرف رقیق‌کننده خون ثبت شده: در تجویز مسکن‌های NSAID و جراحی احتیاط و مشاوره لحاظ شود.</p>
-          )}
+      {/* Smart Pharmacology & Systemic Drug Interaction Alerts */}
+      {(riskEvaluation.alerts.length > 0 || riskEvaluation.anesthesiaAlerts.length > 0) && (
+        <div className="space-y-2">
+          {riskEvaluation.alerts.map((al) => {
+            const cls =
+              al.severity === 'critical'
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : al.severity === 'major'
+                ? 'bg-orange-50 border-orange-300 text-orange-900'
+                : 'bg-amber-50 border-amber-300 text-amber-900';
+            const badgeCls =
+              al.severity === 'critical'
+                ? 'bg-rose-600 text-white'
+                : al.severity === 'major'
+                ? 'bg-orange-600 text-white'
+                : 'bg-amber-600 text-white';
+            const badgeText =
+              al.severity === 'critical' ? 'تداخل بحرانی' : al.severity === 'major' ? 'تداخل مهم' : 'احتیاط بالینی';
+            return (
+              <div key={al.id} className={`rounded-2xl border p-3 text-xs space-y-1 ${cls}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-black">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>{al.title}</span>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${badgeCls}`}>
+                    {badgeText}
+                  </span>
+                </div>
+                <p className="text-[11px] font-bold opacity-90">{al.mechanism}</p>
+                <p className="text-[11px] font-black">توصیه: {al.recommendation}</p>
+              </div>
+            );
+          })}
+          {riskEvaluation.anesthesiaAlerts.map((al) => (
+            <div
+              key={al.id}
+              className="rounded-2xl bg-indigo-50 border border-indigo-200 p-2.5 text-xs text-indigo-950 space-y-0.5"
+            >
+              <div className="flex items-center gap-1.5 font-black">
+                <AlertTriangle className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>هشدار بی‌حسی: {al.title}</span>
+              </div>
+              <p className="text-[11px] font-bold">{al.recommendation}</p>
+            </div>
+          ))}
         </div>
       )}
 
@@ -258,13 +286,19 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         )}
       </div>
 
-      <input
-        type="text"
-        value={rxNotes}
-        onChange={(e) => setRxNotes(e.target.value)}
-        placeholder="توصیه‌های تکمیلی به بیمار یا مرکز رادیولوژی (اختیاری)..."
-        className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold"
-      />
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={rxNotes}
+          onChange={(e) => setRxNotes(e.target.value)}
+          placeholder="توصیه‌های تکمیلی به بیمار یا مرکز رادیولوژی (اختیاری)..."
+          className="flex-1 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold"
+        />
+        <VoiceDictationButton
+          compact
+          onTranscript={(txt) => setRxNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))}
+        />
+      </div>
 
       <button
         type="button"

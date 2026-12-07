@@ -12,4 +12,5 @@ release-bundle/
 *.keystore
 *.jks
 *.p12
+.minadental-runtime/
 

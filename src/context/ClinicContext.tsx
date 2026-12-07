@@ -40,29 +40,40 @@ import {
   OperationType,
   OWNER_EMAIL,
   signInWithGoogleClinic,
+  signInWithStaffCredentials,
   signOutClinic,
+  subscribeStaffPasswordSession,
   testConnection,
 } from '../firebase';
 import { buildDefaultClinicSnapshot, DEFAULT_STAFF } from '../data/defaultClinicData';
 import {
   Appointment,
   ClinicBackup,
+  ClinicBookingSettings,
+  ClinicCampaignRecord,
   ClinicMessage,
   ClinicNotification,
   ClinicSnapshotPayload,
   CustomReminder,
+  DoctorIntradayBlock,
   FinanceAuditAction,
   FinanceAuditEntry,
   FinancialItem,
   ImplantCase,
   InventoryItem,
+  InventoryMovement,
+  InventoryMovementType,
+  InventoryPurchaseOrder,
+  InventoryStocktakeSession,
   LabCatalogItem,
   LabOrder,
   Patient,
   ReminderPrefs,
   ServiceCatalogItem,
+  StaffAttendanceLog,
   StaffMember,
   StaffPermission,
+  StocktakeCountLine,
   Treatment,
 } from '../types/clinic';
 import {
@@ -94,26 +105,39 @@ import {
   verifyDeletePasscodeClient,
 } from '../utils/securityLock';
 import {
+  createConsentRequestSqlApi,
   deleteSqlEntity,
   fetchArchivedPatientsSql,
+  fetchFinancialsPageSql,
   fetchPatientDossierSql,
   fetchPatientsPageSql,
   fetchSqlBootstrap,
   fetchSqlRevision,
+  fetchTreatmentsPageSql,
   lockSqlDelete,
   lookupCallerByPhoneSqlApi,
   restoreArchivedPatientSql,
   restoreSqlSnapshot,
   saveSqlBackup,
+  searchFinancialsSqlApi,
   searchPatientsSqlApi,
+  searchTreatmentsSqlApi,
   seedSqlClinic,
   setSqlDeletePassword,
   SqlDeleteLockedError,
   SqlForbiddenError,
   unlockSqlDelete,
+  updateClinicExtendedOpsSqlApi,
+  updateInventoryOpsSqlApi,
   updateSqlCatalogs,
+  upsertPatientAttachmentSqlApi,
   upsertSqlEntity,
 } from '../utils/sqlSyncClient';
+import {
+  addInventoryLot,
+  deductInventoryFefo,
+  transferInventoryBetweenUnits,
+} from '../utils/inventoryEngine';
 import {
   dispatchGlobalReminders,
   ensureAlwaysOnPhoneWatchdog,
@@ -215,9 +239,14 @@ interface ClinicContextValue {
   staff: StaffMember[];
   patients: Patient[];
   totalCloudPatients: number | null;
+  totalCloudReminders: number | null;
   totalOpenFinancials: number | null;
   pendingOutboxCount: number;
   loadingMorePatients: boolean;
+  treatmentsHasMore: boolean;
+  loadingMoreTreatments: boolean;
+  financialsHasMore: boolean;
+  loadingMoreFinancials: boolean;
   appointments: Appointment[];
   treatments: Treatment[];
   labOrders: LabOrder[];
@@ -242,6 +271,14 @@ interface ClinicContextValue {
     patientPhone?: string
   ) => PatientDebtSummary;
   signInGoogle: () => Promise<void>;
+  signInStaffPassword: (
+    identifier: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  setStaffMemberPassword: (
+    staffId: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
   refreshDriveBackups: () => Promise<void>;
   backupToGoogleDrive: (label?: string) => Promise<ClinicBackup | null>;
@@ -249,6 +286,10 @@ interface ClinicContextValue {
   deleteFromGoogleDriveFile: (fileId: string) => Promise<void>;
   loadMorePatientsCloud: () => Promise<void>;
   searchPatientsCloud: (term: string) => Promise<Patient[]>;
+  loadMoreTreatmentsCloud: () => Promise<void>;
+  searchTreatmentsCloud: (term: string) => Promise<Treatment[]>;
+  loadMoreFinancialsCloud: () => Promise<void>;
+  searchFinancialsCloud: (term: string) => Promise<FinancialItem[]>;
   lookupCallerByPhone: (rawPhone: string) => Promise<{
     patients: Patient[];
     source: 'local' | 'server' | 'none';
@@ -262,14 +303,20 @@ interface ClinicContextValue {
   hydratePatientDossier: (
     patientId: string
   ) => Promise<{ attachmentsCount?: number; consentsCount?: number } | null>;
-  upsertPatient: (p: Omit<Patient, 'id' | 'createdByUid'> & { id?: string }) => Promise<Patient>;
+  upsertPatient: (
+    p: Omit<Patient, 'id' | 'createdByUid'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<Patient>;
   deletePatient: (id: string) => Promise<void>;
   upsertAppointment: (
     a: Omit<Appointment, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
   ) => Promise<Appointment>;
   deleteAppointment: (id: string) => Promise<void>;
-  upsertTreatment: (t: Omit<Treatment, 'id'> & { id?: string }) => Promise<Treatment>;
+  upsertTreatment: (
+    t: Omit<Treatment, 'id'> & { id?: string },
+    options?: { skipConfirmation?: boolean }
+  ) => Promise<Treatment>;
   deleteTreatment: (id: string) => Promise<void>;
   upsertLabOrder: (
     o: Omit<LabOrder, 'id'> & { id?: string },
@@ -291,6 +338,67 @@ interface ClinicContextValue {
     options?: { skipConfirmation?: boolean }
   ) => Promise<InventoryItem>;
   deleteInventory: (id: string) => Promise<void>;
+  updateInventoryOps: (opsPatch: {
+    inventoryMovements?: InventoryMovement[];
+    purchaseOrders?: InventoryPurchaseOrder[];
+    clinicUnits?: string[];
+  }) => Promise<void>;
+  updateExtendedOps: (opsPatch: {
+    staffAttendance?: StaffAttendanceLog[];
+    stocktakes?: InventoryStocktakeSession[];
+    campaigns?: ClinicCampaignRecord[];
+    intradayBlocks?: DoctorIntradayBlock[];
+    publicBooking?: ClinicBookingSettings;
+  }) => Promise<void>;
+  applyPhysicalStocktake: (params: {
+    unitName?: string;
+    lines: StocktakeCountLine[];
+    notes?: string;
+  }) => Promise<InventoryStocktakeSession>;
+  saveStaffAttendanceLog: (log: Omit<StaffAttendanceLog, 'id'> & { id?: string }) => Promise<StaffAttendanceLog>;
+  addCampaignRecord: (campaign: Omit<ClinicCampaignRecord, 'id'> & { id?: string }) => Promise<ClinicCampaignRecord>;
+  addIntradayBlock: (block: Omit<DoctorIntradayBlock, 'id'> & { id?: string }) => Promise<DoctorIntradayBlock>;
+  deleteIntradayBlock: (blockId: string) => Promise<void>;
+  updatePublicBookingSettings: (settings: ClinicBookingSettings) => Promise<void>;
+  queueOfflineOutboxMutation: (item: OutboxMutation) => Promise<void>;
+  recordInventoryMovement: (params: {
+    itemId: string;
+    type: InventoryMovementType;
+    quantityPieces: number;
+    unitName?: string;
+    targetUnitName?: string;
+    lotNumber?: string;
+    expiryKey?: string;
+    unitCost?: number;
+    patientId?: string;
+    patientName?: string;
+    treatmentId?: string;
+    supplierName?: string;
+    invoiceNumber?: string;
+    reason?: string;
+  }) => Promise<{ updatedItem: InventoryItem; movement: InventoryMovement }>;
+  savePurchaseOrder: (
+    po: Omit<InventoryPurchaseOrder, 'id'> & { id?: string }
+  ) => Promise<InventoryPurchaseOrder>;
+  receivePurchaseOrder: (
+    poId: string,
+    opts?: {
+      createExpense?: boolean;
+      bankName?: string;
+      lotOverrides?: Record<string, { lotNumber?: string; expiryKey?: string; unitCost?: number }>;
+    }
+  ) => Promise<{ po: InventoryPurchaseOrder; expense?: FinancialItem }>;
+  consumeInventoryForTreatment: (params: {
+    patientId?: string;
+    patientName: string;
+    treatmentId: string;
+    consumables: Array<{
+      inventoryItemId: string;
+      itemName: string;
+      quantityPieces: number;
+      unitName?: string;
+    }>;
+  }) => Promise<void>;
   upsertMessage: (
     m: Omit<ClinicMessage, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
@@ -355,6 +463,14 @@ function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
       d.toothStatuses && typeof d.toothStatuses === 'object'
         ? (d.toothStatuses as Record<string, string>)
         : undefined,
+    toothSurfaceMap:
+      d.toothSurfaceMap && typeof d.toothSurfaceMap === 'object'
+        ? (d.toothSurfaceMap as Patient['toothSurfaceMap'])
+        : undefined,
+    endoRecords:
+      d.endoRecords && typeof d.endoRecords === 'object'
+        ? (d.endoRecords as Patient['endoRecords'])
+        : undefined,
     notes: String(d.notes ?? ''),
     createdByUid: String(d.createdByUid ?? ''),
   });
@@ -375,6 +491,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [financials, setFinancials] = useState<FinancialItem[]>(initial.financials);
   const [inventory, setInventory] = useState<InventoryItem[]>(initial.inventory);
   const [messages, setMessages] = useState<ClinicMessage[]>(initial.messages);
+  const [customReminders, setCustomReminders] = useState<CustomReminder[]>(
+    () => initial.customReminders ?? initial.reminderPrefs?.customReminders ?? []
+  );
   const [backups, setBackups] = useState<ClinicBackup[]>(() => loadLegacyLocalBackups());
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -386,13 +505,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [localStaffId, setLocalStaffId] = useState<string>('st-admin');
   const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(null);
   const [totalCloudPatients, setTotalCloudPatients] = useState<number | null>(null);
+  const [totalCloudReminders, setTotalCloudReminders] = useState<number | null>(null);
   const [totalOpenFinancials, setTotalOpenFinancials] = useState<number | null>(null);
   const [loadingMorePatients, setLoadingMorePatients] = useState(false);
+  const [loadingMoreTreatments, setLoadingMoreTreatments] = useState(false);
+  const [treatmentsHasMore, setTreatmentsHasMore] = useState(true);
+  const [loadingMoreFinancials, setLoadingMoreFinancials] = useState(false);
+  const [financialsHasMore, setFinancialsHasMore] = useState(true);
   const [driveConnected, setDriveConnected] = useState(false);
   const [driveFiles, setDriveFiles] = useState<GoogleDriveBackupFile[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
   const lastPatientDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const sqlPatientsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
+  const sqlTreatmentsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
+  const sqlFinancialsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const hydratedDossierAtRef = useRef<Map<string, number>>(new Map());
   const hydratedDossierCountsRef = useRef<
     Map<string, { attachmentsCount?: number; consentsCount?: number }>
@@ -717,6 +843,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (idbSnap.services?.length) setServices(idbSnap.services);
         if (idbSnap.labs?.length) setLabs(idbSnap.labs);
         if (idbSnap.reminderPrefs) setReminderPrefs(idbSnap.reminderPrefs);
+        if (idbSnap.customReminders || idbSnap.reminderPrefs?.customReminders) {
+          setCustomReminders(idbSnap.customReminders ?? idbSnap.reminderPrefs?.customReminders ?? []);
+        }
         if (idbSnap.staff?.length) setStaff(idbSnap.staff);
         if (idbSnap.patients) setPatients(idbSnap.patients);
         if (idbSnap.appointments) setAppointments(idbSnap.appointments);
@@ -755,6 +884,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setFinancials(snap.financials || []);
             setInventory(snap.inventory || []);
             setMessages(snap.messages || []);
+            if (snap.customReminders) setCustomReminders(snap.customReminders);
           });
         }
       };
@@ -781,11 +911,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Debounced async IndexedDB persistence (never blocks main thread, no 5MB localStorage limit)
   useEffect(() => {
     if (!idbHydratedRef.current) return;
+    const { customReminders: _omitLegacy, ...cleanPrefs } = reminderPrefs;
     const payload: ClinicSnapshotPayload = {
       clinicName,
       services,
       labs,
-      reminderPrefs,
+      reminderPrefs: cleanPrefs,
       staff,
       patients,
       appointments,
@@ -795,6 +926,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       financials,
       inventory,
       messages,
+      customReminders,
     };
     const timer = window.setTimeout(() => {
       void idbWriteSnapshot(payload).then(() => {
@@ -802,7 +934,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       // Clean up legacy localStorage once IndexedDB takes over so 5MB quota is never hit
       try {
-        if (patients.length <= 200) {
+        if (patients.length <= 200 && customReminders.length <= 500) {
           localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
         } else {
           localStorage.removeItem(LEGACY_STORAGE_KEY);
@@ -827,6 +959,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     financials,
     inventory,
     messages,
+    customReminders,
   ]);
 
   useEffect(() => {
@@ -839,16 +972,33 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     void testConnection();
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
+    let latestFbUser: User | null = null;
+    let latestStaffSessionUser: ReturnType<typeof Object> | null = null;
+
+    const applyUnifiedUser = (
+      fbUser: User | null,
+      staffSession: { uid: string; email: string; displayName: string } | null
+    ) => {
+      const effectiveUser: User | null =
+        fbUser ||
+        (staffSession
+          ? ({
+              uid: staffSession.uid,
+              email: staffSession.email,
+              displayName: staffSession.displayName,
+              emailVerified: true,
+            } as User)
+          : null);
+      setFirebaseUser(effectiveUser);
       setAuthReady(true);
-      setDriveConnected(Boolean(user && getDriveAccessToken()));
-      if (!user) {
+      setDriveConnected(Boolean(fbUser && getDriveAccessToken()));
+      if (!effectiveUser) {
         clearMemoryDeleteUnlockToken();
         setIsDeleteUnlocked(false);
         setCloudSynced(false);
         setSqlActiveStaff(null);
         setTotalCloudPatients(null);
+        setTotalCloudReminders(null);
         setTotalOpenFinancials(null);
         setHasPendingCloudWrites(false);
         setDriveConnected(false);
@@ -856,6 +1006,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else {
         setAuthDeniedMessage(null);
       }
+    };
+
+    const unsubFb = onAuthStateChanged(auth, (user) => {
+      latestFbUser = user;
+      applyUnifiedUser(
+        latestFbUser,
+        latestStaffSessionUser as { uid: string; email: string; displayName: string } | null
+      );
+    });
+    const unsubStaff = subscribeStaffPasswordSession((staffSess) => {
+      latestStaffSessionUser = staffSess;
+      applyUnifiedUser(latestFbUser, staffSess);
     });
 
     const unsubSync = db
@@ -875,7 +1037,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     window.addEventListener('online', onReconnect);
 
     return () => {
-      unsub();
+      unsubFb();
+      unsubStaff();
       unsubSync();
       window.removeEventListener('online', onReconnect);
     };
@@ -1018,9 +1181,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  // Attach windowed real-time Firestore listeners only when a Firestore database is configured
+  // Attach windowed real-time Firestore listeners only when Firebase Auth is signed in and configured
   useEffect(() => {
-    if (!db || !authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
+    if (!db || !auth.currentUser || !authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
       return;
     }
 
@@ -1492,6 +1655,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       lastSqlSyncTimeRef.current = boot.serverTime;
       if (boot.activeStaff) setSqlActiveStaff(boot.activeStaff);
       if (typeof boot.totalPatients === 'number') setTotalCloudPatients(boot.totalPatients);
+      if (typeof boot.totalReminders === 'number') setTotalCloudReminders(boot.totalReminders);
       if (typeof boot.totalOpenFinancials === 'number') setTotalOpenFinancials(boot.totalOpenFinancials);
       if (!boot.delta && boot.nextPatientsCursor !== undefined) {
         sqlPatientsCursorRef.current = boot.nextPatientsCursor;
@@ -1519,6 +1683,38 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const unpackedBootPatients = (boot.patients || []).map((p) => unpackPatientItem(p));
 
       if (boot.delta) {
+        if (boot.deletedEntities?.length) {
+          const delByType = new Map<string, Set<string>>();
+          for (const d of boot.deletedEntities) {
+            let s = delByType.get(d.entityType);
+            if (!s) {
+              s = new Set<string>();
+              delByType.set(d.entityType, s);
+            }
+            s.add(d.entityId);
+          }
+          const delPat = delByType.get('patient');
+          if (delPat?.size) setPatients((prev) => prev.filter((x) => !delPat.has(x.id)));
+          const delApt = delByType.get('appointment');
+          if (delApt?.size) setAppointments((prev) => prev.filter((x) => !delApt.has(x.id)));
+          const delTrt = delByType.get('treatment');
+          if (delTrt?.size) setTreatments((prev) => prev.filter((x) => !delTrt.has(x.id)));
+          const delLab = delByType.get('labOrder');
+          if (delLab?.size) setLabOrders((prev) => prev.filter((x) => !delLab.has(x.id)));
+          const delImp = delByType.get('implant');
+          if (delImp?.size) setImplants((prev) => prev.filter((x) => !delImp.has(x.id)));
+          const delFin = delByType.get('financial');
+          if (delFin?.size) setFinancials((prev) => prev.filter((x) => !delFin.has(x.id)));
+          const delInv = delByType.get('inventory');
+          if (delInv?.size) setInventory((prev) => prev.filter((x) => !delInv.has(x.id)));
+          const delMsg = delByType.get('message');
+          if (delMsg?.size) setMessages((prev) => prev.filter((x) => !delMsg.has(x.id)));
+          const delRem = delByType.get('reminder');
+          if (delRem?.size) setCustomReminders((prev) => prev.filter((x) => !delRem.has(x.id)));
+          const delStaff = delByType.get('staff');
+          if (delStaff?.size) setStaff((prev) => prev.filter((x) => !delStaff.has(x.id)));
+        }
+
         if (unpackedBootPatients.length) setPatients((prev) => mergeById(prev, unpackedBootPatients));
         if (boot.appointments.length) setAppointments((prev) => mergeById(prev, boot.appointments));
         if (boot.treatments.length) setTreatments((prev) => mergeById(prev, boot.treatments));
@@ -1545,6 +1741,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           );
         }
         if (boot.messages.length) setMessages((prev) => mergeById(prev, boot.messages));
+        if (boot.customReminders?.length) {
+          setCustomReminders((prev) => mergeById(prev, boot.customReminders!));
+        }
       } else {
         // Merge any remaining offline unsynced upserts so local offline work is never overwritten
         setPatients(mergeById(unpackedBootPatients, (pendingUpserts('patient') as Patient[]).map((p) => unpackPatientItem(p))));
@@ -1570,6 +1769,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           )
         );
         setMessages(mergeById(boot.messages, pendingUpserts('message') as ClinicMessage[]));
+        setCustomReminders(
+          mergeById(boot.customReminders ?? [], pendingUpserts('reminder') as CustomReminder[])
+        );
       }
       if (boot.backups?.length) setBackups(boot.backups);
       setCloudSynced(true);
@@ -1601,6 +1803,22 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           );
         } else if (item.method === 'CATALOGS') {
           await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
+        } else if (item.method === 'INVENTORY_OPS') {
+          await updateInventoryOpsSqlApi(
+            item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0]
+          );
+        } else if (item.method === 'EXTENDED_OPS') {
+          await updateClinicExtendedOpsSqlApi(
+            item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0]
+          );
+        } else if (item.method === 'ATTACHMENT_CREATE') {
+          await upsertPatientAttachmentSqlApi(
+            item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0]
+          );
+        } else if (item.method === 'CONSENT_CREATE') {
+          await createConsentRequestSqlApi(
+            item.payload as Parameters<typeof createConsentRequestSqlApi>[0]
+          );
         } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
           await deleteSqlEntity(item.entityType, item.entityId);
         }
@@ -1909,6 +2127,92 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           void idbUpsertPatientsLocalCache(results);
         }
         return results;
+      } catch {
+        return [];
+      }
+    },
+    [firebaseUser]
+  );
+
+  const loadMoreTreatmentsCloud = useCallback(async () => {
+    if (!firebaseUser?.emailVerified || loadingMoreTreatments || !treatmentsHasMore) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    setLoadingMoreTreatments(true);
+    try {
+      const cursor = sqlTreatmentsCursorRef.current;
+      const res = await fetchTreatmentsPageSql({
+        limit: 120,
+        cursorUpdatedAt: cursor?.updatedAtIso,
+        cursorId: cursor?.id,
+      });
+      sqlTreatmentsCursorRef.current = res.nextCursor;
+      setTreatmentsHasMore(res.hasMore);
+      if (res.treatments.length > 0) {
+        setTreatments((prev) => mergeById(prev, res.treatments));
+      }
+    } catch {
+      // ignore gracefully when offline
+    } finally {
+      setLoadingMoreTreatments(false);
+    }
+  }, [firebaseUser, loadingMoreTreatments, treatmentsHasMore]);
+
+  const searchTreatmentsCloud = useCallback(
+    async (term: string): Promise<Treatment[]> => {
+      const q = term.trim();
+      if (!q || !firebaseUser?.emailVerified) return [];
+      try {
+        const list = await searchTreatmentsSqlApi(q, 100);
+        if (list.length > 0) {
+          setTreatments((prev) => mergeById(list, prev));
+        }
+        return list;
+      } catch {
+        return [];
+      }
+    },
+    [firebaseUser]
+  );
+
+  const loadMoreFinancialsCloud = useCallback(async () => {
+    if (!firebaseUser?.emailVerified || loadingMoreFinancials || !financialsHasMore) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    setLoadingMoreFinancials(true);
+    try {
+      const cursor = sqlFinancialsCursorRef.current;
+      const res = await fetchFinancialsPageSql({
+        limit: 150,
+        cursorUpdatedAt: cursor?.updatedAtIso,
+        cursorId: cursor?.id,
+      });
+      sqlFinancialsCursorRef.current = res.nextCursor;
+      setFinancialsHasMore(res.hasMore);
+      if (res.financials.length > 0) {
+        setFinancials((prev) =>
+          mergeById(
+            prev,
+            res.financials.map((f) => unpackFinancialItem(f))
+          )
+        );
+      }
+    } catch {
+      // ignore gracefully when offline
+    } finally {
+      setLoadingMoreFinancials(false);
+    }
+  }, [firebaseUser, loadingMoreFinancials, financialsHasMore]);
+
+  const searchFinancialsCloud = useCallback(
+    async (term: string): Promise<FinancialItem[]> => {
+      const q = term.trim();
+      if (!q || !firebaseUser?.emailVerified) return [];
+      try {
+        const list = await searchFinancialsSqlApi(q, 100);
+        const unpacked = list.map((f) => unpackFinancialItem(f));
+        if (unpacked.length > 0) {
+          setFinancials((prev) => mergeById(unpacked, prev));
+        }
+        return unpacked;
       } catch {
         return [];
       }
@@ -2229,6 +2533,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       financials: 'financial',
       inventory: 'inventory',
       messages: 'message',
+      reminders: 'reminder',
       staff: 'staff',
     }),
     []
@@ -2392,7 +2697,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertPatient = useCallback(
-    async (input: Omit<Patient, 'id' | 'createdByUid'> & { id?: string }) => {
+    async (
+      input: Omit<Patient, 'id' | 'createdByUid'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش پرونده بیمار')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
@@ -2431,13 +2739,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         },
       ];
 
-      await requestTwoStepConfirmation({
-        kind: isNew ? 'create' : 'update',
-        moduleLabel: 'بیماران',
-        actionTitle: isNew ? `ثبت پرونده بیمار جدید (${record.fullName})` : `ویرایش پرونده بیمار (${record.fullName})`,
-        summaryText: `شماره پرونده: ${record.fileNumber} · موبایل: ${toPersianDigits(record.phone)}`,
-        fields,
-      });
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
+          kind: isNew ? 'create' : 'update',
+          moduleLabel: 'بیماران',
+          actionTitle: isNew ? `ثبت پرونده بیمار جدید (${record.fullName})` : `ویرایش پرونده بیمار (${record.fullName})`,
+          summaryText: `شماره پرونده: ${record.fileNumber} · موبایل: ${toPersianDigits(record.phone)}`,
+          fields,
+        });
+      }
 
       setPatients((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
@@ -2630,7 +2940,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const upsertTreatment = useCallback(
-    async (input: Omit<Treatment, 'id'> & { id?: string }) => {
+    async (
+      input: Omit<Treatment, 'id'> & { id?: string },
+      options?: { skipConfirmation?: boolean }
+    ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش درمان و پرونده پالمر')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
@@ -2663,59 +2976,61 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         completed: 'تکمیل شده',
       };
 
-      await requestTwoStepConfirmation({
-        kind: isNew ? 'create' : 'update',
-        moduleLabel: 'درمان و پرونده پالمر',
-        actionTitle: isNew
-          ? `ثبت درمان جدید برای ${effectiveRecord.patientName}`
-          : `ویرایش درمان ${effectiveRecord.patientName}`,
-        summaryText: `${effectiveRecord.title} · مبلغ نهایی: ${formatToman(effectiveRecord.finalPrice)}`,
-        fields: [
-          {
-            label: 'نام بیمار',
-            beforeValue: prevItem?.patientName,
-            afterValue: effectiveRecord.patientName,
-            isChanged: Boolean(prevItem && prevItem.patientName !== effectiveRecord.patientName),
-          },
-          {
-            label: 'دندان پالمر',
-            beforeValue: prevItem?.toothPalmer,
-            afterValue: effectiveRecord.toothPalmer || 'عمومی',
-            isChanged: Boolean(prevItem && prevItem.toothPalmer !== effectiveRecord.toothPalmer),
-            isToothPalmer: Boolean(effectiveRecord.toothPalmer),
-          },
-          {
-            label: 'عنوان درمان',
-            beforeValue: prevItem?.title,
-            afterValue: effectiveRecord.title,
-            isChanged: Boolean(prevItem && prevItem.title !== effectiveRecord.title),
-          },
-          {
-            label: 'پزشک معالج',
-            beforeValue: prevItem?.doctorName,
-            afterValue: effectiveRecord.doctorName,
-            isChanged: Boolean(prevItem && prevItem.doctorName !== effectiveRecord.doctorName),
-          },
-          {
-            label: 'مبلغ نهایی',
-            beforeValue: prevItem ? formatToman(prevItem.finalPrice) : undefined,
-            afterValue: formatToman(effectiveRecord.finalPrice),
-            isChanged: Boolean(prevItem && prevItem.finalPrice !== effectiveRecord.finalPrice),
-          },
-          {
-            label: 'دریافتی / پرداخت‌شده',
-            beforeValue: prevItem ? formatToman(prevItem.paidAmount) : undefined,
-            afterValue: formatToman(effectiveRecord.paidAmount),
-            isChanged: Boolean(prevItem && prevItem.paidAmount !== effectiveRecord.paidAmount),
-          },
-          {
-            label: 'مرحله درمان',
-            beforeValue: prevItem ? trtStatusLabels[prevItem.status] : undefined,
-            afterValue: trtStatusLabels[effectiveRecord.status],
-            isChanged: Boolean(prevItem && prevItem.status !== effectiveRecord.status),
-          },
-        ],
-      });
+      if (!options?.skipConfirmation) {
+        await requestTwoStepConfirmation({
+          kind: isNew ? 'create' : 'update',
+          moduleLabel: 'درمان و پرونده پالمر',
+          actionTitle: isNew
+            ? `ثبت درمان جدید برای ${effectiveRecord.patientName}`
+            : `ویرایش درمان ${effectiveRecord.patientName}`,
+          summaryText: `${effectiveRecord.title} · مبلغ نهایی: ${formatToman(effectiveRecord.finalPrice)}`,
+          fields: [
+            {
+              label: 'نام بیمار',
+              beforeValue: prevItem?.patientName,
+              afterValue: effectiveRecord.patientName,
+              isChanged: Boolean(prevItem && prevItem.patientName !== effectiveRecord.patientName),
+            },
+            {
+              label: 'دندان پالمر',
+              beforeValue: prevItem?.toothPalmer,
+              afterValue: effectiveRecord.toothPalmer || 'عمومی',
+              isChanged: Boolean(prevItem && prevItem.toothPalmer !== effectiveRecord.toothPalmer),
+              isToothPalmer: Boolean(effectiveRecord.toothPalmer),
+            },
+            {
+              label: 'عنوان درمان',
+              beforeValue: prevItem?.title,
+              afterValue: effectiveRecord.title,
+              isChanged: Boolean(prevItem && prevItem.title !== effectiveRecord.title),
+            },
+            {
+              label: 'پزشک معالج',
+              beforeValue: prevItem?.doctorName,
+              afterValue: effectiveRecord.doctorName,
+              isChanged: Boolean(prevItem && prevItem.doctorName !== effectiveRecord.doctorName),
+            },
+            {
+              label: 'مبلغ نهایی',
+              beforeValue: prevItem ? formatToman(prevItem.finalPrice) : undefined,
+              afterValue: formatToman(effectiveRecord.finalPrice),
+              isChanged: Boolean(prevItem && prevItem.finalPrice !== effectiveRecord.finalPrice),
+            },
+            {
+              label: 'دریافتی / پرداخت‌شده',
+              beforeValue: prevItem ? formatToman(prevItem.paidAmount) : undefined,
+              afterValue: formatToman(effectiveRecord.paidAmount),
+              isChanged: Boolean(prevItem && prevItem.paidAmount !== effectiveRecord.paidAmount),
+            },
+            {
+              label: 'مرحله درمان',
+              beforeValue: prevItem ? trtStatusLabels[prevItem.status] : undefined,
+              afterValue: trtStatusLabels[effectiveRecord.status],
+              isChanged: Boolean(prevItem && prevItem.status !== effectiveRecord.status),
+            },
+          ],
+        });
+      }
 
       if (!isNew && prevItem?.priceLocked && !canEditLockedPrices) {
         setTreatments((prev) => prev.map((x) => (x.id === effectiveRecord.id ? effectiveRecord : x)));
@@ -3617,11 +3932,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (patch.reminderPrefs !== undefined) setReminderPrefs(nextPrefs);
 
       if (isAdminUser) {
+        const cleanSqlPrefs = patch.reminderPrefs
+          ? (() => {
+              const { customReminders: _drop, ...rest } = nextPrefs;
+              return rest;
+            })()
+          : undefined;
         const catalogPayload = {
           clinicName: patch.clinicName,
           services: patch.services,
           labs: patch.labs,
-          reminderPrefs: patch.reminderPrefs ? nextPrefs : undefined,
+          reminderPrefs: cleanSqlPrefs,
         };
         if (
           !firebaseUser ||
@@ -3687,12 +4008,709 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ]
   );
 
+  const updateInventoryOps = useCallback(
+    async (opsPatch: {
+      inventoryMovements?: InventoryMovement[];
+      purchaseOrders?: InventoryPurchaseOrder[];
+      clinicUnits?: string[];
+    }) => {
+      if (!hasPermission('inventory_manage')) {
+        showSecurityAlert('دسترسی به عملیات انبار و گردش کالا برای این کاربر فعال نیست.');
+        throw new Error('FORBIDDEN_INVENTORY');
+      }
+      let mergedPrefsSnapshot: ReminderPrefs | null = null;
+      setReminderPrefs((prev) => {
+        const next: ReminderPrefs = {
+          ...prev,
+          ...(opsPatch.inventoryMovements !== undefined
+            ? { inventoryMovements: opsPatch.inventoryMovements.slice(0, 500) }
+            : {}),
+          ...(opsPatch.purchaseOrders !== undefined
+            ? { purchaseOrders: opsPatch.purchaseOrders.slice(0, 200) }
+            : {}),
+          ...(opsPatch.clinicUnits !== undefined
+            ? { clinicUnits: opsPatch.clinicUnits }
+            : {}),
+        };
+        mergedPrefsSnapshot = next;
+        return next;
+      });
+      if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        await idbEnqueueOutbox({
+          id: `invops:${Date.now().toString(36)}`,
+          method: 'INVENTORY_OPS',
+          payload: opsPatch,
+          createdAt: Date.now(),
+        });
+        void refreshOutboxCount();
+        return;
+      }
+      try {
+        const rev = await updateInventoryOpsSqlApi(opsPatch);
+        lastSqlRevisionRef.current = rev.revision;
+        lastSqlSyncTimeRef.current = rev.serverTime;
+      } catch (err) {
+        if (!(err instanceof SqlForbiddenError)) {
+          await idbEnqueueOutbox({
+            id: `invops:${Date.now().toString(36)}`,
+            method: 'INVENTORY_OPS',
+            payload: opsPatch,
+            createdAt: Date.now(),
+          });
+          void refreshOutboxCount();
+        }
+      }
+      if (isAdminUser && db && mergedPrefsSnapshot) {
+        try {
+          const { customReminders: _drop, ...cleanPrefs } = mergedPrefsSnapshot as ReminderPrefs;
+          await updateDoc(doc(db, 'clinics', CLINIC_ID), {
+            reminderPrefsJson: JSON.stringify(cleanPrefs),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Firestore mirror best effort
+        }
+      }
+    },
+    [hasPermission, showSecurityAlert, firebaseUser, isAdminUser, refreshOutboxCount]
+  );
+
+  const queueOfflineOutboxMutation = useCallback(
+    async (item: OutboxMutation) => {
+      await idbEnqueueOutbox(item);
+      await refreshOutboxCount();
+    },
+    [refreshOutboxCount]
+  );
+
+  const updateExtendedOps = useCallback(
+    async (opsPatch: {
+      staffAttendance?: StaffAttendanceLog[];
+      stocktakes?: InventoryStocktakeSession[];
+      campaigns?: ClinicCampaignRecord[];
+      intradayBlocks?: DoctorIntradayBlock[];
+      publicBooking?: ClinicBookingSettings;
+    }) => {
+      setReminderPrefs((prev) => ({
+        ...prev,
+        ...(opsPatch.staffAttendance !== undefined
+          ? { staffAttendance: opsPatch.staffAttendance.slice(0, 600) }
+          : {}),
+        ...(opsPatch.stocktakes !== undefined
+          ? { stocktakes: opsPatch.stocktakes.slice(0, 100) }
+          : {}),
+        ...(opsPatch.campaigns !== undefined
+          ? { campaigns: opsPatch.campaigns.slice(0, 150) }
+          : {}),
+        ...(opsPatch.intradayBlocks !== undefined
+          ? { intradayBlocks: opsPatch.intradayBlocks.slice(0, 300) }
+          : {}),
+        ...(opsPatch.publicBooking !== undefined
+          ? { publicBooking: opsPatch.publicBooking }
+          : {}),
+      }));
+
+      if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        await idbEnqueueOutbox({
+          id: `extops:${Date.now().toString(36)}`,
+          method: 'EXTENDED_OPS',
+          payload: opsPatch,
+          createdAt: Date.now(),
+        });
+        void refreshOutboxCount();
+        return;
+      }
+
+      try {
+        const rev = await updateClinicExtendedOpsSqlApi(opsPatch);
+        lastSqlRevisionRef.current = rev.revision;
+        lastSqlSyncTimeRef.current = rev.serverTime;
+      } catch (err) {
+        if (!(err instanceof SqlForbiddenError)) {
+          await idbEnqueueOutbox({
+            id: `extops:${Date.now().toString(36)}`,
+            method: 'EXTENDED_OPS',
+            payload: opsPatch,
+            createdAt: Date.now(),
+          });
+          void refreshOutboxCount();
+        }
+      }
+    },
+    [firebaseUser, refreshOutboxCount]
+  );
+
+  const applyPhysicalStocktake = useCallback(
+    async (params: {
+      unitName?: string;
+      lines: StocktakeCountLine[];
+      notes?: string;
+    }): Promise<InventoryStocktakeSession> => {
+      if (!hasPermission('inventory_manage')) {
+        showSecurityAlert('ثبت انبارگردانی نیازمند مجوز انبار است.');
+        throw new Error('FORBIDDEN_INVENTORY');
+      }
+      const today = getTodayJalaliKey();
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const newMovements: InventoryMovement[] = [];
+      let totalVarianceValueToman = 0;
+
+      for (const line of params.lines) {
+        if (line.variance === 0) continue;
+        const item = inventory.find((x) => x.id === line.itemId);
+        if (!item) continue;
+        totalVarianceValueToman += line.varianceValue;
+        const updated =
+          line.variance > 0
+            ? addInventoryLot(item, {
+                lotNumber: item.lotNumber || `ADJ-${today.replace(/\//g, '')}`,
+                expiryKey: item.expiryKey || addDaysToJalaliKey(today, 365),
+                quantity: line.variance,
+                unitCost: item.unitCost,
+                unitName: params.unitName || item.location || 'انبار مرکزی',
+              })
+            : deductInventoryFefo(item, {
+                quantity: Math.abs(line.variance),
+                unitName: params.unitName,
+              }).updatedItem;
+
+        setInventory((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+        await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
+        newMovements.push({
+          id: genId('mov'),
+          dateKey: today,
+          time: timeStr,
+          itemId: item.id,
+          itemName: item.name,
+          type: 'adjust',
+          quantityDelta: line.variance,
+          balanceBefore: item.quantity,
+          balanceAfter: updated.quantity,
+          unit: item.unit,
+          unitName: params.unitName || item.location || 'انبار مرکزی',
+          lotNumber: updated.lotNumber,
+          expiryKey: updated.expiryKey,
+          unitCost: item.unitCost,
+          reason: `انبارگردانی دوره‌ای (${line.note || (line.variance > 0 ? 'کسری معکوس/مازاد' : 'کسری انبار')})`,
+          staffName: activeStaff.name,
+        });
+      }
+
+      const session: InventoryStocktakeSession = {
+        id: genId('stk'),
+        dateKey: today,
+        time: timeStr,
+        unitScope: params.unitName || 'کل انبار مطب',
+        conductedBy: activeStaff.name,
+        lines: params.lines,
+        totalVarianceValue: totalVarianceValueToman,
+        notes: params.notes,
+      };
+
+      if (newMovements.length > 0) {
+        await updateInventoryOps({
+          inventoryMovements: [...newMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500),
+        });
+      }
+      await updateExtendedOps({
+        stocktakes: [session, ...(reminderPrefs.stocktakes ?? [])].slice(0, 100),
+      });
+      return session;
+    },
+    [
+      hasPermission,
+      showSecurityAlert,
+      inventory,
+      activeStaff.name,
+      writeDocCloud,
+      updateInventoryOps,
+      reminderPrefs.inventoryMovements,
+      updateExtendedOps,
+      reminderPrefs.stocktakes,
+    ]
+  );
+
+  const saveStaffAttendanceLog = useCallback(
+    async (input: Omit<StaffAttendanceLog, 'id'> & { id?: string }): Promise<StaffAttendanceLog> => {
+      const record: StaffAttendanceLog = { ...input, id: input.id ?? genId('attlog') };
+      const list = reminderPrefs.staffAttendance ?? [];
+      const next = list.some((x) => x.id === record.id)
+        ? list.map((x) => (x.id === record.id ? record : x))
+        : [record, ...list];
+      await updateExtendedOps({ staffAttendance: next.slice(0, 600) });
+      return record;
+    },
+    [reminderPrefs.staffAttendance, updateExtendedOps]
+  );
+
+  const addCampaignRecord = useCallback(
+    async (input: Omit<ClinicCampaignRecord, 'id'> & { id?: string }): Promise<ClinicCampaignRecord> => {
+      const record: ClinicCampaignRecord = { ...input, id: input.id ?? genId('cmp') };
+      const list = reminderPrefs.campaigns ?? [];
+      const next = [record, ...list.filter((x) => x.id !== record.id)].slice(0, 150);
+      await updateExtendedOps({ campaigns: next });
+      return record;
+    },
+    [reminderPrefs.campaigns, updateExtendedOps]
+  );
+
+  const addIntradayBlock = useCallback(
+    async (input: Omit<DoctorIntradayBlock, 'id'> & { id?: string }): Promise<DoctorIntradayBlock> => {
+      const record: DoctorIntradayBlock = { ...input, id: input.id ?? genId('blk') };
+      const list = reminderPrefs.intradayBlocks ?? [];
+      const next = [record, ...list.filter((x) => x.id !== record.id)].slice(0, 300);
+      await updateExtendedOps({ intradayBlocks: next });
+      return record;
+    },
+    [reminderPrefs.intradayBlocks, updateExtendedOps]
+  );
+
+  const deleteIntradayBlock = useCallback(
+    async (blockId: string) => {
+      const next = (reminderPrefs.intradayBlocks ?? []).filter((b) => b.id !== blockId);
+      await updateExtendedOps({ intradayBlocks: next });
+    },
+    [reminderPrefs.intradayBlocks, updateExtendedOps]
+  );
+
+  const updatePublicBookingSettings = useCallback(
+    async (settings: ClinicBookingSettings) => {
+      await updateExtendedOps({ publicBooking: settings });
+    },
+    [updateExtendedOps]
+  );
+
+  const recordInventoryMovement = useCallback(
+    async (params: {
+      itemId: string;
+      type: InventoryMovementType;
+      quantityPieces: number;
+      unitName?: string;
+      targetUnitName?: string;
+      lotNumber?: string;
+      expiryKey?: string;
+      unitCost?: number;
+      patientId?: string;
+      patientName?: string;
+      treatmentId?: string;
+      supplierName?: string;
+      invoiceNumber?: string;
+      reason?: string;
+    }) => {
+      if (!hasPermission('inventory_manage')) {
+        showSecurityAlert('ثبت گردش انبار بدون مجوز انبار امکان‌پذیر نیست.');
+        throw new Error('FORBIDDEN_INVENTORY');
+      }
+      const existing = inventory.find((i) => i.id === params.itemId);
+      if (!existing) {
+        throw new Error('کالای مورد نظر در انبار یافت نشد.');
+      }
+
+      let updatedItem: InventoryItem = existing;
+      let usedLot = params.lotNumber;
+      const qtyAbs = Math.max(0, Math.abs(params.quantityPieces));
+      const balanceBefore = existing.quantity;
+
+      if (params.type === 'in_purchase' || (params.type === 'adjust' && params.quantityPieces >= 0)) {
+        updatedItem = addInventoryLot(existing, {
+          lotNumber: params.lotNumber || `LOT-${getTodayJalaliKey().replace(/\//g, '')}`,
+          expiryKey: params.expiryKey || existing.expiryKey || addDaysToJalaliKey(getTodayJalaliKey(), 365),
+          quantity: qtyAbs,
+          unitCost: params.unitCost ?? existing.unitCost,
+          unitName: params.unitName || existing.location || 'انبار مرکزی',
+        });
+        usedLot = usedLot || updatedItem.lotNumber;
+      } else if (params.type === 'transfer') {
+        const fromUnit = params.unitName || existing.location || 'انبار مرکزی';
+        const toUnit = params.targetUnitName || 'یونیت ۱';
+        const tx = transferInventoryBetweenUnits(existing, fromUnit, toUnit, qtyAbs);
+        if (!tx.ok) {
+          throw new Error(tx.error || 'خطا در انتقال بین یونیت‌ها');
+        }
+        updatedItem = tx.updatedItem;
+      } else {
+        const res = deductInventoryFefo(existing, {
+          quantity: qtyAbs,
+          unitName: params.unitName,
+          preferredLotNumber: params.lotNumber,
+        });
+        updatedItem = res.updatedItem;
+        if (res.deductedBatches.length > 0 && !usedLot) {
+          usedLot = res.deductedBatches.map((b) => b.lotNumber).join(', ');
+        }
+      }
+
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const movement: InventoryMovement = {
+        id: genId('mov'),
+        dateKey: getTodayJalaliKey(),
+        time: timeStr,
+        itemId: existing.id,
+        itemName: existing.name,
+        type: params.type,
+        quantityDelta:
+          params.type === 'transfer'
+            ? qtyAbs
+            : params.type === 'in_purchase' || (params.type === 'adjust' && params.quantityPieces >= 0)
+            ? qtyAbs
+            : -qtyAbs,
+        balanceBefore,
+        balanceAfter: updatedItem.quantity,
+        unit: existing.unit,
+        unitName: params.unitName || existing.location || 'انبار مرکزی',
+        fromUnit: params.type === 'transfer' ? (params.unitName || existing.location || 'انبار مرکزی') : undefined,
+        toUnit: params.targetUnitName,
+        targetUnitName: params.targetUnitName,
+        lotNumber: usedLot,
+        expiryKey: params.expiryKey || updatedItem.expiryKey,
+        unitCost: params.unitCost ?? existing.unitCost,
+        patientId: params.patientId,
+        patientName: params.patientName,
+        treatmentId: params.treatmentId,
+        supplierName: params.supplierName,
+        invoiceNumber: params.invoiceNumber,
+        reason: params.reason,
+        staffName: activeStaff?.name || 'کاربر',
+      };
+
+      setInventory((prev) => prev.map((x) => (x.id === updatedItem.id ? updatedItem : x)));
+      await writeDocCloud(
+        'inventory',
+        updatedItem.id,
+        updatedItem as unknown as Record<string, unknown>,
+        false
+      );
+      await updateInventoryOps({
+        inventoryMovements: [movement, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500),
+      });
+      return { updatedItem, movement };
+    },
+    [
+      hasPermission,
+      showSecurityAlert,
+      inventory,
+      activeStaff,
+      writeDocCloud,
+      updateInventoryOps,
+      reminderPrefs.inventoryMovements,
+    ]
+  );
+
+  const savePurchaseOrder = useCallback(
+    async (poInput: Omit<InventoryPurchaseOrder, 'id'> & { id?: string }) => {
+      if (!hasPermission('inventory_manage')) {
+        showSecurityAlert('ثبت سفارش خرید نیازمند مجوز انبار است.');
+        throw new Error('FORBIDDEN_INVENTORY');
+      }
+      const record: InventoryPurchaseOrder = {
+        ...poInput,
+        id: poInput.id ?? genId('po'),
+      };
+      const existing = (reminderPrefs.purchaseOrders ?? []).some((x) => x.id === record.id);
+      const nextOrders = existing
+        ? (reminderPrefs.purchaseOrders ?? []).map((x) => (x.id === record.id ? record : x))
+        : [record, ...(reminderPrefs.purchaseOrders ?? [])];
+      await updateInventoryOps({ purchaseOrders: nextOrders.slice(0, 200) });
+      return record;
+    },
+    [hasPermission, showSecurityAlert, reminderPrefs.purchaseOrders, updateInventoryOps]
+  );
+
+  const receivePurchaseOrder = useCallback(
+    async (
+      poId: string,
+      opts?: {
+        createExpense?: boolean;
+        bankName?: string;
+        lotOverrides?: Record<string, { lotNumber?: string; expiryKey?: string; unitCost?: number }>;
+      }
+    ) => {
+      if (!hasPermission('inventory_manage')) {
+        showSecurityAlert('دریافت فاکتور خرید نیازمند مجوز انبار است.');
+        throw new Error('FORBIDDEN_INVENTORY');
+      }
+      const existingPo = (reminderPrefs.purchaseOrders ?? []).find((x) => x.id === poId);
+      if (!existingPo) {
+        throw new Error('سفارش خرید یافت نشد.');
+      }
+      if (existingPo.status === 'received') {
+        return { po: existingPo };
+      }
+
+      const today = getTodayJalaliKey();
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const newMovements: InventoryMovement[] = [];
+      let nextInventory = [...inventory];
+
+      for (const line of existingPo.lines) {
+        if (line.quantity <= 0) continue;
+        const matchedLineId = line.inventoryItemId || line.itemId;
+        const ov = opts?.lotOverrides?.[matchedLineId || line.itemName];
+        const lotNo = ov?.lotNumber || line.lotNumber || `PO-${existingPo.orderNumber || poId.slice(-4)}`;
+        const expKey = ov?.expiryKey || line.expiryKey || addDaysToJalaliKey(today, 365);
+        const unitCost = ov?.unitCost ?? line.unitCost;
+        const poSupplier = existingPo.supplierName || existingPo.supplier || 'تامین‌کننده مطب';
+
+        const targetIdx = nextInventory.findIndex(
+          (item) =>
+            (matchedLineId && item.id === matchedLineId) ||
+            item.name.trim().toLowerCase() === line.itemName.trim().toLowerCase()
+        );
+
+        if (targetIdx >= 0) {
+          const item = nextInventory[targetIdx];
+          const balanceBefore = item.quantity;
+          const updated = addInventoryLot(item, {
+            lotNumber: lotNo,
+            expiryKey: expKey,
+            quantity: line.quantity,
+            unitCost,
+            unitName: 'انبار مرکزی',
+          });
+          nextInventory[targetIdx] = updated;
+          await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
+          newMovements.push({
+            id: genId('mov'),
+            dateKey: today,
+            time: timeStr,
+            itemId: updated.id,
+            itemName: updated.name,
+            type: 'in_purchase',
+            quantityDelta: line.quantity,
+            balanceBefore,
+            balanceAfter: updated.quantity,
+            unit: updated.unit,
+            unitName: 'انبار مرکزی',
+            lotNumber: lotNo,
+            expiryKey: expKey,
+            unitCost,
+            supplierName: poSupplier,
+            invoiceNumber: existingPo.orderNumber,
+            reason: `دریافت سفارش خرید ${existingPo.orderNumber}`,
+            staffName: activeStaff?.name || 'کاربر',
+          });
+        } else {
+          const createdItem: InventoryItem = addInventoryLot(
+            {
+              id: genId('inv'),
+              name: line.itemName,
+              category: 'مصرفی',
+              quantity: 0,
+              minQuantity: Math.max(2, Math.round(line.quantity * 0.25)),
+              unit: line.unit || 'عدد',
+              expiryKey: expKey,
+              supplier: poSupplier,
+              location: 'انبار مرکزی',
+              unitCost,
+            },
+            {
+              lotNumber: lotNo,
+              expiryKey: expKey,
+              quantity: line.quantity,
+              unitCost,
+              unitName: 'انبار مرکزی',
+            }
+          );
+          nextInventory = [createdItem, ...nextInventory];
+          await writeDocCloud(
+            'inventory',
+            createdItem.id,
+            createdItem as unknown as Record<string, unknown>,
+            true
+          );
+          newMovements.push({
+            id: genId('mov'),
+            dateKey: today,
+            time: timeStr,
+            itemId: createdItem.id,
+            itemName: createdItem.name,
+            type: 'in_purchase',
+            quantityDelta: line.quantity,
+            balanceBefore: 0,
+            balanceAfter: createdItem.quantity,
+            unit: createdItem.unit,
+            unitName: 'انبار مرکزی',
+            lotNumber: lotNo,
+            expiryKey: expKey,
+            unitCost,
+            supplierName: poSupplier,
+            invoiceNumber: existingPo.orderNumber,
+            reason: `ثبت کالای جدید از سفارش خرید ${existingPo.orderNumber}`,
+            staffName: activeStaff?.name || 'کاربر',
+          });
+        }
+      }
+
+      setInventory(nextInventory);
+
+      let expenseRecord: FinancialItem | undefined;
+      if (
+        opts?.createExpense !== false &&
+        existingPo.totalAmount > 0 &&
+        hasPermission('finance_manage') &&
+        !isFinanceMonthLocked(today)
+      ) {
+        const poSupplier = existingPo.supplierName || existingPo.supplier || 'فروشنده تجهیزات دندانپزشکی';
+        expenseRecord = await upsertFinancial(
+          {
+            patientId: '',
+            patientName: poSupplier,
+            doctorName: activeStaff?.name || 'مدیر',
+            toothPalmer: '',
+            kind: 'expense',
+            expenseCategory: 'materials',
+            title: `خرید متریال انبار (${existingPo.orderNumber})`,
+            amount: existingPo.totalAmount,
+            dueDateKey: today,
+            issueDateKey: today,
+            status: 'paid',
+            paymentMethod: opts?.bankName ? 'card' : 'transfer',
+            bankName: opts?.bankName || '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            notes: `دریافت اتوماتیک سفارش خرید ${existingPo.orderNumber} (${toPersianDigits(existingPo.lines.length)} قلم)`,
+          },
+          { skipConfirmation: true }
+        );
+      }
+
+      const receivedPo: InventoryPurchaseOrder = {
+        ...existingPo,
+        status: 'received',
+        receivedDateKey: today,
+        linkedExpenseId: expenseRecord?.id || existingPo.linkedExpenseId,
+      };
+      const nextOrders = (reminderPrefs.purchaseOrders ?? []).map((x) =>
+        x.id === receivedPo.id ? receivedPo : x
+      );
+      await updateInventoryOps({
+        purchaseOrders: nextOrders,
+        inventoryMovements: [...newMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500),
+      });
+      return { po: receivedPo, expense: expenseRecord };
+    },
+    [
+      hasPermission,
+      showSecurityAlert,
+      reminderPrefs.purchaseOrders,
+      reminderPrefs.inventoryMovements,
+      inventory,
+      activeStaff,
+      writeDocCloud,
+      isFinanceMonthLocked,
+      upsertFinancial,
+      updateInventoryOps,
+    ]
+  );
+
+  const consumeInventoryForTreatment = useCallback(
+    async (params: {
+      patientId?: string;
+      patientName: string;
+      treatmentId: string;
+      consumables: Array<{
+        inventoryItemId: string;
+        itemName: string;
+        quantityPieces: number;
+        unitName?: string;
+      }>;
+    }) => {
+      if (!params.consumables || params.consumables.length === 0) return;
+      if (!hasPermission('inventory_manage') && !hasPermission('treatments_write')) return;
+
+      const today = getTodayJalaliKey();
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const newMovements: InventoryMovement[] = [];
+      const updatedMap = new Map<string, InventoryItem>();
+
+      for (const c of params.consumables) {
+        if (c.quantityPieces <= 0) continue;
+        const baseItem = updatedMap.get(c.inventoryItemId) || inventory.find((i) => i.id === c.inventoryItemId);
+        if (!baseItem) continue;
+        const balanceBefore = baseItem.quantity;
+        const { updatedItem, deductedBatches } = deductInventoryFefo(baseItem, {
+          quantity: c.quantityPieces,
+          unitName: c.unitName,
+        });
+        updatedMap.set(updatedItem.id, updatedItem);
+        newMovements.push({
+          id: genId('mov'),
+          dateKey: today,
+          time: timeStr,
+          itemId: updatedItem.id,
+          itemName: updatedItem.name,
+          type: 'out_treatment',
+          quantityDelta: -c.quantityPieces,
+          balanceBefore,
+          balanceAfter: updatedItem.quantity,
+          unit: updatedItem.unit,
+          unitName: c.unitName || updatedItem.location || 'انبار مرکزی',
+          lotNumber: deductedBatches.map((b) => b.lotNumber).join(', ') || updatedItem.lotNumber,
+          expiryKey: deductedBatches[0]?.expiryKey || updatedItem.expiryKey,
+          unitCost: updatedItem.unitCost,
+          patientId: params.patientId,
+          patientName: params.patientName,
+          treatmentId: params.treatmentId,
+          reason: `مصرف در درمان بیمار ${params.patientName}`,
+          staffName: activeStaff?.name || 'کاربر',
+        });
+      }
+
+      if (updatedMap.size === 0) return;
+      setInventory((prev) => prev.map((x) => updatedMap.get(x.id) || x));
+      for (const item of updatedMap.values()) {
+        await writeDocCloud('inventory', item.id, item as unknown as Record<string, unknown>, false);
+      }
+      const nextMovements = [...newMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
+      setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
+      if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        await idbEnqueueOutbox({
+          id: `invops:trt:${params.treatmentId}`,
+          method: 'INVENTORY_OPS',
+          payload: { inventoryMovements: nextMovements },
+          createdAt: Date.now(),
+        });
+        void refreshOutboxCount();
+      } else {
+        try {
+          const rev = await updateInventoryOpsSqlApi({ inventoryMovements: nextMovements });
+          lastSqlRevisionRef.current = rev.revision;
+          lastSqlSyncTimeRef.current = rev.serverTime;
+        } catch (err) {
+          if (!(err instanceof SqlForbiddenError)) {
+            await idbEnqueueOutbox({
+              id: `invops:trt:${params.treatmentId}`,
+              method: 'INVENTORY_OPS',
+              payload: { inventoryMovements: nextMovements },
+              createdAt: Date.now(),
+            });
+            void refreshOutboxCount();
+          }
+        }
+      }
+    },
+    [
+      hasPermission,
+      inventory,
+      activeStaff,
+      writeDocCloud,
+      firebaseUser,
+      reminderPrefs.inventoryMovements,
+      refreshOutboxCount,
+    ]
+  );
+
   const exportClinicJson = useCallback(() => {
+    const { customReminders: _omitLegacy, ...cleanPrefs } = reminderPrefs;
     const payload: ClinicSnapshotPayload = {
       clinicName,
       services,
       labs,
-      reminderPrefs,
+      reminderPrefs: cleanPrefs,
       staff,
       patients,
       appointments,
@@ -3702,6 +4720,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       financials,
       inventory,
       messages,
+      customReminders,
     };
     return JSON.stringify(payload, null, 2);
   }, [
@@ -3718,6 +4737,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     financials,
     inventory,
     messages,
+    customReminders,
   ]);
 
   const createBackup = useCallback(
@@ -3852,7 +4872,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextClinicName = payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
       const nextServices = payload.services || [];
       const nextLabs = payload.labs || [];
-      const nextPrefs = payload.reminderPrefs || reminderPrefs;
+      const rawPrefs = payload.reminderPrefs || reminderPrefs;
+      const { customReminders: legacyCustomReminders, ...nextPrefs } = rawPrefs;
+      const nextCustomReminders = payload.customReminders ?? legacyCustomReminders ?? [];
       const nextStaff = payload.staff || staff;
       const nextPatients = payload.patients || [];
       const nextAppointments = payload.appointments || [];
@@ -3867,6 +4889,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setServices(nextServices);
       setLabs(nextLabs);
       setReminderPrefs(nextPrefs);
+      setCustomReminders(nextCustomReminders);
+      setTotalCloudReminders(nextCustomReminders.length);
       setStaff(nextStaff);
       setPatients(nextPatients);
       setAppointments(nextAppointments);
@@ -3891,11 +4915,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         financials: nextFinancials,
         inventory: nextInventory,
         messages: nextMessages,
+        customReminders: nextCustomReminders,
       });
 
       if (firebaseUser && firebaseUser.emailVerified) {
         try {
-          const rev = await restoreSqlSnapshot(payload, preRestoreBackup);
+          const rev = await restoreSqlSnapshot(
+            { ...payload, reminderPrefs: nextPrefs, customReminders: nextCustomReminders },
+            preRestoreBackup
+          );
           lastSqlRevisionRef.current = rev.revision;
         } catch {
           // ignore if offline
@@ -3985,40 +5013,101 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [assertCanDelete, requestTwoStepConfirmation, lockDeleteNow]
   );
 
+  // O(1) indexed lookups for high-volume clinic states (thousands of records without N^2 scans)
+  const patientIndexes = useMemo(() => {
+    const byId = new Map<string, Patient>();
+    const byName = new Map<string, Patient>();
+    const byPhone = new Map<string, Patient>();
+    for (const p of patients) {
+      byId.set(p.id, p);
+      const nm = p.fullName.trim();
+      if (nm && !byName.has(nm)) byName.set(nm, p);
+      const ph = p.phone.replace(/\s+/g, '');
+      if (ph && !byPhone.has(ph)) byPhone.set(ph, p);
+      const ph2 = (p.secondaryPhone || '').replace(/\s+/g, '');
+      if (ph2 && !byPhone.has(ph2)) byPhone.set(ph2, p);
+    }
+    return { byId, byName, byPhone };
+  }, [patients]);
+
+  const patientBuckets = useMemo(() => {
+    const resolveCanonKey = (pid?: string, pname?: string): string => {
+      if (pid && patientIndexes.byId.has(pid)) return pid;
+      const nm = (pname || '').trim();
+      if (nm) {
+        const byNm = patientIndexes.byName.get(nm);
+        if (byNm) return byNm.id;
+      }
+      return pid || nm;
+    };
+
+    const trtByKey = new Map<string, Treatment[]>();
+    for (const t of treatments) {
+      const k = resolveCanonKey(t.patientId, t.patientName);
+      if (!k) continue;
+      let arr = trtByKey.get(k);
+      if (!arr) {
+        arr = [];
+        trtByKey.set(k, arr);
+      }
+      arr.push(t);
+    }
+
+    const impByKey = new Map<string, ImplantCase[]>();
+    for (const im of implants) {
+      const k = resolveCanonKey(im.patientId, im.patientName);
+      if (!k) continue;
+      let arr = impByKey.get(k);
+      if (!arr) {
+        arr = [];
+        impByKey.set(k, arr);
+      }
+      arr.push(im);
+    }
+
+    const finByKey = new Map<string, FinancialItem[]>();
+    for (const f of financials) {
+      const k = resolveCanonKey(f.patientId, f.patientName);
+      if (!k) continue;
+      let arr = finByKey.get(k);
+      if (!arr) {
+        arr = [];
+        finByKey.set(k, arr);
+      }
+      arr.push(f);
+    }
+
+    return { trtByKey, impByKey, finByKey };
+  }, [patientIndexes, treatments, implants, financials]);
+
   const getPatientDebtInfo = useCallback(
     (patientId?: string, patientName?: string, patientPhone?: string): PatientDebtSummary => {
       const today = getTodayJalaliKey();
       const normName = (patientName || '').trim();
       const normPhone = (patientPhone || '').replace(/\s+/g, '');
 
-      const matchedPatient = patients.find(
-        (p) =>
-          (patientId && p.id === patientId) ||
-          (normName && p.fullName.trim() === normName) ||
-          (normPhone && p.phone.replace(/\s+/g, '') === normPhone)
-      );
+      const matchedPatient =
+        (patientId ? patientIndexes.byId.get(patientId) : undefined) ||
+        (normName ? patientIndexes.byName.get(normName) : undefined) ||
+        (normPhone ? patientIndexes.byPhone.get(normPhone) : undefined);
 
       const resolvedId = patientId || matchedPatient?.id;
       const resolvedName = normName || matchedPatient?.fullName.trim() || '';
+      const canonKey = matchedPatient?.id || resolvedId || resolvedName;
 
-      const matchesPatient = (rec: { patientId?: string; patientName?: string }) => {
-        if (resolvedId && rec.patientId && rec.patientId === resolvedId) return true;
-        if (resolvedName && rec.patientName && rec.patientName.trim() === resolvedName) return true;
-        return false;
-      };
-
-      const patientTreatments = treatments.filter((t) => matchesPatient(t));
+      const patientTreatments = canonKey ? (patientBuckets.trtByKey.get(canonKey) ?? []) : [];
       const plannedTreatments = patientTreatments.filter((t) => t.status === 'planned');
       const activeTreatments = patientTreatments.filter((t) => t.status !== 'planned');
 
-      const patientImplants = implants.filter((im) => {
-        if (!matchesPatient(im)) return false;
-        return !patientTreatments.some(
-          (t) =>
-            t.toothPalmer === im.toothPalmer &&
-            (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
-        );
-      });
+      const rawImplants = canonKey ? (patientBuckets.impByKey.get(canonKey) ?? []) : [];
+      const patientImplants = rawImplants.filter(
+        (im) =>
+          !patientTreatments.some(
+            (t) =>
+              t.toothPalmer === im.toothPalmer &&
+              (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+          )
+      );
       const plannedImplants = patientImplants.filter((im) => im.stage === 'planned');
       const activeImplants = patientImplants.filter((im) => im.stage !== 'planned');
 
@@ -4061,7 +5150,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const paidFromTreatments =
         activeTreatments.reduce((sum, t) => sum + Math.max(0, t.paidAmount), 0) +
         activeImplants.reduce((sum, im) => sum + getImplantTotalPaid(im), 0);
-      const patientFinancials = financials.filter((f) => matchesPatient(f));
+      const patientFinancials = canonKey ? (patientBuckets.finByKey.get(canonKey) ?? []) : [];
       const linkedImplantFinIds = new Set(
         activeImplants.flatMap((im) =>
           (im.sessionPayments || []).map((sp) => sp.linkedFinancialId).filter(Boolean)
@@ -4074,6 +5163,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             f.status === 'paid' &&
             f.subType !== 'credit_usage' &&
             f.subType !== 'shift_close' &&
+            f.subType !== 'insurance_settlement' &&
             !linkedImplantFinIds.has(f.id)
         )
         .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
@@ -4136,12 +5226,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pendingFinancials,
       };
     },
-    [patients, treatments, implants, financials]
+    [patientIndexes, patientBuckets]
   );
 
   const syncReminderPrefsWithOutbox = useCallback(
     async (nextPrefs: ReminderPrefs) => {
       if (!(isAdminUser || !strictAdminOnlyEdit)) return;
+      const { customReminders: _drop, ...cleanPrefs } = nextPrefs;
       if (
         !firebaseUser ||
         !firebaseUser.emailVerified ||
@@ -4150,14 +5241,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await idbEnqueueOutbox({
           id: 'catalogs:main',
           method: 'CATALOGS',
-          payload: { reminderPrefs: nextPrefs },
+          payload: { reminderPrefs: cleanPrefs },
           createdAt: Date.now(),
         });
         void refreshOutboxCount();
         return;
       }
       try {
-        const rev = await updateSqlCatalogs({ reminderPrefs: nextPrefs });
+        const rev = await updateSqlCatalogs({ reminderPrefs: cleanPrefs });
         lastSqlRevisionRef.current = rev.revision;
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
@@ -4165,7 +5256,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           await idbEnqueueOutbox({
             id: 'catalogs:main',
             method: 'CATALOGS',
-            payload: { reminderPrefs: nextPrefs },
+            payload: { reminderPrefs: cleanPrefs },
             createdAt: Date.now(),
           });
           void refreshOutboxCount();
@@ -4181,7 +5272,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (currentDismissed.includes(notificationId)) return;
       const nextPrefs: ReminderPrefs = {
         ...reminderPrefs,
-        dismissedReminderIds: [...currentDismissed, notificationId].slice(-300),
+        dismissedReminderIds: [...currentDismissed, notificationId].slice(-2000),
       };
       setReminderPrefs(nextPrefs);
       void syncReminderPrefsWithOutbox(nextPrefs);
@@ -4218,11 +5309,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void syncReminderPrefsWithOutbox(nextPrefs);
   }, [reminderPrefs, syncReminderPrefsWithOutbox]);
 
-  const customReminders = useMemo(
-    () => reminderPrefs.customReminders ?? [],
-    [reminderPrefs.customReminders]
-  );
-
   const upsertCustomReminder = useCallback(
     async (input: Omit<CustomReminder, 'id'> & { id?: string }): Promise<CustomReminder> => {
       const isNew = !input.id;
@@ -4230,23 +5316,22 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const record: CustomReminder = { ...input, id: input.id ?? genId('rem') };
-      const current = reminderPrefs.customReminders ?? [];
-      const nextList = isNew
-        ? [record, ...current]
-        : current.map((r) => (r.id === record.id ? record : r));
-      const nextPrefs: ReminderPrefs = { ...reminderPrefs, customReminders: nextList };
-      setReminderPrefs(nextPrefs);
-      void syncReminderPrefsWithOutbox(nextPrefs);
+      setCustomReminders((prev) =>
+        isNew ? [record, ...prev] : prev.map((r) => (r.id === record.id ? record : r))
+      );
+      if (isNew && typeof totalCloudReminders === 'number') {
+        setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
+      }
+      await writeDocCloud('reminders', record.id, record as unknown as Record<string, unknown>, isNew);
       return record;
     },
-    [reminderPrefs, assertCanEditExisting, syncReminderPrefsWithOutbox]
+    [assertCanEditExisting, totalCloudReminders, writeDocCloud]
   );
 
   const deleteCustomReminder = useCallback(
     async (id: string) => {
       if (!assertCanDelete('حذف یادآور سفارشی')) return;
-      const current = reminderPrefs.customReminders ?? [];
-      const target = current.find((r) => r.id === id);
+      const target = customReminders.find((r) => r.id === id);
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'یادآورهای مطب',
@@ -4255,37 +5340,31 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         requiresDeletePassword: true,
         fields: [{ label: 'عنوان یادآور', afterValue: target?.title || '—' }],
       });
-      const nextPrefs: ReminderPrefs = {
-        ...reminderPrefs,
-        customReminders: current.filter((r) => r.id !== id),
-      };
-      setReminderPrefs(nextPrefs);
-      if (isAdminUser) {
-        void syncReminderPrefsWithOutbox(nextPrefs);
+      setCustomReminders((prev) => prev.filter((r) => r.id !== id));
+      if (typeof totalCloudReminders === 'number') {
+        setTotalCloudReminders((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
       }
+      await deleteDocCloud('reminders', id);
       await lockDeleteNow();
     },
-    [reminderPrefs, isAdminUser, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow, syncReminderPrefsWithOutbox]
+    [customReminders, totalCloudReminders, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow, deleteDocCloud]
   );
 
   const toggleCustomReminderDone = useCallback(
     async (id: string) => {
       if (!assertCanEditExisting('تغییر وضعیت یادآور')) return;
-      const current = reminderPrefs.customReminders ?? [];
-      const target = current.find((r) => r.id === id);
+      const target = customReminders.find((r) => r.id === id);
+      if (!target) return;
       const todayKey = getTodayJalaliKey();
-      let nextList = current.map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              done: !r.done,
-              completedAtKey: !r.done ? todayKey : undefined,
-            }
-          : r
-      );
+      const updated: CustomReminder = {
+        ...target,
+        done: !target.done,
+        completedAtKey: !target.done ? todayKey : undefined,
+      };
 
+      let spawned: CustomReminder | null = null;
       // Auto-spawn next occurrence when completing a recurring reminder
-      if (target && !target.done && target.recurrence && target.recurrence !== 'none') {
+      if (!target.done && target.recurrence && target.recurrence !== 'none') {
         const baseDate = target.dueDateKey >= todayKey ? target.dueDateKey : todayKey;
         const nextDueKey =
           target.recurrence === 'daily'
@@ -4295,24 +5374,28 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : target.recurrence === 'monthly'
             ? addJalaliMonths(baseDate, 1)
             : addJalaliMonths(baseDate, 12);
-        const spawned: CustomReminder = {
+        spawned = {
           ...target,
           id: genId('rem'),
           dueDateKey: nextDueKey,
           done: false,
           completedAtKey: undefined,
         };
-        nextList = [spawned, ...nextList];
       }
 
-      const nextPrefs: ReminderPrefs = {
-        ...reminderPrefs,
-        customReminders: nextList,
-      };
-      setReminderPrefs(nextPrefs);
-      void syncReminderPrefsWithOutbox(nextPrefs);
+      setCustomReminders((prev) => {
+        const mapped = prev.map((r) => (r.id === id ? updated : r));
+        return spawned ? [spawned, ...mapped] : mapped;
+      });
+      if (spawned && typeof totalCloudReminders === 'number') {
+        setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
+      }
+      await writeDocCloud('reminders', updated.id, updated as unknown as Record<string, unknown>, false);
+      if (spawned) {
+        await writeDocCloud('reminders', spawned.id, spawned as unknown as Record<string, unknown>, true);
+      }
     },
-    [reminderPrefs, assertCanEditExisting, syncReminderPrefsWithOutbox]
+    [customReminders, totalCloudReminders, assertCanEditExisting, writeDocCloud]
   );
 
   // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory
@@ -4321,13 +5404,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const list: ClinicNotification[] = [];
 
     const findPatientPhone = (patientId?: string, patientName?: string): string => {
-      const found = patients.find(
-        (p) =>
-          (patientId && p.id === patientId) ||
-          (patientName && p.fullName.trim() === patientName.trim())
-      );
+      const found =
+        (patientId ? patientIndexes.byId.get(patientId) : undefined) ||
+        (patientName ? patientIndexes.byName.get(patientName.trim()) : undefined);
       return found?.phone || '';
     };
+    const labPhoneByName = new Map<string, string>();
+    labs.forEach((x) => {
+      if (x.name && x.phone) labPhoneByName.set(x.name, x.phone);
+    });
 
     // 1. Checks, Guarantee Checks, Promissory Notes, Installments & Recurring Fixed Expenses
     financials.forEach((f) => {
@@ -4585,7 +5670,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const lead = l.reminderDaysBefore ?? reminderPrefs.labDaysBefore;
       const isOverdue = l.stage !== 'received' && daysLeft < 0;
       const isReadyForPatient = l.stage === 'received';
-      const labPhone = labs.find((x) => x.name === l.labName)?.phone || '';
+      const labPhone = labPhoneByName.get(l.labName) || '';
       const title = isReadyForPatient
         ? `آماده تحویل لابراتوار: ${l.patientName}`
         : isOverdue
@@ -5174,11 +6259,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const daysLeft = diffJalaliDays(today, a.dateKey);
       if (daysLeft < 0 || daysLeft > 2) return;
-      const pat = patients.find(
-        (p) =>
-          (a.patientId && p.id === a.patientId) ||
-          p.fullName.trim() === a.patientName.trim()
-      );
+      const pat =
+        (a.patientId ? patientIndexes.byId.get(a.patientId) : undefined) ||
+        patientIndexes.byName.get(a.patientName.trim());
       if (!pat) return;
       const missing: string[] = [];
       if (!pat.nationalId || pat.nationalId.replace(/\D/g, '').length < 8) {
@@ -5213,7 +6296,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     // 7. Manual Custom Clinic Reminders
-    (reminderPrefs.customReminders ?? []).forEach((cr) => {
+    customReminders.forEach((cr) => {
       if (cr.done) return;
       const daysLeft = diffJalaliDays(today, cr.dueDateKey);
       const targetMod: ClinicNotification['targetModule'] =
@@ -5265,6 +6348,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .sort((a, b) => a.daysLeft - b.daysLeft);
   }, [
     patients,
+    patientIndexes,
     financials,
     treatments,
     appointments,
@@ -5273,6 +6357,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     implants,
     inventory,
     reminderPrefs,
+    customReminders,
     getPatientDebtInfo,
   ]);
 
@@ -5301,6 +6386,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         inventory,
         notifications,
         reminderPrefs,
+        customReminders,
       });
       const quietCfg = {
         quietHoursEnabled: reminderPrefs.quietHoursEnabled,
@@ -5351,6 +6437,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     labs,
     notifications,
     reminderPrefs,
+    customReminders,
   ]);
 
   // Sync OS Home-Screen Widgets automatically (zero manual options)
@@ -5364,6 +6451,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       inventory,
       notifications,
       reminderPrefs,
+      customReminders,
     });
     void syncPhoneHomeWidgets(payload);
   }, [
@@ -5375,6 +6463,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     inventory,
     notifications,
     reminderPrefs,
+    customReminders,
   ]);
 
   // Automatic daily Google Drive backup when connected and enabled (also fires when back online)
@@ -5438,9 +6527,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     staff,
     patients,
     totalCloudPatients,
+    totalCloudReminders,
     totalOpenFinancials,
     pendingOutboxCount,
     loadingMorePatients,
+    treatmentsHasMore,
+    loadingMoreTreatments,
+    financialsHasMore,
+    loadingMoreFinancials,
     appointments,
     treatments,
     labOrders,
@@ -5468,6 +6562,43 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         void refreshDriveBackups().catch(() => {});
       }
     },
+    signInStaffPassword: async (identifier: string, password: string) => {
+      setAuthDeniedMessage(null);
+      const res = await signInWithStaffCredentials(identifier, password);
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'ورود ناموفق بود.' };
+      }
+      return { ok: true };
+    },
+    setStaffMemberPassword: async (staffId: string, newPassword: string) => {
+      try {
+        const token = await getFirebaseIdToken();
+        if (!token) {
+          return { ok: false, error: 'ابتدا با حساب مدیر وارد شوید.' };
+        }
+        const res = await fetch('/api/auth/staff-password', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ staffId, newPassword }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'خطا در ثبت رمز پرسنل' };
+        }
+        setReminderPrefs((prev) => ({
+          ...prev,
+          staffPasswordConfiguredIds: Array.from(
+            new Set([...(prev.staffPasswordConfiguredIds || []), staffId])
+          ),
+        }));
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'خطا در ارتباط با سرور' };
+      }
+    },
     signOut: async () => {
       await lockDeleteNow();
       await signOutClinic();
@@ -5478,6 +6609,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteFromGoogleDriveFile,
     loadMorePatientsCloud,
     searchPatientsCloud,
+    loadMoreTreatmentsCloud,
+    searchTreatmentsCloud,
+    loadMoreFinancialsCloud,
+    searchFinancialsCloud,
     lookupCallerByPhone,
     hydratePatientDossier,
     upsertPatient,
@@ -5494,6 +6629,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteFinancial,
     upsertInventory,
     deleteInventory,
+    updateInventoryOps,
+    updateExtendedOps,
+    applyPhysicalStocktake,
+    saveStaffAttendanceLog,
+    addCampaignRecord,
+    addIntradayBlock,
+    deleteIntradayBlock,
+    updatePublicBookingSettings,
+    queueOfflineOutboxMutation,
+    recordInventoryMovement,
+    savePurchaseOrder,
+    receivePurchaseOrder,
+    consumeInventoryForTreatment,
     upsertMessage,
     deleteMessage,
     upsertStaff,

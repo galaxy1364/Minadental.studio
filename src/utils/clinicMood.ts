@@ -1,6 +1,7 @@
 import {
   Appointment,
   ClinicNotification,
+  CustomReminder,
   FinancialItem,
   ImplantCase,
   InventoryItem,
@@ -10,10 +11,11 @@ import {
 } from '../types/clinic';
 import { formatToman, getTodayJalaliKey, toPersianDigits } from './jalali';
 
-export type ToothMood = 'happy' | 'surprised' | 'crying';
+export type ToothMood = 'happy' | 'surprised' | 'crying' | 'angry';
 
 export interface ClinicMoodSummary {
   mood: ToothMood;
+  escalationStage: 1 | 2 | 3;
   overdueCount: number;
   inProgressCount: number;
   completedCount: number;
@@ -52,8 +54,10 @@ export interface LivePhoneWidgetPayload {
 
 /**
  * Pure automatic clinic mood engine — zero manual mood options.
- * Reacts automatically to real overdue tasks, in-progress treatments/labs/appointments,
- * or completed clean clinic status.
+ * Escalates in 3 stages when tasks are not done:
+ * - Stage 1: Normal & Happy / Alert
+ * - Stage 2: More Sad & Upset (2x 3D pop-out) when 1..2 overdue or pending items remain
+ * - Stage 3: Full Angry (up to 3x 3D pop-out) when 3+ overdue/unfinished items accumulate
  */
 export function computeClinicMood(params: {
   appointments: Appointment[];
@@ -64,10 +68,12 @@ export function computeClinicMood(params: {
   inventory: InventoryItem[];
   notifications: ClinicNotification[];
   reminderPrefs: ReminderPrefs;
+  customReminders?: CustomReminder[];
 }): ClinicMoodSummary {
   const today = getTodayJalaliKey();
+  const customRems = params.customReminders ?? params.reminderPrefs.customReminders ?? [];
 
-  // 1. Overdue / unfinished / urgent items -> 'crying'
+  // 1. Overdue / unfinished / urgent items
   const overdueNotifications = params.notifications.filter((n) => n.daysLeft < 0).length;
   const bouncedChecks = params.financials.filter((f) => f.status === 'bounced').length;
   const missedAppointments = params.appointments.filter(
@@ -76,14 +82,14 @@ export function computeClinicMood(params: {
       a.status === 'no_show'
   ).length;
   const lowInventory = params.inventory.filter((i) => i.quantity <= i.minQuantity).length;
-  const overdueCustom = (params.reminderPrefs.customReminders ?? []).filter(
+  const overdueCustom = customRems.filter(
     (r) => !r.done && r.dueDateKey < today
   ).length;
 
   const overdueCount =
     overdueNotifications + bouncedChecks + missedAppointments + lowInventory + overdueCustom;
 
-  // 2. Active / currently working items -> 'surprised'
+  // 2. Active / currently working items
   const todayAppointmentsActive = params.appointments.filter(
     (a) =>
       a.dateKey === today &&
@@ -100,7 +106,7 @@ export function computeClinicMood(params: {
   const inProgressCount =
     todayAppointmentsActive + treatmentsInProgress + activeLabs + activeImplants + dueTodayNotifications;
 
-  // 3. Completed items today -> contributes to 'happy'
+  // 3. Completed items today
   const todayCompletedApts = params.appointments.filter(
     (a) => a.dateKey === today && a.status === 'completed'
   ).length;
@@ -110,7 +116,7 @@ export function computeClinicMood(params: {
   const todayPaidItems = params.financials.filter(
     (f) => f.status === 'paid' && f.dueDateKey === today
   ).length;
-  const doneCustom = (params.reminderPrefs.customReminders ?? []).filter((r) => r.done).length;
+  const doneCustom = customRems.filter((r) => r.done).length;
 
   const completedCount =
     todayCompletedApts + todayCompletedTreatments + todayPaidItems + doneCustom;
@@ -121,31 +127,60 @@ export function computeClinicMood(params: {
     Math.round((completedCount / todayTotalCount) * 100)
   );
 
+  // 3-Stage Escalation Logic:
+  // Stage 3 (Full Angry): 3 or more overdue/unfinished critical tasks
+  // Stage 2 (More Sad): 1..2 overdue tasks or significant unfinished backlog
+  // Stage 1 (Normal): 0 overdue tasks
   let mood: ToothMood = 'happy';
-  if (overdueCount > 0) {
+  let escalationStage: 1 | 2 | 3 = 1;
+
+  if (overdueCount >= 3) {
+    mood = 'angry';
+    escalationStage = 3;
+  } else if (overdueCount > 0 || inProgressCount >= 3) {
     mood = 'crying';
+    escalationStage = 2;
   } else if (inProgressCount > 0) {
     mood = 'surprised';
+    escalationStage = 1;
+  }
+
+  if (mood === 'angry') {
+    return {
+      mood,
+      escalationStage: 3,
+      overdueCount,
+      inProgressCount,
+      completedCount,
+      todayTotalCount,
+      progressPercent,
+      headline: 'هشدار کارهای معوقه انجام‌نشده!',
+      subtitle: `${toPersianDigits(overdueCount)} مورد معوقه فوری منتظر اقدام است`,
+      accentColor: 'rose',
+      themeColorHex: '#E11D48',
+    };
   }
 
   if (mood === 'crying') {
     return {
       mood,
+      escalationStage: 2,
       overdueCount,
       inProgressCount,
       completedCount,
       todayTotalCount,
       progressPercent,
       headline: 'کارهای معوقه منتظرند',
-      subtitle: `${toPersianDigits(overdueCount)} مورد سررسید گذشته یا فوری`,
-      accentColor: 'rose',
-      themeColorHex: '#F43F5E',
+      subtitle: `${toPersianDigits(Math.max(overdueCount, inProgressCount))} مورد سررسید یا در انتظار تکمیل`,
+      accentColor: 'indigo',
+      themeColorHex: '#6366F1',
     };
   }
 
   if (mood === 'surprised') {
     return {
       mood,
+      escalationStage: 1,
       overdueCount,
       inProgressCount,
       completedCount,
@@ -160,6 +195,7 @@ export function computeClinicMood(params: {
 
   return {
     mood,
+    escalationStage: 1,
     overdueCount,
     inProgressCount,
     completedCount,
@@ -180,7 +216,7 @@ export function getNotificationToothAssets(mood: ToothMood): {
   badgeFile: string;
 } {
   const iconFile =
-    mood === 'crying'
+    mood === 'angry' || mood === 'crying'
       ? 'tooth-crying-192x192.png'
       : mood === 'surprised'
       ? 'tooth-surprised-192x192.png'
@@ -199,12 +235,13 @@ export function getMoodHomeScreenAssets(mood: ToothMood): {
   appleTouchFile: string;
   badgeFile: string;
 } {
+  const assetMood = mood === 'angry' ? 'crying' : mood;
   return {
-    svgIconFile: `tooth-${mood}.svg`,
-    png192File: `tooth-${mood}-192x192.png`,
-    png512File: `tooth-${mood}-512x512.png`,
-    maskable512File: `tooth-${mood}-maskable-512x512.png`,
-    appleTouchFile: `apple-touch-icon-${mood}.png`,
+    svgIconFile: `tooth-${assetMood}.svg`,
+    png192File: `tooth-${assetMood}-192x192.png`,
+    png512File: `tooth-${assetMood}-512x512.png`,
+    maskable512File: `tooth-${assetMood}-maskable-512x512.png`,
+    appleTouchFile: `apple-touch-icon-${assetMood}.png`,
     badgeFile: 'tooth-badge-96x96.png',
   };
 }
@@ -215,7 +252,7 @@ export function getSavedToothMood(): ToothMood {
   if (typeof window === 'undefined') return 'happy';
   try {
     const raw = localStorage.getItem(LAST_TOOTH_MOOD_KEY);
-    if (raw === 'happy' || raw === 'surprised' || raw === 'crying') {
+    if (raw === 'happy' || raw === 'surprised' || raw === 'crying' || raw === 'angry') {
       return raw;
     }
   } catch {
@@ -427,6 +464,7 @@ export function buildLivePhoneWidgetPayload(params: {
   inventory: InventoryItem[];
   notifications: ClinicNotification[];
   reminderPrefs: ReminderPrefs;
+  customReminders?: CustomReminder[];
 }): LivePhoneWidgetPayload {
   const summary = computeClinicMood(params);
   const { iconFile, badgeFile } = getNotificationToothAssets(summary.mood);

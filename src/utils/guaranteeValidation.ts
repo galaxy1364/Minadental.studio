@@ -62,12 +62,12 @@ export function evaluatePatientGuaranteeCoverage(params: {
       !pAllTreatments.some(
         (t) =>
           t.toothPalmer === im.toothPalmer &&
-          (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+          (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
       )
   );
 
   const heldGuarantees = pFinancials.filter(
-    (f) => f.kind === 'guarantee_check' && f.status === 'pending'
+    (f) => f.kind === 'guarantee_check' && f.status === 'pending' && f.sayadiStatus !== 'replaced'
   );
   const heldGuaranteeTotal = heldGuarantees.reduce((s, f) => s + Math.max(0, f.amount), 0);
   const maxCoveredPrincipal = maxWorkCeilingForGuarantee(heldGuaranteeTotal);
@@ -94,23 +94,40 @@ export function evaluatePatientGuaranteeCoverage(params: {
   const paidFromTreatments =
     pTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0) + paidFromImplants;
   const paidFromReceipts = pFinancials
-    .filter((f) => f.kind === 'payment' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
+    .filter(
+      (f) =>
+        f.kind === 'payment' &&
+        f.status === 'paid' &&
+        f.subType !== 'credit_usage' &&
+        f.subType !== 'shift_close' &&
+        f.subType !== 'insurance_settlement' &&
+        !linkedImplantFinIds.has(f.id)
+    )
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const paidFromClearedChecks = pFinancials
     .filter((f) => f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
-  const unpaidTreatmentDebt = Math.max(
+  const refundedToPatient = pFinancials
+    .filter((f) => f.subType === 'refund' && f.status === 'paid')
+    .reduce((s, f) => s + Math.max(0, f.amount), 0);
+  const totalPaidForGuarantee = Math.max(
     0,
-    totalTreatmentPrice - (paidFromTreatments + paidFromReceipts + paidFromClearedChecks)
+    paidFromTreatments + paidFromReceipts + paidFromClearedChecks - refundedToPatient
   );
+  const unpaidTreatmentDebt = Math.max(0, totalTreatmentPrice - totalPaidForGuarantee);
   const openInstallmentTotal = pFinancials
-    .filter((f) => f.kind === 'installment' && (f.status === 'pending' || f.status === 'bounced'))
+    .filter(
+      (f) =>
+        f.kind === 'installment' &&
+        f.sayadiStatus !== 'replaced' &&
+        (f.status === 'pending' || f.status === 'bounced')
+    )
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const pendingSpendableChecksTotal = pFinancials
-    .filter((f) => f.kind === 'check' && f.status === 'pending')
+    .filter((f) => f.kind === 'check' && f.sayadiStatus !== 'replaced' && f.status === 'pending')
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const bouncedTotal = pFinancials
-    .filter((f) => f.status === 'bounced')
+    .filter((f) => f.status === 'bounced' && f.sayadiStatus !== 'replaced')
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
 
   const activeCommitment = Math.max(unpaidTreatmentDebt, openInstallmentTotal);

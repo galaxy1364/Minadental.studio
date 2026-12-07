@@ -7,6 +7,7 @@ import {
   ImplantStageHistoryEntry,
   ImplantSurgeryItem,
   InventoryItem,
+  InventoryLotBatch,
 } from '../types/clinic';
 
 const META_MARKER = '\n[MINADENTAL_IMPLANT_META]:';
@@ -187,6 +188,11 @@ interface InventoryPackedMeta {
   lotNumber?: string;
   brand?: string;
   sizeSpec?: string;
+  packSize?: number;
+  baseUnitName?: string;
+  unitCost?: number;
+  lots?: InventoryLotBatch[];
+  unitStock?: Record<string, number>;
 }
 
 export function stripInventoryMetaFromSupplier(rawSupplier: string): string {
@@ -203,6 +209,11 @@ export function packInventorySupplierForSql(inv: Partial<InventoryItem>): string
   if (inv.lotNumber) meta.lotNumber = inv.lotNumber;
   if (inv.brand) meta.brand = inv.brand;
   if (inv.sizeSpec) meta.sizeSpec = inv.sizeSpec;
+  if (typeof inv.packSize === 'number' && inv.packSize > 1) meta.packSize = inv.packSize;
+  if (inv.baseUnitName) meta.baseUnitName = inv.baseUnitName;
+  if (typeof inv.unitCost === 'number' && inv.unitCost > 0) meta.unitCost = inv.unitCost;
+  if (Array.isArray(inv.lots) && inv.lots.length > 0) meta.lots = inv.lots;
+  if (inv.unitStock && Object.keys(inv.unitStock).length > 0) meta.unitStock = inv.unitStock;
   if (Object.keys(meta).length === 0) return cleanSupplier;
   return `${cleanSupplier}${INV_META_MARKER}${JSON.stringify(meta)}`;
 }
@@ -229,6 +240,11 @@ export function unpackInventoryItem<T extends Partial<InventoryItem> & { supplie
     lotNumber: row.lotNumber ?? parsed.lotNumber,
     brand: row.brand ?? parsed.brand,
     sizeSpec: row.sizeSpec ?? parsed.sizeSpec,
+    packSize: row.packSize ?? parsed.packSize,
+    baseUnitName: row.baseUnitName ?? parsed.baseUnitName,
+    unitCost: row.unitCost ?? parsed.unitCost,
+    lots: row.lots ?? parsed.lots,
+    unitStock: row.unitStock ?? parsed.unitStock,
     supplier: cleanSupplier,
   };
 }

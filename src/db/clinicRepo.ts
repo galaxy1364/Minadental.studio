@@ -1,11 +1,12 @@
 import crypto from 'crypto';
-import { and, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   appointments,
   auditLogs,
   clinicBackups,
   clinicMessages,
+  clinicReminders,
   clinics,
   financialItems,
   implantCases,
@@ -22,11 +23,19 @@ import {
 import type {
   Appointment,
   ClinicBackup,
+  ClinicBookingSettings,
+  ClinicCampaignRecord,
   ClinicMessage,
   ClinicSnapshotPayload,
+  CustomReminder,
+  DoctorIntradayBlock,
+  DoctorShiftSchedule,
   FinancialItem,
   ImplantCase,
   InventoryItem,
+  InventoryMovement,
+  InventoryPurchaseOrder,
+  InventoryStocktakeSession,
   LabOrder,
   Patient,
   PatientAttachment,
@@ -35,6 +44,7 @@ import type {
   PatientIntakeLink,
   PatientInsuranceDetail,
   PatientMedicalChecklist,
+  StaffAttendanceLog,
   StaffMember,
   StaffPermission,
   Treatment,
@@ -48,6 +58,7 @@ import {
 } from '../utils/implantMeta.ts';
 import { packLabNotesForSql, unpackLabOrderItem } from '../utils/labMeta.ts';
 import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation.ts';
+import { isValidJalaliKey } from '../utils/jalali.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
 import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmentMeta.ts';
 
@@ -188,6 +199,12 @@ interface StoredSecurityLock {
   autoBackupBeforeDelete?: boolean;
 }
 
+interface StoredStaffCredential {
+  saltHex: string;
+  hashHex: string;
+  updatedAtIso: string;
+}
+
 function sanitizeReminderPrefsForClient(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null;
   const prefs = { ...(raw as Record<string, unknown>) };
@@ -201,7 +218,71 @@ function sanitizeReminderPrefsForClient(raw: unknown): Record<string, unknown> |
     lockPatientFileDelete: rawSec.lockPatientFileDelete ?? true,
     autoBackupBeforeDelete: rawSec.autoBackupBeforeDelete ?? true,
   };
+  const rawCreds =
+    prefs.staffCredentials && typeof prefs.staffCredentials === 'object'
+      ? (prefs.staffCredentials as Record<string, StoredStaffCredential>)
+      : {};
+  prefs.staffPasswordConfiguredIds = Object.keys(rawCreds).filter(
+    (k) => Boolean(rawCreds[k]?.hashHex && rawCreds[k]?.saltHex)
+  );
+  // Never expose password hashes, salts, or huge customReminders blobs inside clinics JSON
+  delete prefs.staffCredentials;
+  delete prefs.customReminders;
   return prefs;
+}
+
+function stripTransientFieldsFromReminderPrefs(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object') return {};
+  const next = { ...(raw as Record<string, unknown>) };
+  delete next.customReminders;
+  delete next.staffPasswordConfiguredIds;
+  return next;
+}
+
+function mapReminderRow(r: typeof clinicReminders.$inferSelect): CustomReminder {
+  return {
+    id: r.id,
+    title: r.title,
+    notes: r.notes || undefined,
+    patientId: r.patientId || undefined,
+    patientName: r.patientName || undefined,
+    dueDateKey: r.dueDateKey,
+    time: r.time || undefined,
+    category: (r.category as CustomReminder['category']) || 'appointment',
+    priority: (r.priority as CustomReminder['priority']) || 'medium',
+    done: Boolean(r.done),
+    recurrence: (r.recurrence as CustomReminder['recurrence']) || 'none',
+    assignedToStaffId: r.assignedToStaffId || undefined,
+    assignedToName: r.assignedToName || undefined,
+    completedAtKey: r.completedAtKey || undefined,
+  };
+}
+
+function unpackPatientSqlRow(p: typeof patients.$inferSelect): Patient {
+  return unpackPatientItem({
+    id: p.id,
+    fileNumber: p.fileNumber,
+    fullName: p.fullName,
+    phone: p.phone,
+    secondaryPhone: p.secondaryPhone || undefined,
+    nationalId: p.nationalId,
+    birthYear: p.birthYear,
+    medicalAlerts: p.medicalAlerts,
+    notes: p.notes,
+    createdByUid: p.createdByUid,
+    archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
+  });
+}
+
+function normalizePhoneDigits(raw: string): string {
+  const ascii = raw
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/\D/g, '');
+  if (ascii.startsWith('0098') && ascii.length >= 14) return `0${ascii.slice(4)}`;
+  if (ascii.startsWith('98') && ascii.length === 12) return `0${ascii.slice(2)}`;
+  if (ascii.startsWith('9') && ascii.length === 10) return `0${ascii}`;
+  return ascii;
 }
 
 function hashScryptPassword(password: string, saltHex: string): string {
@@ -368,6 +449,7 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
     }
 
     await db.transaction(async (tx) => {
+      const cleanPrefs = stripTransientFieldsFromReminderPrefs(payload.reminderPrefs);
       await tx
         .insert(clinics)
         .values({
@@ -376,7 +458,7 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
           ownerEmail: OWNER_EMAIL,
           servicesJson: JSON.stringify(payload.services || []),
           labsJson: JSON.stringify(payload.labs || []),
-          reminderPrefsJson: JSON.stringify(payload.reminderPrefs || {}),
+          reminderPrefsJson: JSON.stringify(cleanPrefs),
           updatedAt: new Date(),
         })
         .onConflictDoNothing();
@@ -410,6 +492,7 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
             fileNumber: p.fileNumber,
             fullName: p.fullName,
             phone: p.phone,
+            secondaryPhone: p.secondaryPhone || '',
             nationalId: p.nationalId || '',
             birthYear: p.birthYear || '',
             medicalAlerts: p.medicalAlerts || 'ندارد',
@@ -495,6 +578,34 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
           .onConflictDoNothing();
       }
 
+      const seedCustomRems = [
+        ...(payload.customReminders || []),
+        ...(payload.reminderPrefs?.customReminders || []),
+      ];
+      for (const cr of seedCustomRems) {
+        await tx
+          .insert(clinicReminders)
+          .values({
+            id: String(cr.id),
+            clinicId: CLINIC_ID,
+            title: String(cr.title || ''),
+            notes: String(cr.notes || ''),
+            patientId: String(cr.patientId || ''),
+            patientName: String(cr.patientName || ''),
+            dueDateKey: String(cr.dueDateKey || ''),
+            time: String(cr.time || ''),
+            category: String(cr.category || 'appointment'),
+            priority: String(cr.priority || 'medium'),
+            done: Boolean(cr.done),
+            recurrence: String(cr.recurrence || 'none'),
+            assignedToStaffId: String(cr.assignedToStaffId || ''),
+            assignedToName: String(cr.assignedToName || ''),
+            completedAtKey: String(cr.completedAtKey || ''),
+            updatedAt: new Date(),
+          })
+          .onConflictDoNothing();
+      }
+
       await tx.insert(auditLogs).values({
         clinicId: CLINIC_ID,
         actorUid,
@@ -518,7 +629,7 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
  * without scanning millions of rows on app startup.
  */
 async function fastTableCountSql(
-  tableName: 'patients' | 'financial_items',
+  tableName: 'patients' | 'financial_items' | 'reminders',
   exactQuery: () => Promise<number>
 ): Promise<number> {
   try {
@@ -552,14 +663,18 @@ export async function getClinicBootstrapSql(opts: {
       patientRows,
       totalPatientsCount,
       totalOpenFinCount,
+      totalRemindersCount,
       aptRows,
       trtRows,
       labRows,
       impRows,
       finRows,
+      openFinRows,
       invRows,
       msgRows,
+      remRows,
       bkpRows,
+      deletedAuditRows,
       rev,
     ] = await Promise.all([
       db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
@@ -591,7 +706,21 @@ export async function getClinicBootstrapSql(opts: {
             const rows = await db
               .select({ count: sql<number>`count(*)::int` })
               .from(financialItems)
-              .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.status, 'pending')));
+              .where(
+                and(
+                  eq(financialItems.clinicId, CLINIC_ID),
+                  inArray(financialItems.status, ['pending', 'bounced'])
+                )
+              );
+            return rows[0]?.count ?? 0;
+          }),
+      validSince
+        ? Promise.resolve<number | undefined>(undefined)
+        : fastTableCountSql('reminders', async () => {
+            const rows = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(clinicReminders)
+              .where(eq(clinicReminders.clinicId, CLINIC_ID));
             return rows[0]?.count ?? 0;
           }),
       db
@@ -603,7 +732,7 @@ export async function getClinicBootstrapSql(opts: {
             : eq(appointments.clinicId, CLINIC_ID)
         )
         .orderBy(desc(appointments.updatedAt))
-        .limit(500),
+        .limit(validSince ? 1000 : 3000),
       db
         .select()
         .from(treatments)
@@ -613,7 +742,7 @@ export async function getClinicBootstrapSql(opts: {
             : eq(treatments.clinicId, CLINIC_ID)
         )
         .orderBy(desc(treatments.updatedAt))
-        .limit(500),
+        .limit(validSince ? 1000 : 5000),
       db
         .select()
         .from(labOrders)
@@ -623,7 +752,7 @@ export async function getClinicBootstrapSql(opts: {
             : eq(labOrders.clinicId, CLINIC_ID)
         )
         .orderBy(desc(labOrders.updatedAt))
-        .limit(400),
+        .limit(validSince ? 1000 : 3000),
       db
         .select()
         .from(implantCases)
@@ -633,7 +762,7 @@ export async function getClinicBootstrapSql(opts: {
             : eq(implantCases.clinicId, CLINIC_ID)
         )
         .orderBy(desc(implantCases.updatedAt))
-        .limit(400),
+        .limit(validSince ? 1000 : 3000),
       db
         .select()
         .from(financialItems)
@@ -643,37 +772,157 @@ export async function getClinicBootstrapSql(opts: {
             : eq(financialItems.clinicId, CLINIC_ID)
         )
         .orderBy(desc(financialItems.updatedAt))
-        .limit(1000),
+        .limit(validSince ? 1000 : 5000),
+      // On full bootstrap, always guarantee all open/bounced checks & installments load (never clipped by settled receipts)
+      validSince
+        ? Promise.resolve<Array<typeof financialItems.$inferSelect>>([])
+        : db
+            .select()
+            .from(financialItems)
+            .where(
+              and(
+                eq(financialItems.clinicId, CLINIC_ID),
+                inArray(financialItems.status, ['pending', 'bounced'])
+              )
+            )
+            .orderBy(asc(financialItems.dueDateKey), desc(financialItems.updatedAt))
+            .limit(5000),
       db
         .select()
         .from(inventoryItems)
-        .where(eq(inventoryItems.clinicId, CLINIC_ID))
+        .where(
+          validSince
+            ? and(eq(inventoryItems.clinicId, CLINIC_ID), gt(inventoryItems.updatedAt, validSince))
+            : eq(inventoryItems.clinicId, CLINIC_ID)
+        )
         .orderBy(desc(inventoryItems.updatedAt))
-        .limit(400),
+        .limit(validSince ? 500 : 1500),
       db
         .select()
         .from(clinicMessages)
-        .where(eq(clinicMessages.clinicId, CLINIC_ID))
+        .where(
+          validSince
+            ? and(eq(clinicMessages.clinicId, CLINIC_ID), gt(clinicMessages.updatedAt, validSince))
+            : eq(clinicMessages.clinicId, CLINIC_ID)
+        )
         .orderBy(desc(clinicMessages.updatedAt))
-        .limit(300),
+        .limit(validSince ? 500 : 1000),
+      db
+        .select()
+        .from(clinicReminders)
+        .where(
+          validSince
+            ? and(eq(clinicReminders.clinicId, CLINIC_ID), gt(clinicReminders.updatedAt, validSince))
+            : eq(clinicReminders.clinicId, CLINIC_ID)
+        )
+        .orderBy(asc(clinicReminders.done), asc(clinicReminders.dueDateKey), desc(clinicReminders.updatedAt))
+        .limit(validSince ? 1000 : 1000),
       db
         .select()
         .from(clinicBackups)
         .where(eq(clinicBackups.clinicId, CLINIC_ID))
         .orderBy(desc(clinicBackups.createdAt))
         .limit(25),
+      validSince
+        ? db
+            .select({
+              entityType: auditLogs.entityType,
+              entityId: auditLogs.entityId,
+            })
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.clinicId, CLINIC_ID),
+                inArray(auditLogs.action, ['DELETE', 'ARCHIVE_PATIENT']),
+                gt(auditLogs.createdAt, validSince)
+              )
+            )
+            .orderBy(desc(auditLogs.id))
+            .limit(500)
+        : Promise.resolve([]),
       getClinicRevision(),
     ]);
 
     const c = clinicRows[0];
+    let rawPrefsObj: Record<string, unknown> | null = null;
+    if (c?.reminderPrefsJson) {
+      try {
+        rawPrefsObj = JSON.parse(c.reminderPrefsJson) as Record<string, unknown>;
+      } catch {
+        rawPrefsObj = null;
+      }
+    }
+
+    // One-time transparent migration: move any legacy customReminders from clinics.reminderPrefsJson -> reminders table
+    let migratedCustomReminders: CustomReminder[] = [];
+    if (
+      !validSince &&
+      rawPrefsObj &&
+      Array.isArray(rawPrefsObj.customReminders) &&
+      rawPrefsObj.customReminders.length > 0
+    ) {
+      migratedCustomReminders = (rawPrefsObj.customReminders as CustomReminder[]).filter((r) => Boolean(r?.id));
+      if (migratedCustomReminders.length > 0) {
+        try {
+          for (const cr of migratedCustomReminders) {
+            await db
+              .insert(clinicReminders)
+              .values({
+                id: String(cr.id),
+                clinicId: CLINIC_ID,
+                title: String(cr.title || ''),
+                notes: String(cr.notes || ''),
+                patientId: String(cr.patientId || ''),
+                patientName: String(cr.patientName || ''),
+                dueDateKey: String(cr.dueDateKey || ''),
+                time: String(cr.time || ''),
+                category: String(cr.category || 'appointment'),
+                priority: String(cr.priority || 'medium'),
+                done: Boolean(cr.done),
+                recurrence: String(cr.recurrence || 'none'),
+                assignedToStaffId: String(cr.assignedToStaffId || ''),
+                assignedToName: String(cr.assignedToName || ''),
+                completedAtKey: String(cr.completedAtKey || ''),
+                updatedAt: new Date(),
+              })
+              .onConflictDoNothing();
+          }
+          const cleanedPrefs = stripTransientFieldsFromReminderPrefs(rawPrefsObj);
+          await db
+            .update(clinics)
+            .set({ reminderPrefsJson: JSON.stringify(cleanedPrefs) })
+            .where(eq(clinics.clinicId, CLINIC_ID));
+        } catch (migErr) {
+          console.error('Legacy customReminders migration error:', migErr);
+        }
+      }
+    }
+
+    // Merge recent + active open financial items without duplicates
+    const finMergedMap = new Map<string, typeof financialItems.$inferSelect>();
+    for (const row of openFinRows) finMergedMap.set(row.id, row);
+    for (const row of finRows) {
+      if (!finMergedMap.has(row.id)) finMergedMap.set(row.id, row);
+    }
+
+    const remMergedMap = new Map<string, CustomReminder>();
+    for (const r of remRows) remMergedMap.set(r.id, mapReminderRow(r));
+    for (const cr of migratedCustomReminders) {
+      if (!remMergedMap.has(cr.id)) remMergedMap.set(cr.id, cr);
+    }
+
     const lastPatientRow = patientRows[patientRows.length - 1];
     return {
       exists: Boolean(c),
       revision: rev.revision,
       serverTime: rev.serverTime,
       delta: Boolean(validSince),
+      deletedEntities: validSince ? deletedAuditRows : [],
       totalPatients: validSince ? undefined : (totalPatientsCount ?? patientRows.length),
       totalOpenFinancials: validSince ? undefined : (totalOpenFinCount ?? 0),
+      totalReminders: validSince
+        ? undefined
+        : Math.max(totalRemindersCount ?? 0, remMergedMap.size),
       nextPatientsCursor:
         !validSince && lastPatientRow && patientRows.length >= patientsLimit
           ? {
@@ -684,7 +933,7 @@ export async function getClinicBootstrapSql(opts: {
       clinicName: c?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
       services: c ? JSON.parse(c.servicesJson) : [],
       labs: c ? JSON.parse(c.labsJson) : [],
-      reminderPrefs: c ? sanitizeReminderPrefsForClient(JSON.parse(c.reminderPrefsJson)) : null,
+      reminderPrefs: rawPrefsObj ? sanitizeReminderPrefsForClient(rawPrefsObj) : null,
       staff: staffRows.map((r) => ({
         id: r.id,
         name: r.name,
@@ -697,26 +946,17 @@ export async function getClinicBootstrapSql(opts: {
         permissions: JSON.parse(r.permissionsJson || '[]'),
         active: r.active,
       })),
-      patients: patientRows.map((p) =>
-        unpackPatientItem({
-          id: p.id,
-          fileNumber: p.fileNumber,
-          fullName: p.fullName,
-          phone: p.phone,
-          nationalId: p.nationalId,
-          birthYear: p.birthYear,
-          medicalAlerts: p.medicalAlerts,
-          notes: p.notes,
-          createdByUid: p.createdByUid,
-        })
-      ),
+      patients: patientRows.map(unpackPatientSqlRow),
       appointments: aptRows,
       treatments: trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment)),
       labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
       implants: impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
-      financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
+      financials: Array.from(finMergedMap.values()).map((r) =>
+        unpackFinancialItem(r as unknown as FinancialItem)
+      ),
       inventory: invRows.map((r) => unpackInventoryItem(r as unknown as InventoryItem)),
       messages: msgRows,
+      customReminders: Array.from(remMergedMap.values()),
       backups: bkpRows.map((b) => ({
         id: b.id,
         label: b.label,
@@ -734,6 +974,25 @@ export async function getClinicBootstrapSql(opts: {
   }
 }
 
+const ISO_CURSOR_TS_REGEX =
+  /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)(Z|[+-]\d{2}:?\d{2})?$/i;
+
+/**
+ * Parses an ISO-8601 cursor timestamp while preserving all 6 PostgreSQL microsecond digits.
+ * Prevents silent page-drop when multiple rows share the same millisecond (e.g. bulk imports).
+ */
+function parseMicrosecondCursorTimestamp(raw?: string): string | null {
+  const s = (raw || '').trim();
+  if (!s) return null;
+  const m = ISO_CURSOR_TS_REGEX.exec(s);
+  if (m && (!m[3] || m[3].toUpperCase() === 'Z')) {
+    return `${m[1]} ${m[2]}`;
+  }
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().replace('T', ' ').replace(/Z$/i, '');
+}
+
 /**
  * O(1) Keyset Cursor Pagination over millions of patients without OFFSET degradation.
  * Backed by composite index `patients_clinic_archived_updated_idx(clinic_id, archived_at, updated_at, id)`.
@@ -748,23 +1007,22 @@ export async function listPatientsPageSql(opts: {
   hasMore: boolean;
 }> {
   const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
-  const cursorDate = opts.cursorUpdatedAt ? new Date(opts.cursorUpdatedAt) : null;
-  const validCursor =
-    cursorDate && !Number.isNaN(cursorDate.getTime()) && opts.cursorId ? { date: cursorDate, id: opts.cursorId } : null;
+  const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
+  const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
 
   const whereClause = validCursor
     ? and(
         eq(patients.clinicId, CLINIC_ID),
         isNull(patients.archivedAt),
-        or(
-          lt(patients.updatedAt, validCursor.date),
-          and(eq(patients.updatedAt, validCursor.date), lt(patients.id, validCursor.id))
-        )
+        sql`(${patients.updatedAt}, ${patients.id}) < (${validCursor.tsText}::timestamp, ${validCursor.id})`
       )
     : and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt));
 
   const rows = await db
-    .select()
+    .select({
+      row: patients,
+      updatedAtUs: sql<string>`to_char(${patients.updatedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
     .from(patients)
     .where(whereClause)
     .orderBy(desc(patients.updatedAt), desc(patients.id))
@@ -775,22 +1033,10 @@ export async function listPatientsPageSql(opts: {
   const lastRow = slice[slice.length - 1];
 
   return {
-    patients: slice.map((p) =>
-      unpackPatientItem({
-        id: p.id,
-        fileNumber: p.fileNumber,
-        fullName: p.fullName,
-        phone: p.phone,
-        nationalId: p.nationalId,
-        birthYear: p.birthYear,
-        medicalAlerts: p.medicalAlerts,
-        notes: p.notes,
-        createdByUid: p.createdByUid,
-      })
-    ),
+    patients: slice.map((item) => unpackPatientSqlRow(item.row)),
     nextCursor:
       hasMore && lastRow
-        ? { updatedAtIso: lastRow.updatedAt.toISOString(), id: lastRow.id }
+        ? { updatedAtIso: lastRow.updatedAtUs, id: lastRow.row.id }
         : null,
     hasMore,
   };
@@ -864,17 +1110,7 @@ export async function getPatientDossierSql(patientId: string) {
   ]);
 
   return {
-    patient: unpackPatientItem({
-      id: patRow.id,
-      fileNumber: patRow.fileNumber,
-      fullName: patRow.fullName,
-      phone: patRow.phone,
-      nationalId: patRow.nationalId,
-      birthYear: patRow.birthYear,
-      medicalAlerts: patRow.medicalAlerts,
-      notes: patRow.notes,
-      createdByUid: patRow.createdByUid,
-    }),
+    patient: unpackPatientSqlRow(patRow),
     appointments: aptRows,
     treatments: trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment)),
     financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
@@ -887,8 +1123,8 @@ export async function getPatientDossierSql(patientId: string) {
 }
 
 /**
- * Sub-15ms Caller ID phone lookup across 5,000,000+ patients using the GIN trigram phone index
- * (`patients_phone_trgm_idx`) plus parallel indexed active debt & next-appointment summary.
+ * Sub-15ms Caller ID phone lookup across 5,000,000+ patients using GIN trigram phone indexes
+ * (`patients_phone_trgm_idx` & `patients_sec_phone_trgm_idx`) plus exact active debt & next-appointment summary.
  */
 export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
   patients: Patient[];
@@ -908,25 +1144,13 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
       and(
         eq(patients.clinicId, CLINIC_ID),
         isNull(patients.archivedAt),
-        ilike(patients.phone, pattern)
+        or(ilike(patients.phone, pattern), ilike(patients.secondaryPhone, pattern))
       )
     )
     .orderBy(desc(patients.updatedAt))
     .limit(10);
 
-  const matched = rows.map((p) =>
-    unpackPatientItem({
-      id: p.id,
-      fileNumber: p.fileNumber,
-      fullName: p.fullName,
-      phone: p.phone,
-      nationalId: p.nationalId,
-      birthYear: p.birthYear,
-      medicalAlerts: p.medicalAlerts,
-      notes: p.notes,
-      createdByUid: p.createdByUid,
-    })
-  );
+  const matched = rows.map(unpackPatientSqlRow);
 
   if (matched.length === 0) {
     return { patients: [], debtByPatientId: {}, nextAppointmentByPatientId: {} };
@@ -938,17 +1162,17 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
       .select()
       .from(treatments)
       .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.patientId, ids)))
-      .limit(200),
+      .limit(300),
     db
       .select()
       .from(implantCases)
       .where(and(eq(implantCases.clinicId, CLINIC_ID), inArray(implantCases.patientId, ids)))
-      .limit(100),
+      .limit(150),
     db
       .select()
       .from(financialItems)
       .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.patientId, ids)))
-      .limit(200),
+      .limit(400),
     db
       .select()
       .from(appointments)
@@ -957,62 +1181,98 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
       .limit(30),
   ]);
 
+  const unpackedTrts = trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
+  const unpackedImps = impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase));
+  const unpackedFins = finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
+
   const debtByPatientId: Record<
     string,
     { treatmentDebt: number; financialDebt: number; totalDebt: number }
   > = {};
+
   for (const id of ids) {
-    debtByPatientId[id] = { treatmentDebt: 0, financialDebt: 0, totalDebt: 0 };
-  }
-
-  const unpackedTrts = trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
-  for (const t of unpackedTrts) {
-    if (t.status === 'planned') continue;
-    const insurerPart = Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0));
-    const rem = Math.max(0, Math.max(0, t.finalPrice - insurerPart) - t.paidAmount);
-    if (rem > 0 && debtByPatientId[t.patientId]) {
-      debtByPatientId[t.patientId].treatmentDebt += rem;
-    }
-  }
-
-  for (const r of impRows) {
-    const im = unpackImplantCaseItem(r as unknown as ImplantCase);
-    if (im.stage === 'planned') continue;
-    const alreadyInTrt = unpackedTrts.some(
-      (t) =>
-        t.patientId === im.patientId &&
-        t.toothPalmer === im.toothPalmer &&
-        (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+    const pTrts = unpackedTrts.filter((t) => t.patientId === id && t.status !== 'planned');
+    const pImpsRaw = unpackedImps.filter((im) => im.patientId === id && im.stage !== 'planned');
+    const pImps = pImpsRaw.filter(
+      (im) =>
+        !pTrts.some(
+          (t) =>
+            t.toothPalmer === im.toothPalmer &&
+            (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+        )
     );
-    if (alreadyInTrt) continue;
-    const itemsFee = Array.isArray(im.surgeryItems)
-      ? im.surgeryItems.reduce((s, it) => s + Math.max(0, Number(it.patientFee || 0)), 0)
-      : 0;
-    const impTotal = Math.max(im.totalCost || 0, itemsFee);
-    const sessionsPaid = Array.isArray(im.sessionPayments)
-      ? im.sessionPayments.reduce((s, sp) => s + Math.max(0, Number(sp.amount || 0)), 0)
-      : 0;
-    const impPaid = Math.max(im.paidAmount || 0, sessionsPaid);
-    const rem = Math.max(0, impTotal - impPaid);
-    if (rem > 0 && debtByPatientId[im.patientId]) {
-      debtByPatientId[im.patientId].treatmentDebt += rem;
-    }
-  }
+    const pFins = unpackedFins.filter((f) => f.patientId === id);
 
-  for (const r of finRows) {
-    const f = unpackFinancialItem(r as unknown as FinancialItem);
-    if (
-      (f.kind === 'check' || f.kind === 'installment' || f.kind === 'promissory_note') &&
-      (f.status === 'pending' || f.status === 'bounced') &&
-      debtByPatientId[f.patientId]
-    ) {
-      debtByPatientId[f.patientId].financialDebt += f.amount;
-    }
-  }
+    const getImpFee = (im: ImplantCase) => {
+      const itemsFee = Array.isArray(im.surgeryItems)
+        ? im.surgeryItems.reduce((s, it) => s + Math.max(0, Number(it.patientFee || 0)), 0)
+        : 0;
+      return Math.max(im.totalCost || 0, itemsFee);
+    };
+    const getImpPaid = (im: ImplantCase) => {
+      const sessionsPaid = Array.isArray(im.sessionPayments)
+        ? im.sessionPayments.reduce((s, sp) => s + Math.max(0, Number(sp.amount || 0)), 0)
+        : 0;
+      return Math.max(im.paidAmount || 0, sessionsPaid);
+    };
 
-  for (const id of ids) {
-    const d = debtByPatientId[id];
-    d.totalDebt = Math.max(d.treatmentDebt, d.financialDebt);
+    const totalCost =
+      pTrts.reduce((sum, t) => {
+        const gross = Math.max(0, t.finalPrice);
+        const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+        return sum + Math.max(0, gross - ins);
+      }, 0) + pImps.reduce((sum, im) => sum + getImpFee(im), 0);
+
+    const paidFromTreatments =
+      pTrts.reduce((sum, t) => sum + Math.max(0, t.paidAmount), 0) +
+      pImps.reduce((sum, im) => sum + getImpPaid(im), 0);
+
+    const linkedImplantFinIds = new Set(
+      pImps.flatMap((im) => (im.sessionPayments || []).map((sp) => sp.linkedFinancialId).filter(Boolean))
+    );
+
+    const paidFromReceipts = pFins
+      .filter(
+        (f) =>
+          f.kind === 'payment' &&
+          f.status === 'paid' &&
+          f.subType !== 'credit_usage' &&
+          f.subType !== 'shift_close' &&
+          f.subType !== 'insurance_settlement' &&
+          !linkedImplantFinIds.has(f.id)
+      )
+      .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+
+    const paidFromClearedChecks = pFins
+      .filter((f) => f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
+      .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+
+    const refundedToPatient = pFins
+      .filter((f) => f.subType === 'refund' && f.status === 'paid')
+      .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+
+    const totalPaid = Math.max(
+      0,
+      paidFromTreatments + paidFromReceipts + paidFromClearedChecks - refundedToPatient
+    );
+    const treatmentDebt = Math.max(0, totalCost - totalPaid);
+
+    const financialDebt = pFins
+      .filter(
+        (f) =>
+          f.kind !== 'expense' &&
+          f.kind !== 'payment' &&
+          f.sayadiStatus !== 'replaced' &&
+          (f.status === 'pending' || f.status === 'bounced') &&
+          (f.kind !== 'guarantee_check' || f.status === 'bounced')
+      )
+      .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+
+    debtByPatientId[id] = {
+      treatmentDebt,
+      financialDebt,
+      totalDebt: Math.max(treatmentDebt, financialDebt),
+    };
   }
 
   const nextAppointmentByPatientId: Record<
@@ -1043,7 +1303,7 @@ export async function searchPatientsSql(term: string): Promise<Patient[]> {
   if (!q) return [];
   const pattern = `%${q}%`;
   try {
-    // Queries exclusively GIN trigram-indexed columns (full_name, phone, file_number, national_id)
+    // Queries exclusively GIN trigram-indexed columns (full_name, phone, secondary_phone, file_number, national_id)
     // so search remains sub-10ms even across 5,000,000+ patients.
     const rows = await db
       .select()
@@ -1055,6 +1315,7 @@ export async function searchPatientsSql(term: string): Promise<Patient[]> {
           or(
             ilike(patients.fullName, pattern),
             ilike(patients.phone, pattern),
+            ilike(patients.secondaryPhone, pattern),
             ilike(patients.fileNumber, pattern),
             ilike(patients.nationalId, pattern)
           )
@@ -1063,19 +1324,7 @@ export async function searchPatientsSql(term: string): Promise<Patient[]> {
       .orderBy(desc(patients.updatedAt))
       .limit(50);
 
-    return rows.map((p) =>
-      unpackPatientItem({
-        id: p.id,
-        fileNumber: p.fileNumber,
-        fullName: p.fullName,
-        phone: p.phone,
-        nationalId: p.nationalId,
-        birthYear: p.birthYear,
-        medicalAlerts: p.medicalAlerts,
-        notes: p.notes,
-        createdByUid: p.createdByUid,
-      })
-    );
+    return rows.map(unpackPatientSqlRow);
   } catch (error) {
     console.error('Database searchPatients failed:', error);
     throw new Error('خطا در جستجوی پرونده بیماران', { cause: error });
@@ -1091,6 +1340,7 @@ export type ClinicEntityType =
   | 'financial'
   | 'inventory'
   | 'message'
+  | 'reminder'
   | 'staff';
 
 export async function upsertEntitySql(params: {
@@ -1119,6 +1369,7 @@ export async function upsertEntitySql(params: {
           financial: financialItems,
           inventory: inventoryItems,
           message: clinicMessages,
+          reminder: clinicReminders,
           staff: staffMembers,
         } as const;
         const tbl = tableMap[entityType];
@@ -1144,6 +1395,7 @@ export async function upsertEntitySql(params: {
             fileNumber: p.fileNumber,
             fullName: p.fullName,
             phone: p.phone,
+            secondaryPhone: p.secondaryPhone || '',
             nationalId: p.nationalId || '',
             birthYear: p.birthYear || '',
             medicalAlerts: p.medicalAlerts || 'ندارد',
@@ -1158,6 +1410,7 @@ export async function upsertEntitySql(params: {
               fileNumber: p.fileNumber,
               fullName: p.fullName,
               phone: p.phone,
+              secondaryPhone: p.secondaryPhone || '',
               nationalId: p.nationalId || '',
               birthYear: p.birthYear || '',
               medicalAlerts: p.medicalAlerts || 'ندارد',
@@ -1171,7 +1424,10 @@ export async function upsertEntitySql(params: {
         const a = record as unknown as Appointment;
         const dateKey = String(a.dateKey || '').trim();
         const timeStr = String(a.time || '10:00').trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !/^\d{2}:\d{2}$/.test(timeStr)) {
+        const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeStr);
+        const hh = timeMatch ? Number(timeMatch[1]) : -1;
+        const mm = timeMatch ? Number(timeMatch[2]) : -1;
+        if (!isValidJalaliKey(dateKey) || !timeMatch || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
           throw new Error('INVALID_APPOINTMENT_DATETIME');
         }
         const statusVal = String(a.status || 'scheduled');
@@ -1516,6 +1772,48 @@ export async function upsertEntitySql(params: {
               updatedAt: msgPayload.updatedAt,
             },
           });
+      } else if (entityType === 'reminder') {
+        const cr = record as unknown as CustomReminder;
+        const remPayload = {
+          id: String(cr.id),
+          clinicId: CLINIC_ID,
+          title: String(cr.title || ''),
+          notes: String(cr.notes || ''),
+          patientId: String(cr.patientId || ''),
+          patientName: String(cr.patientName || ''),
+          dueDateKey: String(cr.dueDateKey || ''),
+          time: String(cr.time || ''),
+          category: String(cr.category || 'appointment'),
+          priority: String(cr.priority || 'medium'),
+          done: Boolean(cr.done),
+          recurrence: String(cr.recurrence || 'none'),
+          assignedToStaffId: String(cr.assignedToStaffId || ''),
+          assignedToName: String(cr.assignedToName || ''),
+          completedAtKey: String(cr.completedAtKey || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(clinicReminders)
+          .values(remPayload)
+          .onConflictDoUpdate({
+            target: clinicReminders.id,
+            set: {
+              title: remPayload.title,
+              notes: remPayload.notes,
+              patientId: remPayload.patientId,
+              patientName: remPayload.patientName,
+              dueDateKey: remPayload.dueDateKey,
+              time: remPayload.time,
+              category: remPayload.category,
+              priority: remPayload.priority,
+              done: remPayload.done,
+              recurrence: remPayload.recurrence,
+              assignedToStaffId: remPayload.assignedToStaffId,
+              assignedToName: remPayload.assignedToName,
+              completedAtKey: remPayload.completedAtKey,
+              updatedAt: remPayload.updatedAt,
+            },
+          });
       } else if (entityType === 'staff') {
         if (!hasStaffPermission(ctx, 'settings_manage')) throw new Error('FORBIDDEN_PERMISSION');
         const st = record as unknown as StaffMember;
@@ -1589,6 +1887,9 @@ export async function deleteEntitySql(params: {
   if (!isClinicAdmin(ctx)) {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
+  if (!id || typeof id !== 'string') {
+    throw new Error('BAD_REQUEST_MISSING_ID');
+  }
 
   try {
     await db.transaction(async (tx) => {
@@ -1612,6 +1913,8 @@ export async function deleteEntitySql(params: {
         await tx.delete(inventoryItems).where(and(eq(inventoryItems.id, id), eq(inventoryItems.clinicId, CLINIC_ID)));
       } else if (entityType === 'message') {
         await tx.delete(clinicMessages).where(and(eq(clinicMessages.id, id), eq(clinicMessages.clinicId, CLINIC_ID)));
+      } else if (entityType === 'reminder') {
+        await tx.delete(clinicReminders).where(and(eq(clinicReminders.id, id), eq(clinicReminders.clinicId, CLINIC_ID)));
       } else if (entityType === 'staff') {
         await tx.delete(staffMembers).where(and(eq(staffMembers.id, id), eq(staffMembers.clinicId, CLINIC_ID)));
       }
@@ -1640,20 +1943,7 @@ export async function getArchivedPatientsSql(): Promise<Patient[]> {
       .where(and(eq(patients.clinicId, CLINIC_ID), isNotNull(patients.archivedAt)))
       .orderBy(desc(patients.archivedAt))
       .limit(200);
-    return rows.map((p) =>
-      unpackPatientItem({
-        id: p.id,
-        fileNumber: p.fileNumber,
-        fullName: p.fullName,
-        phone: p.phone,
-        nationalId: p.nationalId,
-        birthYear: p.birthYear,
-        medicalAlerts: p.medicalAlerts,
-        notes: p.notes,
-        createdByUid: p.createdByUid,
-        archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
-      })
-    );
+    return rows.map(unpackPatientSqlRow);
   } catch (error) {
     console.error('Database getArchivedPatients failed:', error);
     throw new Error('خطا در دریافت لیست بایگانی بیماران', { cause: error });
@@ -1785,6 +2075,218 @@ export async function getPatientAuditLogsSql(patientId: string): Promise<Patient
   }
 }
 
+export interface GlobalAuditLogEntry {
+  id: number;
+  actorEmail: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  createdAtIso: string;
+}
+
+export async function getGlobalAuditLogsSql(opts?: {
+  limit?: number;
+  entityType?: string;
+  search?: string;
+}): Promise<GlobalAuditLogEntry[]> {
+  const limit = Math.min(Math.max(Number(opts?.limit ?? 200), 10), 400);
+  const entityFilter = (opts?.entityType || '').trim();
+  const searchTerm = (opts?.search || '').trim().toLowerCase();
+
+  try {
+    const [rows, staffRows] = await Promise.all([
+      db
+        .select()
+        .from(auditLogs)
+        .where(
+          entityFilter && entityFilter !== 'all'
+            ? and(eq(auditLogs.clinicId, CLINIC_ID), eq(auditLogs.entityType, entityFilter))
+            : eq(auditLogs.clinicId, CLINIC_ID)
+        )
+        .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+        .limit(limit),
+      db.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
+    ]);
+
+    const staffNameByEmail = new Map<string, string>();
+    staffRows.forEach((s) => {
+      if (s.email) staffNameByEmail.set(s.email.toLowerCase(), s.name);
+    });
+
+    const mapped = rows.map((r) => {
+      const email = (r.actorEmail || '').toLowerCase();
+      return {
+        id: r.id,
+        actorEmail: email,
+        actorName: staffNameByEmail.get(email) || email || 'سیستم',
+        action: r.action,
+        entityType: r.entityType,
+        entityId: r.entityId,
+        createdAtIso: r.createdAt ? r.createdAt.toISOString() : new Date().toISOString(),
+      };
+    });
+
+    if (!searchTerm) return mapped;
+    return mapped.filter(
+      (x) =>
+        x.actorName.toLowerCase().includes(searchTerm) ||
+        x.actorEmail.toLowerCase().includes(searchTerm) ||
+        x.action.toLowerCase().includes(searchTerm) ||
+        x.entityType.toLowerCase().includes(searchTerm) ||
+        x.entityId.toLowerCase().includes(searchTerm)
+    );
+  } catch (error) {
+    console.error('Database getGlobalAuditLogsSql failed:', error);
+    return [];
+  }
+}
+
+export async function setStaffPasswordSql(params: {
+  staffId: string;
+  newPassword: string;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<{ ok: true; staffId: string; updatedAtIso: string }> {
+  if (!isClinicAdmin(params.ctx)) {
+    throw new Error('FORBIDDEN_ADMIN_ONLY');
+  }
+  const cleanId = params.staffId.trim();
+  const cleanPass = params.newPassword.trim();
+  if (!cleanId) throw new Error('BAD_REQUEST_STAFF_ID');
+  if (cleanPass.length < 6) throw new Error('BAD_REQUEST_PASSWORD_TOO_SHORT');
+
+  const targetStaff = await db
+    .select()
+    .from(staffMembers)
+    .where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.id, cleanId)))
+    .limit(1);
+  if (!targetStaff[0]) {
+    throw new Error('NOT_FOUND_STAFF');
+  }
+
+  const rows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  const cur = rows[0];
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (cur?.reminderPrefsJson) prefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+  } catch {
+    prefs = {};
+  }
+
+  const existingCreds =
+    prefs.staffCredentials && typeof prefs.staffCredentials === 'object'
+      ? ({ ...(prefs.staffCredentials as Record<string, StoredStaffCredential>) })
+      : {};
+  const saltHex = crypto.randomBytes(16).toString('hex');
+  const hashHex = hashScryptPassword(cleanPass, saltHex);
+  const updatedAtIso = new Date().toISOString();
+  existingCreds[cleanId] = { saltHex, hashHex, updatedAtIso };
+
+  const nextPrefs = { ...prefs, staffCredentials: existingCreds };
+  await db
+    .insert(clinics)
+    .values({
+      clinicId: CLINIC_ID,
+      clinicName: cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+      ownerEmail: OWNER_EMAIL,
+      servicesJson: cur?.servicesJson ?? '[]',
+      labsJson: cur?.labsJson ?? '[]',
+      reminderPrefsJson: JSON.stringify(nextPrefs),
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: clinics.clinicId,
+      set: {
+        reminderPrefsJson: JSON.stringify(nextPrefs),
+        updatedAt: new Date(),
+      },
+    });
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    action: 'staff_password_set',
+    entityType: 'security',
+    entityId: cleanId,
+  });
+
+  return { ok: true, staffId: cleanId, updatedAtIso };
+}
+
+export async function verifyStaffCredentialsSql(params: {
+  identifier: string;
+  password: string;
+}): Promise<StaffMember | null> {
+  const rawIdent = params.identifier.trim();
+  const cleanPass = params.password.trim();
+  if (!rawIdent || cleanPass.length < 4) return null;
+
+  const emailLookup = rawIdent.toLowerCase();
+  const phoneLookup = normalizePhoneDigits(rawIdent);
+
+  const [allStaff, clinicRows] = await Promise.all([
+    db.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+  ]);
+
+  const matched = allStaff.find((s) => {
+    const sEmail = (s.email || '').trim().toLowerCase();
+    const sPhone = normalizePhoneDigits(s.phone || '');
+    return (
+      (emailLookup.includes('@') && sEmail === emailLookup) ||
+      (phoneLookup.length >= 10 && sPhone === phoneLookup) ||
+      sEmail === emailLookup
+    );
+  });
+
+  if (!matched) return null;
+  if (!matched.active && matched.email.trim().toLowerCase() !== OWNER_EMAIL) {
+    throw new Error('FORBIDDEN_STAFF_INACTIVE');
+  }
+
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (clinicRows[0]?.reminderPrefsJson) {
+      prefs = JSON.parse(clinicRows[0].reminderPrefsJson) as Record<string, unknown>;
+    }
+  } catch {
+    prefs = {};
+  }
+  const creds =
+    prefs.staffCredentials && typeof prefs.staffCredentials === 'object'
+      ? (prefs.staffCredentials as Record<string, StoredStaffCredential>)
+      : {};
+  const cred = creds[matched.id];
+  if (!cred?.saltHex || !cred?.hashHex) return null;
+
+  if (!verifyScryptPassword(cleanPass, cred.saltHex, cred.hashHex)) {
+    return null;
+  }
+
+  let perms: StaffPermission[] = [];
+  try {
+    perms = JSON.parse(matched.permissionsJson || '[]') as StaffPermission[];
+  } catch {
+    perms = [];
+  }
+
+  return {
+    id: matched.id,
+    name: matched.name,
+    email: matched.email,
+    phone: matched.phone,
+    role: matched.role as StaffMember['role'],
+    shareModel: matched.shareModel as StaffMember['shareModel'],
+    sharePercent: matched.sharePercent,
+    fixedSurgeryFee: matched.fixedSurgeryFee,
+    permissions: perms,
+    active: matched.active,
+  };
+}
+
 export async function updateClinicCatalogsSql(params: {
   clinicName?: string;
   services?: unknown[];
@@ -1820,9 +2322,10 @@ export async function updateClinicCatalogsSql(params: {
         ? params.reminderPrefs.securityLock
         : {}) as StoredSecurityLock;
 
-      // Never allow client catalog update to erase or overwrite the scrypt hash/salt
+      // Never allow client catalog update to erase or overwrite scrypt hashes/salts
       const nextPrefs: Record<string, unknown> = {
         ...params.reminderPrefs,
+        staffCredentials: curPrefs.staffCredentials,
         securityLock: {
           ...incomingSec,
           deletePasswordHash: curSec.deletePasswordHash,
@@ -1836,6 +2339,8 @@ export async function updateClinicCatalogsSql(params: {
           autoBackupBeforeDelete: curSec.autoBackupBeforeDelete ?? true,
         },
       };
+      delete nextPrefs.staffPasswordConfiguredIds;
+      delete nextPrefs.customReminders;
       mergedReminderPrefsJson = JSON.stringify(nextPrefs);
     }
 
@@ -1954,6 +2459,7 @@ export async function restoreSnapshotSql(params: {
         payloadJson: preRestoreBackup.payloadJson,
       });
 
+      const restoredCleanPrefs = stripTransientFieldsFromReminderPrefs(payload.reminderPrefs);
       await tx
         .insert(clinics)
         .values({
@@ -1962,7 +2468,7 @@ export async function restoreSnapshotSql(params: {
           ownerEmail: OWNER_EMAIL,
           servicesJson: JSON.stringify(payload.services || []),
           labsJson: JSON.stringify(payload.labs || []),
-          reminderPrefsJson: JSON.stringify(payload.reminderPrefs || {}),
+          reminderPrefsJson: JSON.stringify(restoredCleanPrefs),
           updatedAt: new Date(),
         })
         .onConflictDoUpdate({
@@ -1971,7 +2477,7 @@ export async function restoreSnapshotSql(params: {
             clinicName: payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
             servicesJson: JSON.stringify(payload.services || []),
             labsJson: JSON.stringify(payload.labs || []),
-            reminderPrefsJson: JSON.stringify(payload.reminderPrefs || {}),
+            reminderPrefsJson: JSON.stringify(restoredCleanPrefs),
             updatedAt: new Date(),
           },
         });
@@ -1986,6 +2492,7 @@ export async function restoreSnapshotSql(params: {
             fileNumber: String(p.fileNumber || ''),
             fullName: String(p.fullName || ''),
             phone: String(p.phone || ''),
+            secondaryPhone: String(p.secondaryPhone || ''),
             nationalId: String(p.nationalId || ''),
             birthYear: String(p.birthYear || ''),
             medicalAlerts: String(p.medicalAlerts || 'ندارد'),
@@ -2001,6 +2508,7 @@ export async function restoreSnapshotSql(params: {
               fileNumber: String(p.fileNumber || ''),
               fullName: String(p.fullName || ''),
               phone: String(p.phone || ''),
+              secondaryPhone: String(p.secondaryPhone || ''),
               nationalId: String(p.nationalId || ''),
               birthYear: String(p.birthYear || ''),
               medicalAlerts: String(p.medicalAlerts || 'ندارد'),
@@ -2179,6 +2687,35 @@ export async function restoreSnapshotSql(params: {
           .insert(clinicMessages)
           .values(msgPayload)
           .onConflictDoUpdate({ target: clinicMessages.id, set: msgPayload });
+      }
+
+      const restoredReminders = [
+        ...(payload.customReminders || []),
+        ...(payload.reminderPrefs?.customReminders || []),
+      ];
+      for (const cr of restoredReminders) {
+        const remPayload = {
+          id: String(cr.id),
+          clinicId: CLINIC_ID,
+          title: String(cr.title || ''),
+          notes: String(cr.notes || ''),
+          patientId: String(cr.patientId || ''),
+          patientName: String(cr.patientName || ''),
+          dueDateKey: String(cr.dueDateKey || ''),
+          time: String(cr.time || ''),
+          category: String(cr.category || 'appointment'),
+          priority: String(cr.priority || 'medium'),
+          done: Boolean(cr.done),
+          recurrence: String(cr.recurrence || 'none'),
+          assignedToStaffId: String(cr.assignedToStaffId || ''),
+          assignedToName: String(cr.assignedToName || ''),
+          completedAtKey: String(cr.completedAtKey || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(clinicReminders)
+          .values(remPayload)
+          .onConflictDoUpdate({ target: clinicReminders.id, set: remPayload });
       }
 
       await tx.insert(auditLogs).values({
@@ -3344,6 +3881,7 @@ export async function submitPublicIntakeSql(params: {
         .set({
           fullName: updatedPatient.fullName,
           phone: updatedPatient.phone,
+          secondaryPhone: updatedPatient.secondaryPhone || '',
           nationalId: updatedPatient.nationalId,
           birthYear: updatedPatient.birthYear,
           medicalAlerts: updatedPatient.medicalAlerts,
@@ -3397,6 +3935,7 @@ export async function submitPublicIntakeSql(params: {
         fileNumber: targetFileNumber,
         fullName: newPatient.fullName,
         phone: newPatient.phone,
+        secondaryPhone: newPatient.secondaryPhone || '',
         nationalId: newPatient.nationalId,
         birthYear: newPatient.birthYear,
         medicalAlerts: newPatient.medicalAlerts,
@@ -3436,3 +3975,1305 @@ export async function submitPublicIntakeSql(params: {
     ...rev,
   };
 }
+
+/**
+ * 1,000,000-row O(1) keyset cursor pagination over `reminders` backed by composite indexes:
+ * `reminders_clinic_done_due_idx`, `reminders_clinic_cat_due_idx`, `reminders_clinic_staff_done_idx`.
+ */
+export async function listRemindersPageSql(opts?: {
+  limit?: number;
+  done?: boolean;
+  category?: string;
+  staffId?: string;
+  cursorDueDateKey?: string;
+  cursorId?: string;
+}): Promise<{
+  reminders: CustomReminder[];
+  nextCursor: { dueDateKey: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const pageLimit = Math.min(Math.max(Number(opts?.limit ?? 100), 1), 500);
+  const doneFlag = opts?.done ?? false;
+  const category = (opts?.category || '').trim();
+  const staffId = (opts?.staffId || '').trim();
+  const cDue = (opts?.cursorDueDateKey || '').trim();
+  const cId = (opts?.cursorId || '').trim();
+
+  const filters = [eq(clinicReminders.clinicId, CLINIC_ID), eq(clinicReminders.done, doneFlag)];
+  if (category && category !== 'all') {
+    filters.push(eq(clinicReminders.category, category));
+  }
+  if (staffId && staffId !== 'all') {
+    filters.push(eq(clinicReminders.assignedToStaffId, staffId));
+  }
+  if (cDue && cId) {
+    const cursorCond = or(
+      gt(clinicReminders.dueDateKey, cDue),
+      and(eq(clinicReminders.dueDateKey, cDue), gt(clinicReminders.id, cId))
+    );
+    if (cursorCond) filters.push(cursorCond);
+  }
+
+  const rows = await db
+    .select()
+    .from(clinicReminders)
+    .where(and(...filters))
+    .orderBy(asc(clinicReminders.dueDateKey), asc(clinicReminders.id))
+    .limit(pageLimit + 1);
+
+  const hasMore = rows.length > pageLimit;
+  const slice = hasMore ? rows.slice(0, pageLimit) : rows;
+  const lastRow = slice[slice.length - 1];
+
+  return {
+    reminders: slice.map(mapReminderRow),
+    nextCursor: hasMore && lastRow ? { dueDateKey: lastRow.dueDateKey, id: lastRow.id } : null,
+    hasMore,
+  };
+}
+
+/**
+ * Sub-15ms GIN trigram search across 1,000,000+ reminders (`reminders_title_trgm_idx` & `reminders_pat_name_trgm_idx`).
+ */
+export async function searchRemindersSql(term: string, limit = 50): Promise<CustomReminder[]> {
+  const q = toAsciiDigits(term.trim()).slice(0, 80);
+  if (!q) return [];
+  const pattern = `%${q}%`;
+  const safeLimit = Math.min(Math.max(Number(limit || 50), 1), 200);
+  const rows = await db
+    .select()
+    .from(clinicReminders)
+    .where(
+      and(
+        eq(clinicReminders.clinicId, CLINIC_ID),
+        or(ilike(clinicReminders.title, pattern), ilike(clinicReminders.patientName, pattern))
+      )
+    )
+    .orderBy(asc(clinicReminders.done), asc(clinicReminders.dueDateKey))
+    .limit(safeLimit);
+  return rows.map(mapReminderRow);
+}
+
+/**
+ * Fast server summary over 1M+ reminders using `reminders_clinic_done_due_idx`.
+ */
+export async function getRemindersSummarySql(todayJalaliKey: string): Promise<{
+  totalActive: number;
+  overdueCount: number;
+  dueTodayCount: number;
+  highPriorityOpenCount: number;
+  doneCount: number;
+}> {
+  const rows = await db
+    .select({
+      done: clinicReminders.done,
+      overdue: sql<number>`count(*) filter (where ${clinicReminders.done} = false and ${clinicReminders.dueDateKey} < ${todayJalaliKey})::int`,
+      dueToday: sql<number>`count(*) filter (where ${clinicReminders.done} = false and ${clinicReminders.dueDateKey} = ${todayJalaliKey})::int`,
+      highOpen: sql<number>`count(*) filter (where ${clinicReminders.done} = false and ${clinicReminders.priority} = 'high')::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(clinicReminders)
+    .where(eq(clinicReminders.clinicId, CLINIC_ID))
+    .groupBy(clinicReminders.done);
+
+  let totalActive = 0;
+  let overdueCount = 0;
+  let dueTodayCount = 0;
+  let highPriorityOpenCount = 0;
+  let doneCount = 0;
+  for (const r of rows) {
+    if (r.done) {
+      doneCount += Number(r.total || 0);
+    } else {
+      totalActive += Number(r.total || 0);
+      overdueCount += Number(r.overdue || 0);
+      dueTodayCount += Number(r.dueToday || 0);
+      highPriorityOpenCount += Number(r.highOpen || 0);
+    }
+  }
+  return { totalActive, overdueCount, dueTodayCount, highPriorityOpenCount, doneCount };
+}
+
+/**
+ * Queries strictly active due/overdue reminders (`done = false AND due_date_key <= maxDateKey`)
+ * via composite index `reminders_clinic_done_due_idx` for autonomous 24/7 Web Push sweeps.
+ */
+export async function listDueActiveRemindersSql(maxDueDateKey: string, limit = 250): Promise<CustomReminder[]> {
+  const rows = await db
+    .select()
+    .from(clinicReminders)
+    .where(
+      and(
+        eq(clinicReminders.clinicId, CLINIC_ID),
+        eq(clinicReminders.done, false),
+        lte(clinicReminders.dueDateKey, maxDueDateKey)
+      )
+    )
+    .orderBy(asc(clinicReminders.dueDateKey), asc(clinicReminders.id))
+    .limit(Math.min(Math.max(limit, 1), 1000));
+  return rows.map(mapReminderRow);
+}
+
+/**
+ * Database-level operational & financial totals using SQL aggregations (scales past bootstrap limits).
+ */
+export async function getClinicAnalyticsSummarySql(todayJalaliKey: string) {
+  const [
+    patCountRows,
+    aptStatsRows,
+    trtStatsRows,
+    labStatsRows,
+    impStatsRows,
+    finStatsRows,
+    remSummary,
+  ] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(patients)
+      .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))),
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        todayActive: sql<number>`count(*) filter (where ${appointments.dateKey} = ${todayJalaliKey} and ${appointments.status} not in ('cancelled','completed','no_show'))::int`,
+      })
+      .from(appointments)
+      .where(eq(appointments.clinicId, CLINIC_ID)),
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        activeRevenue: sql<number>`coalesce(sum(${treatments.finalPrice}) filter (where ${treatments.status} <> 'planned'), 0)::bigint`,
+        activeLabCost: sql<number>`coalesce(sum(${treatments.labCost}) filter (where ${treatments.status} <> 'planned'), 0)::bigint`,
+        directPaid: sql<number>`coalesce(sum(${treatments.paidAmount}) filter (where ${treatments.status} <> 'planned'), 0)::bigint`,
+      })
+      .from(treatments)
+      .where(eq(treatments.clinicId, CLINIC_ID)),
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        activeCount: sql<number>`count(*) filter (where ${labOrders.stage} <> 'delivered')::int`,
+        totalCost: sql<number>`coalesce(sum(${labOrders.cost}), 0)::bigint`,
+      })
+      .from(labOrders)
+      .where(eq(labOrders.clinicId, CLINIC_ID)),
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        activeCount: sql<number>`count(*) filter (where ${implantCases.stage} <> 'delivered')::int`,
+      })
+      .from(implantCases)
+      .where(eq(implantCases.clinicId, CLINIC_ID)),
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        pendingCount: sql<number>`count(*) filter (where ${financialItems.status} = 'pending' and ${financialItems.kind} not in ('payment','expense'))::int`,
+        bouncedCount: sql<number>`count(*) filter (where ${financialItems.status} = 'bounced')::int`,
+        pendingAmount: sql<number>`coalesce(sum(${financialItems.amount}) filter (where ${financialItems.status} in ('pending','bounced') and ${financialItems.kind} not in ('payment','expense','guarantee_check')), 0)::bigint`,
+        bouncedAmount: sql<number>`coalesce(sum(${financialItems.amount}) filter (where ${financialItems.status} = 'bounced'), 0)::bigint`,
+      })
+      .from(financialItems)
+      .where(eq(financialItems.clinicId, CLINIC_ID)),
+    getRemindersSummarySql(todayJalaliKey),
+  ]);
+
+  return {
+    patientsCount: Number(patCountRows[0]?.count ?? 0),
+    appointments: aptStatsRows[0] ?? { total: 0, todayActive: 0 },
+    treatments: {
+      total: Number(trtStatsRows[0]?.total ?? 0),
+      activeRevenue: Number(trtStatsRows[0]?.activeRevenue ?? 0),
+      activeLabCost: Number(trtStatsRows[0]?.activeLabCost ?? 0),
+      directPaid: Number(trtStatsRows[0]?.directPaid ?? 0),
+    },
+    labOrders: {
+      total: Number(labStatsRows[0]?.total ?? 0),
+      activeCount: Number(labStatsRows[0]?.activeCount ?? 0),
+      totalCost: Number(labStatsRows[0]?.totalCost ?? 0),
+    },
+    implants: impStatsRows[0] ?? { total: 0, activeCount: 0 },
+    financials: {
+      total: Number(finStatsRows[0]?.total ?? 0),
+      pendingCount: Number(finStatsRows[0]?.pendingCount ?? 0),
+      bouncedCount: Number(finStatsRows[0]?.bouncedCount ?? 0),
+      pendingAmount: Number(finStatsRows[0]?.pendingAmount ?? 0),
+      bouncedAmount: Number(finStatsRows[0]?.bouncedAmount ?? 0),
+    },
+    reminders: remSummary,
+    todayJalaliKey,
+  };
+}
+
+/**
+ * Allows authorized inventory staff (`inventory_manage`) to record Kardex movements,
+ * Purchase Orders, and clinical unit names without overriding admin securityLock/staffCredentials.
+ */
+export async function updateInventoryOpsSql(params: {
+  inventoryMovements?: InventoryMovement[];
+  purchaseOrders?: InventoryPurchaseOrder[];
+  clinicUnits?: string[];
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  if (!hasStaffPermission(params.ctx, 'inventory_manage') && !params.ctx.isOwner) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  try {
+    await db.transaction(async (tx) => {
+      const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+      const cur = existing[0];
+      let curPrefs: Record<string, unknown> = {};
+      try {
+        if (cur?.reminderPrefsJson) {
+          curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+        }
+      } catch {
+        curPrefs = {};
+      }
+
+      const nextPrefs: Record<string, unknown> = {
+        ...curPrefs,
+        ...(Array.isArray(params.inventoryMovements)
+          ? { inventoryMovements: params.inventoryMovements.slice(0, 500) }
+          : {}),
+        ...(Array.isArray(params.purchaseOrders)
+          ? { purchaseOrders: params.purchaseOrders.slice(0, 200) }
+          : {}),
+        ...(Array.isArray(params.clinicUnits)
+          ? { clinicUnits: params.clinicUnits.slice(0, 20) }
+          : {}),
+      };
+
+      await tx
+        .update(clinics)
+        .set({
+          reminderPrefsJson: JSON.stringify(nextPrefs),
+          updatedAt: new Date(),
+        })
+        .where(eq(clinics.clinicId, CLINIC_ID));
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'UPDATE_INVENTORY_OPS',
+        entityType: 'clinic',
+        entityId: CLINIC_ID,
+      });
+    });
+
+    return await getClinicRevision();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('FORBIDDEN_')) {
+      throw error;
+    }
+    console.error('Database updateInventoryOpsSql failed:', error);
+    throw new Error('خطا در ذخیره عملیات انبار و کاردکس', { cause: error });
+  }
+}
+
+/**
+ * Lightweight live clinic context + patient/appointment lookup for Gemini 4 Hydro Agent.
+ */
+export async function getAiClinicGroundingSql(todayJalaliKey: string) {
+  const [clinicRows, staffRows, invRows, upcomingAptRows, pendingFinRows] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db
+      .select()
+      .from(staffMembers)
+      .where(eq(staffMembers.clinicId, CLINIC_ID))
+      .orderBy(asc(staffMembers.id)),
+    db
+      .select()
+      .from(inventoryItems)
+      .where(eq(inventoryItems.clinicId, CLINIC_ID))
+      .orderBy(desc(inventoryItems.updatedAt))
+      .limit(200),
+    db
+      .select()
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.clinicId, CLINIC_ID),
+          sql`${appointments.dateKey} >= ${todayJalaliKey}`
+        )
+      )
+      .orderBy(asc(appointments.dateKey), asc(appointments.time))
+      .limit(250),
+    db
+      .select()
+      .from(financialItems)
+      .where(
+        and(
+          eq(financialItems.clinicId, CLINIC_ID),
+          sql`${financialItems.status} in ('pending','bounced')`
+        )
+      )
+      .orderBy(asc(financialItems.dueDateKey))
+      .limit(200),
+  ]);
+
+  const c = clinicRows[0];
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (c?.reminderPrefsJson) prefs = JSON.parse(c.reminderPrefsJson) as Record<string, unknown>;
+  } catch {
+    prefs = {};
+  }
+
+  return {
+    clinicName: c?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    services: c ? (JSON.parse(c.servicesJson || '[]') as Array<Record<string, unknown>>) : [],
+    labs: c ? (JSON.parse(c.labsJson || '[]') as Array<Record<string, unknown>>) : [],
+    reminderPrefs: sanitizeReminderPrefsForClient(prefs),
+    staff: staffRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      phone: r.phone,
+      role: r.role as StaffMember['role'],
+      shareModel: r.shareModel as StaffMember['shareModel'],
+      sharePercent: r.sharePercent,
+      fixedSurgeryFee: r.fixedSurgeryFee,
+      permissions: JSON.parse(r.permissionsJson || '[]') as StaffPermission[],
+      active: r.active,
+    })),
+    inventory: invRows.map((r) => unpackInventoryItem(r as unknown as InventoryItem)),
+    upcomingAppointments: upcomingAptRows as unknown as Appointment[],
+    pendingFinancials: pendingFinRows.map((r) =>
+      unpackFinancialItem(r as unknown as FinancialItem)
+    ),
+  };
+}
+
+export async function getAppointmentsByDateSql(dateKey: string): Promise<Appointment[]> {
+  const rows = await db
+    .select()
+    .from(appointments)
+    .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, dateKey)))
+    .orderBy(asc(appointments.time));
+  return rows as unknown as Appointment[];
+}
+
+export async function findFinancialDuplicatesSql(params: {
+  checkNumber?: string;
+  sayadiId?: string;
+}): Promise<FinancialItem[]> {
+  const checks = [];
+  if (params.checkNumber?.trim()) {
+    checks.push(eq(financialItems.checkNumber, params.checkNumber.trim()));
+  }
+  if (checks.length === 0 && !params.sayadiId?.trim()) return [];
+  const rows = await db
+    .select()
+    .from(financialItems)
+    .where(
+      checks.length > 0
+        ? and(eq(financialItems.clinicId, CLINIC_ID), or(...checks))
+        : eq(financialItems.clinicId, CLINIC_ID)
+    )
+    .orderBy(desc(financialItems.updatedAt))
+    .limit(50);
+
+  const unpacked = rows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
+  if (params.sayadiId?.trim()) {
+    const cleanSayadi = toAsciiDigits(params.sayadiId).replace(/\D/g, '');
+    return unpacked.filter(
+      (f) =>
+        (params.checkNumber?.trim() && f.checkNumber === params.checkNumber.trim()) ||
+        (cleanSayadi && toAsciiDigits(f.sayadiId || '').replace(/\D/g, '') === cleanSayadi)
+    );
+  }
+  return unpacked;
+}
+
+// ============================================================================
+// SERVER-SIDE PAGINATION & SEARCH FOR TREATMENTS & FINANCIALS (5M+ SCALE)
+// ============================================================================
+
+export async function listTreatmentsPageSql(opts: {
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+}): Promise<{
+  treatments: Treatment[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
+  const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
+
+  const whereClause = validCursor
+    ? and(
+        eq(treatments.clinicId, CLINIC_ID),
+        sql`(${treatments.updatedAt}, ${treatments.id}) < (${validCursor.tsText}::timestamp, ${validCursor.id})`
+      )
+    : eq(treatments.clinicId, CLINIC_ID);
+
+  const rows = await db
+    .select({
+      row: treatments,
+      updatedAtUs: sql<string>`to_char(${treatments.updatedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
+    .from(treatments)
+    .where(whereClause)
+    .orderBy(desc(treatments.updatedAt), desc(treatments.id))
+    .limit(pageLimit + 1);
+
+  const hasMore = rows.length > pageLimit;
+  const slice = hasMore ? rows.slice(0, pageLimit) : rows;
+  const lastRow = slice[slice.length - 1];
+
+  return {
+    treatments: slice.map((item) => unpackTreatmentItem(item.row as unknown as Treatment)),
+    nextCursor:
+      hasMore && lastRow ? { updatedAtIso: lastRow.updatedAtUs, id: lastRow.row.id } : null,
+    hasMore,
+  };
+}
+
+export async function searchTreatmentsSql(term: string, limit = 80): Promise<Treatment[]> {
+  const q = toAsciiDigits(term.trim()).slice(0, 80);
+  if (!q) return [];
+  const pattern = `%${q}%`;
+  const safeLimit = Math.min(Math.max(Number(limit || 80), 1), 200);
+  const rows = await db
+    .select()
+    .from(treatments)
+    .where(
+      and(
+        eq(treatments.clinicId, CLINIC_ID),
+        or(
+          ilike(treatments.patientName, pattern),
+          ilike(treatments.title, pattern),
+          ilike(treatments.doctorName, pattern),
+          ilike(treatments.toothPalmer, pattern)
+        )
+      )
+    )
+    .orderBy(desc(treatments.updatedAt))
+    .limit(safeLimit);
+  return rows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
+}
+
+export async function listFinancialsPageSql(opts: {
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+  kind?: string;
+  status?: string;
+}): Promise<{
+  financials: FinancialItem[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
+  const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
+
+  const conds = [eq(financialItems.clinicId, CLINIC_ID)];
+  if (opts.kind && opts.kind !== 'all') {
+    conds.push(eq(financialItems.kind, opts.kind));
+  }
+  if (opts.status && opts.status !== 'all') {
+    conds.push(eq(financialItems.status, opts.status));
+  }
+  if (validCursor) {
+    conds.push(
+      sql`(${financialItems.updatedAt}, ${financialItems.id}) < (${validCursor.tsText}::timestamp, ${validCursor.id})`
+    );
+  }
+
+  const rows = await db
+    .select({
+      row: financialItems,
+      updatedAtUs: sql<string>`to_char(${financialItems.updatedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
+    .from(financialItems)
+    .where(and(...conds))
+    .orderBy(desc(financialItems.updatedAt), desc(financialItems.id))
+    .limit(pageLimit + 1);
+
+  const hasMore = rows.length > pageLimit;
+  const slice = hasMore ? rows.slice(0, pageLimit) : rows;
+  const lastRow = slice[slice.length - 1];
+
+  return {
+    financials: slice.map((item) => unpackFinancialItem(item.row as unknown as FinancialItem)),
+    nextCursor:
+      hasMore && lastRow ? { updatedAtIso: lastRow.updatedAtUs, id: lastRow.row.id } : null,
+    hasMore,
+  };
+}
+
+export async function searchFinancialsSql(term: string, limit = 80): Promise<FinancialItem[]> {
+  const q = toAsciiDigits(term.trim()).slice(0, 80);
+  if (!q) return [];
+  const pattern = `%${q}%`;
+  const safeLimit = Math.min(Math.max(Number(limit || 80), 1), 200);
+  const rows = await db
+    .select()
+    .from(financialItems)
+    .where(
+      and(
+        eq(financialItems.clinicId, CLINIC_ID),
+        or(
+          ilike(financialItems.patientName, pattern),
+          ilike(financialItems.title, pattern),
+          ilike(financialItems.checkNumber, pattern),
+          ilike(financialItems.doctorName, pattern)
+        )
+      )
+    )
+    .orderBy(desc(financialItems.updatedAt))
+    .limit(safeLimit);
+  return rows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
+}
+
+// ============================================================================
+// EXTENDED CLINIC OPS: ATTENDANCE, STOCKTAKE, CRM CAMPAIGNS, INTRADAY BLOCKS, BOOKING
+// ============================================================================
+
+export async function updateClinicExtendedOpsSql(params: {
+  staffAttendance?: StaffAttendanceLog[];
+  stocktakes?: InventoryStocktakeSession[];
+  campaigns?: ClinicCampaignRecord[];
+  intradayBlocks?: DoctorIntradayBlock[];
+  publicBooking?: ClinicBookingSettings;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  const isAdmin = isClinicAdmin(params.ctx);
+  if (
+    params.staffAttendance !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'finance_manage') &&
+    !hasStaffPermission(params.ctx, 'settings_manage')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.campaigns !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'settings_manage') &&
+    !hasStaffPermission(params.ctx, 'appointments_write') &&
+    !hasStaffPermission(params.ctx, 'patients_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.stocktakes !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'inventory_manage')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.intradayBlocks !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'appointments_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (params.publicBooking !== undefined && !isAdmin && !hasStaffPermission(params.ctx, 'settings_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+
+  await db.transaction(async (tx) => {
+    const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+    const cur = existing[0];
+    let curPrefs: Record<string, unknown> = {};
+    try {
+      if (cur?.reminderPrefsJson) curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+    } catch {
+      curPrefs = {};
+    }
+
+    const nextPrefs: Record<string, unknown> = {
+      ...curPrefs,
+      ...(Array.isArray(params.staffAttendance)
+        ? { staffAttendance: params.staffAttendance.slice(0, 1200) }
+        : {}),
+      ...(Array.isArray(params.stocktakes)
+        ? { stocktakes: params.stocktakes.slice(0, 150) }
+        : {}),
+      ...(Array.isArray(params.campaigns)
+        ? { campaigns: params.campaigns.slice(0, 200) }
+        : {}),
+      ...(Array.isArray(params.intradayBlocks)
+        ? { intradayBlocks: params.intradayBlocks.slice(0, 400) }
+        : {}),
+      ...(params.publicBooking !== undefined ? { publicBooking: params.publicBooking } : {}),
+    };
+
+    await tx
+      .update(clinics)
+      .set({ reminderPrefsJson: JSON.stringify(nextPrefs), updatedAt: new Date() })
+      .where(eq(clinics.clinicId, CLINIC_ID));
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'UPDATE_EXTENDED_OPS',
+      entityType: 'clinic',
+      entityId: CLINIC_ID,
+    });
+  });
+
+  return await getClinicRevision();
+}
+
+// ============================================================================
+// PUBLIC ONLINE PATIENT SELF-BOOKING (ZERO PII LEAK, CONFLICT CHECKED)
+// ============================================================================
+
+function timeStrToMinutes(hhmm: string): number {
+  const m = toAsciiDigits(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return -1;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function minutesToTimeStr(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function persianWeekdayFromJalaliKey(dateKey: string): number {
+  const norm = toAsciiDigits(dateKey).replace(/\//g, '-');
+  const m = norm.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return 0;
+  const jy = Number(m[1]);
+  const jm = Number(m[2]);
+  const jd = Number(m[3]);
+  const epbase = jy - (jy >= 0 ? 474 : 473);
+  const epyear = 474 + (epbase % 2820);
+  const mdays = jm <= 7 ? (jm - 1) * 31 : (jm - 1) * 30 + 6;
+  const jdn =
+    jd +
+    mdays +
+    Math.floor((epyear * 682 - 110) / 2816) +
+    (epyear - 1) * 365 +
+    Math.floor(epbase / 2820) * 1029983 +
+    (1948320 - 1);
+  return (jdn + 2) % 7;
+}
+
+export async function getPublicBookingPortalDataSql() {
+  const [clinicRows, staffRows] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db.select().from(staffMembers).where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.active, true))),
+  ]);
+  const c = clinicRows[0];
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (c?.reminderPrefsJson) prefs = JSON.parse(c.reminderPrefsJson) as Record<string, unknown>;
+  } catch {
+    prefs = {};
+  }
+  const letterhead = (prefs.letterhead && typeof prefs.letterhead === 'object'
+    ? prefs.letterhead
+    : {}) as { clinicTitle?: string; phone?: string; address?: string };
+  const booking = (prefs.publicBooking && typeof prefs.publicBooking === 'object'
+    ? prefs.publicBooking
+    : {
+        enabled: true,
+        clinicHeadline: 'رزرو آنلاین نوبت دندانپزشکی مینادنتال',
+        slotDurationMin: 30,
+        advanceDays: 14,
+        workStartTime: '09:00',
+        workEndTime: '20:30',
+        allowedServices: ['معاینه و مشاوره تخصصی', 'جرم‌گیری و بروساژ', 'ترمیم و پرکردن دندان', 'عصب‌کشی (اندو)', 'ایمپلنت و پروتز'],
+      }) as ClinicBookingSettings;
+
+  const doctors = staffRows
+    .filter((s) => s.role === 'doctor' || s.role === 'admin')
+    .map((s) => ({
+      name: s.name,
+      role: s.role,
+    }));
+
+  return {
+    enabled: booking.enabled !== false,
+    clinicName: letterhead.clinicTitle || c?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    clinicHeadline: booking.clinicHeadline || 'رزرو آنلاین نوبت کلینیک مینادنتال',
+    clinicPhone: letterhead.phone || '',
+    clinicAddress: letterhead.address || '',
+    slotDurationMin: Math.max(15, Math.min(120, Number(booking.slotDurationMin || 30))),
+    advanceDays: Math.max(1, Math.min(45, Number(booking.advanceDays || 14))),
+    allowedServices: booking.allowedServices?.length
+      ? booking.allowedServices
+      : ['معاینه و مشاوره تخصصی', 'جرم‌گیری و بروساژ', 'ترمیم و پرکردن دندان', 'عصب‌کشی (اندو)', 'مشاوره ایمپلنت'],
+    doctors: doctors.length > 0 ? doctors : [{ name: 'دکتر مهدی امیری', role: 'admin' }],
+  };
+}
+
+export async function getPublicAvailableSlotsSql(params: { dateKey: string; doctorName: string }) {
+  const cleanDate = toAsciiDigits(params.dateKey || '').replace(/\//g, '-').slice(0, 12);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return { slots: [] as string[], closedReason: 'فرمت تاریخ نامعتبر است.' };
+  }
+
+  const [clinicRows, existingApts] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db
+      .select()
+      .from(appointments)
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, cleanDate))),
+  ]);
+
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (clinicRows[0]?.reminderPrefsJson) {
+      prefs = JSON.parse(clinicRows[0].reminderPrefsJson) as Record<string, unknown>;
+    }
+  } catch {
+    prefs = {};
+  }
+
+  const booking = (prefs.publicBooking || {}) as Partial<ClinicBookingSettings>;
+  if (booking.enabled === false) {
+    return { slots: [] as string[], closedReason: 'نوبت‌دهی آنلاین در حال حاضر غیرفعال است.' };
+  }
+
+  const shifts = (Array.isArray(prefs.doctorShifts) ? prefs.doctorShifts : []) as DoctorShiftSchedule[];
+  const docShift = shifts.find((s) => s.doctorName === params.doctorName);
+  const weekday = persianWeekdayFromJalaliKey(cleanDate);
+
+  if (docShift) {
+    if (Array.isArray(docShift.blockedDates) && docShift.blockedDates.includes(cleanDate)) {
+      return { slots: [] as string[], closedReason: `${params.doctorName} در این تاریخ مرخصی / مسدود است.` };
+    }
+    if (Array.isArray(docShift.weekdays) && docShift.weekdays.length > 0 && !docShift.weekdays.includes(weekday)) {
+      return { slots: [] as string[], closedReason: `${params.doctorName} در این روز هفته شیفت کلینیکی ندارد.` };
+    }
+  } else if (weekday === 6) {
+    return { slots: [] as string[], closedReason: 'کلینیک در روز جمعه تعطیل است.' };
+  }
+
+  const startMin = timeStrToMinutes(docShift?.startTime || booking.workStartTime || '09:00');
+  const endMin = timeStrToMinutes(docShift?.endTime || booking.workEndTime || '20:30');
+  const stepMin = Math.max(15, Math.min(90, Number(booking.slotDurationMin || 30)));
+  if (startMin < 0 || endMin <= startMin) return { slots: [] as string[] };
+
+  const blocks = (Array.isArray(prefs.intradayBlocks) ? prefs.intradayBlocks : []) as DoctorIntradayBlock[];
+  const dayBlocks = blocks.filter(
+    (b) =>
+      b.dateKey === cleanDate &&
+      (b.doctorName === 'همه' || b.doctorName === params.doctorName)
+  );
+
+  const busyApts = existingApts.filter(
+    (a) =>
+      a.doctorName === params.doctorName &&
+      a.status !== 'cancelled' &&
+      a.status !== 'no_show'
+  );
+
+  const freeSlots: string[] = [];
+  for (let cur = startMin; cur + stepMin <= endMin; cur += stepMin) {
+    const slotEnd = cur + stepMin;
+    const blocked = dayBlocks.some((b) => {
+      const bStart = timeStrToMinutes(b.startTime);
+      const bEnd = timeStrToMinutes(b.endTime);
+      return bStart >= 0 && bEnd > bStart && cur < bEnd && slotEnd > bStart;
+    });
+    if (blocked) continue;
+
+    const overlapping = busyApts.some((a) => {
+      const aStart = timeStrToMinutes(a.time);
+      const aEnd = aStart + Math.max(15, Number(a.durationMin || 30));
+      return aStart >= 0 && cur < aEnd && slotEnd > aStart;
+    });
+    if (!overlapping) {
+      freeSlots.push(minutesToTimeStr(cur));
+    }
+  }
+
+  return { slots: freeSlots, closedReason: freeSlots.length === 0 ? 'ظرفیت نوبت این روز تکمیل شده است.' : undefined };
+}
+
+export async function createPublicBookingSql(input: {
+  fullName: string;
+  phone: string;
+  doctorName: string;
+  dateKey: string;
+  time: string;
+  reason: string;
+  notes?: string;
+}) {
+  const cleanName = String(input.fullName || '').trim().slice(0, 120);
+  const cleanPhone = normalizePhoneDigits(String(input.phone || ''));
+  const cleanDate = toAsciiDigits(String(input.dateKey || '')).replace(/\//g, '-').slice(0, 12);
+  const cleanTime = toAsciiDigits(String(input.time || '')).trim().slice(0, 5);
+  const cleanDoctor = String(input.doctorName || '').trim().slice(0, 80);
+  const cleanReason = String(input.reason || 'معاینه و مشاوره').trim().slice(0, 140);
+
+  if (cleanName.length < 3) throw new Error('BOOKING_INVALID_NAME');
+  if (!/^09\d{9}$/.test(cleanPhone)) throw new Error('BOOKING_INVALID_PHONE');
+  const tMatch = /^(\d{2}):(\d{2})$/.exec(cleanTime);
+  const tHh = tMatch ? Number(tMatch[1]) : -1;
+  const tMm = tMatch ? Number(tMatch[2]) : -1;
+  if (!isValidJalaliKey(cleanDate) || !tMatch || tHh < 0 || tHh > 23 || tMm < 0 || tMm > 59) {
+    throw new Error('BOOKING_INVALID_DATETIME');
+  }
+
+  const slotCheck = await getPublicAvailableSlotsSql({ dateKey: cleanDate, doctorName: cleanDoctor });
+  if (!slotCheck.slots.includes(cleanTime)) {
+    throw new Error('BOOKING_SLOT_TAKEN');
+  }
+
+  const portalInfo = await getPublicBookingPortalDataSql();
+  const durationMin = portalInfo.slotDurationMin || 30;
+  const suffix = cleanPhone.slice(-10);
+
+  const created = await db.transaction(async (tx) => {
+    const existingPatients = await tx
+      .select()
+      .from(patients)
+      .where(
+        and(
+          eq(patients.clinicId, CLINIC_ID),
+          isNull(patients.archivedAt),
+          or(ilike(patients.phone, `%${suffix}`), ilike(patients.secondaryPhone, `%${suffix}`))
+        )
+      )
+      .limit(1);
+
+    let patientId = existingPatients[0]?.id;
+    let patientName = existingPatients[0]?.fullName || cleanName;
+    if (!patientId) {
+      const clinicRow = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+      const nextNum = Number(clinicRow[0]?.nextFileNumber || 1050) + 1;
+      await tx
+        .update(clinics)
+        .set({ nextFileNumber: nextNum, updatedAt: new Date() })
+        .where(eq(clinics.clinicId, CLINIC_ID));
+
+      patientId = `pat-web-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+      patientName = cleanName;
+      await tx.insert(patients).values({
+        id: patientId,
+        clinicId: CLINIC_ID,
+        fileNumber: String(nextNum),
+        fullName: cleanName,
+        phone: cleanPhone,
+        secondaryPhone: '',
+        nationalId: '',
+        birthYear: '',
+        medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین (تکمیل شرح حال در مطب)',
+        notes: packPatientNotesForSql({
+          id: patientId,
+          fileNumber: String(nextNum),
+          fullName: cleanName,
+          phone: cleanPhone,
+          nationalId: '',
+          birthYear: '',
+          medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین',
+          referralSource: 'رزرو آنلاین وب‌سایت',
+          notes: input.notes ? String(input.notes).slice(0, 240) : '',
+          createdByUid: 'public_booking',
+        }),
+        createdByUid: 'public_booking',
+        isLocked: false,
+        updatedAt: new Date(),
+      });
+    }
+
+    const existingSlotRows = await tx
+      .select()
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.clinicId, CLINIC_ID),
+          eq(appointments.dateKey, cleanDate),
+          eq(appointments.doctorName, cleanDoctor)
+        )
+      );
+    const reqStartMin = timeStrToMinutes(cleanTime);
+    const reqEndMin = reqStartMin + durationMin;
+    const slotOverlap = existingSlotRows.some((a) => {
+      if (a.status === 'cancelled' || a.status === 'no_show') return false;
+      const aStart = timeStrToMinutes(a.time);
+      const aEnd = aStart + Math.max(15, Number(a.durationMin || 30));
+      return aStart >= 0 && reqStartMin < aEnd && reqEndMin > aStart;
+    });
+    if (slotOverlap) {
+      throw new Error('BOOKING_SLOT_TAKEN');
+    }
+
+    const aptId = `apt-web-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    await tx.insert(appointments).values({
+      id: aptId,
+      clinicId: CLINIC_ID,
+      patientId,
+      patientName,
+      patientPhone: cleanPhone,
+      doctorName: cleanDoctor,
+      unitName: 'یونیت ۱ (جراحی و ایمپلنت)',
+      dateKey: cleanDate,
+      time: cleanTime,
+      durationMin,
+      reason: `${cleanReason} (رزرو آنلاین)`,
+      toothPalmer: '',
+      sessionStep: '',
+      estimatedCost: 0,
+      status: 'scheduled',
+      reminderDaysBefore: 1,
+      notes: input.notes ? `رزرو آنلاین بیمار: ${String(input.notes).slice(0, 200)}` : 'رزرو آنلاین بیمار از وب‌سایت کلینیک',
+      updatedAt: new Date(),
+    });
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: 'public_booking',
+      actorEmail: cleanPhone,
+      action: 'PUBLIC_BOOKING',
+      entityType: 'appointment',
+      entityId: aptId,
+    });
+
+    return {
+      appointmentId: aptId,
+      dateKey: cleanDate,
+      time: cleanTime,
+      doctorName: cleanDoctor,
+      clinicName: portalInfo.clinicName,
+      durationMin,
+    };
+  });
+
+  const rev = await getClinicRevision();
+  return { ok: true, booking: created, ...rev };
+}
+
+// ============================================================================
+// TWO-WAY SMS WEBHOOK PROCESSOR (تایید یا لغو خودکار نوبت با پیامک ۱ یا ۲)
+// ============================================================================
+
+export async function processIncomingSmsReplySql(params: {
+  fromPhone: string;
+  text: string;
+  todayJalaliKey: string;
+}) {
+  const normalizedPhone = normalizePhoneDigits(params.fromPhone || '');
+  const cleanText = toAsciiDigits(String(params.text || '').trim());
+  const suffix = normalizedPhone.length >= 10 ? normalizedPhone.slice(-10) : normalizedPhone;
+  if (suffix.length < 9) {
+    return { matched: false, reason: 'INVALID_PHONE' };
+  }
+
+  const isConfirm = /^(1|تایید|تائید|بله|ok|yes|موافقم)$/i.test(cleanText) || /تایید|تائید|حتما|میام/i.test(cleanText);
+  const isCancel = /^(2|لغو|کنسل|نه|cancel|no|نمیام)$/i.test(cleanText) || /لغو|کنسل|انصراف/i.test(cleanText);
+
+  const upcomingRows = await db
+    .select()
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.clinicId, CLINIC_ID),
+        ilike(appointments.patientPhone, `%${suffix}%`),
+        sql`${appointments.dateKey} >= ${params.todayJalaliKey}`,
+        inArray(appointments.status, ['scheduled', 'confirmed'])
+      )
+    )
+    .orderBy(asc(appointments.dateKey), asc(appointments.time))
+    .limit(5);
+
+  const targetApt = upcomingRows[0];
+  let newStatus: 'confirmed' | 'cancelled' | null = null;
+  if (isCancel) newStatus = 'cancelled';
+  else if (isConfirm) newStatus = 'confirmed';
+
+  if (targetApt && newStatus) {
+    await db
+      .update(appointments)
+      .set({
+        status: newStatus,
+        notes: `${targetApt.notes ? targetApt.notes + ' | ' : ''}پاسخ پیامکی بیمار: «${cleanText.slice(0, 60)}»`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, targetApt.id)));
+  }
+
+  const msgId = `msg-in-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+  await db.insert(clinicMessages).values({
+    id: msgId,
+    clinicId: CLINIC_ID,
+    targetName: targetApt?.patientName || `دریافتی از ${normalizedPhone}`,
+    targetPhone: normalizedPhone,
+    category: 'sms',
+    title:
+      newStatus === 'confirmed'
+        ? 'پاسخ پیامک: تایید نوبت توسط بیمار ✓'
+        : newStatus === 'cancelled'
+        ? 'پاسخ پیامک: لغو نوبت توسط بیمار ✕'
+        : 'پیامک ورودی از بیمار',
+    body: cleanText.slice(0, 400),
+    sentDateKey: params.todayJalaliKey,
+    status: 'sent',
+    updatedAt: new Date(),
+  });
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: 'sms_webhook',
+    actorEmail: normalizedPhone,
+    action: newStatus ? `SMS_REPLY_${newStatus.toUpperCase()}` : 'SMS_REPLY_LOG',
+    entityType: targetApt ? 'appointment' : 'message',
+    entityId: targetApt ? targetApt.id : msgId,
+  });
+
+  const rev = await getClinicRevision();
+  return {
+    ok: true,
+    matched: Boolean(targetApt),
+    updatedStatus: newStatus,
+    appointmentId: targetApt?.id,
+    dateKey: targetApt?.dateKey,
+    time: targetApt?.time,
+    ...rev,
+  };
+}
+
+// ============================================================================
+// PUBLIC LAB COURIER QR TRACKING & HANDOVER
+// ============================================================================
+
+function maskPatientNameForCourier(fullName: string): string {
+  const clean = String(fullName || '').trim();
+  if (!clean) return 'بیمار مطب';
+  const parts = clean.split(/\s+/);
+  return `${parts[0]} ***`;
+}
+
+export async function getPublicLabCourierViewSql(trackingCode: string) {
+  const code = String(trackingCode || '').trim();
+  if (!code) return null;
+  const rows = await db
+    .select()
+    .from(labOrders)
+    .where(eq(labOrders.clinicId, CLINIC_ID))
+    .orderBy(desc(labOrders.updatedAt))
+    .limit(1000);
+
+  const unpacked = rows.map((r) => unpackLabOrderItem(r as unknown as LabOrder));
+  const found = unpacked.find(
+    (l) =>
+      (l.trackingCode && l.trackingCode.toUpperCase() === code.toUpperCase()) ||
+      l.id === code
+  );
+  if (!found) return null;
+
+  return {
+    id: found.id,
+    trackingCode: found.trackingCode || found.id,
+    labName: found.labName,
+    labType: found.labType,
+    workType: found.workType,
+    toothPalmer: found.toothPalmer,
+    stage: found.stage,
+    sendDateKey: found.sendDateKey,
+    dueDateKey: found.dueDateKey,
+    receivedDateKey: found.receivedDateKey,
+    courierName: found.courierName || '',
+    patientDisplayHint: maskPatientNameForCourier(found.patientName),
+    requiresPin: Boolean(found.handoverPin),
+    stageHistory: found.stageHistory || [],
+  };
+}
+
+export async function handoverLabCourierByTrackingCodeSql(params: {
+  trackingCode: string;
+  pin?: string;
+  action: 'dispatch_to_lab' | 'receive_at_clinic';
+  courierName?: string;
+  note?: string;
+  dateKey: string;
+  time: string;
+}) {
+  const code = String(params.trackingCode || '').trim();
+  const rows = await db
+    .select()
+    .from(labOrders)
+    .where(eq(labOrders.clinicId, CLINIC_ID))
+    .orderBy(desc(labOrders.updatedAt))
+    .limit(1000);
+
+  const unpacked = rows.map((r) => unpackLabOrderItem(r as unknown as LabOrder));
+  const found = unpacked.find(
+    (l) =>
+      (l.trackingCode && l.trackingCode.toUpperCase() === code.toUpperCase()) ||
+      l.id === code
+  );
+  if (!found) throw new Error('LAB_NOT_FOUND');
+
+  if (found.handoverPin) {
+    const cleanPin = toAsciiDigits(String(params.pin || '').trim());
+    const expectedPin = toAsciiDigits(String(found.handoverPin).trim());
+    if (!timingSafeHexEqual(cleanPin, expectedPin)) {
+      throw new Error('LAB_INVALID_PIN');
+    }
+  }
+
+  const nextStage: LabOrder['stage'] =
+    params.action === 'dispatch_to_lab' ? 'sent' : 'received';
+  const nextHistory = [
+    ...(found.stageHistory || []),
+    {
+      stage: nextStage,
+      dateKey: params.dateKey,
+      time: params.time,
+      verifiedBy: params.courierName?.trim() || 'پیک لابراتوار (QR)',
+      handoverCode: found.trackingCode || found.id,
+      note: params.note?.trim() || (nextStage === 'sent' ? 'تحویل بسته به پیک' : 'دریافت از پیک در مطب'),
+    },
+  ];
+
+  const updatedOrder: LabOrder = {
+    ...found,
+    stage: nextStage,
+    courierName: params.courierName?.trim() || found.courierName,
+    receivedDateKey: nextStage === 'received' ? params.dateKey : found.receivedDateKey,
+    stageHistory: nextHistory,
+  };
+
+  await db
+    .update(labOrders)
+    .set({
+      stage: nextStage,
+      receivedDateKey: updatedOrder.receivedDateKey || '',
+      notes: packLabNotesForSql(updatedOrder),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.id, found.id)));
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: 'lab_qr_courier',
+    actorEmail: params.courierName?.trim() || 'courier',
+    action: `LAB_QR_${nextStage.toUpperCase()}`,
+    entityType: 'labOrder',
+    entityId: found.id,
+  });
+
+  const rev = await getClinicRevision();
+  return {
+    ok: true,
+    stage: nextStage,
+    trackingCode: found.trackingCode || found.id,
+    ...rev,
+  };
+}
+
+// ============================================================================
+// REAL POSTGRESQL STRESS BENCHMARK (CLEAN TRANSACTIONAL ISOLATION)
+// ============================================================================
+
+export async function runPostgresStressBenchmarkSql(params: {
+  batchSize?: number;
+  todayJalaliKey: string;
+}) {
+  const safeBatch = Math.min(Math.max(Number(params.batchSize || 1000), 100), 5000);
+  const startedAtIso = new Date().toISOString();
+
+  const [
+    patCountRow,
+    trtCountRow,
+    finCountRow,
+    remCountRow,
+  ] = await Promise.all([
+    db.select({ count: sql<number>`count(*)::int` }).from(patients).where(eq(patients.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
+  ]);
+
+  const t0 = performance.now();
+  await listPatientsPageSql({ limit: 200 });
+  const patientsPageMs = Math.round((performance.now() - t0) * 100) / 100;
+
+  const t1 = performance.now();
+  await listTreatmentsPageSql({ limit: 200 });
+  const treatmentsPageMs = Math.round((performance.now() - t1) * 100) / 100;
+
+  const t2 = performance.now();
+  await listFinancialsPageSql({ limit: 200 });
+  const financialsPageMs = Math.round((performance.now() - t2) * 100) / 100;
+
+  const t3 = performance.now();
+  await lookupCallerByPhoneSql('09121112233');
+  const callerLookupMs = Math.round((performance.now() - t3) * 100) / 100;
+
+  const t4 = performance.now();
+  await getRemindersSummarySql(params.todayJalaliKey);
+  const remindersSummaryMs = Math.round((performance.now() - t4) * 100) / 100;
+
+  const benchPhoneSuffix = '9998887776';
+  const benchPhone = `0${benchPhoneSuffix}`;
+  let batchInsertMs = 0;
+  let syntheticLookupMs = 0;
+  let cleanedUp = false;
+
+  await db.transaction(async (tx) => {
+    const tInsertStart = performance.now();
+    const batchValues = Array.from({ length: safeBatch }, (_, i) => ({
+      id: `bench-pat-${i}`,
+      clinicId: CLINIC_ID,
+      fileNumber: `BENCH-${i}`,
+      fullName: `تست بنچمارک ${i}`,
+      phone: i === safeBatch - 1 ? benchPhone : `0912${String(1000000 + i).slice(-7)}`,
+      secondaryPhone: '',
+      nationalId: '',
+      birthYear: '1370',
+      medicalAlerts: 'ندارد',
+      notes: '',
+      createdByUid: 'benchmark',
+      isLocked: false,
+      updatedAt: new Date(),
+    }));
+
+    for (let offset = 0; offset < batchValues.length; offset += 250) {
+      await tx.insert(patients).values(batchValues.slice(offset, offset + 250));
+    }
+    batchInsertMs = Math.round((performance.now() - tInsertStart) * 100) / 100;
+
+    const tLookStart = performance.now();
+    await tx
+      .select()
+      .from(patients)
+      .where(and(eq(patients.clinicId, CLINIC_ID), ilike(patients.phone, `%${benchPhoneSuffix}%`)))
+      .limit(5);
+    syntheticLookupMs = Math.round((performance.now() - tLookStart) * 100) / 100;
+
+    await tx.delete(patients).where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.createdByUid, 'benchmark')));
+    cleanedUp = true;
+  });
+
+  return {
+    ok: true,
+    startedAtIso,
+    counts: {
+      patients: Number(patCountRow[0]?.count ?? 0),
+      treatments: Number(trtCountRow[0]?.count ?? 0),
+      financials: Number(finCountRow[0]?.count ?? 0),
+      reminders: Number(remCountRow[0]?.count ?? 0),
+    },
+    timingsMs: {
+      patientsPage200: patientsPageMs,
+      treatmentsPage200: treatmentsPageMs,
+      financialsPage200: financialsPageMs,
+      callerIdPhoneLookup: callerLookupMs,
+      remindersSummary: remindersSummaryMs,
+      syntheticInsertBatch: batchInsertMs,
+      syntheticIndexedLookup: syntheticLookupMs,
+    },
+    batchInsertedRows: safeBatch,
+    cleanedUp,
+  };
+}
+
+
+

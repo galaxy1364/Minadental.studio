@@ -1,12 +1,17 @@
 import { getFirebaseIdToken } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
 import type {
+  AiAgentResponse,
+  AiVisionResponse,
   Appointment,
   ClinicBackup,
   ClinicMessage,
   ClinicSnapshotPayload,
+  CustomReminder,
   FinancialItem,
   ImplantCase,
+  InventoryMovement,
+  InventoryPurchaseOrder,
   LabOrder,
   Patient,
   PatientIntakeLink,
@@ -67,8 +72,10 @@ export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
   revision: string;
   serverTime: string;
   delta: boolean;
+  deletedEntities?: Array<{ entityType: string; entityId: string }>;
   totalPatients?: number;
   totalOpenFinancials?: number;
+  totalReminders?: number;
   nextPatientsCursor?: { updatedAtIso: string; id: string } | null;
   backups: ClinicBackup[];
   activeStaff?: StaffMember;
@@ -206,6 +213,7 @@ export async function upsertSqlEntity(
     | 'financial'
     | 'inventory'
     | 'message'
+    | 'reminder'
     | 'staff',
   record: unknown
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
@@ -213,6 +221,47 @@ export async function upsertSqlEntity(
     method: 'POST',
     body: JSON.stringify({ entityType, record }),
   });
+}
+
+export async function fetchRemindersSummarySqlApi(): Promise<{
+  totalActive: number;
+  overdueCount: number;
+  dueTodayCount: number;
+  highPriorityOpenCount: number;
+  doneCount: number;
+}> {
+  return sqlFetch('/api/sql/reminders/summary', { cache: 'no-store' });
+}
+
+export async function fetchRemindersPageSqlApi(opts?: {
+  limit?: number;
+  done?: boolean;
+  category?: string;
+  staffId?: string;
+  cursorDueDateKey?: string;
+  cursorId?: string;
+}): Promise<{
+  reminders: CustomReminder[];
+  nextCursor: { dueDateKey: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  if (opts?.done !== undefined) params.set('done', String(opts.done));
+  if (opts?.category) params.set('category', opts.category);
+  if (opts?.staffId) params.set('staffId', opts.staffId);
+  if (opts?.cursorDueDateKey) params.set('cursorDueDateKey', opts.cursorDueDateKey);
+  if (opts?.cursorId) params.set('cursorId', opts.cursorId);
+  const qs = params.toString();
+  return sqlFetch(`/api/sql/reminders/page${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+}
+
+export async function searchRemindersSqlApi(q: string): Promise<CustomReminder[]> {
+  const res = await sqlFetch<{ reminders: CustomReminder[] }>(
+    `/api/sql/reminders/search?q=${encodeURIComponent(q)}`,
+    { cache: 'no-store' }
+  );
+  return res.reminders ?? [];
 }
 
 export async function deleteSqlEntity(
@@ -558,4 +607,334 @@ export async function submitPublicIntakeByToken(
     submittedAtIso: data.submittedAtIso || new Date().toISOString(),
   };
 }
+
+export async function updateInventoryOpsSqlApi(payload: {
+  inventoryMovements?: InventoryMovement[];
+  purchaseOrders?: InventoryPurchaseOrder[];
+  clinicUnits?: string[];
+}): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  return sqlFetch('/api/sql/inventory/ops', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function runAiAgentApi(payload: {
+  prompt: string;
+  history?: Array<{ role: 'user' | 'model'; text: string }>;
+  activePatientId?: string;
+  activeModule?: string;
+}): Promise<AiAgentResponse> {
+  return sqlFetch('/api/ai/agent', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function runAiVisionApi(payload: {
+  imageBase64: string;
+  mimeType: string;
+  analysisType: 'radiography' | 'check_ocr' | 'invoice_ocr';
+  patientName?: string;
+  toothPalmer?: string;
+  userNote?: string;
+}): Promise<AiVisionResponse> {
+  return sqlFetch('/api/ai/vision', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function transcribeAiAudioApi(payload: {
+  audioBase64: string;
+  mimeType: string;
+}): Promise<{ transcript: string }> {
+  return sqlFetch('/api/ai/transcribe', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ==================== PAGINATION & SEARCH (TREATMENTS & FINANCIALS) ====================
+
+export async function fetchTreatmentsPageSql(opts?: {
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+}): Promise<{
+  treatments: Treatment[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  if (opts?.cursorUpdatedAt) params.set('cursorUpdatedAt', opts.cursorUpdatedAt);
+  if (opts?.cursorId) params.set('cursorId', opts.cursorId);
+  const qs = params.toString();
+  return sqlFetch(`/api/sql/treatments/page${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+}
+
+export async function searchTreatmentsSqlApi(term: string, limit = 80): Promise<Treatment[]> {
+  const res = await sqlFetch<{ treatments: Treatment[] }>(
+    `/api/sql/treatments/search?q=${encodeURIComponent(term)}&limit=${limit}`,
+    { cache: 'no-store' }
+  );
+  return res.treatments ?? [];
+}
+
+export async function fetchFinancialsPageSql(opts?: {
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+  kind?: string;
+  status?: string;
+}): Promise<{
+  financials: FinancialItem[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  if (opts?.cursorUpdatedAt) params.set('cursorUpdatedAt', opts.cursorUpdatedAt);
+  if (opts?.cursorId) params.set('cursorId', opts.cursorId);
+  if (opts?.kind) params.set('kind', opts.kind);
+  if (opts?.status) params.set('status', opts.status);
+  const qs = params.toString();
+  return sqlFetch(`/api/sql/financials/page${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+}
+
+export async function searchFinancialsSqlApi(term: string, limit = 80): Promise<FinancialItem[]> {
+  const res = await sqlFetch<{ financials: FinancialItem[] }>(
+    `/api/sql/financials/search?q=${encodeURIComponent(term)}&limit=${limit}`,
+    { cache: 'no-store' }
+  );
+  return res.financials ?? [];
+}
+
+// ==================== EXTENDED CLINIC OPS & REAL BENCHMARK ====================
+
+export async function updateClinicExtendedOpsSqlApi(payload: {
+  staffAttendance?: import('../types/clinic').StaffAttendanceLog[];
+  stocktakes?: import('../types/clinic').InventoryStocktakeSession[];
+  campaigns?: import('../types/clinic').ClinicCampaignRecord[];
+  intradayBlocks?: import('../types/clinic').DoctorIntradayBlock[];
+  publicBooking?: import('../types/clinic').ClinicBookingSettings;
+}): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  return sqlFetch('/api/sql/extended-ops', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface PostgresStressBenchmarkReport {
+  ok: boolean;
+  startedAtIso: string;
+  counts: {
+    patients: number;
+    treatments: number;
+    financials: number;
+    reminders: number;
+  };
+  timingsMs: {
+    patientsPage200: number;
+    treatmentsPage200: number;
+    financialsPage200: number;
+    callerIdPhoneLookup: number;
+    remindersSummary: number;
+    syntheticInsertBatch: number;
+    syntheticIndexedLookup: number;
+  };
+  batchInsertedRows: number;
+  cleanedUp: boolean;
+}
+
+export async function runPostgresStressBenchmarkApi(
+  batchSize = 1000
+): Promise<PostgresStressBenchmarkReport> {
+  return sqlFetch('/api/sql/diagnostics/benchmark', {
+    method: 'POST',
+    body: JSON.stringify({ batchSize }),
+  });
+}
+
+// ==================== PC-POS, BATCH SMS, NATIVE CAPACITOR ====================
+
+export async function chargePosTerminalApi(payload: {
+  amountToman: number;
+  terminalId?: string;
+  posBridgeHost?: string;
+  patientName?: string;
+  referenceId?: string;
+}): Promise<{
+  ok: boolean;
+  mode: string;
+  terminalId?: string;
+  amountToman: number;
+  amountRial: number;
+  referenceId: string;
+  message?: string;
+  error?: string;
+}> {
+  return sqlFetch('/api/pos/charge', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sendBatchSmsApi(
+  recipients: Array<{ name?: string; phone: string; message: string }>
+): Promise<{ ok: boolean; sentCount?: number; failedCount?: number; provider?: string; error?: string }> {
+  return sqlFetch('/api/sms/batch', {
+    method: 'POST',
+    body: JSON.stringify({ recipients }),
+  });
+}
+
+export async function registerNativePushTokenApi(payload: {
+  platform: 'ios' | 'android' | 'web';
+  token: string;
+}): Promise<{ ok: boolean }> {
+  return sqlFetch('/api/native/push-token', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ==================== PUBLIC SELF-BOOKING & LAB COURIER QR ====================
+
+export interface PublicBookingPortalInfo {
+  enabled: boolean;
+  clinicName: string;
+  clinicHeadline: string;
+  clinicPhone: string;
+  clinicAddress: string;
+  slotDurationMin: number;
+  advanceDays: number;
+  allowedServices: string[];
+  doctors: Array<{ name: string; role: string }>;
+}
+
+export async function fetchPublicBookingInfo(): Promise<PublicBookingPortalInfo> {
+  const res = await fetch('/api/booking/public/info', { cache: 'no-store' });
+  const data = (await res.json().catch(() => ({}))) as PublicBookingPortalInfo & { error?: string };
+  if (!res.ok) throw new Error(data.error || 'خطا در دریافت اطلاعات نوبت‌دهی آنلاین');
+  return data;
+}
+
+export async function fetchPublicBookingSlots(
+  dateKey: string,
+  doctorName: string
+): Promise<{ slots: string[]; closedReason?: string }> {
+  const res = await fetch(
+    `/api/booking/public/slots?dateKey=${encodeURIComponent(dateKey)}&doctorName=${encodeURIComponent(doctorName)}`,
+    { cache: 'no-store' }
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    slots?: string[];
+    closedReason?: string;
+    error?: string;
+  };
+  if (!res.ok) throw new Error(data.error || 'خطا در دریافت ساعات خالی');
+  return { slots: data.slots ?? [], closedReason: data.closedReason };
+}
+
+export async function submitPublicBooking(payload: {
+  fullName: string;
+  phone: string;
+  doctorName: string;
+  dateKey: string;
+  time: string;
+  reason: string;
+  notes?: string;
+}): Promise<{
+  ok: boolean;
+  booking: {
+    appointmentId: string;
+    dateKey: string;
+    time: string;
+    doctorName: string;
+    clinicName: string;
+    durationMin: number;
+  };
+}> {
+  const res = await fetch('/api/booking/public/book', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    booking?: {
+      appointmentId: string;
+      dateKey: string;
+      time: string;
+      doctorName: string;
+      clinicName: string;
+      durationMin: number;
+    };
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.booking) {
+    throw new Error(data.error || 'ثبت نوبت آنلاین با خطا مواجه شد.');
+  }
+  return { ok: true, booking: data.booking };
+}
+
+export interface PublicLabCourierView {
+  id: string;
+  trackingCode: string;
+  labName: string;
+  labType: string;
+  workType: string;
+  toothPalmer: string;
+  stage: import('../types/clinic').LabStage;
+  sendDateKey: string;
+  dueDateKey: string;
+  receivedDateKey: string;
+  courierName: string;
+  patientDisplayHint: string;
+  requiresPin: boolean;
+  stageHistory: import('../types/clinic').LabStageHistoryEntry[];
+}
+
+export async function fetchPublicLabCourierView(trackingCode: string): Promise<PublicLabCourierView> {
+  const res = await fetch(`/api/lab/public/${encodeURIComponent(trackingCode)}`, {
+    cache: 'no-store',
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    order?: PublicLabCourierView;
+    error?: string;
+  };
+  if (!res.ok || !data.order) {
+    throw new Error(data.error || 'کد رهگیری سفارش لابراتوار یافت نشد.');
+  }
+  return data.order;
+}
+
+export async function submitPublicLabHandover(
+  trackingCode: string,
+  payload: {
+    pin?: string;
+    action: 'dispatch_to_lab' | 'receive_at_clinic';
+    courierName?: string;
+    note?: string;
+  }
+): Promise<{ ok: boolean; stage: import('../types/clinic').LabStage; trackingCode: string }> {
+  const res = await fetch(`/api/lab/public/${encodeURIComponent(trackingCode)}/handover`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    stage?: import('../types/clinic').LabStage;
+    trackingCode?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.stage) {
+    throw new Error(data.error || 'ثبت تحویل پیک با خطا مواجه شد.');
+  }
+  return { ok: true, stage: data.stage, trackingCode: data.trackingCode || trackingCode };
+}
+
 

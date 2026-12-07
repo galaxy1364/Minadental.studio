@@ -62,6 +62,7 @@ export const patients = pgTable(
     fileNumber: text('file_number').notNull(),
     fullName: text('full_name').notNull(),
     phone: text('phone').notNull(),
+    secondaryPhone: text('secondary_phone').default('').notNull(),
     nationalId: text('national_id').default('').notNull(),
     birthYear: text('birth_year').default('').notNull(),
     medicalAlerts: text('medical_alerts').default('ندارد').notNull(),
@@ -77,10 +78,12 @@ export const patients = pgTable(
     index('patients_clinic_archived_updated_idx').on(table.clinicId, table.archivedAt, table.updatedAt, table.id),
     index('patients_clinic_file_idx').on(table.clinicId, table.fileNumber),
     index('patients_clinic_phone_idx').on(table.clinicId, table.phone),
+    index('patients_clinic_sec_phone_idx').on(table.clinicId, table.secondaryPhone),
     index('patients_clinic_national_idx').on(table.clinicId, table.nationalId),
     index('patients_clinic_name_idx').on(table.clinicId, table.fullName),
     index('patients_name_trgm_idx').using('gin', sql`${table.fullName} gin_trgm_ops`),
     index('patients_phone_trgm_idx').using('gin', sql`${table.phone} gin_trgm_ops`),
+    index('patients_sec_phone_trgm_idx').using('gin', sql`${table.secondaryPhone} gin_trgm_ops`),
     index('patients_file_trgm_idx').using('gin', sql`${table.fileNumber} gin_trgm_ops`),
     index('patients_national_trgm_idx').using('gin', sql`${table.nationalId} gin_trgm_ops`),
   ]
@@ -251,6 +254,43 @@ export const inventoryItems = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [index('inventory_clinic_updated_idx').on(table.clinicId, table.updatedAt)]
+);
+
+// Dedicated high-scale reminders table indexed for 1,000,000+ rows (keyset pagination + category/staff filtering + GIN trigram search)
+export const clinicReminders = pgTable(
+  'reminders',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    title: text('title').notNull(),
+    notes: text('notes').default('').notNull(),
+    patientId: text('patient_id').default('').notNull(),
+    patientName: text('patient_name').default('').notNull(),
+    dueDateKey: text('due_date_key').notNull(),
+    time: text('time').default('').notNull(),
+    category: text('category').default('appointment').notNull(),
+    priority: text('priority').default('medium').notNull(),
+    done: boolean('done').default(false).notNull(),
+    recurrence: text('recurrence').default('none').notNull(),
+    assignedToStaffId: text('assigned_to_staff_id').default('').notNull(),
+    assignedToName: text('assigned_to_name').default('').notNull(),
+    completedAtKey: text('completed_at_key').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('reminders_clinic_done_due_idx').on(table.clinicId, table.done, table.dueDateKey, table.id),
+    index('reminders_clinic_cat_due_idx').on(table.clinicId, table.category, table.dueDateKey),
+    index('reminders_clinic_staff_done_idx').on(
+      table.clinicId,
+      table.assignedToStaffId,
+      table.done,
+      table.dueDateKey
+    ),
+    index('reminders_clinic_patient_idx').on(table.clinicId, table.patientId),
+    index('reminders_clinic_updated_idx').on(table.clinicId, table.updatedAt),
+    index('reminders_title_trgm_idx').using('gin', sql`${table.title} gin_trgm_ops`),
+    index('reminders_pat_name_trgm_idx').using('gin', sql`${table.patientName} gin_trgm_ops`),
+  ]
 );
 
 // Messages & Campaigns table

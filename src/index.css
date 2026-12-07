@@ -121,65 +121,50 @@
   }
 }
 
-/* Clean Airy Light-Sky Clinical Canvas matching reference screenshots */
+/* High-Contrast 3D iOS 27 Spatial Pearl-Slate Canvas (60fps Hardware-Accelerated on Note 8) */
 .minadental-canvas {
-  background:
-    radial-gradient(620px circle at 12% 4%, rgba(56, 189, 248, 0.14), transparent 56%),
-    radial-gradient(540px circle at 90% 10%, rgba(167, 139, 250, 0.1), transparent 54%),
-    radial-gradient(560px circle at 50% 94%, rgba(52, 211, 153, 0.08), transparent 60%),
-    linear-gradient(180deg, #ebf4fc 0%, #f4f8fc 44%, #f8fafc 100%);
-  background-attachment: fixed;
+  background: linear-gradient(180deg, #dce8f7 0%, #e7effa 50%, #edf2f9 100%);
 }
 
 .glass-surface {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.86) 100%);
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.98) 0%, rgba(246, 249, 255, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -0.5px 0 rgba(15, 23, 42, 0.06),
-    0 8px 26px rgba(15, 23, 42, 0.055),
-    0 1px 3px rgba(15, 23, 42, 0.035);
+    inset 0 2px 1px rgba(255, 255, 255, 1),
+    0 3.5px 0 rgba(203, 213, 225, 0.85),
+    0 8px 18px rgba(15, 23, 42, 0.08);
 }
 
 .glass-card-pure {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.98) 0%, rgba(252, 253, 255, 0.94) 100%);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(226, 232, 240, 0.85);
+  background: linear-gradient(165deg, #ffffff 0%, #f8faff 100%);
+  border: 1px solid rgba(226, 232, 240, 0.95);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 4px 18px rgba(15, 23, 42, 0.045);
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 3px 0 rgba(203, 213, 225, 0.78),
+    0 6px 14px rgba(15, 23, 42, 0.06);
 }
 
 .glass-top-bar {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.82) 100%);
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 255, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    0 6px 22px rgba(15, 23, 42, 0.06);
+    inset 0 2px 1px rgba(255, 255, 255, 1),
+    0 3.5px 0 rgba(186, 204, 228, 0.85),
+    0 8px 18px -4px rgba(15, 23, 42, 0.11);
 }
 
 .glass-dock-pill {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 250, 255, 0.86) 100%);
-  backdrop-filter: blur(28px) saturate(195%);
-  -webkit-backdrop-filter: blur(28px) saturate(195%);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(238, 244, 255, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.98);
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    inset 0 -1px 1px rgba(15, 23, 42, 0.05),
-    0 14px 36px rgba(15, 23, 42, 0.13),
-    0 2px 10px rgba(15, 23, 42, 0.05);
+    inset 0 2px 1.5px rgba(255, 255, 255, 1),
+    0 4px 0 rgba(180, 198, 224, 0.92),
+    0 10px 22px -4px rgba(15, 23, 42, 0.16);
 }
 
 .ios27-chip-track {
-  background: linear-gradient(180deg, rgba(226, 232, 240, 0.62) 0%, rgba(241, 245, 249, 0.82) 100%);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: linear-gradient(180deg, rgba(226, 232, 240, 0.78) 0%, rgba(241, 245, 249, 0.92) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow:
     inset 0 1px 2px rgba(15, 23, 42, 0.05),
     0 1px 0 rgba(255, 255, 255, 0.9);
@@ -189,8 +174,7 @@
   background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 3px 10px rgba(15, 23, 42, 0.085),
-    0 1px 2px rgba(15, 23, 42, 0.04);
+    0 2px 6px rgba(15, 23, 42, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.95);
 }
 
@@ -260,41 +244,33 @@
 }
 
 .ios27-glass {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.86) 100%);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 255, 0.95) 100%);
   box-shadow:
     inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
     inset 0 -0.5px 0 rgba(15, 23, 42, 0.05),
-    0 8px 24px rgba(15, 23, 42, 0.065);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+    0 6px 16px rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.95);
 }
 
 .ios27-dock-glass {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.93) 0%, rgba(248, 250, 255, 0.87) 100%);
-  backdrop-filter: blur(28px) saturate(195%);
-  -webkit-backdrop-filter: blur(28px) saturate(195%);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(244, 248, 255, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
     inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    0 14px 34px rgba(15, 23, 42, 0.13);
+    0 10px 22px rgba(15, 23, 42, 0.12);
 }
 
 .ios27-liquid-widget {
   position: relative;
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
   box-shadow:
     inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
     inset 0 -1px 2px rgba(139, 92, 246, 0.08),
-    0 10px 28px rgba(15, 23, 42, 0.065);
-  transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    0 6px 16px rgba(15, 23, 42, 0.06);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ios27-liquid-widget:active {
-  transform: scale(0.976) translateY(1px);
+  transform: scale(0.98) translateY(1px);
 }
 
 @supports (padding: max(0px)) {
@@ -389,4 +365,242 @@
     print-color-adjust: exact !important;
   }
 }
+
+/* Unified Ultra-Smooth Slow Color Wave + 60fps GPU Rope/Wave Undulation for (مـیـنـادنـتـال) */
+@keyframes minadentalUnifiedSoftColor {
+  0%      { color: #6D28D9; }
+  20%     { color: #0284C7; }
+  40%     { color: #0D9488; }
+  60%     { color: #059669; }
+  80%     { color: #D97706; }
+  100%    { color: #6D28D9; }
+}
+
+@keyframes minadentalRopeWave {
+  0%, 100% {
+    transform: translate3d(0, -0.9px, 0);
+  }
+  50% {
+    transform: translate3d(0, 0.9px, 0);
+  }
+}
+
+.minadental-kashida-word {
+  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
+  font-weight: 900;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  text-rendering: optimizeLegibility;
+  letter-spacing: 0;
+  line-height: 1.25;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.minadental-kashida-letter {
+  display: inline-block;
+  animation-name: minadentalUnifiedSoftColor, minadentalRopeWave;
+  animation-duration: 24s, 3.8s;
+  animation-timing-function: ease-in-out, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+}
+
+/* ==================== REAL HUMAN FACIAL ANIMATIONS FOR TOOTH MASCOT (60FPS GPU) ==================== */
+/* 1. Natural human eyelid blink (double-blink & single-blink cycle every 4.2s) */
+@keyframes humanEyeBlink {
+  0%, 44%, 48%, 52%, 94%, 100% {
+    transform: scale3d(1, 1, 1);
+  }
+  46%, 50%, 96% {
+    transform: scale3d(1.04, 0.07, 1);
+  }
+}
+
+/* 2. Natural human eye gaze (pupils & catchlights looking left, right, up, and center) */
+@keyframes humanPupilGaze {
+  0%, 18%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  26%, 40% {
+    transform: translate3d(-2.4px, -0.6px, 0);
+  }
+  50%, 66% {
+    transform: translate3d(2.4px, -0.4px, 0);
+  }
+  74%, 88% {
+    transform: translate3d(0, 1.1px, 0);
+  }
+}
+
+/* 3. Expressive human eyebrows (gentle arch / worried furrow / angry scowl) */
+@keyframes humanBrowHappy {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  35%, 55% {
+    transform: translate3d(0, -2.2px, 0);
+  }
+}
+
+@keyframes humanBrowSad {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -1.8px, 0) scale3d(0.97, 1, 1);
+  }
+}
+
+@keyframes humanBrowAngry {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  40%, 60% {
+    transform: translate3d(0, 2px, 0) scale3d(1.03, 1, 1);
+  }
+}
+
+/* 4. Expressive human mouth & lips (smiling / trembling sad lip / clenched angry teeth) */
+@keyframes humanMouthHappy {
+  0%, 100% {
+    transform: scale3d(1, 1, 1);
+  }
+  45% {
+    transform: scale3d(1.06, 1.1, 1);
+  }
+}
+
+@keyframes humanMouthSad {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  30% {
+    transform: translate3d(-0.7px, 0.8px, 0) scale3d(0.96, 1.05, 1);
+  }
+  70% {
+    transform: translate3d(0.7px, -0.4px, 0) scale3d(1.03, 0.96, 1);
+  }
+}
+
+@keyframes humanMouthAngry {
+  0%, 100% {
+    transform: scale3d(1, 1, 1);
+  }
+  25%, 75% {
+    transform: translate3d(-0.8px, 0, 0) scale3d(1.05, 0.9, 1);
+  }
+  50% {
+    transform: translate3d(0.8px, 0, 0) scale3d(0.97, 1.08, 1);
+  }
+}
+
+/* 5. Rolling human teardrops & pulsing temple vein */
+@keyframes humanTearDropLeft {
+  0% {
+    transform: translate3d(0, -2px, 0) scale3d(0.7, 0.7, 1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.96;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(-1px, 16px, 0) scale3d(1, 1.08, 1);
+    opacity: 0;
+  }
+}
+
+@keyframes humanVeinPulse {
+  0%, 100% {
+    transform: scale3d(0.92, 0.92, 1);
+  }
+  50% {
+    transform: scale3d(1.16, 1.16, 1);
+  }
+}
+
+.tooth-face-eyes-blink {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanEyeBlink 4.4s ease-in-out infinite;
+}
+
+.tooth-face-pupils-gaze {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanPupilGaze 5.2s ease-in-out infinite;
+}
+
+.tooth-face-brow-happy {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanBrowHappy 3.8s ease-in-out infinite;
+}
+
+.tooth-face-brow-sad {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanBrowSad 2.6s ease-in-out infinite;
+}
+
+.tooth-face-brow-angry {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanBrowAngry 1.8s ease-in-out infinite;
+}
+
+.tooth-face-mouth-happy {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanMouthHappy 3.6s ease-in-out infinite;
+}
+
+.tooth-face-mouth-sad {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanMouthSad 1.9s ease-in-out infinite;
+}
+
+.tooth-face-mouth-angry {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanMouthAngry 1.4s ease-in-out infinite;
+}
+
+.tooth-face-tear-left {
+  transform-box: fill-box;
+  transform-origin: center top;
+  animation: humanTearDropLeft 1.9s ease-in infinite;
+}
+
+.tooth-face-tear-right {
+  transform-box: fill-box;
+  transform-origin: center top;
+  animation: humanTearDropLeft 1.9s ease-in 0.85s infinite;
+}
+
+.tooth-face-vein-pulse {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: humanVeinPulse 1.1s ease-in-out infinite;
+}
+
+/* Lightweight 60fps iOS 27 View Fade-In (Zero offscreen scale bitmap allocation) */
+@keyframes ios27FastFadeIn {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 3px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-ios27-view {
+  animation: ios27FastFadeIn 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+
 

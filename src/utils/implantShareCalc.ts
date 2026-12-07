@@ -219,7 +219,8 @@ export function computeSingleImplantItemShare(
   staffList: StaffMember[]
 ): ImplantItemShareRow {
   const docName = (item.doctorName || 'دکتر مهدی امیری').trim();
-  const staffMember = staffList.find(
+  const safeStaff = Array.isArray(staffList) ? staffList : [];
+  const staffMember = safeStaff.find(
     (s) => s.name.trim() === docName || docName.includes(s.name.trim())
   );
 
