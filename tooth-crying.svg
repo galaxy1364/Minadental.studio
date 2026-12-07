@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 200 200" fill="none">
+  <defs>
+    <radialGradient id="enamel-crying" cx="35%" cy="22%" r="74%" fx="30%" fy="18%">
+      <stop offset="0%" stop-color="#F5F3FF"/>
+      <stop offset="48%" stop-color="#E0E7FF"/>
+      <stop offset="84%" stop-color="#A5B4FC"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.62"/>
+    </radialGradient>
+    <linearGradient id="gloss-crying" x1="52" y1="26" x2="112" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bounce-crying" x1="100" y1="115" x2="100" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.38"/>
+    </linearGradient>
+    <radialGradient id="eye-crying" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="65%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+    <linearGradient id="tear-crying" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="60%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <radialGradient id="cheek-crying" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.64"/>
+      <stop offset="100%" stop-color="#FB7185" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  
+  <g transform="translate(-6.000000000000005 -6.000000000000005) scale(1.06)">
+    <ellipse cx="100" cy="183" rx="46" ry="8.5" fill="rgba(99, 102, 241, 0.25)"/>
+    
+    <path d="M66 26 C42 26 28 47 29 76 C30 107 46 127 52 156 C56 173 66 179 75 179 C84 179 90 157 96 143 C98 138 102 138 104 143 C110 157 116 179 125 179 C134 179 144 173 148 156 C154 127 170 107 171 76 C172 47 158 26 134 26 C120 26 111 35 100 35 C89 35 80 26 66 26 Z" fill="url(#enamel-crying)" stroke="#6366F1" stroke-opacity="0.52" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M66 26 C42 26 28 47 29 76 C30 107 46 127 52 156 C56 173 66 179 75 179 C84 179 90 157 96 143 C98 138 102 138 104 143 C110 157 116 179 125 179 C134 179 144 173 148 156 C154 127 170 107 171 76 C172 47 158 26 134 26 C120 26 111 35 100 35 C89 35 80 26 66 26 Z" fill="url(#bounce-crying)"/>
+    <path d="M47 51 C47 39 58 33 70 34 C78 35 84 39 86 45 C72 46 58 53 52 66 C47 62 46 56 47 51 Z" fill="url(#gloss-crying)"/>
+    <ellipse cx="133" cy="43" rx="12" ry="6" transform="rotate(24 133 43)" fill="#FFFFFF" opacity="0.86"/>
+    <ellipse cx="55" cy="101" rx="13.5" ry="8" fill="url(#cheek-crying)"/>
+    <ellipse cx="145" cy="101" rx="13.5" ry="8" fill="url(#cheek-crying)"/>
+    
+        <path d="M54 67 Q66 65 78 57" stroke="#312E81" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M146 67 Q134 65 122 57" stroke="#312E81" stroke-width="5.5" stroke-linecap="round"/>
+        <ellipse cx="73" cy="84" rx="14" ry="15.5" fill="url(#eye-crying)"/>
+        <ellipse cx="127" cy="84" rx="14" ry="15.5" fill="url(#eye-crying)"/>
+        <path d="M60 91 Q73 100 86 91" stroke="#7DD3FC" stroke-width="4.5" stroke-linecap="round"/>
+        <path d="M114 91 Q127 100 140 91" stroke="#7DD3FC" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="68" cy="78" r="5.2" fill="#FFFFFF"/>
+        <circle cx="78" cy="88" r="2.3" fill="#E0F2FE"/>
+        <circle cx="122" cy="78" r="5.2" fill="#FFFFFF"/>
+        <circle cx="132" cy="88" r="2.3" fill="#E0F2FE"/>
+        <path d="M61 95 C61 95 51 110 51 117 C51 122.5 55.5 127 61 127 C66.5 127 71 122.5 71 117 C71 110 61 95 61 95 Z" fill="url(#tear-crying)"/>
+        <path d="M139 95 C139 95 129 110 129 117 C129 122.5 133.5 127 139 127 C144.5 127 149 122.5 149 117 C149 110 139 95 139 95 Z" fill="url(#tear-crying)"/>
+        <path d="M83 120 Q100 105 117 120" stroke="#1E1B4B" stroke-width="6" stroke-linecap="round" fill="none"/>
+      
+  </g>
+</svg>
