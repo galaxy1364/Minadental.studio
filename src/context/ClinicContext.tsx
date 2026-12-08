@@ -545,13 +545,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const enqueueActorOutbox = useCallback(async (item: OutboxMutation) => {
     const owner = actorUid;
     try {
-      await idbEnqueueOutbox(item, owner);
+      await idbEnqueueOutbox(item, owner, cacheScope);
       if (!owner) showSecurityAlert('تغییر آفلاین بدون حساب معتبر محفوظ ماند؛ ارسال خودکار تا بررسی مدیر متوقف است.');
     } catch (error) {
       showSecurityAlert('ثبت تغییر در حافظه آفلاین ناموفق بود؛ قبل از خروج دوباره تلاش کنید.');
       throw error;
     }
-  }, [actorUid, showSecurityAlert]);
+  }, [actorUid, cacheScope, showSecurityAlert]);
 
   const clearSecurityAlert = useCallback(() => {
     setSecurityAlertMessage(null);
@@ -1780,7 +1780,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       });
       let flushedAny = false;
       for (const item of ordered) {
-        if (getCurrentClinicActorUid() !== actor || item.ownerUid !== actor) break;
+        if (getCurrentClinicActorUid() !== actor || item.ownerUid !== actor || item.vaultScope !== cacheScope) break;
         try {
           if (item.method === 'UPSERT' && item.entityType) {
             await upsertSqlEntity(item.entityType as Parameters<typeof upsertSqlEntity>[0], item.payload);

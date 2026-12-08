@@ -1,6 +1,7 @@
 import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
 import { getCurrentClinicActorUid } from '../firebase';
-import { matchesOutboxRevision, outboxStatus, outboxStorageKey, prepareOutboxRecord, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
+import { outboxStatus, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
+import { outboxToken, encodeQueuedRow, decodeQueuedRow, encodeExistingQueuedRow, legacyRecoveryCount } from '../lib/encryptedOutboxPolicy.mjs';
 
 import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
 import { createVaultHeader, unlockVaultHeader, sealVaultRecord, openVaultRecord, isVaultEnvelope, deriveVaultIndexKey, privateIndexToken } from '../lib/clinicVault.mjs';
@@ -9,7 +10,8 @@ import { privateRowRevision, phoneBucketAfterUpdate, isPrivateRow } from '../lib
 // Keep the old database intact for the identity-bound outbox and controlled recovery.
 const LEGACY_OUTBOX_DB = 'minadental_idb_v3';
 let cacheGrant: { actorUid: string; scope: string } | null = null;
-let vaultGrant: { scope: string; key: CryptoKey; indexKey: CryptoKey } | null = null;
+type VaultGrant = { scope: string; key: CryptoKey; indexKey: CryptoKey };
+let vaultGrant: VaultGrant | null = null;
 export function activateClinicCacheScope(actorUid: string, scope: string): void {
   if (getCurrentClinicActorUid() !== actorUid || !scope.startsWith('minadental_cache_v4:')) throw new Error('CACHE_SCOPE_DENIED');
   vaultGrant = null;
@@ -21,7 +23,8 @@ export function clearClinicCacheScope(expected?: string): void {
 export function getClinicCacheScope(): string | null {
   return cacheScopeForActor(cacheGrant, getCurrentClinicActorUid());
 }
-const DB_VERSION = 3;
+const DB_VERSION = 4;
+const PRIVATE_OUTBOX = 'encrypted_outbox_v1';
 const PRIVATE_PATIENTS = 'encrypted_patients_v1';
 const PRIVATE_PHONES = 'encrypted_phone_directory_v1';
 const PRIVATE_CALLS = 'encrypted_call_log_v1';
@@ -138,6 +141,7 @@ export interface QueuedOutboxMutation extends OutboxMutation {
   ownerUid: string;
   storageKey: string;
   revision: string;
+  vaultScope: string;
 }
 
 export interface LocalCallerEntry {
@@ -254,7 +258,7 @@ function openNamedDb(dbName: string): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
         db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' });
       }
-      for (const name of [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS]) {
+      for (const name of [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS, PRIVATE_OUTBOX]) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };
@@ -265,7 +269,6 @@ function openNamedDb(dbName: string): Promise<IDBDatabase> {
 
 // Unowned v2/v3 clinical data is intentionally not automatically imported or deleted.
 
-type VaultGrant = NonNullable<typeof vaultGrant>;
 type PrivateRow = { id: string; revision: string; encrypted: unknown };
 function assertCurrentVault(grant: VaultGrant) {
   if (requireVault(grant.scope) !== grant) throw new Error('VAULT_SESSION_CHANGED');
@@ -507,91 +510,99 @@ export async function idbWriteBackups(backups: ClinicBackup[], expectedScope = g
   await writeProtectedKv(BACKUPS_KEY, backups.slice(0, 30), expectedScope);
 }
 
-export async function idbEnqueueOutbox(item: OutboxMutation, ownerUid: string | null): Promise<void> {
-  const revision = crypto.randomUUID();
-  const key = outboxStorageKey(ownerUid, item.id, revision);
-  const db = await openLegacyOutboxDb();
+export async function idbEnqueueOutbox(item: OutboxMutation, ownerUid: string | null, expectedScope: string): Promise<void> {
+  const grant = requireVault(expectedScope);
+  if (!ownerUid || ownerUid !== getCurrentClinicActorUid()) throw new Error('OUTBOX_ACTOR_CHANGED');
+  const db = await openClinicDb(expectedScope);
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error('Outbox transaction aborted'));
-      tx.onerror = () => reject(tx.error ?? new Error('Outbox transaction failed'));
-      const store = tx.objectStore(OUTBOX_STORE);
-      const read = store.get(key);
-      read.onsuccess = () => {
-        try {
-          store.put(prepareOutboxRecord(item, ownerUid, revision, read.result));
-        } catch {
-          tx.abort();
-        }
-      };
-    });
-  } finally {
-    db.close();
-  }
+    const id = await outboxToken(grant, item.id);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const prior = await getPrivateRow(db, PRIVATE_OUTBOX, id);
+      const decoded = prior ? await decodeQueuedRow(grant, ownerUid, prior) : undefined;
+      // Do not silently unblock a rejected edit. It must be reviewed before replacement.
+      if (decoded?.blockedReason) throw new Error('OUTBOX_REVIEW_REQUIRED');
+      const next = await encodeQueuedRow(grant, ownerUid, item, crypto.randomUUID(), decoded);
+      if (await commitPrivateChanges(db, grant, [{ store: PRIVATE_OUTBOX, prior, next }])) return;
+    }
+    throw new Error('OUTBOX_CONFLICT');
+  } finally { db.close(); }
 }
 
-async function readStoredOutbox(): Promise<unknown[]> {
+async function readLegacyOutbox(): Promise<unknown[]> {
   const db = await openLegacyOutboxDb();
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readonly');
       const req = tx.objectStore(OUTBOX_STORE).getAll();
       tx.oncomplete = () => resolve(req.result || []);
-      tx.onabort = () => reject(tx.error ?? new Error('Outbox read aborted'));
-      tx.onerror = () => reject(tx.error ?? new Error('Outbox read failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('Legacy outbox read aborted'));
+      tx.onerror = () => reject(tx.error ?? new Error('Legacy outbox read failed'));
     });
-  } finally {
-    db.close();
-  }
+  } finally { db.close(); }
+}
+
+async function readEncryptedOutbox() {
+  const actor = getCurrentClinicActorUid();
+  const scope = getClinicCacheScope();
+  const grant = requireVault(scope);
+  if (!actor) throw new Error('OUTBOX_ACTOR_REQUIRED');
+  const db = await openClinicDb(scope);
+  try {
+    const rows = await listPrivateRows(db, PRIVATE_OUTBOX);
+    const records = await Promise.all(rows.map(row => decodeQueuedRow(grant, actor, row)));
+    assertCurrentVault(grant);
+    return { actor, grant, records };
+  } finally { db.close(); }
 }
 
 export async function idbReadOutbox(): Promise<QueuedOutboxMutation[]> {
-  const actor = getCurrentClinicActorUid();
-  if (!actor) return [];
-  try {
-    const records = await readStoredOutbox();
-    return getCurrentClinicActorUid() === actor ? replayableOutbox(records, actor) as QueuedOutboxMutation[] : [];
-  } catch {
-    return [];
-  }
+  const { actor, grant, records } = await readEncryptedOutbox();
+  return replayableOutbox(records, actor).map(record => ({ ...record, vaultScope: grant.scope })) as QueuedOutboxMutation[];
 }
 
 export async function idbReadOutboxStatus(): Promise<{ pending: number; blocked: number; unassigned: number }> {
-  const actor = getCurrentClinicActorUid();
-  const records = await readStoredOutbox();
-  return outboxStatus(records, getCurrentClinicActorUid() === actor ? actor : null);
+  const { actor, grant, records } = await readEncryptedOutbox();
+  const legacy = await readLegacyOutbox();
+  assertCurrentVault(grant);
+  const status = outboxStatus(records, actor);
+  return { ...status, unassigned: status.unassigned + legacyRecoveryCount(legacy, actor) };
 }
 
 async function updateOutboxRevision(item: QueuedOutboxMutation, blockedReason?: 'forbidden' | 'delete_locked' | 'invalid'): Promise<boolean> {
-  const db = await openLegacyOutboxDb();
-  let changed = false;
+  const grant = requireVault(item.vaultScope);
+  if (item.ownerUid !== getCurrentClinicActorUid()) return false;
+  const db = await openClinicDb(grant.scope);
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.oncomplete = () => resolve();
+    const id = await outboxToken(grant, item.id);
+    const prior = await getPrivateRow(db, PRIVATE_OUTBOX, id);
+    if (!prior || prior.revision !== item.revision) return false;
+    const decoded = await decodeQueuedRow(grant, item.ownerUid, prior);
+    if (decoded.logicalId !== item.id) return false;
+    if (blockedReason) {
+      const next = await encodeExistingQueuedRow(grant, id, { ...decoded, revision: crypto.randomUUID(), blockedReason });
+      return commitPrivateChanges(db, grant, [{ store: PRIVATE_OUTBOX, prior, next }]);
+    }
+    assertCurrentVault(grant);
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(PRIVATE_OUTBOX, 'readwrite');
+      const store = tx.objectStore(PRIVATE_OUTBOX);
+      const read = store.get(id);
+      let removed = false;
+      read.onsuccess = () => {
+        if (privateRowRevision(read.result) !== item.revision) return;
+        try { assertCurrentVault(grant); } catch { tx.abort(); return; }
+        store.delete(id); removed = true;
+      };
+      tx.oncomplete = () => resolve(removed);
       tx.onabort = () => reject(tx.error ?? new Error('Outbox acknowledgement aborted'));
       tx.onerror = () => reject(tx.error ?? new Error('Outbox acknowledgement failed'));
-      const store = tx.objectStore(OUTBOX_STORE);
-      const read = store.get(item.storageKey);
-      read.onsuccess = () => {
-        if (!matchesOutboxRevision(read.result, item)) return;
-        if (blockedReason) store.put({ ...read.result, blockedReason });
-        else store.delete(item.storageKey);
-        changed = true;
-      };
     });
-    return changed;
-  } finally {
-    db.close();
-  }
+  } finally { db.close(); }
 }
 
 export async function idbRemoveOutboxItem(item: QueuedOutboxMutation): Promise<boolean> {
   return updateOutboxRevision(item);
 }
-
 export async function idbBlockOutboxItem(item: QueuedOutboxMutation, reason: 'forbidden' | 'delete_locked' | 'invalid'): Promise<boolean> {
   return updateOutboxRevision(item, reason);
 }

@@ -2091,7 +2091,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
             {Boolean(cacheStats?.blockedOutbox || cacheStats?.unassignedOutbox) && (
               <div role="status" className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900">
-                {toPersianDigits(cacheStats?.blockedOutbox ?? 0)} تغییر مسدود · {toPersianDigits(cacheStats?.unassignedOutbox ?? 0)} تغییر بدون مالک مشخص؛ محفوظ برای بررسی، بدون ارسال خودکار.
+                {toPersianDigits(cacheStats?.blockedOutbox ?? 0)} تغییر مسدود · {toPersianDigits(cacheStats?.unassignedOutbox ?? 0)} تغییر قدیمی نیازمند بازیابی؛ محفوظ برای بررسی، بدون ارسال خودکار.
               </div>
             )}
             <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
