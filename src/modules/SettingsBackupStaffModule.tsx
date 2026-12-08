@@ -44,6 +44,7 @@ import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { getFirebaseIdToken } from '../firebase';
+import { LegacyRecoveryPanel } from '../components/LegacyRecoveryPanel';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ClinicLetterhead,
@@ -2089,6 +2090,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </div>
             </div>
 
+            {isAdminUser && <LegacyRecoveryPanel />}
             {Boolean(cacheStats?.blockedOutbox || cacheStats?.unassignedOutbox) && (
               <div role="status" className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900">
                 {toPersianDigits(cacheStats?.blockedOutbox ?? 0)} تغییر مسدود · {toPersianDigits(cacheStats?.unassignedOutbox ?? 0)} تغییر قدیمی نیازمند بازیابی؛ محفوظ برای بررسی، بدون ارسال خودکار.

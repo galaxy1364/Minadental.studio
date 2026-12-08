@@ -557,7 +557,7 @@ async function readEncryptedOutbox() {
 
 export async function idbReadOutbox(): Promise<QueuedOutboxMutation[]> {
   const { actor, grant, records } = await readEncryptedOutbox();
-  return replayableOutbox(records, actor).map(record => ({ ...record, vaultScope: grant.scope })) as QueuedOutboxMutation[];
+  return replayableOutbox(records, actor).map((record: Omit<QueuedOutboxMutation, 'vaultScope'>) => ({ ...record, vaultScope: grant.scope })) as QueuedOutboxMutation[];
 }
 
 export async function idbReadOutboxStatus(): Promise<{ pending: number; blocked: number; unassigned: number }> {

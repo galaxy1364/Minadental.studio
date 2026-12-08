@@ -90,6 +90,7 @@ export async function fetchSqlRevision(): Promise<{
   revision: string;
   serverTime: string;
   activeStaff?: StaffMember;
+  isOwner?: boolean;
 }> {
   return sqlFetch('/api/sql/revision', { cache: 'no-store' });
 }
