@@ -18,3 +18,7 @@ Engineering baseline: 2026-12-09 · GATE 000 / Continuation 012 · draft governa
 | REG-012 | Staff credential generation | staff-credential-policy.test.mjs, new |
 
 REG-001..011 = 78 Node tests verified on c222e8002002b30c49beaca39117b8dd65ebaadd. REG-012 = 8 new tests; Stage 012 CI 48180648712 failed; inspect exact job logs and repair before further feature changes. Registry identifiers are new for this repository, not copied from Dendalcare. Add integration regressions for every bug; never delete existing tests to obtain a pass.
+
+### Continuation 012A — harness compatibility and isolation
+
+CI 48180648712 on cd2856c9c02c886796b8ecb29c34190f1a6b6a05: **86/86 Node tests passed**, TypeScript failed TS2741 in scripts/heavy-live-e2e-suite.ts (missing credentialVersion). Build/smoke skipped. Fix: positive HTTP test sessions now require real fixture staff login, negative signed unregistered session expects 401, no production auth bypass; explicit opt-in, loopback and named minadental_test_* DB checks, current_database assertion, three role credentials from environment, and row-content hashes for selected fixture tables. This is not sufficient proof of isolation (never tunnel to production); suite remains NOT RUN, other assumptions need review. New CI pending; do not certify build or actual DB/browser/device testing. No production data touched. Next: verify current HEAD CI, then staff reset/catalog/restore race + SSE/logout and draft protection before GATE 000 exit.
