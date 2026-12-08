@@ -1,4 +1,4 @@
-import { getFirebaseIdToken } from '../firebase';
+import { getCurrentClinicActorUid, getFirebaseIdToken } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
 import type {
   AiAgentResponse,
@@ -36,8 +36,9 @@ export class SqlDeleteLockedError extends Error {
 }
 
 async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const actor = getCurrentClinicActorUid();
   const token = await getFirebaseIdToken();
-  if (!token) {
+  if (!actor || !token || getCurrentClinicActorUid() !== actor) {
     throw new Error('NO_ID_TOKEN');
   }
   const res = await fetch(url, {
@@ -48,6 +49,7 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
+  if (getCurrentClinicActorUid() !== actor) throw new Error('CLINIC_SESSION_CHANGED');
   if (res.status === 403) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new SqlForbiddenError(
@@ -64,7 +66,9 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error || `Request failed (${res.status})`);
   }
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  if (getCurrentClinicActorUid() !== actor) throw new Error('CLINIC_SESSION_CHANGED');
+  return data;
 }
 
 export interface SqlBootstrapResponse extends ClinicSnapshotPayload {

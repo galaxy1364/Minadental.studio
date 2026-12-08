@@ -516,7 +516,7 @@ export async function runAiAgent(params: {
               fileNumber: d.patient.fileNumber,
               appointmentsCount: d.appointments.length,
               treatmentsCount: d.treatments.length,
-              pendingFinancials: hasStaffPermission(ctx, 'finance_view') || hasStaffPermission(ctx, 'finance_manage')
+              pendingFinancials: hasStaffPermission(params.ctx, 'finance_view') || hasStaffPermission(params.ctx, 'finance_manage')
                 ? d.financials.filter((f) => f.status !== 'paid').map((f) => ({ kind: f.kind, title: f.title, amount: f.amount, dueDateKey: f.dueDateKey }))
                 : [],
             };

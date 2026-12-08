@@ -2084,17 +2084,22 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
                 <p className="text-[10.5px] font-bold text-slate-500">صف همگام‌سازی</p>
                 <p className="text-base font-black text-amber-700 tabular-nums mt-0.5">
-                  {toPersianDigits(cacheStats?.pendingOutbox ?? pendingOutboxCount)}
+                  {toPersianDigits(cacheStats ? cacheStats.pendingOutbox + cacheStats.blockedOutbox : pendingOutboxCount)}
                 </p>
               </div>
             </div>
 
+            {Boolean(cacheStats?.blockedOutbox || cacheStats?.unassignedOutbox) && (
+              <div role="status" className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900">
+                {toPersianDigits(cacheStats?.blockedOutbox ?? 0)} تغییر مسدود · {toPersianDigits(cacheStats?.unassignedOutbox ?? 0)} تغییر بدون مالک مشخص؛ محفوظ برای بررسی، بدون ارسال خودکار.
+              </div>
+            )}
             <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-sky-900">
                 <Database className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>
                   حافظه لوکال: {toPersianDigits(cacheStats?.usageMb ?? 0)} MB
-                  {cacheStats?.persisted ? ' · محافظت دائمی فعال' : ' · آماده فعال‌سازی حفاظت دائمی'}
+                  {cacheStats?.persisted ? ' · مجوز ماندگاری حافظه فعال' : ' · ماندگاری حافظه تضمین نشده'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2109,7 +2114,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     const nextStats = await getLocalCacheStats();
                     setCacheStats(nextStats);
                     setCacheBusy(false);
-                    setFeedback('کش محلی گوشی و دایرکتوری کالرآیدی با سرور همگام‌سازی و محافظت شد.');
+                    setFeedback('درخواست به‌روزرسانی حافظه محلی انجام شد؛ ماندگاری حافظه را بررسی کنید.');
                   }}
                   className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-[11px] font-black flex items-center gap-1"
                 >

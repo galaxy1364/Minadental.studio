@@ -35,6 +35,7 @@ import {
   CLINIC_ID,
   db,
   getDriveAccessToken,
+  getCurrentClinicActorUid,
   getFirebaseIdToken,
   handleFirestoreError,
   OperationType,
@@ -78,6 +79,8 @@ import {
 } from '../types/clinic';
 import {
   idbEnqueueOutbox,
+  idbBlockOutboxItem,
+  idbReadOutboxStatus,
   idbLookupCallerByPhone,
   idbReadBackups,
   idbReadOutbox,
@@ -528,6 +531,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const autoDriveBackupDateRef = useRef<string>('');
   const idbHydratedRef = useRef(false);
   const cloudSyncedRef = useRef(false);
+  const outboxFlushInProgressRef = useRef(false);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const [pendingPreview, setPendingPreview] = useState<PendingMutationPreview | null>(null);
   const [committedNotice, setCommittedNotice] = useState<CommittedMutationNotice | null>(null);
@@ -565,6 +569,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setSecurityAlertMessage(null);
     }, 5200);
   }, []);
+
+  // Capture the acting identity from the operation's React context, not a later login.
+  const enqueueActorOutbox = useCallback(async (item: OutboxMutation) => {
+    const owner = firebaseUser?.emailVerified ? firebaseUser.uid : null;
+    try {
+      await idbEnqueueOutbox(item, owner);
+      if (!owner) showSecurityAlert('تغییر آفلاین بدون حساب معتبر محفوظ ماند؛ ارسال خودکار تا بررسی مدیر متوقف است.');
+    } catch (error) {
+      showSecurityAlert('ثبت تغییر در حافظه آفلاین ناموفق بود؛ قبل از خروج دوباره تلاش کنید.');
+      throw error;
+    }
+  }, [firebaseUser, showSecurityAlert]);
 
   const clearSecurityAlert = useCallback(() => {
     setSecurityAlertMessage(null);
@@ -821,23 +837,25 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [cloudSynced]);
 
   const refreshOutboxCount = useCallback(async () => {
-    const queued = await idbReadOutbox();
-    setPendingOutboxCount(queued.length);
-    return queued.length;
-  }, []);
+    try {
+      const status = await idbReadOutboxStatus();
+      const count = status.pending + status.blocked;
+      setPendingOutboxCount(count);
+      return count;
+    } catch {
+      showSecurityAlert('خواندن صف همگام‌سازی ناموفق بود.');
+      return 0;
+    }
+  }, [showSecurityAlert]);
 
   // Hydrate from high-capacity async IndexedDB once on mount + listen for instant cross-tab local sync
   useEffect(() => {
     let mounted = true;
     void (async () => {
       void requestPersistentLocalStorage();
-      const [idbSnap, idbBkps, idbQueue] = await Promise.all([
-        idbReadSnapshot(),
-        idbReadBackups(),
-        idbReadOutbox(),
-      ]);
+      const [idbSnap, idbBkps] = await Promise.all([idbReadSnapshot(), idbReadBackups()]);
       if (!mounted) return;
-      setPendingOutboxCount(idbQueue.length);
+      void refreshOutboxCount();
       if (idbSnap && !cloudSyncedRef.current) {
         setClinicName(idbSnap.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال');
         if (idbSnap.services?.length) setServices(idbSnap.services);
@@ -867,9 +885,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       syncChannelRef.current = ch;
       ch.onmessage = (ev) => {
         if (ev.data?.type === 'outbox_flushed') {
-          void idbReadOutbox().then((q) => {
-            if (mounted) setPendingOutboxCount(q.length);
-          });
+          if (mounted) void refreshOutboxCount();
           if (pollSyncRef.current) void pollSyncRef.current();
           return;
         }
@@ -929,19 +945,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       customReminders,
     };
     const timer = window.setTimeout(() => {
-      void idbWriteSnapshot(payload).then(() => {
-        syncChannelRef.current?.postMessage({ type: 'idb_updated' });
-      });
-      // Clean up legacy localStorage once IndexedDB takes over so 5MB quota is never hit
-      try {
-        if (patients.length <= 200 && customReminders.length <= 500) {
-          localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
-        } else {
-          localStorage.removeItem(LEGACY_STORAGE_KEY);
+      void idbWriteSnapshot(payload).then((committed) => {
+        if (!committed) {
+          showSecurityAlert('ذخیره پرونده‌ها در حافظه دستگاه ناموفق بود.');
+          return;
         }
-      } catch {
-        // ignore quota errors gracefully
-      }
+        syncChannelRef.current?.postMessage({ type: 'idb_updated' });
+        // Do not create another plaintext copy. Remove only an identical, durably saved legacy copy.
+        try {
+          const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+          if (legacy && legacy === JSON.stringify(payload)) localStorage.removeItem(LEGACY_STORAGE_KEY);
+        } catch { /* preserve any unreadable or distinct legacy data for reconciliation */ }
+      });
     }, 400);
 
     return () => window.clearTimeout(timer);
@@ -1780,66 +1795,62 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const flushOfflineOutboxToSql = useCallback(async () => {
-    const queued = await idbReadOutbox();
-    setPendingOutboxCount(queued.length);
-    if (!queued.length) return;
+    const actor = getCurrentClinicActorUid();
+    if (!actor || outboxFlushInProgressRef.current) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-
-    // Always process UPSERT and CATALOGS before DELETE so a locked deletion never stalls offline saves
-    const ordered = [...queued].sort((a, b) => {
-      const aDel = a.method === 'DELETE' ? 1 : 0;
-      const bDel = b.method === 'DELETE' ? 1 : 0;
-      if (aDel !== bDel) return aDel - bDel;
-      return a.createdAt - b.createdAt;
-    });
-
-    let flushedAny = false;
-    for (const item of ordered) {
-      try {
-        if (item.method === 'UPSERT' && item.entityType) {
-          await upsertSqlEntity(
-            item.entityType as Parameters<typeof upsertSqlEntity>[0],
-            item.payload
-          );
-        } else if (item.method === 'CATALOGS') {
-          await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
-        } else if (item.method === 'INVENTORY_OPS') {
-          await updateInventoryOpsSqlApi(
-            item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0]
-          );
-        } else if (item.method === 'EXTENDED_OPS') {
-          await updateClinicExtendedOpsSqlApi(
-            item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0]
-          );
-        } else if (item.method === 'ATTACHMENT_CREATE') {
-          await upsertPatientAttachmentSqlApi(
-            item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0]
-          );
-        } else if (item.method === 'CONSENT_CREATE') {
-          await createConsentRequestSqlApi(
-            item.payload as Parameters<typeof createConsentRequestSqlApi>[0]
-          );
-        } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
-          await deleteSqlEntity(item.entityType, item.entityId);
-        }
-        await idbRemoveOutboxItem(item.id);
-        flushedAny = true;
-      } catch (err) {
-        if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
-          await idbRemoveOutboxItem(item.id);
+    outboxFlushInProgressRef.current = true;
+    try {
+      const queued = await idbReadOutbox();
+      if (getCurrentClinicActorUid() !== actor) return;
+      await refreshOutboxCount();
+      if (!queued.length) return;
+      // Preserve existing ordering; deletion is never automatically retried after a permission/lock rejection.
+      const ordered = [...queued].sort((a, b) => {
+        const aDel = a.method === 'DELETE' ? 1 : 0;
+        const bDel = b.method === 'DELETE' ? 1 : 0;
+        return aDel !== bDel ? aDel - bDel : a.createdAt - b.createdAt;
+      });
+      let flushedAny = false;
+      for (const item of ordered) {
+        if (getCurrentClinicActorUid() !== actor || item.ownerUid !== actor) break;
+        try {
+          if (item.method === 'UPSERT' && item.entityType) {
+            await upsertSqlEntity(item.entityType as Parameters<typeof upsertSqlEntity>[0], item.payload);
+          } else if (item.method === 'CATALOGS') {
+            await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
+          } else if (item.method === 'INVENTORY_OPS') {
+            await updateInventoryOpsSqlApi(item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0]);
+          } else if (item.method === 'EXTENDED_OPS') {
+            await updateClinicExtendedOpsSqlApi(item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0]);
+          } else if (item.method === 'ATTACHMENT_CREATE') {
+            await upsertPatientAttachmentSqlApi(item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0]);
+          } else if (item.method === 'CONSENT_CREATE') {
+            await createConsentRequestSqlApi(item.payload as Parameters<typeof createConsentRequestSqlApi>[0]);
+          } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
+            await deleteSqlEntity(item.entityType, item.entityId);
+          } else {
+            await idbBlockOutboxItem(item, 'invalid');
+            showSecurityAlert('یک تغییر آفلاین نامعتبر برای بررسی محفوظ ماند.');
+            break;
+          }
+          await idbRemoveOutboxItem(item);
           flushedAny = true;
-          showSecurityAlert(err.message);
-        } else {
+        } catch (err) {
+          if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
+            await idbBlockOutboxItem(item, err instanceof SqlDeleteLockedError ? 'delete_locked' : 'forbidden');
+            showSecurityAlert('تغییر آفلاین به دلیل قفل یا محدودیت دسترسی ارسال نشد و برای بررسی محفوظ ماند.');
+          }
           break;
         }
       }
+      if (getCurrentClinicActorUid() === actor) await refreshOutboxCount();
+      if (flushedAny) syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
+    } catch {
+      showSecurityAlert('همگام‌سازی صف آفلاین کامل نشد؛ تغییرات حذف نشده‌اند.');
+    } finally {
+      outboxFlushInProgressRef.current = false;
     }
-    const remaining = await idbReadOutbox();
-    setPendingOutboxCount(remaining.length);
-    if (flushedAny) {
-      syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
-    }
-  }, [showSecurityAlert]);
+  }, [refreshOutboxCount, showSecurityAlert]);
 
   const syncNow = useCallback(async () => {
     if (!firebaseUser || !firebaseUser.emailVerified) return;
@@ -1883,6 +1894,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const initSqlSync = async () => {
       try {
+        const queueStatus = await idbReadOutboxStatus().catch(() => null);
+        if (cancelled) return;
+        if (queueStatus?.unassigned || queueStatus?.blocked) {
+          showSecurityAlert('تغییرات آفلاین بدون مالک معتبر یا مسدودشده محفوظ مانده‌اند؛ بخش تنظیمات را بررسی کنید.');
+        }
         await flushOfflineOutboxToSql();
         const pending = await idbReadOutbox();
         let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
@@ -2544,7 +2560,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const sqlType = ENTITY_TYPE_MAP[colName];
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -2562,7 +2578,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // 1. Write to Cloud SQL (authoritative relational sync across all clinic staff & platforms)
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -2578,7 +2594,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
             if (!(err instanceof SqlForbiddenError)) {
-              await idbEnqueueOutbox({
+              await enqueueActorOutbox({
                 id: `${sqlType}:${id}`,
                 method: 'UPSERT',
                 entityType: sqlType,
@@ -2637,7 +2653,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const sqlType = ENTITY_TYPE_MAP[colName];
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -2653,7 +2669,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setHasPendingCloudWrites(true);
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -3949,7 +3965,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           !firebaseUser.emailVerified ||
           (typeof navigator !== 'undefined' && !navigator.onLine)
         ) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: catalogPayload,
@@ -3963,7 +3979,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
             if (!(err instanceof SqlForbiddenError)) {
-              await idbEnqueueOutbox({
+              await enqueueActorOutbox({
                 id: 'catalogs:main',
                 method: 'CATALOGS',
                 payload: catalogPayload,
@@ -4036,7 +4052,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return next;
       });
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await idbEnqueueOutbox({
+        await enqueueActorOutbox({
           id: `invops:${Date.now().toString(36)}`,
           method: 'INVENTORY_OPS',
           payload: opsPatch,
@@ -4051,7 +4067,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: `invops:${Date.now().toString(36)}`,
             method: 'INVENTORY_OPS',
             payload: opsPatch,
@@ -4077,10 +4093,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const queueOfflineOutboxMutation = useCallback(
     async (item: OutboxMutation) => {
-      await idbEnqueueOutbox(item);
+      await enqueueActorOutbox(item);
       await refreshOutboxCount();
     },
-    [refreshOutboxCount]
+    [enqueueActorOutbox, refreshOutboxCount]
   );
 
   const updateExtendedOps = useCallback(
@@ -4111,7 +4127,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
 
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await idbEnqueueOutbox({
+        await enqueueActorOutbox({
           id: `extops:${Date.now().toString(36)}`,
           method: 'EXTENDED_OPS',
           payload: opsPatch,
@@ -4127,7 +4143,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: `extops:${Date.now().toString(36)}`,
             method: 'EXTENDED_OPS',
             payload: opsPatch,
@@ -4668,7 +4684,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextMovements = [...newMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
       setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await idbEnqueueOutbox({
+        await enqueueActorOutbox({
           id: `invops:trt:${params.treatmentId}`,
           method: 'INVENTORY_OPS',
           payload: { inventoryMovements: nextMovements },
@@ -4682,7 +4698,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           lastSqlSyncTimeRef.current = rev.serverTime;
         } catch (err) {
           if (!(err instanceof SqlForbiddenError)) {
-            await idbEnqueueOutbox({
+            await enqueueActorOutbox({
               id: `invops:trt:${params.treatmentId}`,
               method: 'INVENTORY_OPS',
               payload: { inventoryMovements: nextMovements },
@@ -4901,7 +4917,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setInventory(nextInventory);
       setMessages(nextMessages);
 
-      await idbWriteSnapshot({
+      const localRestoreSaved = await idbWriteSnapshot({
         clinicName: nextClinicName,
         services: nextServices,
         labs: nextLabs,
@@ -4917,6 +4933,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         messages: nextMessages,
         customReminders: nextCustomReminders,
       });
+      if (!localRestoreSaved) showSecurityAlert('ذخیره نسخه بازیابی‌شده روی دستگاه ناموفق بود.');
 
       if (firebaseUser && firebaseUser.emailVerified) {
         try {
@@ -5238,7 +5255,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         !firebaseUser.emailVerified ||
         (typeof navigator !== 'undefined' && !navigator.onLine)
       ) {
-        await idbEnqueueOutbox({
+        await enqueueActorOutbox({
           id: 'catalogs:main',
           method: 'CATALOGS',
           payload: { reminderPrefs: cleanPrefs },
@@ -5253,7 +5270,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await idbEnqueueOutbox({
+          await enqueueActorOutbox({
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: { reminderPrefs: cleanPrefs },

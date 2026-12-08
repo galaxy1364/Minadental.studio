@@ -202,6 +202,9 @@ export async function signInWithStaffCredentials(
         error: data.error || 'ایمیل/موبایل یا رمز عبور پرسنلی نامعتبر است.',
       };
     }
+    // Keep UI identity and API bearer identity mutually exclusive.
+    if (auth.currentUser) await fbSignOut(auth);
+    cachedDriveAccessToken = null;
     inMemoryStaffToken = data.token;
     inMemoryStaffUser = {
       uid: `staff:${data.staff.id}`,
@@ -234,14 +237,23 @@ export function getDriveAccessToken(): string | null {
   return cachedDriveAccessToken;
 }
 
-export async function getFirebaseIdToken(): Promise<string | null> {
-  if (inMemoryStaffToken) {
-    return inMemoryStaffToken;
-  }
+export function getCurrentClinicActorUid(): string | null {
   const user = auth.currentUser;
-  if (!user) return null;
+  if (user) return user.emailVerified && user.email ? user.uid : null;
+  if (inMemoryStaffToken && inMemoryStaffUser && Date.parse(inMemoryStaffUser.expiresAtIso) > Date.now()) {
+    return inMemoryStaffUser.uid;
+  }
+  return null;
+}
+
+export async function getFirebaseIdToken(): Promise<string | null> {
+  const actor = getCurrentClinicActorUid();
+  if (!actor) return null;
+  const user = auth.currentUser;
+  if (!user) return inMemoryStaffToken;
   try {
-    return await user.getIdToken();
+    const token = await user.getIdToken();
+    return getCurrentClinicActorUid() === actor ? token : null;
   } catch {
     return null;
   }

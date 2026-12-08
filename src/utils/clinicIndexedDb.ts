@@ -1,4 +1,6 @@
 import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
+import { getCurrentClinicActorUid } from '../firebase';
+import { matchesOutboxRevision, outboxStatus, outboxStorageKey, prepareOutboxRecord, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
 
 const LEGACY_DB_NAME = 'minadental_idb_v2';
 const DB_NAME = 'minadental_idb_v3';
@@ -25,6 +27,12 @@ export interface OutboxMutation {
   entityId?: string;
   payload: unknown;
   createdAt: number;
+}
+
+export interface QueuedOutboxMutation extends OutboxMutation {
+  ownerUid: string;
+  storageKey: string;
+  revision: string;
 }
 
 export interface LocalCallerEntry {
@@ -65,6 +73,8 @@ export interface LocalStorageStats {
   cachedPhoneKeys: number;
   callLogsCount: number;
   pendingOutbox: number;
+  blockedOutbox: number;
+  unassignedOutbox: number;
   usageMb: number;
   quotaMb: number;
 }
@@ -223,23 +233,26 @@ export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
   }
 }
 
-export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<void> {
+export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<boolean> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
+    db = await openClinicDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db!.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Snapshot transaction aborted'));
+      tx.onerror = () => reject(tx.error ?? new Error('Snapshot transaction failed'));
       tx.objectStore(SNAPSHOT_STORE).put(payload, SNAPSHOT_KEY);
       const pStore = tx.objectStore(PATIENTS_STORE);
       const slice = payload.patients.slice(0, 1500);
-      for (const p of slice) {
-        pStore.put(p);
-      }
+      for (const p of slice) pStore.put(p);
       indexPatientsIntoPhoneBuckets(slice, tx.objectStore(PHONE_DIR_STORE));
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
     });
+    return true;
   } catch {
-    // ignore IndexedDB errors gracefully
+    return false;
+  } finally {
+    db?.close();
   }
 }
 
@@ -354,6 +367,8 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
     cachedPhoneKeys: 0,
     callLogsCount: 0,
     pendingOutbox: 0,
+    blockedOutbox: 0,
+    unassignedOutbox: 0,
     usageMb: 0,
     quotaMb: 0,
   };
@@ -365,11 +380,14 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
       navigator.storage?.estimate?.().catch(() => ({ usage: 0, quota: 0 })) ??
         Promise.resolve({ usage: 0, quota: 0 }),
     ]);
+    const actor = getCurrentClinicActorUid();
     const counts = await new Promise<{
       patients: number;
       phones: number;
       calls: number;
       outbox: number;
+      blocked: number;
+      unassigned: number;
     }>((resolve) => {
       const tx = db.transaction(
         [PATIENTS_STORE, PHONE_DIR_STORE, CALL_LOG_STORE, OUTBOX_STORE],
@@ -378,15 +396,12 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
       const rP = tx.objectStore(PATIENTS_STORE).count();
       const rPh = tx.objectStore(PHONE_DIR_STORE).count();
       const rC = tx.objectStore(CALL_LOG_STORE).count();
-      const rO = tx.objectStore(OUTBOX_STORE).count();
-      tx.oncomplete = () =>
-        resolve({
-          patients: rP.result || 0,
-          phones: rPh.result || 0,
-          calls: rC.result || 0,
-          outbox: rO.result || 0,
-        });
-      tx.onerror = () => resolve({ patients: 0, phones: 0, calls: 0, outbox: 0 });
+      const rO = tx.objectStore(OUTBOX_STORE).getAll();
+      tx.oncomplete = () => {
+        const status = outboxStatus(rO.result || [], getCurrentClinicActorUid() === actor ? actor : null);
+        resolve({ patients: rP.result || 0, phones: rPh.result || 0, calls: rC.result || 0, outbox: status.pending, blocked: status.blocked, unassigned: status.unassigned });
+      };
+      tx.onerror = () => resolve({ patients: 0, phones: 0, calls: 0, outbox: 0, blocked: 0, unassigned: 0 });
     });
     return {
       supported: true,
@@ -395,6 +410,8 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
       cachedPhoneKeys: counts.phones,
       callLogsCount: counts.calls,
       pendingOutbox: counts.outbox,
+      blockedOutbox: counts.blocked,
+      unassignedOutbox: counts.unassigned,
       usageMb: Math.round(((est.usage || 0) / (1024 * 1024)) * 100) / 100,
       quotaMb: Math.round(((est.quota || 0) / (1024 * 1024)) * 10) / 10,
     };
@@ -431,46 +448,93 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
   }
 }
 
-export async function idbEnqueueOutbox(item: OutboxMutation): Promise<void> {
+export async function idbEnqueueOutbox(item: OutboxMutation, ownerUid: string | null): Promise<void> {
+  const revision = crypto.randomUUID();
+  const key = outboxStorageKey(ownerUid, item.id, revision);
+  const db = await openClinicDb();
   try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).put(item);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Outbox transaction aborted'));
+      tx.onerror = () => reject(tx.error ?? new Error('Outbox transaction failed'));
+      const store = tx.objectStore(OUTBOX_STORE);
+      const read = store.get(key);
+      read.onsuccess = () => {
+        try {
+          store.put(prepareOutboxRecord(item, ownerUid, revision, read.result));
+        } catch {
+          tx.abort();
+        }
+      };
     });
-  } catch {
-    // ignore
+  } finally {
+    db.close();
   }
 }
 
-export async function idbReadOutbox(): Promise<OutboxMutation[]> {
+async function readStoredOutbox(): Promise<unknown[]> {
+  const db = await openClinicDb();
   try {
-    const db = await openClinicDb();
-    return await new Promise((resolve) => {
+    return await new Promise((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readonly');
       const req = tx.objectStore(OUTBOX_STORE).getAll();
-      req.onsuccess = () => resolve((req.result as OutboxMutation[]) ?? []);
-      req.onerror = () => resolve([]);
+      tx.oncomplete = () => resolve(req.result || []);
+      tx.onabort = () => reject(tx.error ?? new Error('Outbox read aborted'));
+      tx.onerror = () => reject(tx.error ?? new Error('Outbox read failed'));
     });
+  } finally {
+    db.close();
+  }
+}
+
+export async function idbReadOutbox(): Promise<QueuedOutboxMutation[]> {
+  const actor = getCurrentClinicActorUid();
+  if (!actor) return [];
+  try {
+    const records = await readStoredOutbox();
+    return getCurrentClinicActorUid() === actor ? replayableOutbox(records, actor) as QueuedOutboxMutation[] : [];
   } catch {
     return [];
   }
 }
 
-export async function idbRemoveOutboxItem(id: string): Promise<void> {
+export async function idbReadOutboxStatus(): Promise<{ pending: number; blocked: number; unassigned: number }> {
+  const actor = getCurrentClinicActorUid();
+  const records = await readStoredOutbox();
+  return outboxStatus(records, getCurrentClinicActorUid() === actor ? actor : null);
+}
+
+async function updateOutboxRevision(item: QueuedOutboxMutation, blockedReason?: 'forbidden' | 'delete_locked' | 'invalid'): Promise<boolean> {
+  const db = await openClinicDb();
+  let changed = false;
   try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).delete(id);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Outbox acknowledgement aborted'));
+      tx.onerror = () => reject(tx.error ?? new Error('Outbox acknowledgement failed'));
+      const store = tx.objectStore(OUTBOX_STORE);
+      const read = store.get(item.storageKey);
+      read.onsuccess = () => {
+        if (!matchesOutboxRevision(read.result, item)) return;
+        if (blockedReason) store.put({ ...read.result, blockedReason });
+        else store.delete(item.storageKey);
+        changed = true;
+      };
     });
-  } catch {
-    // ignore
+    return changed;
+  } finally {
+    db.close();
   }
+}
+
+export async function idbRemoveOutboxItem(item: QueuedOutboxMutation): Promise<boolean> {
+  return updateOutboxRevision(item);
+}
+
+export async function idbBlockOutboxItem(item: QueuedOutboxMutation, reason: 'forbidden' | 'delete_locked' | 'invalid'): Promise<boolean> {
+  return updateOutboxRevision(item, reason);
 }
 
 export async function idbReadPatientAttachmentsLocal(
