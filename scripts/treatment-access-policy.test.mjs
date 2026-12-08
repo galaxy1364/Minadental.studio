@@ -44,3 +44,11 @@ test('new records retain supplied fields, prior financial visibility does not gr
   assert.deepEqual(mergeTreatmentEdit(treatment, undefined, role('assistant')), treatment);
   assert.equal(canViewClinicFinance(role('doctor', 'd1')), false);
 });
+
+test('a doctor cannot claim another doctor’s treatment to gain financial visibility', () => {
+  const ctx = role('doctor', 'd2');
+  const merged = mergeTreatmentEdit({ doctorId: 'd2', doctorName: 'New name', finalPrice: 1 }, treatment, ctx);
+  assert.equal(merged.doctorId, 'd1'); assert.equal(merged.doctorName, treatment.doctorName);
+  assert.equal(canViewTreatmentFinance(ctx, merged), false);
+  assert.equal(merged.finalPrice, treatment.finalPrice);
+});

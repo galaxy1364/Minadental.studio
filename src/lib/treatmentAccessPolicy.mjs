@@ -22,6 +22,9 @@ export function mergeTreatmentEdit(incoming, existing, ctx) {
   if (!existing) return { ...incoming };
   const merged = { ...existing, ...incoming, id: existing.id, patientId: existing.patientId, serviceId: existing.serviceId };
   if (!canViewTreatmentFinance(ctx, existing)) {
+    // Prevent changing another doctor's assignment to gain financial visibility on a later read.
+    merged.doctorId = existing.doctorId;
+    merged.doctorName = existing.doctorName;
     for (const field of [...MONEY_FIELDS, ...INSURANCE_FIELDS, 'serviceItems']) merged[field] = existing[field];
     if (Array.isArray(merged.consumedInventory)) {
       const prior = new Map((existing.consumedInventory || []).map((item) => [JSON.stringify([item.itemId, item.lotNumber || '']), item.unitCost]));
