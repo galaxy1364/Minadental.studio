@@ -4,24 +4,35 @@ import { outboxStatus, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
 import { outboxToken, encodeQueuedRow, decodeQueuedRow, encodeExistingQueuedRow, legacyRecoveryCount } from '../lib/encryptedOutboxPolicy.mjs';
 
 import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
+import { isLeaseFresh, canRenewLease } from '../lib/clinicSessionLease.mjs';
 import { createVaultHeader, unlockVaultHeader, sealVaultRecord, openVaultRecord, isVaultEnvelope, deriveVaultIndexKey, privateIndexToken } from '../lib/clinicVault.mjs';
 import { privateRowRevision, phoneBucketAfterUpdate, isPrivateRow } from '../lib/privateCachePolicy.mjs';
 
 // Keep the old database intact for the identity-bound outbox and controlled recovery.
 const LEGACY_OUTBOX_DB = 'minadental_idb_v3';
-let cacheGrant: { actorUid: string; scope: string } | null = null;
+type CacheGrant = { actorUid: string; scope: string; verifiedAt: number };
+let cacheGrant: CacheGrant | null = null;
 type VaultGrant = { scope: string; key: CryptoKey; indexKey: CryptoKey };
 let vaultGrant: VaultGrant | null = null;
 export function activateClinicCacheScope(actorUid: string, scope: string): void {
   if (getCurrentClinicActorUid() !== actorUid || !scope.startsWith('minadental_cache_v4:')) throw new Error('CACHE_SCOPE_DENIED');
   vaultGrant = null;
-  cacheGrant = { actorUid, scope };
+  cacheGrant = { actorUid, scope, verifiedAt: Date.now() };
 }
 export function clearClinicCacheScope(expected?: string): void {
   if (!expected || cacheGrant?.scope === expected) { cacheGrant = null; vaultGrant = null; }
 }
 export function getClinicCacheScope(): string | null {
-  return cacheScopeForActor(cacheGrant, getCurrentClinicActorUid());
+  if (!cacheGrant || !isLeaseFresh(cacheGrant.verifiedAt, Date.now())) { clearClinicCacheScope(); return null; }
+  const scope = cacheScopeForActor(cacheGrant, getCurrentClinicActorUid());
+  if (!scope) clearClinicCacheScope();
+  return scope;
+}
+export function renewClinicCacheScope(actorUid: string, scope: string): boolean {
+  const current = cacheGrant;
+  if (!current || getCurrentClinicActorUid() !== actorUid || !canRenewLease(current, actorUid, scope, Date.now())) return false;
+  current.verifiedAt = Date.now();
+  return true;
 }
 const DB_VERSION = 4;
 const PRIVATE_OUTBOX = 'encrypted_outbox_v1';
@@ -70,6 +81,8 @@ export async function hasClinicVaultHeader(scope: string) {
   finally { db.close(); }
 }
 export async function unlockClinicVault(scope: string, passphrase: string, create: boolean) {
+  const initialGrant = cacheGrant;
+  if (!initialGrant || getClinicCacheScope() !== scope) throw new Error('CACHE_SCOPE_CHANGED');
   const db = await openClinicDb(scope);
   try {
     let header = await readKv(db, VAULT_HEADER);
@@ -77,7 +90,7 @@ export async function unlockClinicVault(scope: string, passphrase: string, creat
     if (header === undefined) {
       if (!create) throw new Error('VAULT_SETUP_REQUIRED');
       const created = await createVaultHeader(passphrase, scope);
-      if (scope !== getClinicCacheScope()) throw new Error('CACHE_SCOPE_CHANGED');
+      if (scope !== getClinicCacheScope() || cacheGrant !== initialGrant) throw new Error('CACHE_SCOPE_CHANGED');
       // add, not put: another tab cannot silently replace an existing vault header.
       await writeKv(db, VAULT_HEADER, created.header, true);
       header = created.header;
@@ -86,7 +99,7 @@ export async function unlockClinicVault(scope: string, passphrase: string, creat
       key = await unlockVaultHeader(passphrase, scope, header);
     }
     const indexKey = await deriveVaultIndexKey(passphrase, (header as { salt: Uint8Array }).salt);
-    if (scope !== getClinicCacheScope()) throw new Error('CACHE_SCOPE_CHANGED');
+    if (scope !== getClinicCacheScope() || cacheGrant !== initialGrant) throw new Error('CACHE_SCOPE_CHANGED');
     vaultGrant = { scope, key, indexKey };
   } finally { db.close(); }
 }

@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, getCurrentClinicActorUid, signInWithGoogleClinic, signInWithStaffCredentials, signOutClinic, subscribeStaffPasswordSession } from '../firebase';
-import { fetchSqlRevision } from '../utils/sqlSyncClient';
-import { activateClinicCacheScope, clearClinicCacheScope, getClinicCacheScope, hasClinicVaultHeader, isClinicVaultUnlocked, unlockClinicVault } from '../utils/clinicIndexedDb';
+import { fetchSqlRevision, SqlForbiddenError, SqlUnauthorizedError } from '../utils/sqlSyncClient';
+import { CLINIC_RECHECK_MS, evaluateLeaseCheck } from '../lib/clinicSessionLease.mjs';
+import { activateClinicCacheScope, clearClinicCacheScope, getClinicCacheScope, renewClinicCacheScope, hasClinicVaultHeader, isClinicVaultUnlocked, unlockClinicVault } from '../utils/clinicIndexedDb';
 import { clearMemoryDeleteUnlockToken } from '../utils/securityLock';
 import { canMountClinic, makeClinicCacheScope } from '../lib/clinicCacheScope.mjs';
 import type { StaffMember } from '../types/clinic';
 
-interface Grant { actorUid: string; scope: string; staff: StaffMember }
+interface Grant { actorUid: string; scope: string; staff: StaffMember; verifiedAt: number }
 interface Props { children: (grant: Grant) => React.ReactNode }
 
 export function ClinicAccessBoundary({ children }: Props) {
@@ -54,7 +55,7 @@ export function ClinicAccessBoundary({ children }: Props) {
           const exists = await hasClinicVaultHeader(scope);
           if (cancelled || getCurrentClinicActorUid() !== actor) return;
           setVaultMode(exists ? 'unlock' : 'create');
-          setGrant({ actorUid: actor, scope, staff: revision.activeStaff });
+          setGrant({ actorUid: actor, scope, staff: revision.activeStaff, verifiedAt: Date.now() });
         } catch {
           if (!cancelled) setError('تأیید دسترسی به کلینیک ممکن نشد. اینترنت و مجوز حساب را بررسی کنید.');
         }
@@ -66,10 +67,54 @@ export function ClinicAccessBoundary({ children }: Props) {
     };
   }, [actor, ready, retry]);
 
+  // Recheck a mounted or still-locked workspace without extending authorization on network failure.
+  useEffect(() => {
+    if (!grant) return;
+    let cancelled = false;
+    let checking = false;
+    let verifiedAt = grant.verifiedAt;
+    const lock = (message: string) => {
+      if (cancelled) return;
+      clearClinicCacheScope(grant.scope); clearMemoryDeleteUnlockToken();
+      setVaultReady(false); setVaultPhrase(''); setVaultConfirm(''); setGrant(null); setError(message);
+    };
+    const checkDeadline = () => {
+      if (getClinicCacheScope() !== grant.scope) lock('اعتبار دسترسی پایان یافت. برای ورود دوباره، اتصال و مجوز حساب را تأیید کنید.');
+    };
+    const recheck = async () => {
+      checkDeadline();
+      if (cancelled || checking || getClinicCacheScope() !== grant.scope || !navigator.onLine) return;
+      checking = true;
+      try {
+        const revision = await fetchSqlRevision();
+        if (cancelled) return;
+        const nextScope = makeClinicCacheScope(grant.actorUid, revision.activeStaff);
+        const action = evaluateLeaseCheck({ ...grant, verifiedAt }, getCurrentClinicActorUid(), nextScope, Date.now(), 'verified');
+        if (action !== 'renew' || !renewClinicCacheScope(grant.actorUid, grant.scope)) {
+          lock('مجوز پرسنلی تغییر کرده یا پایان یافته است. برای ورود، دسترسی جدید را تأیید کنید.'); return;
+        }
+        verifiedAt = Date.now();
+      } catch (error) {
+        if (cancelled) return;
+        const denied = error instanceof SqlForbiddenError || error instanceof SqlUnauthorizedError;
+        if (evaluateLeaseCheck({ ...grant, verifiedAt }, getCurrentClinicActorUid(), null, Date.now(), denied ? 'denied' : 'unavailable') === 'lock') {
+          lock('دسترسی قبلی دیگر معتبر نیست؛ محیط کاری قفل شد.');
+        }
+      } finally { checking = false; }
+    };
+    const check = () => { void recheck(); };
+    const visible = () => { if (document.visibilityState === 'visible') check(); };
+    const deadline = window.setInterval(checkDeadline, 1000);
+    const interval = window.setInterval(check, CLINIC_RECHECK_MS);
+    window.addEventListener('focus', check); window.addEventListener('online', check);
+    document.addEventListener('visibilitychange', visible);
+    return () => { cancelled = true; window.clearInterval(deadline); window.clearInterval(interval); window.removeEventListener('focus', check); window.removeEventListener('online', check); document.removeEventListener('visibilitychange', visible); };
+  }, [grant]);
+
   if (grant && vaultReady && isClinicVaultUnlocked(grant.scope) && canMountClinic(grant, getCurrentClinicActorUid(), getClinicCacheScope())) return <>{children(grant)}</>;
 
   const signOut = async () => {
-    try { await signOutClinic(); setError(''); }
+    try { clearClinicCacheScope(); clearMemoryDeleteUnlockToken(); setGrant(null); setVaultReady(false); setVaultPhrase(''); setVaultConfirm(''); await signOutClinic(); setError(''); }
     catch { setError('خروج کامل نشد. دوباره تلاش کنید.'); }
   };
 
@@ -138,7 +183,7 @@ export function ClinicAccessBoundary({ children }: Props) {
             {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
           </>
         )}
-        <p className="text-xs leading-6 text-slate-500">تأیید اولیه دسترسی نیازمند اینترنت است. اطلاعات قدیمی دستگاه به‌صورت خودکار به حساب جدید منتقل نمی‌شوند.</p>
+        <p className="text-xs leading-6 text-slate-500">تأیید اولیه دسترسی نیازمند اینترنت است. اعتبار آفلاین حداکثر ۱۵ دقیقه از آخرین تأیید سرور است؛ پیش از قطع ارتباط، تغییرات را ثبت کنید. اطلاعات قدیمی دستگاه به‌صورت خودکار به حساب جدید منتقل نمی‌شوند.</p>
       </section>
     </main>
   );

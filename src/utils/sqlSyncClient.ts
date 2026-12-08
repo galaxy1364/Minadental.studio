@@ -21,6 +21,10 @@ import type {
   Treatment,
 } from '../types/clinic';
 
+export class SqlUnauthorizedError extends Error {
+  constructor(message: string) { super(message); this.name = 'SqlUnauthorizedError'; }
+}
+
 export class SqlForbiddenError extends Error {
   constructor(message: string) {
     super(message);
@@ -50,6 +54,7 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
   if (getCurrentClinicActorUid() !== actor) throw new Error('CLINIC_SESSION_CHANGED');
+  if (res.status === 401) throw new SqlUnauthorizedError('نشست کاربری دیگر معتبر نیست.');
   if (res.status === 403) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new SqlForbiddenError(

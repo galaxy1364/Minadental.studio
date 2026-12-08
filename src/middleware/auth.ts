@@ -50,7 +50,7 @@ export const requireAuth = async (
   }
 
   try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
+    const decodedToken = await adminAuth.verifyIdToken(token, true);
     if (decodedToken.email_verified !== true || !decodedToken.email) {
       res.status(403).json({ error: 'ایمیل حساب کاربری باید تأیید شده باشد.' });
       return;
