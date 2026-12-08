@@ -64,6 +64,7 @@ import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmen
 import { resolveTreatmentPricePolicy } from '../lib/treatmentPricePolicy.mjs';
 import { mergeTreatmentEdit } from '../lib/treatmentAccessPolicy.mjs';
 import { staffCredentialVersion, activeStaffCredentialMatches } from '../lib/staffCredentialPolicy.mjs';
+import { parseStoredClinicPrefs, restoreClinicPrefs } from '../lib/clinicPrefsPolicy.mjs';
 import type { StaffSessionClaims } from '../lib/staffSession.ts';
 
 export const CLINIC_ID = 'minadental_main';
@@ -343,16 +344,11 @@ export async function setClinicDeletePasswordSql(params: {
     throw new Error('BAD_REQUEST_PASSWORD_TOO_SHORT');
   }
 
-  const rows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  return db.transaction(async (tx) => {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+  const rows = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
   const cur = rows[0];
-  let prefs: Record<string, unknown> = {};
-  try {
-    if (cur?.reminderPrefsJson) {
-      prefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
-    }
-  } catch {
-    prefs = {};
-  }
+  const prefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
   const curSec = (prefs.securityLock && typeof prefs.securityLock === 'object'
     ? prefs.securityLock
     : {}) as StoredSecurityLock;
@@ -381,7 +377,7 @@ export async function setClinicDeletePasswordSql(params: {
     },
   };
 
-  await db
+  await tx
     .insert(clinics)
     .values({
       clinicId: CLINIC_ID,
@@ -400,7 +396,7 @@ export async function setClinicDeletePasswordSql(params: {
       },
     });
 
-  await db.insert(auditLogs).values({
+  await tx.insert(auditLogs).values({
     clinicId: CLINIC_ID,
     actorUid: params.actorUid,
     actorEmail: params.actorEmail,
@@ -410,6 +406,7 @@ export async function setClinicDeletePasswordSql(params: {
   });
 
   return { ok: true, passwordUpdatedAtIso: nowIso };
+  });
 }
 
 export async function verifyClinicDeletePasswordSql(password: string): Promise<boolean> {
@@ -442,18 +439,11 @@ export async function getClinicRevision(): Promise<{ revision: string; serverTim
 
 export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid: string, actorEmail: string) {
   try {
-    const existing = await db
-      .select({ id: clinics.id })
-      .from(clinics)
-      .where(eq(clinics.clinicId, CLINIC_ID))
-      .limit(1);
-
-    if (existing.length > 0) {
-      return { seeded: false };
-    }
-
-    await db.transaction(async (tx) => {
-      const cleanPrefs = stripTransientFieldsFromReminderPrefs(payload.reminderPrefs);
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+      const existing = await tx.select({id:clinics.id}).from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1);
+      if(existing.length) return { seeded: false };
+      const cleanPrefs = restoreClinicPrefs({}, stripTransientFieldsFromReminderPrefs(payload.reminderPrefs));
       await tx
         .insert(clinics)
         .values({
@@ -618,9 +608,8 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
         entityType: 'clinic',
         entityId: CLINIC_ID,
       });
+      return { seeded: true };
     });
-
-    return { seeded: true };
   } catch (error) {
     console.error('Database seed failed:', error);
     throw new Error('خطا در راه‌اندازی اولیه پایگاه داده مطب', { cause: error });
@@ -868,8 +857,12 @@ export async function getClinicBootstrapSql(opts: {
       migratedCustomReminders = (rawPrefsObj.customReminders as CustomReminder[]).filter((r) => Boolean(r?.id));
       if (migratedCustomReminders.length > 0) {
         try {
+          await db.transaction(async (tx) => {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+          const [currentClinic] = await tx.select().from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1);
+          if (!currentClinic || currentClinic.reminderPrefsJson !== c?.reminderPrefsJson) return;
           for (const cr of migratedCustomReminders) {
-            await db
+            await tx
               .insert(clinicReminders)
               .values({
                 id: String(cr.id),
@@ -891,11 +884,12 @@ export async function getClinicBootstrapSql(opts: {
               })
               .onConflictDoNothing();
           }
-          const cleanedPrefs = stripTransientFieldsFromReminderPrefs(rawPrefsObj);
-          await db
+          const cleanedPrefs = stripTransientFieldsFromReminderPrefs(parseStoredClinicPrefs(currentClinic.reminderPrefsJson));
+          await tx
             .update(clinics)
             .set({ reminderPrefsJson: JSON.stringify(cleanedPrefs) })
             .where(eq(clinics.clinicId, CLINIC_ID));
+          });
         } catch (migErr) {
           console.error('Legacy customReminders migration error:', migErr);
         }
@@ -2172,7 +2166,9 @@ export async function setStaffPasswordSql(params: {
   if (!cleanId) throw new Error('BAD_REQUEST_STAFF_ID');
   if (cleanPass.length < 6) throw new Error('BAD_REQUEST_PASSWORD_TOO_SHORT');
 
-  const targetStaff = await db
+  return db.transaction(async (tx) => {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+  const targetStaff = await tx
     .select()
     .from(staffMembers)
     .where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.id, cleanId)))
@@ -2181,15 +2177,9 @@ export async function setStaffPasswordSql(params: {
     throw new Error('NOT_FOUND_STAFF');
   }
 
-  const rows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  const rows = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
   const cur = rows[0];
-  let prefs: Record<string, unknown> = {};
-  try {
-    if (cur?.reminderPrefsJson) prefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
-  } catch {
-    prefs = {};
-  }
-
+  const prefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
   const existingCreds =
     prefs.staffCredentials && typeof prefs.staffCredentials === 'object'
       ? ({ ...(prefs.staffCredentials as Record<string, StoredStaffCredential>) })
@@ -2200,7 +2190,7 @@ export async function setStaffPasswordSql(params: {
   existingCreds[cleanId] = { saltHex, hashHex, updatedAtIso };
 
   const nextPrefs = { ...prefs, staffCredentials: existingCreds };
-  await db
+  await tx
     .insert(clinics)
     .values({
       clinicId: CLINIC_ID,
@@ -2219,7 +2209,7 @@ export async function setStaffPasswordSql(params: {
       },
     });
 
-  await db.insert(auditLogs).values({
+  await tx.insert(auditLogs).values({
     clinicId: CLINIC_ID,
     actorUid: params.actorUid,
     actorEmail: params.actorEmail,
@@ -2229,6 +2219,7 @@ export async function setStaffPasswordSql(params: {
   });
 
   return { ok: true, staffId: cleanId, updatedAtIso };
+  });
 }
 
 export async function verifyStaffCredentialsSql(params: {
@@ -2326,24 +2317,19 @@ export async function updateClinicCatalogsSql(params: {
   actorEmail: string;
   ctx: AuthorizedStaffContext;
 }) {
-  const secCfg = await getClinicSecurityConfigSql();
-  if (secCfg.strictAdminOnlyEdit && !isClinicAdmin(params.ctx)) {
-    throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
-  }
   if (!hasStaffPermission(params.ctx, 'settings_manage') && !hasStaffPermission(params.ctx, 'lab_manage')) {
     throw new Error('FORBIDDEN_PERMISSION');
   }
   try {
-    const existing = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+    await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+    const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
     const cur = existing[0];
+    const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
+    const storedSec = curPrefs.securityLock as StoredSecurityLock | undefined;
+    if ((storedSec?.strictAdminOnlyEdit ?? true) && !isClinicAdmin(params.ctx)) throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
     let mergedReminderPrefsJson = cur?.reminderPrefsJson ?? '{}';
     if (params.reminderPrefs) {
-      let curPrefs: Record<string, unknown> = {};
-      try {
-        if (cur?.reminderPrefsJson) curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
-      } catch {
-        curPrefs = {};
-      }
       const curSec = (curPrefs.securityLock && typeof curPrefs.securityLock === 'object'
         ? curPrefs.securityLock
         : {}) as StoredSecurityLock;
@@ -2354,6 +2340,7 @@ export async function updateClinicCatalogsSql(params: {
 
       // Never allow client catalog update to erase or overwrite scrypt hashes/salts
       const nextPrefs: Record<string, unknown> = {
+        ...curPrefs,
         ...params.reminderPrefs,
         staffCredentials: curPrefs.staffCredentials,
         securityLock: {
@@ -2374,7 +2361,7 @@ export async function updateClinicCatalogsSql(params: {
       mergedReminderPrefsJson = JSON.stringify(nextPrefs);
     }
 
-    await db
+    await tx
       .insert(clinics)
       .values({
         clinicId: CLINIC_ID,
@@ -2395,13 +2382,14 @@ export async function updateClinicCatalogsSql(params: {
           updatedAt: new Date(),
         },
       });
-    await db.insert(auditLogs).values({
+    await tx.insert(auditLogs).values({
       clinicId: CLINIC_ID,
       actorUid: params.actorUid,
       actorEmail: params.actorEmail,
       action: 'UPDATE_CATALOGS',
       entityType: 'clinic',
       entityId: CLINIC_ID,
+    });
     });
     return await getClinicRevision();
   } catch (error) {
@@ -2476,6 +2464,9 @@ export async function restoreSnapshotSql(params: {
 
   try {
     await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+      const [currentClinic] = await tx.select().from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1);
+      const currentPrefs = parseStoredClinicPrefs(currentClinic?.reminderPrefsJson);
       // 1. Always preserve a pre-restore safety snapshot inside PostgreSQL so patient data is NEVER lost
       await tx.insert(clinicBackups).values({
         id: preRestoreBackup.id,
@@ -2489,7 +2480,7 @@ export async function restoreSnapshotSql(params: {
         payloadJson: preRestoreBackup.payloadJson,
       });
 
-      const restoredCleanPrefs = stripTransientFieldsFromReminderPrefs(payload.reminderPrefs);
+      const restoredCleanPrefs = restoreClinicPrefs(currentPrefs, stripTransientFieldsFromReminderPrefs(payload.reminderPrefs));
       await tx
         .insert(clinics)
         .values({
@@ -4249,16 +4240,10 @@ export async function updateInventoryOpsSql(params: {
   }
   try {
     await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
       const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
       const cur = existing[0];
-      let curPrefs: Record<string, unknown> = {};
-      try {
-        if (cur?.reminderPrefsJson) {
-          curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
-        }
-      } catch {
-        curPrefs = {};
-      }
+      const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
 
       const nextPrefs: Record<string, unknown> = {
         ...curPrefs,
@@ -4611,14 +4596,10 @@ export async function updateClinicExtendedOpsSql(params: {
   }
 
   await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
     const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
     const cur = existing[0];
-    let curPrefs: Record<string, unknown> = {};
-    try {
-      if (cur?.reminderPrefsJson) curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
-    } catch {
-      curPrefs = {};
-    }
+    const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
 
     const nextPrefs: Record<string, unknown> = {
       ...curPrefs,
