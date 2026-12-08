@@ -62,6 +62,7 @@ import { isValidJalaliKey } from '../utils/jalali.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
 import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmentMeta.ts';
 import { resolveTreatmentPricePolicy } from '../lib/treatmentPricePolicy.mjs';
+import { mergeTreatmentEdit } from '../lib/treatmentAccessPolicy.mjs';
 
 export const CLINIC_ID = 'minadental_main';
 export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
@@ -1526,11 +1527,13 @@ export async function upsertEntitySql(params: {
         if (!hasStaffPermission(ctx, 'treatments_write') && !hasStaffPermission(ctx, 'finance_manage')) {
           throw new Error('FORBIDDEN_PERMISSION');
         }
-        const t = record as unknown as Treatment;
         // Serialize competing writes for the same treatment, including first creation.
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:trt:${CLINIC_ID}:${id}`}))`);
         const existingRows = await tx.select().from(treatments).where(and(eq(treatments.id, id), eq(treatments.clinicId, CLINIC_ID))).limit(1);
         const existing = existingRows[0];
+        const existingTreatment = existing ? unpackTreatmentItem(existing as unknown as Treatment) : undefined;
+        const t = mergeTreatmentEdit(record, existingTreatment, ctx) as Treatment;
+        if (!existing && (!t.patientId || !t.doctorId || !t.title)) throw new Error('INVALID_TREATMENT_RECORD');
         const canEditPrices = hasStaffPermission(ctx, 'edit_locked_prices');
         const pricePolicy = resolveTreatmentPricePolicy(t, existing, canEditPrices);
         const trtPayload = {

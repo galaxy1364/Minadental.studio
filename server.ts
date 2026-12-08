@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { publicReleaseMetadata } from './src/lib/publicReleaseMetadata.mjs';
+import { canViewClinicFinance, projectTreatmentFinance } from './src/lib/treatmentAccessPolicy.mjs';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
@@ -454,7 +455,7 @@ async function startServer() {
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
       const canShares = admin || perms.has('doctor_shares_view');
-      const canStaffOrBackup = admin || perms.has('settings_manage') || perms.has('backup_manage');
+      const canStaffOrBackup = admin || perms.has('backup_manage');
 
       const redactedFinancials = canFinance ? rawData.financials : [];
       const redactedTotalOpenFinancials = canFinance ? rawData.totalOpenFinancials : 0;
@@ -470,23 +471,7 @@ async function startServer() {
                   monthlySalary: 0,
                 }
           );
-      const redactedTreatments =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? rawData.treatments
-          : (rawData.treatments || []).map((t) => {
-              const isOwn =
-                (t.doctorId && t.doctorId === ctx.staff.id) ||
-                (t.doctorName && t.doctorName === ctx.staff.name);
-              if (isOwn) return t;
-              return {
-                ...t,
-                basePrice: 0,
-                discount: 0,
-                finalPrice: 0,
-                paidAmount: 0,
-                labCost: 0,
-              };
-            });
+      const redactedTreatments = (rawData.treatments || []).map((t) => projectTreatmentFinance(ctx, t));
       const redactedBackups = canStaffOrBackup
         ? rawData.backups
         : (rawData.backups || []).map((b) => ({ ...b, payloadJson: '' }));
@@ -567,7 +552,7 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeDossier = canFinance ? dossier : { ...dossier, financials: [] };
+      const safeDossier = { ...dossier, financials: canFinance ? dossier.financials : [], treatments: dossier.treatments.map((t) => projectTreatmentFinance(ctx, t)) };
       res.setHeader('Cache-Control', 'no-store');
       res.json(safeDossier);
     } catch (error) {
@@ -626,6 +611,10 @@ async function startServer() {
       }
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
+        return;
+      }
+      if (msg === 'INVALID_TREATMENT_RECORD') {
+        res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
       }
       if (msg.startsWith('INVALID_APPOINTMENT_DATETIME')) {
@@ -989,7 +978,7 @@ async function startServer() {
     }
     try {
       const logs = await getPatientAuditLogsSql(patientId);
-      res.json({ logs });
+      res.json({ logs: canViewClinicFinance(ctx) ? logs : logs.filter((log) => log.entityType !== 'financial') });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Audit history error' });
     }
@@ -1705,14 +1694,7 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeTreatments =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? page.treatments
-          : page.treatments.map((t) =>
-              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
-                ? t
-                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
-            );
+      const safeTreatments = page.treatments.map((t) => projectTreatmentFinance(ctx, t));
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ...page, treatments: safeTreatments });
     } catch (error) {
@@ -1729,14 +1711,7 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeRows =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? rows
-          : rows.map((t) =>
-              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
-                ? t
-                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
-            );
+      const safeRows = rows.map((t) => projectTreatmentFinance(ctx, t));
       res.json({ treatments: safeRows });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Treatments search error' });
