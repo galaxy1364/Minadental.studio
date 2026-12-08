@@ -849,7 +849,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         setBackups(idbBkps);
       }
       idbHydratedRef.current = true;
-    })();
+    })().catch(() => { if (mounted) showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود؛ ذخیره خودکار این نشست متوقف است.'); });
 
     if (typeof BroadcastChannel !== 'undefined') {
       const ch = new BroadcastChannel('minadental_local_sync:' + cacheScope);
@@ -872,7 +872,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             setInventory(snap.inventory || []);
             setMessages(snap.messages || []);
             if (snap.customReminders) setCustomReminders(snap.customReminders);
-          });
+          }).catch(() => showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود.'));
         }
       };
     }
@@ -947,7 +947,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   useEffect(() => {
     if (!idbHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      void idbWriteBackups(backups.slice(0, 25), cacheScope);
+      void idbWriteBackups(backups.slice(0, 25), cacheScope).catch(() => showSecurityAlert('ذخیره رمزگذاری‌شده نسخه پشتیبان ناموفق بود.'));
     }, 300);
     return () => window.clearTimeout(timer);
   }, [backups]);
