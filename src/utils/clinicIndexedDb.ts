@@ -2,8 +2,21 @@ import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
 import { getCurrentClinicActorUid } from '../firebase';
 import { matchesOutboxRevision, outboxStatus, outboxStorageKey, prepareOutboxRecord, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
 
-const LEGACY_DB_NAME = 'minadental_idb_v2';
-const DB_NAME = 'minadental_idb_v3';
+import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
+
+// Keep the old database intact for the identity-bound outbox and controlled recovery.
+const LEGACY_OUTBOX_DB = 'minadental_idb_v3';
+let cacheGrant: { actorUid: string; scope: string } | null = null;
+export function activateClinicCacheScope(actorUid: string, scope: string): void {
+  if (getCurrentClinicActorUid() !== actorUid || !scope.startsWith('minadental_cache_v4:')) throw new Error('CACHE_SCOPE_DENIED');
+  cacheGrant = { actorUid, scope };
+}
+export function clearClinicCacheScope(expected?: string): void {
+  if (!expected || cacheGrant?.scope === expected) cacheGrant = null;
+}
+export function getClinicCacheScope(): string | null {
+  return cacheScopeForActor(cacheGrant, getCurrentClinicActorUid());
+}
 const DB_VERSION = 2;
 const SNAPSHOT_STORE = 'clinic_kv';
 const PATIENTS_STORE = 'patients_idx';
@@ -113,13 +126,22 @@ function toCallerEntry(p: Patient): LocalCallerEntry {
   };
 }
 
-function openClinicDb(): Promise<IDBDatabase> {
+async function openClinicDb(expectedScope = getClinicCacheScope()): Promise<IDBDatabase> {
+  if (!expectedScope || expectedScope !== getClinicCacheScope()) throw new Error('CACHE_SCOPE_DENIED');
+  const db = await openNamedDb(expectedScope);
+  if (expectedScope !== getClinicCacheScope()) { db.close(); throw new Error('CACHE_SCOPE_CHANGED'); }
+  return db;
+}
+
+function openLegacyOutboxDb(): Promise<IDBDatabase> { return openNamedDb(LEGACY_OUTBOX_DB); }
+
+function openNamedDb(dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(dbName, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
@@ -146,34 +168,7 @@ function openClinicDb(): Promise<IDBDatabase> {
   });
 }
 
-async function readLegacyV2Snapshot(): Promise<ClinicSnapshotPayload | null> {
-  try {
-    return await new Promise((resolve) => {
-      if (typeof indexedDB === 'undefined') return resolve(null);
-      const req = indexedDB.open(LEGACY_DB_NAME, 1);
-      req.onsuccess = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('clinic_kv')) {
-          db.close();
-          return resolve(null);
-        }
-        const tx = db.transaction('clinic_kv', 'readonly');
-        const getReq = tx.objectStore('clinic_kv').get('snapshot_v2');
-        getReq.onsuccess = () => {
-          db.close();
-          resolve((getReq.result as ClinicSnapshotPayload) ?? null);
-        };
-        getReq.onerror = () => {
-          db.close();
-          resolve(null);
-        };
-      };
-      req.onerror = () => resolve(null);
-    });
-  } catch {
-    return null;
-  }
-}
+// Unowned v2/v3 clinical data is intentionally not automatically imported or deleted.
 
 function indexPatientsIntoPhoneBuckets(
   pList: Patient[],
@@ -221,22 +216,17 @@ export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
       req.onsuccess = () => resolve((req.result as ClinicSnapshotPayload) ?? null);
       req.onerror = () => resolve(null);
     });
-    if (v3) return v3;
-    const legacy = await readLegacyV2Snapshot();
-    if (legacy) {
-      await idbWriteSnapshot(legacy);
-      return legacy;
-    }
-    return null;
+    return v3;
   } catch {
     return null;
   }
 }
 
-export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<boolean> {
+export async function idbWriteSnapshot(payload: ClinicSnapshotPayload, expectedScope = getClinicCacheScope()): Promise<boolean> {
   let db: IDBDatabase | undefined;
   try {
-    db = await openClinicDb();
+    db = await openClinicDb(expectedScope);
+    if (expectedScope !== getClinicCacheScope()) return false;
     await new Promise<void>((resolve, reject) => {
       const tx = db!.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
       tx.oncomplete = () => resolve();
@@ -381,6 +371,7 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
         Promise.resolve({ usage: 0, quota: 0 }),
     ]);
     const actor = getCurrentClinicActorUid();
+    const queueStatus = await idbReadOutboxStatus();
     const counts = await new Promise<{
       patients: number;
       phones: number;
@@ -390,15 +381,14 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
       unassigned: number;
     }>((resolve) => {
       const tx = db.transaction(
-        [PATIENTS_STORE, PHONE_DIR_STORE, CALL_LOG_STORE, OUTBOX_STORE],
+        [PATIENTS_STORE, PHONE_DIR_STORE, CALL_LOG_STORE],
         'readonly'
       );
       const rP = tx.objectStore(PATIENTS_STORE).count();
       const rPh = tx.objectStore(PHONE_DIR_STORE).count();
       const rC = tx.objectStore(CALL_LOG_STORE).count();
-      const rO = tx.objectStore(OUTBOX_STORE).getAll();
       tx.oncomplete = () => {
-        const status = outboxStatus(rO.result || [], getCurrentClinicActorUid() === actor ? actor : null);
+        const status = getCurrentClinicActorUid() === actor ? queueStatus : { pending: 0, blocked: 0, unassigned: 0 };
         resolve({ patients: rP.result || 0, phones: rPh.result || 0, calls: rC.result || 0, outbox: status.pending, blocked: status.blocked, unassigned: status.unassigned });
       };
       tx.onerror = () => resolve({ patients: 0, phones: 0, calls: 0, outbox: 0, blocked: 0, unassigned: 0 });
@@ -434,9 +424,10 @@ export async function idbReadBackups(): Promise<ClinicBackup[] | null> {
   }
 }
 
-export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
+export async function idbWriteBackups(backups: ClinicBackup[], expectedScope = getClinicCacheScope()): Promise<void> {
   try {
-    const db = await openClinicDb();
+    const db = await openClinicDb(expectedScope);
+    if (expectedScope !== getClinicCacheScope()) { db.close(); return; }
     await new Promise<void>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(backups.slice(0, 30), BACKUPS_KEY);
@@ -451,7 +442,7 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
 export async function idbEnqueueOutbox(item: OutboxMutation, ownerUid: string | null): Promise<void> {
   const revision = crypto.randomUUID();
   const key = outboxStorageKey(ownerUid, item.id, revision);
-  const db = await openClinicDb();
+  const db = await openLegacyOutboxDb();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
@@ -474,7 +465,7 @@ export async function idbEnqueueOutbox(item: OutboxMutation, ownerUid: string | 
 }
 
 async function readStoredOutbox(): Promise<unknown[]> {
-  const db = await openClinicDb();
+  const db = await openLegacyOutboxDb();
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readonly');
@@ -506,7 +497,7 @@ export async function idbReadOutboxStatus(): Promise<{ pending: number; blocked:
 }
 
 async function updateOutboxRevision(item: QueuedOutboxMutation, blockedReason?: 'forbidden' | 'delete_locked' | 'invalid'): Promise<boolean> {
-  const db = await openClinicDb();
+  const db = await openLegacyOutboxDb();
   let changed = false;
   try {
     await new Promise<void>((resolve, reject) => {

@@ -426,26 +426,10 @@ function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function loadLegacyLocalSnapshot(): ClinicSnapshotPayload {
-  try {
-    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (raw) {
-      return JSON.parse(raw) as ClinicSnapshotPayload;
-    }
-  } catch {
-    // ignore corrupted legacy local storage
-  }
-  return buildDefaultClinicSnapshot();
-}
-
-function loadLegacyLocalBackups(): ClinicBackup[] {
-  try {
-    const raw = localStorage.getItem(LEGACY_BACKUP_KEY);
-    if (raw) return JSON.parse(raw) as ClinicBackup[];
-  } catch {
-    // ignore
-  }
-  return [];
+// Legacy snapshots stay on disk; no automatic adoption by a newly signed-in account.
+function emptyAuthorizedSnapshot(staff: StaffMember): ClinicSnapshotPayload {
+  const defaults = buildDefaultClinicSnapshot();
+  return { ...defaults, staff: [staff], patients: [], appointments: [], treatments: [], labOrders: [], implants: [], financials: [], inventory: [], messages: [], customReminders: [] };
 }
 
 function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
@@ -479,8 +463,8 @@ function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
   });
 }
 
-export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const initial = useMemo(() => loadLegacyLocalSnapshot(), []);
+export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: string; cacheScope: string; authorizedStaff: StaffMember }> = ({ children, actorUid, cacheScope, authorizedStaff }) => {
+  const initial = useMemo(() => emptyAuthorizedSnapshot(authorizedStaff), [authorizedStaff]);
   const [clinicName, setClinicName] = useState(initial.clinicName);
   const [services, setServices] = useState<ServiceCatalogItem[]>(initial.services);
   const [labs, setLabs] = useState<LabCatalogItem[]>(initial.labs);
@@ -497,7 +481,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [customReminders, setCustomReminders] = useState<CustomReminder[]>(
     () => initial.customReminders ?? initial.reminderPrefs?.customReminders ?? []
   );
-  const [backups, setBackups] = useState<ClinicBackup[]>(() => loadLegacyLocalBackups());
+  const [backups, setBackups] = useState<ClinicBackup[]>([]);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -506,7 +490,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [hasPendingCloudWrites, setHasPendingCloudWrites] = useState(false);
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
   const [localStaffId, setLocalStaffId] = useState<string>('st-admin');
-  const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(null);
+  const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(authorizedStaff);
   const [totalCloudPatients, setTotalCloudPatients] = useState<number | null>(null);
   const [totalCloudReminders, setTotalCloudReminders] = useState<number | null>(null);
   const [totalOpenFinancials, setTotalOpenFinancials] = useState<number | null>(null);
@@ -537,14 +521,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [committedNotice, setCommittedNotice] = useState<CommittedMutationNotice | null>(null);
   const [isDeleteUnlocked, setIsDeleteUnlocked] = useState(false);
   const [securityAlertMessage, setSecurityAlertMessage] = useState<string | null>(null);
-  const [archivedPatients, setArchivedPatients] = useState<Patient[]>(() => {
-    try {
-      const raw = localStorage.getItem('minadental_archived_patients_v1');
-      return raw ? (JSON.parse(raw) as Patient[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [archivedPatients, setArchivedPatients] = useState<Patient[]>([]);
   const lastConfirmedTsRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
   const secAlertTimerRef = useRef<number | null>(null);
@@ -552,13 +529,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const pollSyncRef = useRef<(() => Promise<void>) | null>(null);
   const autoDriveTriggerRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('minadental_archived_patients_v1', JSON.stringify(archivedPatients.slice(0, 200)));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [archivedPatients]);
+  // Archived patients are fetched from the authorized server; legacy local archive remains untouched.
 
   const showSecurityAlert = useCallback((message: string) => {
     if (secAlertTimerRef.current) {
@@ -572,7 +543,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Capture the acting identity from the operation's React context, not a later login.
   const enqueueActorOutbox = useCallback(async (item: OutboxMutation) => {
-    const owner = firebaseUser?.emailVerified ? firebaseUser.uid : null;
+    const owner = actorUid;
     try {
       await idbEnqueueOutbox(item, owner);
       if (!owner) showSecurityAlert('تغییر آفلاین بدون حساب معتبر محفوظ ماند؛ ارسال خودکار تا بررسی مدیر متوقف است.');
@@ -580,7 +551,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       showSecurityAlert('ثبت تغییر در حافظه آفلاین ناموفق بود؛ قبل از خروج دوباره تلاش کنید.');
       throw error;
     }
-  }, [firebaseUser, showSecurityAlert]);
+  }, [actorUid, showSecurityAlert]);
 
   const clearSecurityAlert = useCallback(() => {
     setSecurityAlertMessage(null);
@@ -621,8 +592,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (matched) return matched;
       if (email === OWNER_EMAIL) return DEFAULT_STAFF[0];
     }
-    return staff.find((s) => s.id === localStaffId) ?? staff[0] ?? DEFAULT_STAFF[0];
-  }, [sqlActiveStaff, firebaseUser, staff, localStaffId]);
+    return authorizedStaff;
+  }, [sqlActiveStaff, firebaseUser, staff, authorizedStaff]);
 
   const isAdminUser = useMemo(
     () => activeStaff.role === 'admin' || activeStaff.email.toLowerCase() === OWNER_EMAIL,
@@ -881,7 +852,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     })();
 
     if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel('minadental_local_sync_v1');
+      const ch = new BroadcastChannel('minadental_local_sync:' + cacheScope);
       syncChannelRef.current = ch;
       ch.onmessage = (ev) => {
         if (ev.data?.type === 'outbox_flushed') {
@@ -945,17 +916,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       customReminders,
     };
     const timer = window.setTimeout(() => {
-      void idbWriteSnapshot(payload).then((committed) => {
+      void idbWriteSnapshot(payload, cacheScope).then((committed) => {
         if (!committed) {
           showSecurityAlert('ذخیره پرونده‌ها در حافظه دستگاه ناموفق بود.');
           return;
         }
         syncChannelRef.current?.postMessage({ type: 'idb_updated' });
-        // Do not create another plaintext copy. Remove only an identical, durably saved legacy copy.
-        try {
-          const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-          if (legacy && legacy === JSON.stringify(payload)) localStorage.removeItem(LEGACY_STORAGE_KEY);
-        } catch { /* preserve any unreadable or distinct legacy data for reconciliation */ }
+        // Legacy snapshots are preserved for explicit owner reconciliation.
       });
     }, 400);
 
@@ -980,7 +947,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!idbHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      void idbWriteBackups(backups.slice(0, 25));
+      void idbWriteBackups(backups.slice(0, 25), cacheScope);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [backups]);
@@ -1069,7 +1036,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (snap.exists()) return;
       if (user.email?.toLowerCase() !== OWNER_EMAIL) return;
 
-      const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
+      const snapshot = await idbReadSnapshot();
+      if (!snapshot) return;
       const staffEmails = Array.from(
         new Set([
           OWNER_EMAIL,
@@ -1903,11 +1871,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const pending = await idbReadOutbox();
         let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
         if (cancelled) return;
-        if (!boot.exists && firebaseUser.email?.toLowerCase() === OWNER_EMAIL) {
-          const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
-          await seedSqlClinic(snapshot);
-          boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
-          if (cancelled) return;
+        if (!boot.exists) {
+          showSecurityAlert('پایگاه داده کلینیک راه‌اندازی نشده است؛ بازیابی یا راه‌اندازی کنترل‌شده مالک ضروری است.');
+          return;
         }
         applySqlBootstrap(boot, pending);
       } catch (err) {
@@ -4932,7 +4898,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         inventory: nextInventory,
         messages: nextMessages,
         customReminders: nextCustomReminders,
-      });
+      }, cacheScope);
       if (!localRestoreSaved) showSecurityAlert('ذخیره نسخه بازیابی‌شده روی دستگاه ناموفق بود.');
 
       if (firebaseUser && firebaseUser.emailVerified) {
