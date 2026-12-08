@@ -30,5 +30,7 @@
     "dist/manifest.webmanifest": "8b9becfe3096746a77f21cd2e19e47f8dc9496717c598f1b7944a343d50698f4",
     "dist/index.html": "d6087954cb7a2880c9821b101b282d75e68b3c33e6ff4670926d081ae2ace5cf"
   },
-  "signatureHmacSha256": "328e677f18579824833bb47704665676805382f16cdace934c4e32798b9931c9"
+  "signatureHmacSha256": null,
+  "metadataOnly": true,
+  "nativeBinaryVerified": false
 }

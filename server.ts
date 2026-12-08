@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { publicReleaseMetadata } from './src/lib/publicReleaseMetadata.mjs';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
@@ -2187,9 +2188,11 @@ async function startServer() {
     const apk = readJsonSafe('twa-manifest.json');
     const ipa = readJsonSafe('ios-ipa-manifest.json');
     const capacitor = readJsonSafe('capacitor.config.json');
-    const masterSigning =
+    const masterSigning = publicReleaseMetadata(
       readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('dist/MinaDental-Master-Signing-Key.json');
+      readJsonSafe('dist/MinaDental-Master-Signing-Key.json')
+    );
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       version,
@@ -2200,11 +2203,13 @@ async function startServer() {
     });
   });
 
-  app.get('/api/platform/signing-bundle', (_req, res) => {
-    const bundle =
+  app.get(['/api/platform/signing-bundle', '/MinaDental-Master-Signing-Key.json'], (_req, res) => {
+    const bundle = publicReleaseMetadata(
       readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
       readJsonSafe('dist/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('public/RELEASE_SIGNATURE.json');
+      readJsonSafe('public/RELEASE_SIGNATURE.json')
+    );
+    res.setHeader('Cache-Control', 'no-store');
     if (!bundle) {
       res.status(404).json({ error: 'Signing bundle not found' });
       return;

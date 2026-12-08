@@ -30,55 +30,7 @@
     "dist/manifest.webmanifest": "8b9becfe3096746a77f21cd2e19e47f8dc9496717c598f1b7944a343d50698f4",
     "dist/index.html": "d6087954cb7a2880c9821b101b282d75e68b3c33e6ff4670926d081ae2ace5cf"
   },
-  "signatureHmacSha256": "328e677f18579824833bb47704665676805382f16cdace934c4e32798b9931c9",
-  "masterSigningCredentials": {
-    "signingSeedSecret": "ir.minadental.app:ir.minadental.ios:9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
-    "defaultKeystorePassword": "MinaDentalRelease2026!",
-    "keytoolCommand": "keytool -genkeypair -v -keystore minadental-release.keystore -alias minadental-release-key -keyalg RSA -keysize 2048 -validity 10000 -storepass \"MinaDentalRelease2026!\" -keypass \"MinaDentalRelease2026!\" -dname \"CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR\"",
-    "githubSecretsMap": {
-      "MINADENTAL_SIGNING_SECRET": "ir.minadental.app:ir.minadental.ios:9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
-      "ANDROID_SHA256_CERT_FINGERPRINT": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF",
-      "ANDROID_KEYSTORE_PASSWORD": "MinaDentalRelease2026!"
-    }
-  },
-  "digitalAssetLinks": [
-    {
-      "relation": [
-        "delegate_permission/common.handle_all_urls",
-        "delegate_permission/common.get_login_creds"
-      ],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "ir.minadental.app",
-        "sha256_cert_fingerprints": [
-          "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
-        ]
-      }
-    }
-  ],
-  "appleAppSiteAssociation": {
-    "applinks": {
-      "apps": [],
-      "details": [
-        {
-          "appID": "MINADENTAL.ir.minadental.ios",
-          "paths": [
-            "/*",
-            "/?module=*"
-          ]
-        }
-      ]
-    },
-    "webcredentials": {
-      "apps": [
-        "MINADENTAL.ir.minadental.ios"
-      ]
-    }
-  },
-  "iosMobileConfigIds": {
-    "webClipPayloadIdentifier": "ir.minadental.ios.webclip",
-    "webClipPayloadUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
-    "profilePayloadIdentifier": "ir.minadental.ios.profile.signed",
-    "profilePayloadUuid": "71b9c630-895c-415c-8814-97a3451c113c"
-  }
+  "signatureHmacSha256": null,
+  "metadataOnly": true,
+  "nativeBinaryVerified": false
 }

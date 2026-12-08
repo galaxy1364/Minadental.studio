@@ -12,7 +12,7 @@
       <key>Label</key>
       <string>مینادنتال</string>
       <key>PayloadDescription</key>
-      <string>پروفایل رسمی و امضاشده نصب مینادنتال ویژه iOS</string>
+      <string>پروفایل میانبر وب مینادنتال ویژه iOS (بدون تأیید امضای بومی)</string>
       <key>PayloadDisplayName</key>
       <string>مینادنتال</string>
       <key>PayloadIdentifier</key>
@@ -32,7 +32,7 @@
     </dict>
   </array>
   <key>PayloadDisplayName</key>
-  <string>مینادنتال — پروفایل اختصاصی امضاشده iOS</string>
+  <string>مینادنتال — پروفایل میانبر وب iOS</string>
   <key>PayloadIdentifier</key>
   <string>ir.minadental.ios.profile.signed</string>
   <key>PayloadOrganization</key>
