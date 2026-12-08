@@ -45,3 +45,18 @@ export async function unlockVaultHeader(passphrase, scope, header) {
   if (await openVaultRecord(key, scope, '__vault_verifier__', header.verifier) !== 'minadental-vault-check-v1') throw new Error('VAULT_VERIFICATION_FAILED');
   return key;
 }
+
+/** A separately derived non-extractable HMAC key for private exact-match indexes. */
+export async function deriveVaultIndexKey(passphrase, salt) {
+  if (typeof passphrase !== 'string' || Array.from(passphrase).length < 12) throw new Error('VAULT_PASSPHRASE_TOO_SHORT');
+  const subtle = cryptoApi().subtle;
+  const domainSalt = new Uint8Array(16 + encoder.encode('minadental-index-v1').length);
+  domainSalt.set(asBytes(salt, 16));
+  domainSalt.set(encoder.encode('minadental-index-v1'), 16);
+  const material = await subtle.importKey('raw', encoder.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: domainSalt, iterations: ITERATIONS }, material, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
+}
+export async function privateIndexToken(key, scope, kind, value) {
+  const digest = await cryptoApi().subtle.sign('HMAC', key, encoder.encode(JSON.stringify(['MinaDental-index-v1', scope, kind, value])));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}

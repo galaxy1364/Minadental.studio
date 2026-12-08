@@ -2079,7 +2079,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         const sqlResults = await searchPatientsSqlApi(q);
         if (sqlResults.length > 0) {
           setPatients((prev) => mergeById(sqlResults, prev));
-          void idbUpsertPatientsLocalCache(sqlResults);
+          void idbUpsertPatientsLocalCache(sqlResults).catch(() => showSecurityAlert('به‌روزرسانی فهرست رمزگذاری‌شده بیماران ناموفق بود.'));
         }
         return sqlResults;
       } catch {
@@ -2106,7 +2106,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         const results = Array.from(mergedMap.values());
         if (results.length > 0) {
           setPatients((prev) => mergeById(results, prev));
-          void idbUpsertPatientsLocalCache(results);
+          void idbUpsertPatientsLocalCache(results).catch(() => showSecurityAlert('به‌روزرسانی فهرست رمزگذاری‌شده بیماران ناموفق بود.'));
         }
         return results;
       } catch {
@@ -2269,7 +2269,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           const res = await lookupCallerByPhoneSqlApi(rawPhone);
           if (res.patients.length > 0) {
             setPatients((prev) => mergeById(res.patients, prev));
-            void idbUpsertPatientsLocalCache(res.patients);
+            void idbUpsertPatientsLocalCache(res.patients).catch(() => showSecurityAlert('به‌روزرسانی فهرست رمزگذاری‌شده بیماران ناموفق بود.'));
             return {
               patients: res.patients,
               source: 'server',

@@ -3,12 +3,13 @@ import { getCurrentClinicActorUid } from '../firebase';
 import { matchesOutboxRevision, outboxStatus, outboxStorageKey, prepareOutboxRecord, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
 
 import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
-import { createVaultHeader, unlockVaultHeader, sealVaultRecord, openVaultRecord, isVaultEnvelope } from '../lib/clinicVault.mjs';
+import { createVaultHeader, unlockVaultHeader, sealVaultRecord, openVaultRecord, isVaultEnvelope, deriveVaultIndexKey, privateIndexToken } from '../lib/clinicVault.mjs';
+import { privateRowRevision, phoneBucketAfterUpdate, isPrivateRow } from '../lib/privateCachePolicy.mjs';
 
 // Keep the old database intact for the identity-bound outbox and controlled recovery.
 const LEGACY_OUTBOX_DB = 'minadental_idb_v3';
 let cacheGrant: { actorUid: string; scope: string } | null = null;
-let vaultGrant: { scope: string; key: CryptoKey } | null = null;
+let vaultGrant: { scope: string; key: CryptoKey; indexKey: CryptoKey } | null = null;
 export function activateClinicCacheScope(actorUid: string, scope: string): void {
   if (getCurrentClinicActorUid() !== actorUid || !scope.startsWith('minadental_cache_v4:')) throw new Error('CACHE_SCOPE_DENIED');
   vaultGrant = null;
@@ -20,7 +21,10 @@ export function clearClinicCacheScope(expected?: string): void {
 export function getClinicCacheScope(): string | null {
   return cacheScopeForActor(cacheGrant, getCurrentClinicActorUid());
 }
-const DB_VERSION = 2;
+const DB_VERSION = 3;
+const PRIVATE_PATIENTS = 'encrypted_patients_v1';
+const PRIVATE_PHONES = 'encrypted_phone_directory_v1';
+const PRIVATE_CALLS = 'encrypted_call_log_v1';
 const SNAPSHOT_STORE = 'clinic_kv';
 const PATIENTS_STORE = 'patients_idx';
 const PHONE_DIR_STORE = 'phone_directory';
@@ -73,12 +77,14 @@ export async function unlockClinicVault(scope: string, passphrase: string, creat
       if (scope !== getClinicCacheScope()) throw new Error('CACHE_SCOPE_CHANGED');
       // add, not put: another tab cannot silently replace an existing vault header.
       await writeKv(db, VAULT_HEADER, created.header, true);
+      header = created.header;
       key = created.key;
     } else {
       key = await unlockVaultHeader(passphrase, scope, header);
     }
+    const indexKey = await deriveVaultIndexKey(passphrase, (header as { salt: Uint8Array }).salt);
     if (scope !== getClinicCacheScope()) throw new Error('CACHE_SCOPE_CHANGED');
-    vaultGrant = { scope, key };
+    vaultGrant = { scope, key, indexKey };
   } finally { db.close(); }
 }
 async function readProtectedKv<T>(recordKey: string): Promise<T | null> {
@@ -248,49 +254,88 @@ function openNamedDb(dbName: string): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
         db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' });
       }
+      for (const name of [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS]) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+      }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => { const db = req.result; db.onversionchange = () => db.close(); resolve(db); };
     req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
   });
 }
 
 // Unowned v2/v3 clinical data is intentionally not automatically imported or deleted.
 
-function indexPatientsIntoPhoneBuckets(
-  pList: Patient[],
-  dirStore: IDBObjectStore
-): void {
-  const buckets = new Map<string, Map<string, LocalCallerEntry>>();
-  for (const p of pList) {
-    const entry = toCallerEntry(p);
-    const keys = [normalizePhoneSuffixKey(p.phone), normalizePhoneSuffixKey(p.secondaryPhone || '')].filter(
-      (k) => k.length >= 7
-    );
-    for (const key of keys) {
-      let byId = buckets.get(key);
-      if (!byId) {
-        byId = new Map();
-        buckets.set(key, byId);
-      }
-      byId.set(entry.id, entry);
-    }
-  }
-  buckets.forEach((byId, phoneKey) => {
-    const getReq = dirStore.get(phoneKey);
-    getReq.onsuccess = () => {
-      const existing = getReq.result as LocalPhoneBucket | undefined;
-      const merged = new Map<string, LocalCallerEntry>();
-      for (const e of existing?.entries ?? []) {
-        merged.set(e.id, e);
-      }
-      byId.forEach((e, id) => merged.set(id, e));
-      dirStore.put({
-        phoneKey,
-        entries: Array.from(merged.values()),
-        updatedAt: Date.now(),
-      } satisfies LocalPhoneBucket);
-    };
+type VaultGrant = NonNullable<typeof vaultGrant>;
+type PrivateRow = { id: string; revision: string; encrypted: unknown };
+function assertCurrentVault(grant: VaultGrant) {
+  if (requireVault(grant.scope) !== grant) throw new Error('VAULT_SESSION_CHANGED');
+}
+function getPhoneKeys(patient: Pick<Patient, 'phone' | 'secondaryPhone'>) {
+  return [...new Set([normalizePhoneSuffixKey(patient.phone), normalizePhoneSuffixKey(patient.secondaryPhone || '')].filter(key => key.length >= 7))];
+}
+async function getPrivateRow(db: IDBDatabase, storeName: string, id: string): Promise<PrivateRow | undefined> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).get(id);
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error ?? new Error('PRIVATE_READ_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('PRIVATE_READ_FAILED'));
   });
+}
+async function listPrivateRows(db: IDBDatabase, storeName: string): Promise<PrivateRow[]> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).getAll();
+    tx.oncomplete = () => resolve(req.result || []);
+    tx.onabort = () => reject(tx.error ?? new Error('PRIVATE_READ_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('PRIVATE_READ_FAILED'));
+  });
+}
+async function decodePrivate<T>(grant: VaultGrant, store: string, row: PrivateRow | undefined): Promise<T | undefined> {
+  if (!row) return undefined;
+  if (!isPrivateRow(row)) throw new Error('PRIVATE_ROW_INVALID');
+  return await openVaultRecord(grant.key, grant.scope, store + ':' + row.id, row.encrypted) as T;
+}
+async function encodePrivate(grant: VaultGrant, store: string, id: string, value: unknown): Promise<PrivateRow> {
+  return { id, revision: crypto.randomUUID(), encrypted: await sealVaultRecord(grant.key, grant.scope, store + ':' + id, value) };
+}
+type PrivateChange = { store: string; prior: PrivateRow | undefined; next: PrivateRow };
+async function commitPrivateChanges(db: IDBDatabase, grant: VaultGrant, changes: PrivateChange[]): Promise<boolean> {
+  assertCurrentVault(grant);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([...new Set(changes.map(c => c.store))], 'readwrite');
+    let conflict = false;
+    tx.oncomplete = () => resolve(true);
+    tx.onabort = () => conflict ? resolve(false) : reject(tx.error ?? new Error('PRIVATE_WRITE_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('PRIVATE_WRITE_FAILED'));
+    for (const change of changes) {
+      const store = tx.objectStore(change.store);
+      const req = store.get(change.next.id);
+      req.onsuccess = () => {
+        if (privateRowRevision(req.result) !== privateRowRevision(change.prior)) { conflict = true; tx.abort(); return; }
+        store.put(change.next);
+      };
+    }
+  });
+}
+async function cacheOnePatient(db: IDBDatabase, grant: VaultGrant, patient: Patient) {
+  const token = await privateIndexToken(grant.indexKey, grant.scope, 'patient', patient.id);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const prior = await getPrivateRow(db, PRIVATE_PATIENTS, token);
+    const old = await decodePrivate<Patient>(grant, PRIVATE_PATIENTS, prior);
+    const entry = toCallerEntry(patient);
+    const keys = [...new Set([...getPhoneKeys(patient), ...(old ? getPhoneKeys(old) : [])])];
+    const changes: PrivateChange[] = [{ store: PRIVATE_PATIENTS, prior, next: await encodePrivate(grant, PRIVATE_PATIENTS, token, patient) }];
+    for (const phone of keys) {
+      const phoneToken = await privateIndexToken(grant.indexKey, grant.scope, 'phone', phone);
+      const previous = await getPrivateRow(db, PRIVATE_PHONES, phoneToken);
+      const bucket = await decodePrivate<LocalCallerEntry[]>(grant, PRIVATE_PHONES, previous) || [];
+      const next = phoneBucketAfterUpdate(bucket, [entry], phone, getPhoneKeys);
+      changes.push({ store: PRIVATE_PHONES, prior: previous, next: await encodePrivate(grant, PRIVATE_PHONES, phoneToken, next) });
+    }
+    if (await commitPrivateChanges(db, grant, changes)) return;
+  }
+  throw new Error('PRIVATE_CACHE_CONFLICT');
 }
 
 export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
@@ -300,104 +345,86 @@ export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
 export async function idbWriteSnapshot(payload: ClinicSnapshotPayload, expectedScope = getClinicCacheScope()): Promise<boolean> {
   try {
     await writeProtectedKv(SNAPSHOT_KEY, payload, expectedScope);
-    // Existing caller directory remains a separate cache pending encrypted-index migration.
-    if (expectedScope === getClinicCacheScope()) await idbUpsertPatientsLocalCache(payload.patients.slice(0, 1500));
+    // Only the encrypted index receives new patient records. A secondary index
+    // failure does not invalidate the already committed clinical snapshot.
+    if (expectedScope === getClinicCacheScope()) await idbUpsertPatientsLocalCache(payload.patients.slice(0, 1500)).catch(() => {});
     return true;
   } catch {
     return false;
   }
 }
 
-/**
- * Incrementally caches patients fetched via 5M-row cloud search, pagination, or dossier hydration
- * into the device's local IndexedDB phone directory so future Caller ID lookups resolve in <1ms offline.
- */
+/** Encrypted exact-match patient and phone index. Legacy plaintext stores are not used by this path. */
 export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void> {
   if (!list.length) return;
+  const scope = getClinicCacheScope();
+  const grant = requireVault(scope);
+  const db = await openClinicDb(scope);
   try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction([PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
-      const pStore = tx.objectStore(PATIENTS_STORE);
-      for (const p of list) {
-        pStore.put(p);
-      }
-      indexPatientsIntoPhoneBuckets(list, tx.objectStore(PHONE_DIR_STORE));
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // ignore
-  }
+    for (const patient of list) {
+      assertCurrentVault(grant);
+      await cacheOnePatient(db, grant, patient);
+    }
+  } finally { db.close(); }
 }
 
-/**
- * Sub-millisecond O(1) Caller ID lookup from the local device IndexedDB `phone_directory`.
- */
 export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCallerEntry[]> {
   const key = normalizePhoneSuffixKey(rawPhone);
   if (key.length < 7) return [];
+  const scope = getClinicCacheScope();
+  const grant = requireVault(scope);
+  const db = await openClinicDb(scope);
   try {
-    const db = await openClinicDb();
-    return await new Promise<LocalCallerEntry[]>((resolve) => {
-      const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
-      const req = tx.objectStore(PHONE_DIR_STORE).get(key);
-      req.onsuccess = () => {
-        const bucket = req.result as LocalPhoneBucket | undefined;
-        resolve(bucket?.entries ?? []);
-      };
-      req.onerror = () => resolve([]);
-    });
-  } catch {
-    return [];
-  }
+    const token = await privateIndexToken(grant.indexKey, grant.scope, 'phone', key);
+    const row = await getPrivateRow(db, PRIVATE_PHONES, token);
+    const entries = await decodePrivate<LocalCallerEntry[]>(grant, PRIVATE_PHONES, row);
+    assertCurrentVault(grant);
+    return entries || [];
+  } finally { db.close(); }
 }
 
 export async function idbAppendCallLog(item: LocalCallLogItem): Promise<void> {
+  const scope = getClinicCacheScope();
+  const grant = requireVault(scope);
+  const db = await openClinicDb(scope);
   try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
-      tx.objectStore(CALL_LOG_STORE).put(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // ignore
-  }
+    const token = await privateIndexToken(grant.indexKey, grant.scope, 'call', item.id);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const prior = await getPrivateRow(db, PRIVATE_CALLS, token);
+      await decodePrivate(grant, PRIVATE_CALLS, prior);
+      const next = await encodePrivate(grant, PRIVATE_CALLS, token, item);
+      if (await commitPrivateChanges(db, grant, [{ store: PRIVATE_CALLS, prior, next }])) return;
+    }
+    throw new Error('PRIVATE_CALL_CONFLICT');
+  } finally { db.close(); }
 }
 
 export async function idbReadCallLogs(limit = 40): Promise<LocalCallLogItem[]> {
+  const scope = getClinicCacheScope();
+  const grant = requireVault(scope);
+  const db = await openClinicDb(scope);
   try {
-    const db = await openClinicDb();
-    return await new Promise<LocalCallLogItem[]>((resolve) => {
-      const tx = db.transaction(CALL_LOG_STORE, 'readonly');
-      const req = tx.objectStore(CALL_LOG_STORE).getAll();
-      req.onsuccess = () => {
-        const all = ((req.result as LocalCallLogItem[]) ?? []).sort(
-          (a, b) => b.timestamp - a.timestamp
-        );
-        resolve(all.slice(0, limit));
-      };
-      req.onerror = () => resolve([]);
-    });
-  } catch {
-    return [];
-  }
+    const rows = await listPrivateRows(db, PRIVATE_CALLS);
+    const entries = await Promise.all(rows.map(row => decodePrivate<LocalCallLogItem>(grant, PRIVATE_CALLS, row)));
+    assertCurrentVault(grant);
+    return entries.filter((row): row is LocalCallLogItem => Boolean(row)).sort((a,b) => b.timestamp - a.timestamp).slice(0, limit);
+  } finally { db.close(); }
 }
 
 export async function idbClearCallLogs(): Promise<void> {
+  const scope = getClinicCacheScope();
+  const grant = requireVault(scope);
+  const db = await openClinicDb(scope);
   try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
-      tx.objectStore(CALL_LOG_STORE).clear();
+    assertCurrentVault(grant);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PRIVATE_CALLS, 'readwrite');
+      tx.objectStore(PRIVATE_CALLS).clear();
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('PRIVATE_CLEAR_ABORTED'));
+      tx.onerror = () => reject(tx.error ?? new Error('PRIVATE_CLEAR_FAILED'));
     });
-  } catch {
-    // ignore
-  }
+  } finally { db.close(); }
 }
 
 export async function requestPersistentLocalStorage(): Promise<boolean> {
@@ -443,12 +470,12 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
       unassigned: number;
     }>((resolve) => {
       const tx = db.transaction(
-        [PATIENTS_STORE, PHONE_DIR_STORE, CALL_LOG_STORE],
+        [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS],
         'readonly'
       );
-      const rP = tx.objectStore(PATIENTS_STORE).count();
-      const rPh = tx.objectStore(PHONE_DIR_STORE).count();
-      const rC = tx.objectStore(CALL_LOG_STORE).count();
+      const rP = tx.objectStore(PRIVATE_PATIENTS).count();
+      const rPh = tx.objectStore(PRIVATE_PHONES).count();
+      const rC = tx.objectStore(PRIVATE_CALLS).count();
       tx.oncomplete = () => {
         const status = getCurrentClinicActorUid() === actor ? queueStatus : { pending: 0, blocked: 0, unassigned: 0 };
         resolve({ patients: rP.result || 0, phones: rPh.result || 0, calls: rC.result || 0, outbox: status.pending, blocked: status.blocked, unassigned: status.unassigned });
