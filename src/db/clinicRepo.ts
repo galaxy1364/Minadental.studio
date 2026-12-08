@@ -61,6 +61,7 @@ import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../ut
 import { isValidJalaliKey } from '../utils/jalali.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
 import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmentMeta.ts';
+import { resolveTreatmentPricePolicy } from '../lib/treatmentPricePolicy.mjs';
 
 export const CLINIC_ID = 'minadental_main';
 export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
@@ -1526,12 +1527,12 @@ export async function upsertEntitySql(params: {
           throw new Error('FORBIDDEN_PERMISSION');
         }
         const t = record as unknown as Treatment;
-        const existingRows = await tx.select().from(treatments).where(eq(treatments.id, t.id)).limit(1);
+        // Serialize competing writes for the same treatment, including first creation.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:trt:${CLINIC_ID}:${id}`}))`);
+        const existingRows = await tx.select().from(treatments).where(and(eq(treatments.id, id), eq(treatments.clinicId, CLINIC_ID))).limit(1);
         const existing = existingRows[0];
         const canEditPrices = hasStaffPermission(ctx, 'edit_locked_prices');
-        const safeBasePrice = existing && existing.priceLocked && !canEditPrices ? existing.basePrice : Number(t.basePrice || 0);
-        const safeDiscount = existing && existing.priceLocked && !canEditPrices ? existing.discount : Number(t.discount || 0);
-        const safeFinalPrice = existing && existing.priceLocked && !canEditPrices ? existing.finalPrice : Number(t.finalPrice || 0);
+        const pricePolicy = resolveTreatmentPricePolicy(t, existing, canEditPrices);
         const trtPayload = {
           id: String(t.id),
           clinicId: CLINIC_ID,
@@ -1542,14 +1543,11 @@ export async function upsertEntitySql(params: {
           toothPalmer: String(t.toothPalmer || ''),
           serviceId: String(t.serviceId || ''),
           title: String(t.title || ''),
-          basePrice: safeBasePrice,
-          discount: safeDiscount,
-          finalPrice: safeFinalPrice,
+          ...pricePolicy,
           paidAmount: Number(t.paidAmount || 0),
           labCost: Number(t.labCost || 0),
           dateKey: String(t.dateKey || ''),
           status: String(t.status || 'completed'),
-          priceLocked: Boolean(t.priceLocked ?? true),
           notes: packTreatmentNotesForSql(t),
           updatedAt: new Date(),
         };

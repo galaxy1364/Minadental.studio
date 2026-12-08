@@ -205,8 +205,13 @@ async function startServer() {
       return null;
     }
     try {
+      const ctx = await assertClinicStaffAccess(email);
+      if (req.user.authMethod === 'staff_password' && (req.user.staffId !== ctx.staff.id || req.user.uid !== `staff:${ctx.staff.id}`)) {
+        res.status(403).json({ error: 'نشست پرسنلی دیگر معتبر نیست.' });
+        return null;
+      }
       await getOrCreateUser(req.user.uid, email, String(req.user.name || ''));
-      return await assertClinicStaffAccess(email);
+      return ctx;
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'ACCESS_DENIED';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -573,6 +578,10 @@ async function startServer() {
   app.post('/api/sql/seed', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
+    if (!ctx.isOwner) {
+      res.status(403).json({ error: 'راه‌اندازی اولیه پایگاه داده فقط برای مالک کلینیک مجاز است.' });
+      return;
+    }
     try {
       const payload = req.body as ClinicSnapshotPayload;
       const out = await seedClinicIfEmpty(payload, req.user.uid, req.user.email.toLowerCase());

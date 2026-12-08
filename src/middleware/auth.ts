@@ -12,6 +12,8 @@ export const requireAuth = async (
   res: Response,
   next: NextFunction
 ) => {
+  // Authenticated API responses must not be stored in shared or browser HTTP caches.
+  res.setHeader('Cache-Control', 'no-store');
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Unauthorized: Missing token' });
