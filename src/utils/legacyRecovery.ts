@@ -1,7 +1,8 @@
 import { getCurrentClinicActorUid } from '../firebase';
-import { fetchSqlRevision } from './sqlSyncClient';
+import { fetchSqlRevision, previewRecoveryPatientIdentities } from './sqlSyncClient';
 import { getClinicCacheScope, isClinicVaultUnlocked } from './clinicIndexedDb';
-import { createRecoveryArchive, inspectRecoveryArchive } from '../lib/legacyRecoveryArchive.mjs';
+import { createRecoveryArchive, inspectRecoveryArchive, decodeRecoveryArchive } from '../lib/legacyRecoveryArchive.mjs';
+import { normalizeRecoveryCandidates, summarizeRecoveryPlan } from '../lib/recoveryPatientPlan.mjs';
 
 type RecoverySource = 'legacy-v2' | 'legacy-v3' | 'current-legacy-index' | 'legacy-localStorage';
 type RecoveryEntry = { source: RecoverySource; store: string; rows: Array<{ key: IDBValidKey; value: unknown }> };
@@ -88,4 +89,24 @@ export async function verifyLegacyRecovery(passphrase:string,file:File) {
   const result=await inspectRecoveryArchive(passphrase,await file.text());
   await recheckOwner(grant);
   return result as {createdAt:string;summary:Array<{source:string;store:string;count:number}>};
+}
+
+export type RecoveryPlanSummary = {total:number;duplicateOccurrences:number;archiveConflicts:number;sameIdentity:number;serverConflicts:number;archived:number;noExactMatch:number;invalid:number;excluded:number};
+export async function previewLegacyRecovery(passphrase:string,file:File):Promise<RecoveryPlanSummary> {
+  const grant=await authorizeOwner();
+  if(file.size>100*1024*1024)throw Error('RECOVERY_TOO_LARGE');
+  const archive=await decodeRecoveryArchive(passphrase,await file.text());
+  const normalized=normalizeRecoveryCandidates(archive.entries);
+  const candidates=normalized.candidates as Array<{id:string;fileNumber:string;nationalId:string}>;
+  const comparisons:Array<{status:string;matches:number}>=[];
+  for(let i=0;i<candidates.length;i+=100){
+    await recheckOwner(grant);
+    // Only three identifiers leave the device; no notes or clinical data are uploaded.
+    const identities=candidates.slice(i,i+100).map(({id,fileNumber,nationalId})=>({id,fileNumber,nationalId}));
+    const result=await previewRecoveryPatientIdentities(identities);
+    if(!Array.isArray(result.comparisons)||result.comparisons.length!==identities.length)throw Error('RECOVERY_INCOMPLETE_COMPARISON');
+    comparisons.push(...result.comparisons);
+  }
+  await recheckOwner(grant);
+  return summarizeRecoveryPlan(normalized,comparisons) as RecoveryPlanSummary;
 }

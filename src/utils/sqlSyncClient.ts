@@ -86,6 +86,10 @@ export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
   isOwner?: boolean;
 }
 
+export async function previewRecoveryPatientIdentities(identities: Array<{id:string;fileNumber:string;nationalId:string}>) {
+  return sqlFetch<{comparisons:Array<{status:string;matches:number}>}>('/api/sql/recovery/patient-preview',{method:'POST',cache:'no-store',body:JSON.stringify({identities})});
+}
+
 export async function fetchSqlRevision(): Promise<{
   revision: string;
   serverTime: string;

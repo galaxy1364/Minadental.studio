@@ -42,7 +42,7 @@ export async function createRecoveryArchive(passphrase,entries) {
   const sealed=await sealVaultRecord(key,scope,'archive',payload);
   return JSON.stringify({format:FORMAT,version:1,archiveId,header:{version:header.version,iterations:header.iterations,salt:toBase64(header.salt),verifier:packEnvelope(header.verifier)},sealed:packEnvelope(sealed)});
 }
-export async function inspectRecoveryArchive(passphrase,serialized) {
+export async function decodeRecoveryArchive(passphrase,serialized) {
   if(typeof serialized!=='string'||serialized.length>MAX_FILE_CHARS) throw new Error('RECOVERY_TOO_LARGE');
   const archive=JSON.parse(serialized);
   if(archive?.format!==FORMAT||archive.version!==1||typeof archive.archiveId!=='string'||!/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.test(archive.archiveId)) throw new Error('RECOVERY_INVALID_FORMAT');
@@ -50,5 +50,10 @@ export async function inspectRecoveryArchive(passphrase,serialized) {
   const key=await unlockVaultHeader(passphrase,scope,{version:archive.header?.version,iterations:archive.header?.iterations,salt:fromBase64(archive.header?.salt,16),verifier:unpackEnvelope(archive.header?.verifier,256)});
   const payload=await openVaultRecord(key,scope,'archive',unpackEnvelope(archive.sealed));
   if(payload?.version!==1||typeof payload.createdAt!=='string') throw new Error('RECOVERY_INVALID_PAYLOAD');
+  validateEntries(payload.entries);
+  return payload;
+}
+export async function inspectRecoveryArchive(passphrase,serialized) {
+  const payload=await decodeRecoveryArchive(passphrase,serialized);
   return {createdAt:payload.createdAt,summary:summarizeRecovery(payload.entries)};
 }

@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
       - name: Public metadata regression tests
-        run: node --test scripts/public-release-metadata.test.mjs scripts/treatment-price-policy.test.mjs scripts/treatment-access-policy.test.mjs scripts/offline-outbox-policy.test.mjs scripts/clinic-cache-scope.test.mjs scripts/clinic-vault.test.mjs scripts/private-cache-policy.test.mjs scripts/encrypted-outbox.test.mjs scripts/legacy-recovery.test.mjs
+        run: node --test scripts/public-release-metadata.test.mjs scripts/treatment-price-policy.test.mjs scripts/treatment-access-policy.test.mjs scripts/offline-outbox-policy.test.mjs scripts/clinic-cache-scope.test.mjs scripts/clinic-vault.test.mjs scripts/private-cache-policy.test.mjs scripts/encrypted-outbox.test.mjs scripts/legacy-recovery.test.mjs scripts/recovery-patient-plan.test.mjs
       - name: Install existing dependencies
         run: npm install --no-audit --no-fund --legacy-peer-deps
       - name: TypeScript typecheck

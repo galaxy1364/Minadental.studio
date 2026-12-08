@@ -999,6 +999,18 @@ function parseMicrosecondCursorTimestamp(raw?: string): string | null {
  * O(1) Keyset Cursor Pagination over millions of patients without OFFSET degradation.
  * Backed by composite index `patients_clinic_archived_updated_idx(clinic_id, archived_at, updated_at, id)`.
  */
+export async function listRecoveryIdentityMatchesSql(batch: Array<{id:string;fileNumber:string;nationalId:string}>) {
+  const ids = [...new Set(batch.map(row=>row.id))];
+  const files = [...new Set(batch.map(row=>row.fileNumber))];
+  const national = [...new Set(batch.map(row=>row.nationalId).filter(Boolean))];
+  // Include archived records; bounded exact lookup, not a paginated search result.
+  const rows=await db.select({id:patients.id,fileNumber:patients.fileNumber,nationalId:patients.nationalId,archivedAt:patients.archivedAt})
+    .from(patients).where(and(eq(patients.clinicId,CLINIC_ID),or(inArray(patients.id,ids),inArray(patients.fileNumber,files),...(national.length?[inArray(patients.nationalId,national)]:[]))))
+    .limit(2001);
+  if(rows.length>2000)throw new Error('RECOVERY_MATCH_LIMIT');
+  return rows;
+}
+
 export async function listPatientsPageSql(opts: {
   limit?: number;
   cursorUpdatedAt?: string;

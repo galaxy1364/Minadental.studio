@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { publicReleaseMetadata } from './src/lib/publicReleaseMetadata.mjs';
+import { validateRecoveryBatch, classifyRecoveryBatch } from './src/lib/recoveryPatientPlan.mjs';
 import { canViewClinicFinance, projectTreatmentFinance } from './src/lib/treatmentAccessPolicy.mjs';
 import crypto from 'crypto';
 import express from 'express';
@@ -44,6 +45,7 @@ import {
   listPatientAttachmentsSql,
   listPatientConsentsSql,
   listPatientsPageSql,
+  listRecoveryIdentityMatchesSql,
   listRemindersPageSql,
   listTreatmentsPageSql,
   lookupCallerByPhoneSql,
@@ -490,6 +492,19 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Bootstrap error' });
     }
+  });
+
+  app.post('/api/sql/recovery/patient-preview', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const ctx=await resolveAuthorizedStaff(req,res);
+    if(!ctx)return;
+    if(ctx.isOwner!==true){res.status(403).json({error:'فقط مالک کلینیک مجاز است.'});return;}
+    const batch=req.body?.identities;
+    if(!validateRecoveryBatch(batch)){res.status(400).json({error:'شناسه‌های پیش‌نمایش نامعتبر هستند.'});return;}
+    try {
+      const rows=await listRecoveryIdentityMatchesSql(batch);
+      res.json({comparisons:classifyRecoveryBatch(batch,rows)});
+    } catch {res.status(409).json({error:'پیش‌نمایش کامل نشد؛ هیچ داده‌ای تغییر نکرد.'});}
   });
 
   app.get('/api/sql/patients/search', requireAuth, async (req: AuthRequest, res) => {
