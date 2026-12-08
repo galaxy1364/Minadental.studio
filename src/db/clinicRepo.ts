@@ -63,6 +63,8 @@ import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.
 import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmentMeta.ts';
 import { resolveTreatmentPricePolicy } from '../lib/treatmentPricePolicy.mjs';
 import { mergeTreatmentEdit } from '../lib/treatmentAccessPolicy.mjs';
+import { staffCredentialVersion, activeStaffCredentialMatches } from '../lib/staffCredentialPolicy.mjs';
+import type { StaffSessionClaims } from '../lib/staffSession.ts';
 
 export const CLINIC_ID = 'minadental_main';
 export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
@@ -2232,7 +2234,7 @@ export async function setStaffPasswordSql(params: {
 export async function verifyStaffCredentialsSql(params: {
   identifier: string;
   password: string;
-}): Promise<StaffMember | null> {
+}): Promise<(StaffMember & { credentialVersion: string }) | null> {
   const rawIdent = params.identifier.trim();
   const cleanPass = params.password.trim();
   if (!rawIdent || cleanPass.length < 4) return null;
@@ -2273,7 +2275,8 @@ export async function verifyStaffCredentialsSql(params: {
       ? (prefs.staffCredentials as Record<string, StoredStaffCredential>)
       : {};
   const cred = creds[matched.id];
-  if (!cred?.saltHex || !cred?.hashHex) return null;
+  const credentialVersion = staffCredentialVersion(cred);
+  if (!credentialVersion) return null;
 
   if (!verifyScryptPassword(cleanPass, cred.saltHex, cred.hashHex)) {
     return null;
@@ -2297,7 +2300,21 @@ export async function verifyStaffCredentialsSql(params: {
     fixedSurgeryFee: matched.fixedSurgeryFee,
     permissions: perms,
     active: matched.active,
+    credentialVersion,
   };
+}
+
+// Validate every password-token request against the current database credential and active staff row.
+export async function isStaffSessionCurrentSql(claims: StaffSessionClaims): Promise<boolean> {
+  const rows = await db.select({ staff: staffMembers, reminderPrefsJson: clinics.reminderPrefsJson })
+    .from(staffMembers).innerJoin(clinics, eq(staffMembers.clinicId, clinics.clinicId))
+    .where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.id, claims.staffId))).limit(1);
+  if (!rows[0]) return false;
+  let prefs: Record<string, unknown>;
+  try { prefs = JSON.parse(rows[0].reminderPrefsJson || '{}'); } catch { return false; }
+  const creds = prefs?.staffCredentials;
+  const cred = creds && typeof creds === 'object' && Object.hasOwn(creds, claims.staffId) ? (creds as Record<string, StoredStaffCredential>)[claims.staffId] : null;
+  return activeStaffCredentialMatches(rows[0].staff, cred, claims);
 }
 
 export async function updateClinicCatalogsSql(params: {

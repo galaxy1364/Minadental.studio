@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { isStaffSessionToken, verifyStaffSessionToken } from '../lib/staffSession.ts';
+import { isStaffSessionCurrentSql } from '../db/clinicRepo.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken & { authMethod?: 'firebase' | 'staff_password'; staffId?: string };
@@ -31,6 +32,13 @@ export const requireAuth = async (
     if (!claims) {
       res.status(401).json({ error: 'نشست پرسنلی منقضی شده است؛ لطفاً دوباره وارد شوید.' });
       return;
+    }
+    try {
+      if (!await isStaffSessionCurrentSql(claims)) {
+        res.status(401).json({ error: 'نشست پرسنلی دیگر معتبر نیست؛ دوباره وارد شوید.' }); return;
+      }
+    } catch {
+      res.status(503).json({ error: 'تأیید نشست پرسنلی موقتاً ممکن نیست.' }); return;
     }
     req.user = {
       uid: claims.uid,

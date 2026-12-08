@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {staffCredentialVersion,staffCredentialCurrent,validStaffClaims,activeStaffCredentialMatches} from '../src/lib/staffCredentialPolicy.mjs';
+const credential={saltHex:'a'.repeat(32),hashHex:'b'.repeat(128),updatedAtIso:'2026-12-01T10:00:00.000Z'};
+const version=staffCredentialVersion(credential);
+const ttl=43200,now=10000;
+const claims={staffId:'s1',uid:'staff:s1',email:'test@example.invalid',name:'Test',role:'doctor',credentialVersion:version,iat:now,exp:now+ttl};
+const staff={id:'s1',email:'test@example.invalid',active:true};
+test('credential version is deterministic and does not contain raw salt or hash',()=>{assert.match(version,/^[a-f0-9]{64}$/);assert.equal(version,staffCredentialVersion(credential));assert.ok(!version.includes(credential.saltHex));});
+test('password reset invalidates existing token even within same second',()=>{assert.equal(staffCredentialCurrent({...credential,saltHex:'c'.repeat(32)},version),false);});
+test('missing or malformed credentials fail closed',()=>{for(const v of [null,{}, {...credential,hashHex:'bad'}, {...credential,updatedAtIso:'bad'}])assert.equal(staffCredentialCurrent(v,version),false);});
+test('old tokens without credential version are rejected',()=>{assert.equal(validStaffClaims({...claims,credentialVersion:undefined},now,ttl),false);});
+test('claim expiry, future issue time and incorrect lifetime rejected',()=>{assert.equal(validStaffClaims(claims,now,ttl),true);assert.equal(validStaffClaims(claims,now+ttl,ttl),false);assert.equal(validStaffClaims(claims,now-1,ttl),false);assert.equal(validStaffClaims({...claims,exp:claims.exp+1},now,ttl),false);});
+test('staff identity must match UID and normalized email',()=>{assert.equal(validStaffClaims({...claims,uid:'staff:other'},now,ttl),false);assert.equal(activeStaffCredentialMatches({...staff,email:'other@example.invalid'},credential,claims),false);assert.equal(activeStaffCredentialMatches({...staff,id:'s2'},credential,claims),false);});
+test('disabled and removed accounts cannot use old sessions',()=>{assert.equal(activeStaffCredentialMatches({...staff,active:false},credential,claims),false);assert.equal(activeStaffCredentialMatches(null,credential,claims),false);});
+test('current active credential authorizes and changed timestamp rejects',()=>{assert.equal(activeStaffCredentialMatches(staff,credential,claims),true);assert.equal(activeStaffCredentialMatches(staff,{...credential,updatedAtIso:'2026-12-02T10:00:00.000Z'},claims),false);});

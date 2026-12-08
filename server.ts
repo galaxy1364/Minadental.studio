@@ -320,6 +320,7 @@ async function startServer() {
   const staffLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 
   app.post('/api/auth/staff-login', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const body = (req.body || {}) as { identifier?: string; password?: string };
       const identifier = String(body.identifier || '').trim();
@@ -373,6 +374,7 @@ async function startServer() {
         email: staffMember.email,
         name: staffMember.name,
         role: staffMember.role,
+        credentialVersion: staffMember.credentialVersion,
       });
 
       res.setHeader('Cache-Control', 'no-store');
