@@ -44,7 +44,7 @@ const source=readFileSync(new URL('../src/context/ClinicContext.tsx',import.meta
 test('financial context uses confirmed SQL path rather than optimistic mirror/queue',()=>{
   const region=source.slice(source.indexOf('  const upsertFinancial = useCallback('),source.indexOf('  const upsertInventory = useCallback('));
   assert.ok(region.includes("operationId => upsertSqlEntity('financial', record, operationId)"));
-  assert.ok(region.includes("() => deleteSqlEntity('financial', id)"));
+  assert.ok(region.includes("operationId => deleteSqlEntity('financial', id, undefined, operationId)"));
   assert.equal(region.match(/deferCommittedNotice: true/g)?.length,2);
   assert.doesNotMatch(region,/writeDocCloud\(|deleteDocCloud\(/);
   assert.ok(region.indexOf('await commitFinancialMutation(')<region.indexOf('setFinancials('));
@@ -58,10 +58,10 @@ test('legacy financial outbox is held and not merged with authoritative live row
 });
 
 test('keyed financial submission persists intent before network and closes only verified acknowledgement',()=>{
-  const region=source.slice(source.indexOf('  const commitFinancialMutation ='),source.indexOf('  const upsertFinancial ='));
+  const region=source.slice(source.indexOf('  const commitFinancialMutation ='),source.indexOf('  const previewFinancialCancellation ='));
   const check=region.indexOf('await readPendingFinancialIntent()');
   const receipt=region.indexOf('await fetchFinancialOperationStatus(pending.operationId)');
-  const begin=region.indexOf('await beginFinancialIntent(upsertEntityId)');
+  const begin=region.indexOf('await beginFinancialIntent(entityId, operationKind)');
   const send=region.indexOf('await request(intent.operationId)');
   const ackCheck=region.indexOf('ack.operationId !== intent.operationId');
   const close=region.lastIndexOf('await closeFinancialIntent(intent.operationId)');
@@ -76,7 +76,7 @@ test('explicit review checks exact pending identity and confirmed server snapsho
   const request=region.indexOf('await fetchFinancialOperationReview(pending.operationId, preview.reviewToken)');
   const verified=region.indexOf('confirmed.reviewed !== true');
   const close=region.indexOf('await closeFinancialIntent(pending.operationId)');
-  const update=region.indexOf('setFinancials(prev => [confirmed.record');
+  const update=region.indexOf('setFinancials(prev => reviewedRecord');
   assert.ok(check>=0&&request>check&&verified>request&&close>verified&&update>close);
   assert.doesNotMatch(region,/upsertSqlEntity|deleteSqlEntity/);
 });
@@ -90,4 +90,13 @@ test('administrative cancellation verifies exact barrier before closing the pend
   assert.ok(region.includes('!isAdminUser'));
   assert.ok(check>=0&&request>check&&verified>request&&close>verified);
   assert.doesNotMatch(region,/setFinancials|upsertSqlEntity|deleteSqlEntity/);
+});
+
+test('keyed deletion uses durable delete intent and exact operation kind acknowledgement',()=>{
+  const region=source.slice(source.indexOf('  const commitFinancialMutation ='),source.indexOf('  const previewFinancialCancellation ='));
+  assert.ok(region.includes('await beginFinancialIntent(entityId, operationKind)'));
+  assert.ok(region.includes('ack.operationKind !== operationKind'));
+  const deletion=source.slice(source.indexOf('  const deleteFinancial ='),source.indexOf('  const upsertInventory ='));
+  assert.ok(deletion.includes("id, 'delete'"));
+  assert.ok(deletion.includes("operationId => deleteSqlEntity('financial', id, undefined, operationId)"));
 });

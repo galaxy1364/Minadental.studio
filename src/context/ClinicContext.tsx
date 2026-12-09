@@ -3282,9 +3282,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
   // Separate financial write path; the generic cloud helper can queue/mirror failed writes.
   const commitFinancialMutation = useCallback(async (
-    request: (operationId?: string) => Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; replayed?: boolean }>,
+    request: (operationId: string) => Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; operationKind?:'upsert'|'delete'; replayed?: boolean }>,
     onCommit: () => void,
-    upsertEntityId?: string
+    entityId: string,
+    operationKind:'upsert'|'delete' = 'upsert'
   ) => {
     if (financialMutationInProgressRef.current) {
       showSecurityAlert('یک عملیات مالی در حال بررسی است؛ دوباره ارسال نکنید.');
@@ -3308,8 +3309,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
               throw Error('FINANCIAL_PREVIOUS_COMMITTED_REVIEW');
             throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');
           }
-          if (!upsertEntityId) return request(); // delete remains unkeyed; prior pending intent blocks it
-          const intent = await beginFinancialIntent(upsertEntityId);
+          const intent = await beginFinancialIntent(entityId, operationKind);
           if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
           let ack;
           try {
@@ -3317,7 +3317,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           } catch (error) {
             // These exact business rejections are emitted before the SQL transaction commits.
             // Transport, 5xx, operation reuse, and any unrecognized response remain pending.
-            const rejected = error instanceof SqlForbiddenError || error instanceof SqlUnauthorizedError ||
+            const rejected = error instanceof SqlForbiddenError || error instanceof SqlUnauthorizedError || error instanceof SqlDeleteLockedError ||
               (error instanceof SqlRequestRejectedError &&
                 ((error.status === 400 && ['INVALID_FINANCIAL_PATIENT','INVALID_GUARANTEE_PATIENT','INVALID_FINANCIAL_REFERENCE','INVALID_FINANCIAL_METADATA','INVALID_FINANCIAL_OPERATION_ID'].includes(error.code || '')) ||
                  (error.status === 409 && ['CONFLICT_FINANCIAL_OWNER','CONFLICT_FINANCIAL_METADATA_REVIEW',GUARANTEE_HOLD_CODE].includes(error.code || ''))));
@@ -3325,7 +3325,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             throw error;
           }
           if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-          if (ack?.ok !== true || ack.operationId !== intent.operationId || ack.replayed !== false ||
+          if (ack?.ok !== true || ack.operationId !== intent.operationId || ack.operationKind !== operationKind || ack.replayed !== false ||
               typeof ack.revision !== 'string' || !ack.revision.trim() ||
               typeof ack.serverTime !== 'string' || !Number.isFinite(Date.parse(ack.serverTime)))
             throw Error('FINANCIAL_ACK_UNVERIFIED');
@@ -3399,7 +3399,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     const review = await fetchFinancialOperationReview(pending.operationId);
     if (getCurrentClinicActorUid() !== actorUid || review.status !== 'committed' || review.reviewed !== false ||
         review.operationId !== pending.operationId || review.entityId !== pending.entityId ||
-        review.record?.id !== pending.entityId || !/^[0-9a-f]{64}$/.test(review.reviewToken))
+        review.operationKind !== (pending.operationKind ?? 'upsert') ||
+        (review.operationKind === 'delete' ? review.record !== null : review.record?.id !== pending.entityId) || !/^[0-9a-f]{64}$/.test(review.reviewToken))
       throw Error('FINANCIAL_REVIEW_UNVERIFIED');
     return review;
   }, [actorUid]);
@@ -3409,17 +3410,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     try {
       const pending = await readPendingFinancialIntent();
       if (getCurrentClinicActorUid() !== actorUid || !pending || preview.operationId !== pending.operationId ||
-          preview.entityId !== pending.entityId || preview.record?.id !== pending.entityId || preview.reviewed !== false)
+          preview.entityId !== pending.entityId || preview.operationKind !== (pending.operationKind ?? 'upsert') ||
+          (preview.operationKind === 'delete' ? preview.record !== null : preview.record?.id !== pending.entityId) || preview.reviewed !== false)
         throw Error('FINANCIAL_REVIEW_UNVERIFIED');
       const confirmed = await fetchFinancialOperationReview(pending.operationId, preview.reviewToken);
       if (getCurrentClinicActorUid() !== actorUid || confirmed.status !== 'committed' || confirmed.reviewed !== true ||
           confirmed.operationId !== pending.operationId || confirmed.entityId !== pending.entityId ||
-          confirmed.record?.id !== pending.entityId || confirmed.reviewToken !== preview.reviewToken)
+          confirmed.operationKind !== preview.operationKind ||
+          (confirmed.operationKind === 'delete' ? confirmed.record !== null : confirmed.record?.id !== pending.entityId) || confirmed.reviewToken !== preview.reviewToken)
         throw Error('FINANCIAL_REVIEW_UNVERIFIED');
       await closeFinancialIntent(pending.operationId);
       if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
       // Never restore the previously submitted payload. This is the reviewed SQL projection.
-      setFinancials(prev => [confirmed.record, ...prev.filter(x => x.id !== pending.entityId)]);
+      const reviewedRecord = confirmed.record;
+      setFinancials(prev => reviewedRecord ? [reviewedRecord, ...prev.filter(x => x.id !== pending.entityId)] : prev.filter(x => x.id !== pending.entityId));
       showSecurityAlert('بازبینی سند فعلی ثبت شد؛ هیچ پرداخت جدیدی انجام نشد.');
     } finally { financialMutationInProgressRef.current = false; }
   }, [actorUid, showSecurityAlert]);
@@ -3599,11 +3603,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       });
       try {
         await commitFinancialMutation(
-          () => deleteSqlEntity('financial', id),
+          operationId => deleteSqlEntity('financial', id, undefined, operationId),
           () => {
             setFinancials((prev) => prev.filter((x) => x.id !== id));
             showCommittedNotice('حذف سند مالی', 'تأیید حذف در سرور دریافت شد.', 'delete');
-          }
+          },
+          id, 'delete'
         );
       } catch {
         if (getCurrentClinicActorUid() === actorUid) await lockDeleteNow();

@@ -1403,13 +1403,15 @@ export async function reviewFinancialOperationSql(params: {
       eq(financialOperationReceipts.actorUid, actorUid)
     )).limit(1);
     if (!receipt) return null;
-    // Deletion reconciliation has different semantics; keep held until its client flow is implemented.
-    if (receipt.operationKind !== 'upsert') throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
+    if (receipt.operationKind !== 'upsert' && receipt.operationKind !== 'delete') throw Error('CONFLICT_FINANCIAL_METADATA_REVIEW');
+    if (receipt.operationKind === 'delete' && !isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:' + receipt.entityId}))`);
     const [row] = await tx.select().from(financialItems).where(and(eq(financialItems.id, receipt.entityId), eq(financialItems.clinicId, CLINIC_ID))).limit(1).for('share');
-    if (!row) throw Error('CONFLICT_FINANCIAL_REVIEW_MISSING');
-    assertFinancialMetadataMutationAllowed(row as unknown as FinancialItem, null);
-    const reviewToken = crypto.createHash('sha256').update(stableFinancialRequest(JSON.parse(JSON.stringify(row)))).digest('hex');
+    if (receipt.operationKind === 'delete' && row) throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
+    if (receipt.operationKind === 'upsert' && !row) throw Error('CONFLICT_FINANCIAL_REVIEW_MISSING');
+    if (row) assertFinancialMetadataMutationAllowed(row as unknown as FinancialItem, null);
+    const snapshot = row ? JSON.parse(JSON.stringify(row)) : {operationId, entityId:receipt.entityId, operationKind:'delete', absent:true};
+    const reviewToken = crypto.createHash('sha256').update(stableFinancialRequest(snapshot)).digest('hex');
     if (expectedReviewToken !== undefined) {
       if (expectedReviewToken !== reviewToken) throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
       await tx.insert(auditLogs).values({
@@ -1417,9 +1419,9 @@ export async function reviewFinancialOperationSql(params: {
         entityType: 'financial_operation', entityId: operationId,
       });
     }
-    const record = unpackFinancialItem(row as unknown as FinancialItem);
+    const record = row ? unpackFinancialItem(row as unknown as FinancialItem) : null;
     return {
-      operationId, entityId: receipt.entityId, committedAt: receipt.committedAt.toISOString(),
+      operationId, entityId: receipt.entityId, operationKind:receipt.operationKind, committedAt: receipt.committedAt.toISOString(),
       reviewToken, status: 'committed' as const, reviewed: expectedReviewToken !== undefined,
       // Current row, not the original request or a statement of total patient balance.
       record,

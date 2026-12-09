@@ -81,7 +81,7 @@ function renderReview(mode='ok'){
  if(!root){const element=document.createElement('main');document.body.appendChild(element);root=createRoot(element);}
  root.render(React.createElement(FinancialOperationReviewPanel,{
   preview:async()=>{if(reviewMode==='unknown')throw Error('unknown');
-   return {operationId:'fixture-key',entityId:'fixture-fin',reviewed:false,status:'committed',reviewToken:'fixture-token',record:{id:'fixture-fin',patientName:'بیمار آزمایشی مالی',title:'سند آزمایشی',amount:750,status:'paid'}};},
+   return {operationId:'fixture-key',entityId:'fixture-fin',operationKind:reviewMode==='deleted'?'delete':'upsert',reviewed:false,status:'committed',reviewToken:'fixture-token',record:reviewMode==='deleted'?null:{id:'fixture-fin',patientName:'بیمار آزمایشی مالی',title:'سند آزمایشی',amount:750,status:'paid'}};},
   confirm:async()=>{reviewCalls++;if(reviewMode==='stale')throw Error('changed');if(reviewMode==='hold')await new Promise(r=>{reviewResolve=r;});}
  }));
 }
@@ -417,4 +417,25 @@ test('actual cancellation panel does not imply success on unavailable or committ
  await page.getByRole('status').filter({hasText:'مسدودسازی تأیید نشد'}).waitFor();
  assert.equal(await page.getByRole('checkbox').count(),0);
  assert.equal(await page.evaluate(()=>fixture.cancelCalls()),1);
+}));
+
+test('actual review panel displays historical deletion without a second destructive action',{timeout:60000},async()=>isolated(async page=>{
+ await page.evaluate(()=>fixture.renderReview('deleted'));
+ await page.getByRole('button',{name:'بررسی عملیات مالی معلق'}).click();
+ await page.getByText('رسید حذف قبلی یافت شد',{exact:false}).waitFor();
+ const confirm=page.getByRole('button',{name:'ثبت بازبینی و رفع قفل این عملیات'});
+ assert.equal(await confirm.isDisabled(),true);
+ await page.getByRole('checkbox').check();await confirm.click();
+ await page.getByRole('status').filter({hasText:'هیچ پرداخت جدیدی انجام نشد'}).waitFor();
+ assert.equal(await page.evaluate(()=>fixture.reviewCalls()),1);
+}));
+test('encrypted deletion intent retains exact kind and key across reload',{timeout:60000},async()=>isolated(async page=>{
+ await page.evaluate(()=>fixture.unlock());
+ const intent=await page.evaluate(()=>fixture.storage.beginFinancialIntent('fixture-delete','delete'));
+ assert.equal(intent.operationKind,'delete');
+ await page.reload();await page.waitForFunction(()=>!!fixture);await page.evaluate(()=>fixture.unlock());
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),intent);
+ await assert.rejects(page.evaluate(()=>fixture.storage.beginFinancialIntent('fixture-new','upsert')));
+ await page.evaluate(id=>fixture.storage.closeFinancialIntent(id),intent.operationId);
+ assert.equal(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),null);
 }));

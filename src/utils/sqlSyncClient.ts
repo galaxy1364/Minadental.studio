@@ -235,19 +235,19 @@ export async function upsertSqlEntity(
     | 'staff',
   record: unknown,
   operationId?: string
-): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; replayed?: boolean }> {
+): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; operationKind?: 'upsert'|'delete'; replayed?: boolean }> {
   return sqlFetch('/api/sql/entity', {
     method: 'POST',
     body: JSON.stringify({ entityType, record, ...(operationId ? {operationId} : {}) }),
   });
 }
-export async function fetchFinancialOperationStatus(operationId: string): Promise<{status:'committed';operationId:string;entityId:string;committedAt:string}> {
+export async function fetchFinancialOperationStatus(operationId: string): Promise<{status:'committed';operationId:string;entityId:string;committedAt:string;operationKind:'upsert'|'delete'}> {
   return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId), {cache:'no-store'});
 }
 
 export interface FinancialOperationReview {
   operationId: string; entityId: string; committedAt: string; reviewToken: string;
-  status: 'committed'; reviewed: boolean; record: FinancialItem;
+  status: 'committed'; reviewed: boolean; operationKind:'upsert'|'delete'; record: FinancialItem | null;
 }
 export async function fetchFinancialOperationReview(operationId: string, reviewToken?: string): Promise<FinancialOperationReview> {
   return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId)+'/review', {
@@ -311,16 +311,16 @@ export async function searchRemindersSqlApi(q: string): Promise<CustomReminder[]
 export async function deleteSqlEntity(
   entityType: string,
   id: string,
-  unlockTokenOverride?: string
-): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  unlockTokenOverride?: string,
+  operationId?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?:string; operationKind?:'upsert'|'delete'; replayed?:boolean }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
   return sqlFetch(`/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`, {
     method: 'DELETE',
-    headers: unlockToken
-      ? {
-          'X-MinaDental-Delete-Unlock': unlockToken,
-        }
-      : undefined,
+    headers: {
+      ...(unlockToken ? {'X-MinaDental-Delete-Unlock':unlockToken} : {}),
+      ...(operationId ? {'X-MinaDental-Operation-Id':operationId} : {}),
+    },
   });
 }
 

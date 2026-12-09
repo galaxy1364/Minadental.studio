@@ -396,9 +396,12 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,0);
       assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='financial' AND entity_id=$1 AND action='DELETE'",[entityId])).rows[0].n,1);
       const status=await request('/api/sql/financials/operations/'+operationId,{token:admin});assert.equal(status.status,200);assert.equal((await status.json()).operationKind,'delete');
+      const reviewEndpoint='/api/sql/financials/operations/'+operationId+'/review';
+      const review=await request(reviewEndpoint,{token:admin});assert.equal(review.status,200);const preview=await review.json();assert.equal(preview.operationKind,'delete');assert.equal(preview.record,null);
+      const confirmed=await request(reviewEndpoint,{method:'POST',token:admin,body:{reviewToken:preview.reviewToken}});assert.equal(confirmed.status,200);assert.equal((await confirmed.json()).reviewed,true);
       const recreate=await save(randomUUID());assert.equal(recreate.status,200);await recreate.text();
       const replay=await remove(operationId,unlockToken);assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
-      const conflict=await request('/api/sql/financials/operations/'+operationId+'/review',{token:admin});assert.equal(conflict.status,409);await conflict.text();
+      const conflict=await request(reviewEndpoint,{method:'POST',token:admin,body:{reviewToken:preview.reviewToken}});assert.equal(conflict.status,409);await conflict.text();
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,1);
     });
     await t.test('failed keyed delete rolls back receipt, audit and row; cancelled key cannot delete',async()=>{

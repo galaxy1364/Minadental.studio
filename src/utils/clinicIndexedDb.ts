@@ -691,10 +691,12 @@ export async function listTreatmentCheckpoints(): Promise<Array<TreatmentCheckpo
 // No financial payload, amount, patient name or bearer token is stored here.
 export type FinancialIntent = {
   version: 1; operationId: string; entityId: string; createdAt: number; phase: 'pending' | 'closed';
+  operationKind?: 'upsert' | 'delete'; // older markers are upserts
 };
 const FINANCIAL_INTENT_SLOT = 'active';
 function validateFinancialIntent(record: FinancialIntent | undefined): FinancialIntent | undefined {
   if (record && (record.version !== 1 || !['pending','closed'].includes(record.phase) ||
+      (record.operationKind !== undefined && !['upsert','delete'].includes(record.operationKind)) ||
       typeof record.operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(record.operationId) ||
       typeof record.entityId !== 'string' || !record.entityId || !Number.isFinite(record.createdAt)))
     throw Error('FINANCIAL_INTENT_INVALID');
@@ -710,15 +712,15 @@ export async function readPendingFinancialIntent(): Promise<FinancialIntent | nu
     return intent?.phase === 'pending' ? intent : null;
   } finally { db.close(); }
 }
-export async function beginFinancialIntent(entityId: string): Promise<FinancialIntent> {
-  if (!entityId || typeof entityId !== 'string') throw Error('FINANCIAL_INTENT_INVALID');
+export async function beginFinancialIntent(entityId: string, operationKind:'upsert'|'delete' = 'upsert'): Promise<FinancialIntent> {
+  if (!entityId || typeof entityId !== 'string' || !['upsert','delete'].includes(operationKind)) throw Error('FINANCIAL_INTENT_INVALID');
   const grant = requireVault(getClinicCacheScope());
   const db = await openClinicDb(grant.scope);
   try {
     const prior = await getPrivateRow(db, PRIVATE_FINANCIAL_INTENT, FINANCIAL_INTENT_SLOT);
     const existing = validateFinancialIntent(await decodePrivate<FinancialIntent>(grant, PRIVATE_FINANCIAL_INTENT, prior));
     if (existing?.phase === 'pending') throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');
-    const intent: FinancialIntent = {version:1,operationId:crypto.randomUUID(),entityId,createdAt:Date.now(),phase:'pending'};
+    const intent: FinancialIntent = {version:1,operationId:crypto.randomUUID(),entityId,operationKind,createdAt:Date.now(),phase:'pending'};
     const next = await encodePrivate(grant, PRIVATE_FINANCIAL_INTENT, FINANCIAL_INTENT_SLOT, intent);
     if (!await commitPrivateChanges(db, grant, [{store:PRIVATE_FINANCIAL_INTENT,prior,next}])) throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');
     assertCurrentVault(grant);
