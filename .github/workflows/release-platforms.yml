@@ -79,3 +79,29 @@ jobs:
         run: |
           export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
           node --import tsx --test scripts/security-postgres.integration.test.mjs
+
+  browser-storage-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      MINADENTAL_ISOLATED_BROWSER_TEST: '1'
+      MD_BROWSER: ${{ matrix.browser }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing dependencies and pinned browser harness
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Install actual browser engine
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Run real IndexedDB and Web Crypto integration
+        run: node --test scripts/security-browser.integration.test.mjs
