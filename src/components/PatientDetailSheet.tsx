@@ -1,3 +1,4 @@
+import { belongsToPatient, countUnlinkedPatientRecords } from '../lib/patientIdentityPolicy.mjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createTreatmentDraftWriter, type TreatmentDraftFields } from '../utils/clinicIndexedDb';
 import { draftOperationAllowed } from '../lib/treatmentDraftPolicy.mjs';
@@ -516,7 +517,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setMedicalAlertDismissed(false);
     setHistoryFilter('ledger');
     const latestTrt = treatments.find(
-      (t) => t.patientId === patient.id || t.patientName.trim() === patient.fullName.trim()
+      (t) => belongsToPatient(patient.id,t)
     );
     const defaultTooth = latestTrt?.toothPalmer || 'UR 6';
     setSelectedTooth(defaultTooth);
@@ -569,13 +570,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const normName = patient?.fullName.trim() || '';
   const normPhone = cleanPhone(patient?.phone);
 
-  const matchesRecord = (rec: { patientId?: string; patientName?: string; patientPhone?: string }) => {
-    if (!patient) return false;
-    if (rec.patientId && rec.patientId === patient.id) return true;
-    if (normName && rec.patientName && rec.patientName.trim() === normName) return true;
-    if (normPhone && rec.patientPhone && cleanPhone(rec.patientPhone) === normPhone) return true;
-    return false;
-  };
+  const matchesRecord = (rec: {patientId?:string}) => belongsToPatient(patient?.id,rec);
+  const unlinkedPatientRecords=countUnlinkedPatientRecords(treatments,appointments,financials,labOrders,implants,customReminders);
 
   const pTreatments = patient ? treatments.filter((t) => matchesRecord(t)) : [];
   const pAppointments = patient
@@ -590,13 +586,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const pPromissory = pFinancials.filter((f) => f.kind === 'promissory_note');
   const pLabs = patient ? labOrders.filter((l) => matchesRecord(l)) : [];
   const pImplants = patient ? implants.filter((i) => matchesRecord(i)) : [];
-  const pMessages = patient
-    ? messages.filter(
-        (m) =>
-          (normPhone && cleanPhone(m.targetPhone) === normPhone) ||
-          (normName && m.targetName.trim() === normName)
-      )
-    : [];
+  // Legacy messages do not currently have a canonical patient link in the schema.
+  // Never display content on a dossier using a shared phone or name as proof of identity.
+  const pMessages = patient ? messages.filter(m=>belongsToPatient(patient.id,m)) : [];
+  const unlinkedMessageCount=countUnlinkedPatientRecords(messages);
+
   const pCustomRems = patient ? customReminders.filter((r) => matchesRecord(r)) : [];
   const pAutoRems = patient ? notifications.filter((n) => matchesRecord(n) && !n.isCustom) : [];
 
@@ -2349,6 +2343,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         )}
 
         {/* TAB 5: درمان */}
+        {unlinkedPatientRecords>0&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">سوابق بدون شناسه معتبر از این پرونده جدا شده‌اند. تا تطبیق امن، سوابق و مانده‌های مالی ممکن است ناقص باشند.</p>}
         {activeTab === 'treatments' && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
@@ -4858,9 +4853,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </button>
             </div>
 
+            {unlinkedMessageCount>0&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">پیام‌های بدون پیوند معتبر پرونده در این بخش نمایش داده نمی‌شوند؛ اصل پیام‌ها حذف نشده است.</p>}
             {pMessages.length === 0 ? (
               <p className="text-center text-xs font-bold text-slate-500 py-8">
-                پیامکی برای این بیمار ثبت نشده است
+                پیام دارای پیوند تأییدشده برای این پرونده موجود نیست
               </p>
             ) : (
               pMessages.map((m) => (

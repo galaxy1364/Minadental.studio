@@ -1,3 +1,4 @@
+import { belongsToPatient, countUnlinkedPatientRecords } from '../lib/patientIdentityPolicy.mjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createTreatmentDraftWriter, listTreatmentCheckpoints, type TreatmentDraftFields, type TreatmentCheckpoint } from '../utils/clinicIndexedDb';
 import { draftOperationAllowed } from '../lib/treatmentDraftPolicy.mjs';
@@ -448,18 +449,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     return () => window.clearTimeout(timer);
   }, [mode, searchQuery, searchPatientsCloud, searchTreatmentsCloud]);
 
-  const matchPatientRecord = (
-    p: Patient,
-    rec: { patientId?: string; patientName?: string; patientPhone?: string }
-  ) => {
-    if (rec.patientId && rec.patientId === p.id) return true;
-    const pName = p.fullName.trim();
-    if (pName && rec.patientName && rec.patientName.trim() === pName) return true;
-    const pPhone = toEnglishDigits(p.phone || '').replace(/\D/g, '');
-    const rPhone = toEnglishDigits(rec.patientPhone || '').replace(/\D/g, '');
-    if (pPhone && rPhone && pPhone === rPhone) return true;
-    return false;
-  };
+  const matchPatientRecord = (p: Patient, rec: { patientId?: string; patientName?: string; patientPhone?: string }) => belongsToPatient(p.id,rec);
+  const unlinkedPatientRecords=countUnlinkedPatientRecords(treatments,appointments,financials,labOrders,implants);
 
   const activeWorkflowCount =
     labOrders.length +
@@ -1286,6 +1277,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         ) : undefined
       }
     >
+      {unlinkedPatientRecords>0&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">بعضی سوابق بارگذاری‌شده شناسه معتبر بیمار ندارند و در پرونده‌ها نمایش داده نمی‌شوند. تا تطبیق کنترل‌شده، سوابق و مانده‌ها ممکن است ناقص باشند.</p>}
       {feedbackMsg && (
         <div className="mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
           <span>{feedbackMsg}</span>

@@ -1,3 +1,4 @@
+import { canonicalPatientKey } from '../lib/patientIdentityPolicy.mjs';
 import React, {
   createContext,
   useCallback,
@@ -5014,15 +5015,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   }, [patients]);
 
   const patientBuckets = useMemo(() => {
-    const resolveCanonKey = (pid?: string, pname?: string): string => {
-      if (pid && patientIndexes.byId.has(pid)) return pid;
-      const nm = (pname || '').trim();
-      if (nm) {
-        const byNm = patientIndexes.byName.get(nm);
-        if (byNm) return byNm.id;
-      }
-      return pid || nm;
-    };
+    const resolveCanonKey = (pid?: string, _pname?: string): string => canonicalPatientKey(pid);
 
     const trtByKey = new Map<string, Treatment[]>();
     for (const t of treatments) {
@@ -5066,17 +5059,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const getPatientDebtInfo = useCallback(
     (patientId?: string, patientName?: string, patientPhone?: string): PatientDebtSummary => {
       const today = getTodayJalaliKey();
-      const normName = (patientName || '').trim();
-      const normPhone = (patientPhone || '').replace(/\s+/g, '');
-
-      const matchedPatient =
-        (patientId ? patientIndexes.byId.get(patientId) : undefined) ||
-        (normName ? patientIndexes.byName.get(normName) : undefined) ||
-        (normPhone ? patientIndexes.byPhone.get(normPhone) : undefined);
-
-      const resolvedId = patientId || matchedPatient?.id;
-      const resolvedName = normName || matchedPatient?.fullName.trim() || '';
-      const canonKey = matchedPatient?.id || resolvedId || resolvedName;
+      const canonKey = canonicalPatientKey(patientId);
+      const matchedPatient = canonKey ? patientIndexes.byId.get(canonKey) : undefined;
 
       const patientTreatments = canonKey ? (patientBuckets.trtByKey.get(canonKey) ?? []) : [];
       const plannedTreatments = patientTreatments.filter((t) => t.status === 'planned');

@@ -80,6 +80,11 @@ IDBObjectStore.prototype.put=function(...args){
  return originalPut.apply(this,args);
 };
 globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,
+ seedIdentityCollision:()=>{
+  patientA.phone='09120000000';patientB.phone=patientA.phone;patientB.fullName=patientA.fullName;
+  const row={doctorId:doctor.id,doctorName:doctor.name,patientName:patientA.fullName,patientPhone:patientA.phone,serviceId:'synthetic-service',dateKey:'1405/09/18',toothPalmer:'UR 6',basePrice:100000,finalPrice:100000,paidAmount:0,labCost:0,discount:0,status:'completed',priceLocked:true,notes:''};
+  clinic.treatments=[{...row,id:'identity-a',patientId:patientA.id,title:'fixture own treatment A'},{...row,id:'identity-b',patientId:patientB.id,title:'fixture foreign treatment B'},{...row,id:'identity-legacy',patientId:'',title:'fixture unlinked legacy treatment'}];
+ },
  failWrites:v=>{failDraftWrites=v;},holdWrite:v=>{holdWrite=v;},finishWrite:()=>{pendingWrite?.();pendingWrite=null;},
  writeState:()=>({calls:writeCalls,markerBeforeWrite,reminderCalls,inventoryCalls,pending:!!pendingWrite})};
 `;
@@ -259,7 +264,8 @@ test('actual patient-detail treatment entry cannot open without treatment write 
 
 async function standalone(page,permission=true,handoff=null){
  await page.evaluate(async({permission,handoff})=>{await fixture.unlock();if(handoff)sessionStorage.setItem('minadental_focus_patient_treatment',JSON.stringify(handoff));fixture.renderStandalone(permission);},{permission,handoff});
- await page.getByPlaceholder('جستجو بیمار، درمان یا دندان...').waitFor({state:'visible'});
+ await page.getByRole('button',{name:'جستجو',exact:true}).waitFor({state:'visible'});
+ // The search field is collapsed by default; readiness must not require opening it.
 }
 const standaloneDialog=page=>page.getByRole('dialog',{name:'درمان جدید',exact:true});
 const standaloneTitle=page=>standaloneDialog(page).getByPlaceholder('نام خدمت...');
@@ -300,4 +306,14 @@ test('actual standalone valid patient handoff starts a fresh draft for exact id'
  await standalone(page,true,{patientId:'ui-fixture-b',patientName:'بیمار آزمایشی الف',reason:'valid exact identity',toothPalmer:'UL 6'});
  await standaloneTitle(page).waitFor({state:'visible'});assert.equal(await standaloneTitle(page).inputValue(),'valid exact identity');await storedStatus(page).waitFor({state:'visible'});
  const drafts=await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints());assert.equal(drafts.length,1);assert.equal(drafts[0].fields.patientId,'ui-fixture-b');assert.equal(drafts[0].fields.tooth,'UL 6');assert.equal(drafts[0].fields.notes,'');assert.equal(drafts[0].fields.linkedAppointmentId,null);
+}));
+
+test('actual patient dossier excludes same-name/shared-phone foreign and unlinked treatments',{timeout:60000},async()=>uiIsolated(async page=>{
+ await page.evaluate(async()=>{await fixture.unlock();fixture.seedIdentityCollision();fixture.renderDetail('a');});
+ const dialog=page.getByRole('dialog',{name:'بیمار آزمایشی الف',exact:true});
+ await dialog.getByText('fixture own treatment A',{exact:true}).waitFor({state:'visible'});
+ assert.equal(await dialog.getByText('fixture foreign treatment B',{exact:true}).count(),0);
+ assert.equal(await dialog.getByText('fixture unlinked legacy treatment',{exact:true}).count(),0);
+ await dialog.getByText('سوابق بدون شناسه معتبر از این پرونده جدا شده‌اند.',{exact:false}).waitFor({state:'visible'});
+ assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
 }));
