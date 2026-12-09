@@ -7,7 +7,7 @@ import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
 import { isLeaseFresh, canRenewLease } from '../lib/clinicSessionLease.mjs';
 import { createVaultHeader, unlockVaultHeader, sealVaultRecord, openVaultRecord, isVaultEnvelope, deriveVaultIndexKey, privateIndexToken } from '../lib/clinicVault.mjs';
 import { privateRowRevision, phoneBucketAfterUpdate, isPrivateRow } from '../lib/privateCachePolicy.mjs';
-import { makeTreatmentCheckpoint, sortTreatmentDrafts } from '../lib/treatmentDraftPolicy.mjs';
+import { makeTreatmentCheckpoint, sortTreatmentDrafts, createDraftWriteQueue } from '../lib/treatmentDraftPolicy.mjs';
 
 // Keep the old database intact for the identity-bound outbox and controlled recovery.
 const LEGACY_OUTBOX_DB = 'minadental_idb_v3';
@@ -330,6 +330,7 @@ async function commitPrivateChanges(db: IDBDatabase, grant: VaultGrant, changes:
       const store = tx.objectStore(change.store);
       const req = store.get(change.next.id);
       req.onsuccess = () => {
+        try { assertCurrentVault(grant); } catch { tx.abort(); return; }
         if (privateRowRevision(req.result) !== privateRowRevision(change.prior)) { conflict = true; tx.abort(); return; }
         store.put(change.next);
       };
@@ -650,27 +651,21 @@ export type TreatmentCheckpoint = {
 export function createTreatmentDraftWriter() {
   const grant = requireVault(getClinicCacheScope());
   const id = crypto.randomUUID(); // opaque random key, no patient ID in storage metadata
-  let queue: Promise<unknown> = Promise.resolve();
-  let terminal = false;
+  const queue = createDraftWriteQueue(async (captured: TreatmentDraftFields, phase: TreatmentCheckpoint['phase']) => {
+    assertCurrentVault(grant);
+    const db = await openClinicDb(grant.scope);
+    try {
+      const prior = await getPrivateRow(db, PRIVATE_TREATMENT_DRAFTS, id);
+      const previous = await decodePrivate<TreatmentCheckpoint>(grant, PRIVATE_TREATMENT_DRAFTS, prior);
+      const record = makeTreatmentCheckpoint(previous, captured, phase, Date.now());
+      const next = await encodePrivate(grant, PRIVATE_TREATMENT_DRAFTS, id, record);
+      if (!await commitPrivateChanges(db, grant, [{store:PRIVATE_TREATMENT_DRAFTS,prior,next}])) throw Error('DRAFT_CONFLICT');
+    } finally {db.close();}
+  });
   return {
+    assertActive: () => assertCurrentVault(grant),
     checkpoint(fields: TreatmentDraftFields, phase: TreatmentCheckpoint['phase'] = 'editing'): Promise<void> {
-      if (terminal) return Promise.reject(new Error('DRAFT_RECONCILIATION_REQUIRED'));
-      // Capture the form immediately, not a mutable reference to later UI state.
-      const captured = JSON.parse(JSON.stringify(fields)) as TreatmentDraftFields;
-      if (phase === 'submission_started') terminal = true;
-      const task = queue.catch(()=>{}).then(async()=>{
-        assertCurrentVault(grant);
-        const db = await openClinicDb(grant.scope);
-        try {
-          const prior = await getPrivateRow(db, PRIVATE_TREATMENT_DRAFTS, id);
-          const previous = await decodePrivate<TreatmentCheckpoint>(grant, PRIVATE_TREATMENT_DRAFTS, prior);
-          const record = makeTreatmentCheckpoint(previous, captured, phase, Date.now());
-          const next = await encodePrivate(grant, PRIVATE_TREATMENT_DRAFTS, id, record);
-          if (!await commitPrivateChanges(db, grant, [{store:PRIVATE_TREATMENT_DRAFTS,prior,next}])) throw Error('DRAFT_CONFLICT');
-        } finally {db.close();}
-      });
-      queue=task;
-      return task;
+      return queue.checkpoint(fields, phase);
     }
   };
 }
