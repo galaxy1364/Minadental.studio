@@ -68,6 +68,7 @@ export const financialOperationReceipts = pgTable('financial_operation_receipts'
   actorUid: text('actor_uid').notNull(),
   entityId: text('entity_id').notNull(),
   requestHash: text('request_hash').notNull(),
+  operationKind: text('operation_kind').notNull().default('upsert'),
   committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

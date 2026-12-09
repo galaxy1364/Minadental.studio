@@ -1377,6 +1377,7 @@ export async function getFinancialOperationStatusSql(operationId: string, actorU
     operationId: financialOperationReceipts.operationId,
     entityId: financialOperationReceipts.entityId,
     committedAt: financialOperationReceipts.committedAt,
+    operationKind: financialOperationReceipts.operationKind,
   }).from(financialOperationReceipts).where(and(
     eq(financialOperationReceipts.operationId, operationId),
     eq(financialOperationReceipts.clinicId, CLINIC_ID),
@@ -1402,6 +1403,8 @@ export async function reviewFinancialOperationSql(params: {
       eq(financialOperationReceipts.actorUid, actorUid)
     )).limit(1);
     if (!receipt) return null;
+    // Deletion reconciliation has different semantics; keep held until its client flow is implemented.
+    if (receipt.operationKind !== 'upsert') throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:' + receipt.entityId}))`);
     const [row] = await tx.select().from(financialItems).where(and(eq(financialItems.id, receipt.entityId), eq(financialItems.clinicId, CLINIC_ID))).limit(1).for('share');
     if (!row) throw Error('CONFLICT_FINANCIAL_REVIEW_MISSING');
@@ -1488,7 +1491,7 @@ export async function upsertEntitySql(params: {
           .where(eq(financialOperationReceipts.operationId, key)).limit(1);
         if (receipt) {
           if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid ||
-              receipt.entityId !== id || receipt.requestHash !== requestHash)
+              receipt.entityId !== id || receipt.operationKind !== 'upsert' || receipt.requestHash !== requestHash)
             throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');
           return true; // historical commit, no mutation or second audit log
         }
@@ -2056,7 +2059,7 @@ export async function upsertEntitySql(params: {
     });
 
     const revision = await getClinicRevision();
-    return { ...revision, ...(key ? {operationId: key, replayed} : {}) };
+    return { ...revision, ...(key ? {operationId: key, operationKind:'upsert' as const, replayed} : {}) };
   } catch (error) {
     if (
       error instanceof Error &&
@@ -2078,8 +2081,9 @@ export async function deleteEntitySql(params: {
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
+  operationId?: unknown;
 }) {
-  const { entityType, id, actorUid, actorEmail, ctx } = params;
+  const { entityType, id, actorUid, actorEmail, ctx, operationId } = params;
   if (!isClinicAdmin(ctx)) {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
@@ -2087,8 +2091,25 @@ export async function deleteEntitySql(params: {
     throw new Error('BAD_REQUEST_MISSING_ID');
   }
 
+  if (operationId !== undefined && (entityType !== 'financial' || !validFinancialOperationId(operationId)))
+    throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  const key = typeof operationId === 'string' ? operationId : undefined;
+  const requestHash = key ? crypto.createHash('sha256').update(stableFinancialRequest({operationKind:'delete',id})).digest('hex') : undefined;
   try {
-    await db.transaction(async (tx) => {
+    const replayed = await db.transaction(async (tx) => {
+      if (key && requestHash) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + key}))`);
+        const [cancelled] = await tx.select({operationId:financialOperationCancellations.operationId})
+          .from(financialOperationCancellations).where(eq(financialOperationCancellations.operationId,key)).limit(1);
+        if (cancelled) throw Error('CONFLICT_FINANCIAL_OPERATION_CANCELLED');
+        const [receipt] = await tx.select().from(financialOperationReceipts).where(eq(financialOperationReceipts.operationId,key)).limit(1);
+        if (receipt) {
+          if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid || receipt.entityId !== id ||
+              receipt.operationKind !== 'delete' || receipt.requestHash !== requestHash)
+            throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');
+          return true; // historical receipt only; never delete a recreated row on replay
+        }
+      }
       if (entityType === 'patient') {
         // Patient records are NEVER permanently purged — archive with timestamp so zero patient data is ever lost
         await tx
@@ -2106,6 +2127,7 @@ export async function deleteEntitySql(params: {
       } else if (entityType === 'financial') {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
         const [prior]=await tx.select().from(financialItems).where(and(eq(financialItems.id,id),eq(financialItems.clinicId,CLINIC_ID))).limit(1);
+        if (key && !prior) throw Error('CONFLICT_FINANCIAL_DELETE_MISSING');
         assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, null);
         assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,null);
         await tx.delete(financialItems).where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
@@ -2127,10 +2149,15 @@ export async function deleteEntitySql(params: {
         entityType,
         entityId: id,
       });
+      if (key && requestHash) await tx.insert(financialOperationReceipts).values({
+        operationId:key, clinicId:CLINIC_ID, actorUid, entityId:id, requestHash, operationKind:'delete',
+      });
+      return false;
     });
-    return await getClinicRevision();
+    const revision = await getClinicRevision();
+    return { ...revision, ...(key ? {operationId:key,operationKind:'delete' as const,replayed} : {}) };
   } catch (error) {
-    if(error instanceof Error && (error.message==='CONFLICT_GUARANTEE_REVIEW_REQUIRED'||error.message==='CONFLICT_FINANCIAL_METADATA_REVIEW'))throw error;
+    if(error instanceof Error && (error.message.startsWith('CONFLICT_')||error.message.startsWith('INVALID_')))throw error;
     console.error('Database deleteEntity failed:', error);
     throw new Error('خطا در بروزرسانی رکورد در پایگاه داده', { cause: error });
   }

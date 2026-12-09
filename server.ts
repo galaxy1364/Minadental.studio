@@ -1668,6 +1668,7 @@ async function startServer() {
       const rev = await deleteEntitySql({
         entityType,
         id,
+        operationId: req.get('x-minadental-operation-id'),
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
@@ -1678,6 +1679,8 @@ async function startServer() {
       const msg = error instanceof Error ? error.message : 'Delete error';
       if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
       if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ حذف انجام نشد.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code:msg,error:'شناسه عملیات مالی نامعتبر است.'});return;}
+      if(['CONFLICT_FINANCIAL_OPERATION_CANCELLED','CONFLICT_FINANCIAL_OPERATION_REUSE','CONFLICT_FINANCIAL_DELETE_MISSING'].includes(msg)){res.status(409).json({code:msg,error:'حذف سند نیازمند بررسی است.'});return;}
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
         return;

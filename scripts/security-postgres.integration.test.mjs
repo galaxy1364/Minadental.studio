@@ -86,6 +86,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await pool.query(receiptMigration);await pool.query(receiptMigration);
     const cancellationMigration=await readFile(new URL('../src/db/migrations/016_financial_operation_cancellations.sql',import.meta.url),'utf8');
     await pool.query(cancellationMigration);await pool.query(cancellationMigration);
+    const kindMigration=await readFile(new URL('../src/db/migrations/017_financial_operation_kind.sql',import.meta.url),'utf8');
+    await pool.query(kindMigration);await pool.query(kindMigration);
     await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
       const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
       assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
@@ -373,6 +375,45 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const cancellation=await count('financial_operation_cancellations'), receipt=await count('financial_operation_receipts');
       assert.equal(cancellation+receipt,1);
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,receipt);
+    });
+
+    await t.test('keyed financial deletion requires unlock, preserves one receipt and never deletes recreated row on replay',async()=>{
+      const entityId='keyed-delete-finance', operationId=randomUUID(), upsertKey=randomUUID();
+      const p={id:entityId,patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic delete',amount:20,dueDateKey:'1405/09/18',status:'paid'};
+      const save=key=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record:p,operationId:key}});
+      const saved=await save(upsertKey);assert.equal(saved.status,200);await saved.text();
+      const password=randomBytes(18).toString('hex');
+      const set=await request('/api/sql/security/set-password',{method:'POST',token:admin,body:{newPassword:password}});assert.equal(set.status,200);await set.text();
+      const endpoint=base+'/api/sql/entity/financial/'+entityId;
+      const remove=(key,unlockToken,token=admin)=>fetch(endpoint,{method:'DELETE',headers:{...headers(token),'X-MinaDental-Operation-Id':key,...(unlockToken?{'X-MinaDental-Delete-Unlock':unlockToken}:{})},signal:AbortSignal.timeout(10000)});
+      const locked=await remove(operationId);assert.equal(locked.status,423);await locked.text();
+      const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
+      const denied=await remove(operationId,unlockToken,current);assert.equal(denied.status,403);await denied.text();
+      const wrongKind=await remove(upsertKey,unlockToken);assert.equal(wrongKind.status,409);await wrongKind.text();
+      const results=await Promise.all([remove(operationId,unlockToken),remove(operationId,unlockToken)]);
+      const ack=[];for(const res of results){assert.equal(res.status,200);ack.push(await res.json());}
+      assert.deepEqual(ack.map(x=>x.replayed).sort(),[false,true]);assert.ok(ack.every(x=>x.operationKind==='delete'&&x.operationId===operationId));
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,0);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='financial' AND entity_id=$1 AND action='DELETE'",[entityId])).rows[0].n,1);
+      const status=await request('/api/sql/financials/operations/'+operationId,{token:admin});assert.equal(status.status,200);assert.equal((await status.json()).operationKind,'delete');
+      const recreate=await save(randomUUID());assert.equal(recreate.status,200);await recreate.text();
+      const replay=await remove(operationId,unlockToken);assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+      const conflict=await request('/api/sql/financials/operations/'+operationId+'/review',{token:admin});assert.equal(conflict.status,409);await conflict.text();
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,1);
+    });
+    await t.test('failed keyed delete rolls back receipt, audit and row; cancelled key cannot delete',async()=>{
+      const entityId='delete-rollback-finance',operationId=randomUUID(),cancelKey=randomUUID();
+      const p={id:entityId,patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic rollback delete',amount:30,dueDateKey:'1405/09/18',status:'paid'};
+      await repo.upsertEntitySql({entityType:'financial',record:p,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const remove=key=>repo.deleteEntitySql({entityType:'financial',id:entityId,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId:key});
+      await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_delete CHECK (action <> 'DELETE' OR entity_id <> 'delete-rollback-finance') NOT VALID");
+      try {await assert.rejects(remove(operationId));}finally{await pool.query('ALTER TABLE audit_logs DROP CONSTRAINT fixture_reject_delete');}
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,1);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_operation_receipts WHERE operation_id=$1",[operationId])).rows[0].n,0);
+      await repo.cancelUncommittedFinancialOperationSql({operationId:cancelKey,entityId,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      await assert.rejects(remove(cancelKey),/CONFLICT_FINANCIAL_OPERATION_CANCELLED/);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,1);
+      const done=await remove(operationId);assert.equal(done.operationKind,'delete');assert.equal(done.replayed,false);
     });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();
