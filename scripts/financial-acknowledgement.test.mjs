@@ -43,7 +43,7 @@ test('invalid success body cannot commit financial mutation',async()=>{
 const source=readFileSync(new URL('../src/context/ClinicContext.tsx',import.meta.url),'utf8');
 test('financial context uses confirmed SQL path rather than optimistic mirror/queue',()=>{
   const region=source.slice(source.indexOf('  const upsertFinancial = useCallback('),source.indexOf('  const upsertInventory = useCallback('));
-  assert.ok(region.includes("() => upsertSqlEntity('financial', record)"));
+  assert.ok(region.includes("operationId => upsertSqlEntity('financial', record, operationId)"));
   assert.ok(region.includes("() => deleteSqlEntity('financial', id)"));
   assert.equal(region.match(/deferCommittedNotice: true/g)?.length,2);
   assert.doesNotMatch(region,/writeDocCloud\(|deleteDocCloud\(/);
@@ -55,4 +55,17 @@ test('legacy financial outbox is held and not merged with authoritative live row
   assert.ok(source.includes("await idbBlockOutboxItem(item, 'invalid');"));
   assert.doesNotMatch(source,/pendingUpserts\('financial'\)/);
   assert.doesNotMatch(source,/syncMergedFinancials\(/);
+});
+
+test('keyed financial submission persists intent before network and closes only verified acknowledgement',()=>{
+  const region=source.slice(source.indexOf('  const commitFinancialMutation ='),source.indexOf('  const upsertFinancial ='));
+  const check=region.indexOf('await readPendingFinancialIntent()');
+  const receipt=region.indexOf('await fetchFinancialOperationStatus(pending.operationId)');
+  const begin=region.indexOf('await beginFinancialIntent(upsertEntityId)');
+  const send=region.indexOf('await request(intent.operationId)');
+  const ackCheck=region.indexOf('ack.operationId !== intent.operationId');
+  const close=region.lastIndexOf('await closeFinancialIntent(intent.operationId)');
+  assert.ok(check>=0&&receipt>check&&begin>receipt&&send>begin&&ackCheck>send&&close>ackCheck);
+  assert.match(region,/throw Error\('FINANCIAL_PREVIOUS_COMMITTED_REVIEW'\)/);
+  assert.match(region,/throw Error\('FINANCIAL_INTENT_REVIEW_REQUIRED'\)/);
 });

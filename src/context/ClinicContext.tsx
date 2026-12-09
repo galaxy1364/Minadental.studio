@@ -81,6 +81,9 @@ import {
   Treatment,
 } from '../types/clinic';
 import {
+  beginFinancialIntent,
+  closeFinancialIntent,
+  readPendingFinancialIntent,
   idbEnqueueOutbox,
   idbBlockOutboxItem,
   idbReadOutboxStatus,
@@ -115,6 +118,7 @@ import {
   deleteSqlEntity,
   fetchArchivedPatientsSql,
   fetchFinancialsPageSql,
+  fetchFinancialOperationStatus,
   fetchPatientDossierSql,
   fetchPatientsPageSql,
   fetchSqlBootstrap,
@@ -132,6 +136,8 @@ import {
   setSqlDeletePassword,
   SqlDeleteLockedError,
   SqlForbiddenError,
+  SqlUnauthorizedError,
+  SqlRequestRejectedError,
   unlockSqlDelete,
   updateClinicExtendedOpsSqlApi,
   updateInventoryOpsSqlApi,
@@ -3268,8 +3274,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
   // Separate financial write path; the generic cloud helper can queue/mirror failed writes.
   const commitFinancialMutation = useCallback(async (
-    request: () => Promise<{ ok: boolean; revision: string; serverTime: string }>,
-    onCommit: () => void
+    request: (operationId?: string) => Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; replayed?: boolean }>,
+    onCommit: () => void,
+    upsertEntityId?: string
   ) => {
     if (financialMutationInProgressRef.current) {
       showSecurityAlert('یک عملیات مالی در حال بررسی است؛ دوباره ارسال نکنید.');
@@ -3281,14 +3288,55 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         expectedActor: actorUid,
         getActor: getCurrentClinicActorUid,
         isOnline: () => typeof navigator === 'undefined' || navigator.onLine,
-        request,
+        request: async () => {
+          const pending = await readPendingFinancialIntent();
+          if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+          if (pending) {
+            // Even a committed receipt is historical; do not silently apply the old payload
+            // or send a new payment. Explicit authoritative reconciliation is still required.
+            const receipt = await fetchFinancialOperationStatus(pending.operationId).catch(() => null);
+            if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+            if (receipt?.status === 'committed' && receipt.operationId === pending.operationId && receipt.entityId === pending.entityId)
+              throw Error('FINANCIAL_PREVIOUS_COMMITTED_REVIEW');
+            throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');
+          }
+          if (!upsertEntityId) return request(); // delete remains unkeyed; prior pending intent blocks it
+          const intent = await beginFinancialIntent(upsertEntityId);
+          if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+          let ack;
+          try {
+            ack = await request(intent.operationId);
+          } catch (error) {
+            // These exact business rejections are emitted before the SQL transaction commits.
+            // Transport, 5xx, operation reuse, and any unrecognized response remain pending.
+            const rejected = error instanceof SqlForbiddenError || error instanceof SqlUnauthorizedError ||
+              (error instanceof SqlRequestRejectedError &&
+                ((error.status === 400 && ['INVALID_FINANCIAL_PATIENT','INVALID_GUARANTEE_PATIENT','INVALID_FINANCIAL_REFERENCE','INVALID_FINANCIAL_METADATA','INVALID_FINANCIAL_OPERATION_ID'].includes(error.code || '')) ||
+                 (error.status === 409 && ['CONFLICT_FINANCIAL_OWNER','CONFLICT_FINANCIAL_METADATA_REVIEW',GUARANTEE_HOLD_CODE].includes(error.code || ''))));
+            if (rejected && getCurrentClinicActorUid() === actorUid) await closeFinancialIntent(intent.operationId);
+            throw error;
+          }
+          if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+          if (ack?.ok !== true || ack.operationId !== intent.operationId || ack.replayed !== false ||
+              typeof ack.revision !== 'string' || !ack.revision.trim() ||
+              typeof ack.serverTime !== 'string' || !Number.isFinite(Date.parse(ack.serverTime)))
+            throw Error('FINANCIAL_ACK_UNVERIFIED');
+          // Keep the marker if storage fails. No local success before durable closure.
+          await closeFinancialIntent(intent.operationId);
+          return ack;
+        },
         onCommit,
       });
     } catch (error) {
       if (getCurrentClinicActorUid() === actorUid) {
-        showSecurityAlert(error instanceof Error && error.message === 'FINANCIAL_ONLINE_REQUIRED'
+        const code = error instanceof Error ? error.message : '';
+        showSecurityAlert(code === 'FINANCIAL_ONLINE_REQUIRED'
           ? 'ثبت مالی آفلاین مجاز نیست؛ اتصال را بررسی کنید.'
-          : 'موفقیت عملیات مالی تأیید نشد. پیش از ارسال مجدد، وضعیت سند را از سرور بررسی کنید.');
+          : code === 'FINANCIAL_PREVIOUS_COMMITTED_REVIEW'
+            ? 'رسید عملیات قبلی در سرور ثبت شده است. ثبت مالی جدید تا تطبیق مستقل پرونده متوقف است.'
+            : code === 'FINANCIAL_INTENT_REVIEW_REQUIRED'
+              ? 'نتیجه عملیات مالی قبلی هنوز قطعی نیست. ثبت مجدد مسدود است؛ نیاز به بررسی مستقل دارد.'
+              : 'موفقیت عملیات مالی تأیید نشد. پیش از ارسال مجدد، وضعیت سند را از سرور بررسی کنید.');
       }
       throw error;
     } finally {
@@ -3388,11 +3436,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
 
       await commitFinancialMutation(
-        () => upsertSqlEntity('financial', record),
+        operationId => upsertSqlEntity('financial', record, operationId),
         () => {
           setFinancials((prev) => [record, ...prev.filter((x) => x.id !== record.id)]);
           showCommittedNotice(isNew ? 'ثبت سند مالی' : 'ویرایش سند مالی', 'تأیید ثبت در سرور دریافت شد.', isNew ? 'create' : 'update');
-        }
+        },
+        record.id
       );
       if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
       let auditAction: FinanceAuditAction | null = null;

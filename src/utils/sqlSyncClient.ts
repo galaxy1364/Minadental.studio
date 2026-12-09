@@ -32,6 +32,10 @@ export class SqlForbiddenError extends Error {
   }
 }
 
+export class SqlRequestRejectedError extends Error {
+  constructor(message: string, public readonly status: number, public readonly code?: string) { super(message); this.name = 'SqlRequestRejectedError'; }
+}
+
 export class SqlDeleteLockedError extends Error {
   constructor(message: string) {
     super(message);
@@ -68,8 +72,8 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
     );
   }
   if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    throw new SqlRequestRejectedError(data.error || `Request failed (${res.status})`, res.status, data.code);
   }
   const data = (await res.json()) as T;
   if (getCurrentClinicActorUid() !== actor) throw new Error('CLINIC_SESSION_CHANGED');
@@ -229,12 +233,16 @@ export async function upsertSqlEntity(
     | 'message'
     | 'reminder'
     | 'staff',
-  record: unknown
-): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  record: unknown,
+  operationId?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; replayed?: boolean }> {
   return sqlFetch('/api/sql/entity', {
     method: 'POST',
-    body: JSON.stringify({ entityType, record }),
+    body: JSON.stringify({ entityType, record, ...(operationId ? {operationId} : {}) }),
   });
+}
+export async function fetchFinancialOperationStatus(operationId: string): Promise<{status:'committed';operationId:string;entityId:string;committedAt:string}> {
+  return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId), {cache:'no-store'});
 }
 
 export async function fetchRemindersSummarySqlApi(): Promise<{

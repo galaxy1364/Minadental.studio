@@ -317,3 +317,33 @@ test('actual patient dossier excludes same-name/shared-phone foreign and unlinke
  await dialog.getByText('سوابق بدون شناسه معتبر از این پرونده جدا شده‌اند.',{exact:false}).waitFor({state:'visible'});
  assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
 }));
+
+test('financial intent is encrypted and survives reload; exact close required',{timeout:60000},async()=>isolated(async page=>{
+ const initial=await page.evaluate(async()=>{
+  const f=fixture;await f.unlock();const intent=await f.storage.beginFinancialIntent('synthetic-finance-entity');
+  const raw=JSON.stringify(await f.rawRows(f.scope,'encrypted_financial_intent_v1'));
+  return {intent,raw};
+ });
+ assert.ok(!initial.raw.includes('synthetic-finance-entity'));assert.ok(!initial.raw.includes(initial.intent.operationId));
+ await page.reload();await page.waitForFunction(()=>!!fixture);
+ await assert.rejects(page.evaluate(()=>fixture.storage.readPendingFinancialIntent()));
+ await page.evaluate(()=>fixture.unlock());
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),initial.intent);
+ await assert.rejects(page.evaluate(()=>fixture.storage.beginFinancialIntent('another-finance-entity')));
+ await assert.rejects(page.evaluate(()=>fixture.storage.closeFinancialIntent(crypto.randomUUID())));
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),initial.intent);
+ await page.evaluate(id=>fixture.storage.closeFinancialIntent(id),initial.intent.operationId);
+ assert.equal(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),null);
+}));
+test('two real tabs cannot both reserve a financial intent in the same scope',{timeout:60000},async()=>isolated(async(page,context)=>{
+ await page.evaluate(()=>fixture.unlock());
+ const second=await context.newPage();await second.goto(origin);await second.waitForFunction(()=>!!fixture);await second.evaluate(()=>fixture.unlock());
+ const results=await Promise.allSettled([page.evaluate(()=>fixture.storage.beginFinancialIntent('tab-one')),second.evaluate(()=>fixture.storage.beginFinancialIntent('tab-two'))]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal(results.filter(x=>x.status==='rejected').length,1);
+ const pending=results.find(x=>x.status==='fulfilled').value;
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),pending);
+ assert.deepEqual(await second.evaluate(()=>fixture.storage.readPendingFinancialIntent()),pending);
+ await second.evaluate(()=>fixture.unlock(fixture.other));
+ assert.equal(await second.evaluate(()=>fixture.storage.readPendingFinancialIntent()),null);
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),pending);
+}));
