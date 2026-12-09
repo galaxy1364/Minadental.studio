@@ -1686,15 +1686,43 @@ export async function upsertEntitySql(params: {
         const [prior] = await tx.select().from(financialItems).where(eq(financialItems.id,id)).limit(1);
         if(prior && prior.clinicId!==CLINIC_ID)throw Error('FORBIDDEN_PERMISSION');
         assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,f);
-        if(f.kind==='guarantee_check'){
-          const [linked]=await tx.select({id:patients.id}).from(patients).where(and(eq(patients.id,f.patientId),eq(patients.clinicId,CLINIC_ID),isNull(patients.archivedAt))).limit(1);
-          if(!linked)throw Error('INVALID_GUARANTEE_PATIENT');
+        // Exact ownership, not display name or the currently loaded patient page.
+        // Blank owner is allowed only for clinic-wide expenses/shift-close.
+        const patientId = f.patientId;
+        if (typeof patientId !== 'string' || patientId !== patientId.trim() ||
+            (!patientId && f.kind !== 'expense')) throw Error('INVALID_FINANCIAL_PATIENT');
+        if (prior && prior.patientId !== patientId) throw Error('CONFLICT_FINANCIAL_OWNER');
+        let patientName = String(f.patientName || '');
+        if (patientId) {
+          const [linked] = await tx.select({id: patients.id, fullName: patients.fullName})
+            .from(patients).where(and(eq(patients.id, patientId), eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt)))
+            .limit(1).for('share');
+          if (!linked) throw Error('INVALID_FINANCIAL_PATIENT');
+          patientName = linked.fullName;
+        }
+        // Validate the patient-bearing references actually persisted by financialMeta.
+        // No authorization for settlement, replacement or guarantee release is implied.
+        if (f.linkedTreatmentId !== undefined && f.linkedTreatmentId !== '') {
+          if (!patientId || typeof f.linkedTreatmentId !== 'string' || f.linkedTreatmentId !== f.linkedTreatmentId.trim())
+            throw Error('INVALID_FINANCIAL_REFERENCE');
+          const [linked] = await tx.select({id: treatments.id}).from(treatments)
+            .where(and(eq(treatments.id, f.linkedTreatmentId), eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, patientId)))
+            .limit(1).for('share');
+          if (!linked) throw Error('INVALID_FINANCIAL_REFERENCE');
+        }
+        if (f.guaranteeCheckId !== undefined && f.guaranteeCheckId !== '') {
+          if (!patientId || typeof f.guaranteeCheckId !== 'string' || f.guaranteeCheckId !== f.guaranteeCheckId.trim() || f.guaranteeCheckId === id)
+            throw Error('INVALID_FINANCIAL_REFERENCE');
+          const [linked] = await tx.select({id: financialItems.id}).from(financialItems)
+            .where(and(eq(financialItems.id, f.guaranteeCheckId), eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, patientId), eq(financialItems.kind, 'guarantee_check')))
+            .limit(1).for('share');
+          if (!linked) throw Error('INVALID_FINANCIAL_REFERENCE');
         }
         const finPayload = {
           id: String(f.id),
           clinicId: CLINIC_ID,
-          patientId: String(f.patientId || ''),
-          patientName: String(f.patientName || ''),
+          patientId,
+          patientName,
           doctorName: String(f.doctorName || ''),
           toothPalmer: String(f.toothPalmer || ''),
           kind: String(f.kind || 'installment'),

@@ -203,6 +203,49 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.doesNotMatch(JSON.stringify(body),/fixture-patient|Synthetic patient|audit-other/);
       assert.equal(await snapshot(),before);
     });
+
+    await t.test('ordinary financial writes reject invalid owners and preserve canonical patient name',async()=>{
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('finance-other-patient',$1,'other','Synthetic second patient')",[clinic]);
+      const payment={id:'finance-owner-test',patientId:'fixture-patient',patientName:'Untrusted display name',kind:'payment',title:'Synthetic payment',amount:100,dueDateKey:'1405/09/18',status:'paid'};
+      const save=record=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record}});
+      for(const patientId of ['', ' fixture-patient','audit-missing','audit-other','audit-archived',42]){
+        const res=await save({...payment,patientId});assert.equal(res.status,400);assert.equal((await res.json()).code,'INVALID_FINANCIAL_PATIENT');
+      }
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id='finance-owner-test'")).rows[0].n,0);
+      const ok=await save(payment);assert.equal(ok.status,200);await ok.text();
+      const get=async()=> (await pool.query("SELECT * FROM financial_items WHERE id='finance-owner-test'")).rows[0];
+      const before=await get();assert.equal(before.patient_id,'fixture-patient');assert.equal(before.patient_name,'Synthetic patient');
+      const change=await save({...payment,patientId:'finance-other-patient'});assert.equal(change.status,409);assert.equal((await change.json()).code,'CONFLICT_FINANCIAL_OWNER');
+      assert.deepEqual(await get(),before);
+      const noPermission=await request('/api/sql/entity',{method:'POST',token:current,body:{entityType:'financial',record:{...payment,id:'finance-denied'}}});assert.equal(noPermission.status,403);await noPermission.text();
+    });
+    await t.test('linked treatment and guarantee references must belong to the same patient and clinic',async()=>{
+      await pool.query("INSERT INTO treatments VALUES ('finance-other-treatment',$1,'finance-other-patient')",[clinic]);
+      const p={id:'finance-ref-test',patientId:'fixture-patient',patientName:'Synthetic patient',kind:'installment',title:'Synthetic installment',amount:100,dueDateKey:'1405/09/18',status:'pending'};
+      const save=record=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record}});
+      for(const record of [
+        {...p,linkedTreatmentId:'finance-other-treatment'},
+        {...p,linkedTreatmentId:'audit-t4'},
+        {...p,linkedTreatmentId:'missing-treatment'},
+        {...p,guaranteeCheckId:'finance-owner-test'},
+        {...p,guaranteeCheckId:'audit-foreign-row'},
+        {...p,guaranteeCheckId:p.id},
+        {...p,guaranteeCheckId:' fixture-guarantee'}
+      ]){
+        const res=await save(record);assert.equal(res.status,400);assert.equal((await res.json()).code,'INVALID_FINANCIAL_REFERENCE');
+      }
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id='finance-ref-test'")).rows[0].n,0);
+      const res=await save({...p,linkedTreatmentId:'audit-t1',guaranteeCheckId:'fixture-guarantee'});assert.equal(res.status,200);await res.text();
+      const saved=(await pool.query("SELECT notes FROM financial_items WHERE id='finance-ref-test'")).rows[0].notes;
+      assert.match(saved,/"linkedTreatmentId":"audit-t1"/);assert.match(saved,/"guaranteeCheckId":"fixture-guarantee"/);
+    });
+    await t.test('clinic expense and zero-amount shift close retain their ownerless workflow',async()=>{
+      const record={id:'finance-shift-test',patientId:'',patientName:'Synthetic staff',kind:'expense',subType:'shift_close',title:'Synthetic shift close',amount:0,dueDateKey:'1405/09/18',status:'paid'};
+      const res=await request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record}});
+      assert.equal(res.status,200);await res.text();
+      const row=(await pool.query("SELECT patient_id,patient_name,amount FROM financial_items WHERE id='finance-shift-test'")).rows[0];
+      assert.deepEqual(row,{patient_id:'',patient_name:'Synthetic staff',amount:0});
+    });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();
       await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_staff_password CHECK (action <> 'staff_password_set') NOT VALID");

@@ -667,7 +667,9 @@ async function startServer() {
         return;
       }
       if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
-      if(msg==='INVALID_GUARANTEE_PATIENT'){res.status(400).json({error:'شناسه پرونده فعال برای چک ضمانت الزامی است.',code:msg});return;}
+      if(msg==='INVALID_GUARANTEE_PATIENT'||msg==='INVALID_FINANCIAL_PATIENT'){res.status(400).json({error:'شناسه پرونده فعال و معتبر برای سند مالی الزامی است.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_REFERENCE'){res.status(400).json({error:'ارتباط سند مالی با پرونده یا سند وابسته معتبر نیست.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_OWNER'){res.status(409).json({error:'تغییر مالک سند مالی مجاز نیست؛ نیاز به بررسی مستقل دارد.',code:msg});return;}
       if (msg === 'INVALID_TREATMENT_RECORD') {
         res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
