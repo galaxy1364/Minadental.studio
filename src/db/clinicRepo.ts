@@ -10,6 +10,7 @@ import {
   clinicReminders,
   clinics,
   financialItems,
+  financialOperationReceipts,
   implantCases,
   inventoryItems,
   labOrders,
@@ -1356,21 +1357,66 @@ export type ClinicEntityType =
   | 'reminder'
   | 'staff';
 
+// JSON request objects are hashed deterministically; key ordering does not affect a replay.
+function stableFinancialRequest(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(stableFinancialRequest).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    return '{' + Object.entries(value).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([key, val]) => JSON.stringify(key) + ':' + stableFinancialRequest(val)).join(',') + '}';
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+export function validFinancialOperationId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+}
+export async function getFinancialOperationStatusSql(operationId: string, actorUid: string, ctx: AuthorizedStaffContext) {
+  if (!hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
+  if (!validFinancialOperationId(operationId)) throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  const [receipt] = await db.select({
+    operationId: financialOperationReceipts.operationId,
+    entityId: financialOperationReceipts.entityId,
+    committedAt: financialOperationReceipts.committedAt,
+  }).from(financialOperationReceipts).where(and(
+    eq(financialOperationReceipts.operationId, operationId),
+    eq(financialOperationReceipts.clinicId, CLINIC_ID),
+    eq(financialOperationReceipts.actorUid, actorUid)
+  )).limit(1);
+  return receipt ? { ...receipt, status: 'committed' as const } : null;
+}
+
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
+  operationId?: unknown;
 }) {
-  const { entityType, record, actorUid, actorEmail, ctx } = params;
+  const { entityType, record, actorUid, actorEmail, ctx, operationId } = params;
   const id = String(record.id || '');
   if (!id) throw new Error('BAD_REQUEST_MISSING_ID');
 
+  if (operationId !== undefined && (entityType !== 'financial' || !validFinancialOperationId(operationId))) {
+    throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  }
+  const key = typeof operationId === 'string' ? operationId : undefined;
+  if (key && !hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
+  const requestHash = key ? crypto.createHash('sha256').update(stableFinancialRequest(record)).digest('hex') : undefined;
   const secCfg = await getClinicSecurityConfigSql();
 
   try {
-    await db.transaction(async (tx) => {
+    const replayed = await db.transaction(async (tx) => {
+      if (key && requestHash) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + key}))`);
+        const [receipt] = await tx.select().from(financialOperationReceipts)
+          .where(eq(financialOperationReceipts.operationId, key)).limit(1);
+        if (receipt) {
+          if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid ||
+              receipt.entityId !== id || receipt.requestHash !== requestHash)
+            throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');
+          return true; // historical commit, no mutation or second audit log
+        }
+      }
       // Admin-only modification guard for existing records
       if (secCfg.strictAdminOnlyEdit && !isClinicAdmin(ctx)) {
         const tableMap = {
@@ -1925,9 +1971,16 @@ export async function upsertEntitySql(params: {
         entityType,
         entityId: id,
       });
+      if (key && requestHash) {
+        await tx.insert(financialOperationReceipts).values({
+          operationId: key, clinicId: CLINIC_ID, actorUid, entityId: id, requestHash,
+        });
+      }
+      return false;
     });
 
-    return await getClinicRevision();
+    const revision = await getClinicRevision();
+    return { ...revision, ...(key ? {operationId: key, replayed} : {}) };
   } catch (error) {
     if (
       error instanceof Error &&

@@ -32,6 +32,8 @@ import {
   getClinicSecurityConfigSql,
   getGlobalAuditLogsSql,
   getFinancialIntegrityAuditSql,
+  getFinancialOperationStatusSql,
+  validFinancialOperationId,
   getOrCreateUser,
   getPatientAuditLogsSql,
   getPatientDossierSql,
@@ -636,9 +638,10 @@ async function startServer() {
   app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
-    const { entityType, record } = req.body as {
+    const { entityType, record, operationId } = req.body as {
       entityType?: ClinicEntityType;
       record?: Record<string, unknown>;
+      operationId?: unknown;
     };
     if (!entityType || !VALID_ENTITY_TYPES.has(entityType) || !record || typeof record !== 'object') {
       res.status(400).json({ error: 'نوع رکورد یا داده نامعتبر است.' });
@@ -648,6 +651,7 @@ async function startServer() {
       const rev = await upsertEntitySql({
         entityType,
         record,
+        operationId,
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
@@ -672,6 +676,8 @@ async function startServer() {
       if(msg==='CONFLICT_FINANCIAL_OWNER'){res.status(409).json({error:'تغییر مالک سند مالی مجاز نیست؛ نیاز به بررسی مستقل دارد.',code:msg});return;}
       if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ تغییر ذخیره نشد.',code:msg});return;}
       if(msg==='INVALID_FINANCIAL_METADATA'){res.status(400).json({error:'اطلاعات وابسته سند مالی نامعتبر است.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({error:'شناسه عملیات مالی نامعتبر است.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_OPERATION_REUSE'){res.status(409).json({error:'شناسه عملیات مالی با درخواست دیگری استفاده شده است.',code:msg});return;}
       if (msg === 'INVALID_TREATMENT_RECORD') {
         res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
@@ -1793,6 +1799,29 @@ async function startServer() {
       res.json(await getFinancialIntegrityAuditSql(ctx));
     } catch {
       res.status(503).json({ error: 'ممیزی مالی در دسترس نیست؛ مجوز تسویه صادر نشد.', releaseAuthorized: false });
+    }
+  });
+
+  // Historical commit receipt; not a current financial state or proof of non-commit on 404.
+  app.get('/api/sql/financials/operations/:operationId', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    if (!hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'});
+      return;
+    }
+    const key = req.params.operationId;
+    if (!validFinancialOperationId(key)) {
+      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'});
+      return;
+    }
+    try {
+      const receipt = await getFinancialOperationStatusSql(key, req.user.uid, ctx);
+      if (!receipt) { res.status(404).json({status: 'unknown'}); return; }
+      res.json(receipt);
+    } catch {
+      res.status(503).json({status: 'unknown'});
     }
   });
 

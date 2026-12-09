@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 // No production credentials, no remote hosts, no reused databases.
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'CI-only fixture suite');
@@ -82,6 +82,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await pool.query(await readFile(new URL('./fixtures/security-integration-schema.sql',import.meta.url),'utf8'));
     const migration=await readFile(new URL('../src/db/migrations/014_revoked_staff_sessions.sql',import.meta.url),'utf8');
     await pool.query(migration);await pool.query(migration);
+    const receiptMigration=await readFile(new URL('../src/db/migrations/015_financial_operation_receipts.sql',import.meta.url),'utf8');
+    await pool.query(receiptMigration);await pool.query(receiptMigration);
     await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
       const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
       assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
@@ -281,6 +283,39 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
         await assert.rejects(repo.deleteEntitySql({entityType:'financial',id:record.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_METADATA_REVIEW/);
         assert.deepEqual((await pool.query("SELECT * FROM financial_items WHERE id='meta-corrupt'")).rows[0],before);
       }
+    });
+
+    await t.test('keyed financial upserts commit once across concurrent requests, and receipt is actor scoped',async()=>{
+      const operationId=randomUUID();
+      const p={id:'operation-payment',patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic keyed payment',amount:123,dueDateKey:'1405/09/18',status:'paid'};
+      const save=(record,token=admin,key=operationId)=>request('/api/sql/entity',{method:'POST',token,body:{entityType:'financial',record,operationId:key}});
+      const responses=await Promise.all([save(p),save(Object.fromEntries(Object.entries(p).reverse()))]);
+      const results=[];
+      for(const res of responses){assert.equal(res.status,200);results.push(await res.json());}
+      assert.deepEqual(results.map(x=>x.replayed).sort(),[false,true]);
+      assert.ok(results.every(x=>x.operationId===operationId));
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[p.id])).rows[0].n,1);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='financial' AND entity_id=$1 AND action='UPSERT'",[p.id])).rows[0].n,1);
+      const changed=await save({...p,amount:124});assert.equal(changed.status,409);assert.equal((await changed.json()).code,'CONFLICT_FINANCIAL_OPERATION_REUSE');
+      const invalid=await save({...p,id:'bad-operation'},admin,'invalid');assert.equal(invalid.status,400);await invalid.text();
+      const endpoint='/api/sql/financials/operations/'+operationId;
+      const receipt=await request(endpoint,{token:admin});assert.equal(receipt.status,200);assert.equal(receipt.headers.get('cache-control'),'no-store');
+      const data=await receipt.json();assert.equal(data.status,'committed');assert.equal(data.entityId,p.id);assert.ok(!Object.hasOwn(data,'requestHash'));
+      const denied=await request(endpoint,{token:current});assert.equal(denied.status,403);await denied.text();
+      const unknown=await request('/api/sql/financials/operations/'+randomUUID(),{token:admin});assert.equal(unknown.status,404);assert.deepEqual(await unknown.json(),{status:'unknown'});
+      assert.equal((await pool.query("SELECT amount FROM financial_items WHERE id=$1",[p.id])).rows[0].amount,123);
+    });
+    await t.test('financial receipt rolls back with failed audit and a later same-key request can commit',async()=>{
+      const operationId=randomUUID();
+      const p={id:'operation-rollback',patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic rollback',amount:50,dueDateKey:'1405/09/18',status:'paid'};
+      const save=()=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record:p,operationId}});
+      await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_financial_operation CHECK (entity_id <> 'operation-rollback') NOT VALID");
+      try {const response=await save();assert.equal(response.status,500);await response.text();}
+      finally {await pool.query('ALTER TABLE audit_logs DROP CONSTRAINT fixture_reject_financial_operation');}
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[p.id])).rows[0].n,0);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_operation_receipts WHERE operation_id=$1",[operationId])).rows[0].n,0);
+      const ok=await save();assert.equal(ok.status,200);assert.equal((await ok.json()).replayed,false);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_operation_receipts WHERE operation_id=$1",[operationId])).rows[0].n,1);
     });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();
