@@ -34,6 +34,7 @@ import {
   getFinancialIntegrityAuditSql,
   getFinancialOperationStatusSql,
   reviewFinancialOperationSql,
+  cancelUncommittedFinancialOperationSql,
   validFinancialOperationId,
   getOrCreateUser,
   getPatientAuditLogsSql,
@@ -679,6 +680,7 @@ async function startServer() {
       if(msg==='INVALID_FINANCIAL_METADATA'){res.status(400).json({error:'اطلاعات وابسته سند مالی نامعتبر است.',code:msg});return;}
       if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({error:'شناسه عملیات مالی نامعتبر است.',code:msg});return;}
       if(msg==='CONFLICT_FINANCIAL_OPERATION_REUSE'){res.status(409).json({error:'شناسه عملیات مالی با درخواست دیگری استفاده شده است.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_OPERATION_CANCELLED'){res.status(409).json({error:'این شناسه عملیات مالی مسدود شده است.',code:msg});return;}
       if (msg === 'INVALID_TREATMENT_RECORD') {
         res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
@@ -1856,6 +1858,25 @@ async function startServer() {
   };
   app.get('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
   app.post('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
+
+  // Explicit admin-only barrier, not a reversal, refund or proof about a different key.
+  app.post('/api/sql/financials/operations/:operationId/cancel-uncommitted', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const ctx = await resolveAuthorizedStaff(req,res);
+    if (!ctx || !req.user?.uid || !req.user.email) return;
+    if (!isClinicAdmin(ctx)) {res.status(403).json({error:'فقط مدیر مجاز به مسدودکردن عملیات معلق است.'});return;}
+    if (req.body?.confirm !== true) {res.status(400).json({error:'تأیید صریح الزامی است.'});return;}
+    try {
+      const result = await cancelUncommittedFinancialOperationSql({operationId:req.params.operationId,
+        entityId:req.body?.entityId,actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});
+      res.json(result);
+    } catch (error) {
+      const code=error instanceof Error?error.message:'';
+      if(code==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code,error:'شناسه عملیات نامعتبر است.'});return;}
+      if(code==='CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE'){res.status(409).json({code,error:'مسدودکردن این عملیات ممکن نیست؛ نیاز به بررسی دارد.'});return;}
+      res.status(503).json({status:'unknown'});
+    }
+  });
 
   app.get('/api/sql/financials/page', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);

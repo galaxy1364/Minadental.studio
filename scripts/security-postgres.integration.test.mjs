@@ -84,6 +84,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await pool.query(migration);await pool.query(migration);
     const receiptMigration=await readFile(new URL('../src/db/migrations/015_financial_operation_receipts.sql',import.meta.url),'utf8');
     await pool.query(receiptMigration);await pool.query(receiptMigration);
+    const cancellationMigration=await readFile(new URL('../src/db/migrations/016_financial_operation_cancellations.sql',import.meta.url),'utf8');
+    await pool.query(cancellationMigration);await pool.query(cancellationMigration);
     await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
       const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
       assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
@@ -338,6 +340,39 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.deepEqual((await pool.query("SELECT * FROM financial_items WHERE id=$1",[p.id])).rows[0],rowBefore);
       await pool.query("DELETE FROM financial_items WHERE id=$1",[p.id]);
       const missing=await confirm(fresh.reviewToken);assert.equal(missing.status,409);assert.equal((await missing.json()).code,'CONFLICT_FINANCIAL_REVIEW_MISSING');assert.equal(await count(),1);
+    });
+
+    await t.test('unknown financial cancellation is explicit admin-only, durable, idempotent and blocks late submission',async()=>{
+      const operationId=randomUUID(), entityId='cancelled-finance';
+      const endpoint='/api/sql/financials/operations/'+operationId+'/cancel-uncommitted';
+      const cancel=(token=admin,body={entityId,confirm:true})=>request(endpoint,{token,method:'POST',body});
+      const p={id:entityId,patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic late payment',amount:10,dueDateKey:'1405/09/18',status:'paid'};
+      const save=()=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record:p,operationId}});
+      const denied=await cancel(current);assert.equal(denied.status,403);await denied.text();
+      const unconfirmed=await cancel(admin,{entityId});assert.equal(unconfirmed.status,400);await unconfirmed.text();
+      const first=await cancel();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');const result=await first.json();assert.equal(result.status,'cancelled');assert.equal(result.operationId,operationId);
+      const again=await cancel();assert.equal(again.status,200);assert.deepEqual(await again.json(),result);
+      const changed=await cancel(admin,{entityId:'different',confirm:true});assert.equal(changed.status,409);await changed.text();
+      const late=await save();assert.equal(late.status,409);assert.equal((await late.json()).code,'CONFLICT_FINANCIAL_OPERATION_CANCELLED');
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,0);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_id=$1 AND action='CANCEL_UNCOMMITTED_FINANCIAL_OPERATION'",[operationId])).rows[0].n,1);
+      const committedKey=randomUUID(), committedId='committed-cannot-cancel';
+      const committed=await request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record:{...p,id:committedId},operationId:committedKey}});assert.equal(committed.status,200);await committed.text();
+      const conflict=await request('/api/sql/financials/operations/'+committedKey+'/cancel-uncommitted',{token:admin,method:'POST',body:{entityId:committedId,confirm:true}});assert.equal(conflict.status,409);await conflict.text();
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[committedId])).rows[0].n,1);
+    });
+    await t.test('concurrent cancellation and keyed submission have exactly one winning terminal outcome',async()=>{
+      const operationId=randomUUID(), entityId='race-cancel-finance';
+      const p={id:entityId,patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic race',amount:15,dueDateKey:'1405/09/18',status:'paid'};
+      const [a,b]=await Promise.all([
+        request('/api/sql/financials/operations/'+operationId+'/cancel-uncommitted',{token:admin,method:'POST',body:{entityId,confirm:true}}),
+        request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record:p,operationId}})
+      ]);
+      assert.deepEqual([a.status,b.status].sort(),[200,409]);await a.text();await b.text();
+      const count=async(table)=> (await pool.query('SELECT count(*)::int n FROM '+table+' WHERE operation_id=$1',[operationId])).rows[0].n;
+      const cancellation=await count('financial_operation_cancellations'), receipt=await count('financial_operation_receipts');
+      assert.equal(cancellation+receipt,1);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,receipt);
     });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();

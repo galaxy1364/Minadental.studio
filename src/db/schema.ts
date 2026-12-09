@@ -71,6 +71,15 @@ export const financialOperationReceipts = pgTable('financial_operation_receipts'
   committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// Durable cancellation barrier for an explicitly keyed uncommitted operation.
+export const financialOperationCancellations = pgTable('financial_operation_cancellations', {
+  operationId: text('operation_id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  entityId: text('entity_id').notNull(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 // Patients table indexed for millions of records (cursor & search)
 export const patients = pgTable(
   'patients',

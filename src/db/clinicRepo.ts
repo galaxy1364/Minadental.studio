@@ -11,6 +11,7 @@ import {
   clinics,
   financialItems,
   financialOperationReceipts,
+  financialOperationCancellations,
   implantCases,
   inventoryItems,
   labOrders,
@@ -1423,6 +1424,39 @@ export async function reviewFinancialOperationSql(params: {
   });
 }
 
+// Explicit administrative barrier for an unknown keyed request. This does not undo a payment.
+// The same operation lock serializes with admission of a delayed financial upsert.
+export async function cancelUncommittedFinancialOperationSql(params: {
+  operationId: string; entityId: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
+}) {
+  const {operationId, entityId, actorUid, actorEmail, ctx} = params;
+  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+  if (!validFinancialOperationId(operationId) || typeof entityId !== 'string' || !entityId ||
+      entityId !== entityId.trim() || entityId.length > 200) throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + operationId}))`);
+    const [receipt] = await tx.select({operationId:financialOperationReceipts.operationId})
+      .from(financialOperationReceipts).where(eq(financialOperationReceipts.operationId, operationId)).limit(1);
+    // Never reveal a receipt belonging to another actor, or cancel a committed key.
+    if (receipt) throw Error('CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE');
+    const [prior] = await tx.select().from(financialOperationCancellations)
+      .where(eq(financialOperationCancellations.operationId, operationId)).limit(1);
+    if (prior) {
+      if (prior.clinicId !== CLINIC_ID || prior.actorUid !== actorUid || prior.entityId !== entityId)
+        throw Error('CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE');
+      return {status:'cancelled' as const, operationId,entityId,cancelledAt:prior.cancelledAt.toISOString()};
+    }
+    const [barrier] = await tx.insert(financialOperationCancellations).values({
+      operationId,clinicId:CLINIC_ID,actorUid,entityId,
+    }).returning();
+    await tx.insert(auditLogs).values({
+      clinicId:CLINIC_ID,actorUid,actorEmail,action:'CANCEL_UNCOMMITTED_FINANCIAL_OPERATION',
+      entityType:'financial_operation',entityId:operationId,
+    });
+    return {status:'cancelled' as const,operationId,entityId,cancelledAt:barrier.cancelledAt.toISOString()};
+  });
+}
+
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
@@ -1447,6 +1481,9 @@ export async function upsertEntitySql(params: {
     const replayed = await db.transaction(async (tx) => {
       if (key && requestHash) {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + key}))`);
+        const [cancelled] = await tx.select({operationId:financialOperationCancellations.operationId})
+          .from(financialOperationCancellations).where(eq(financialOperationCancellations.operationId,key)).limit(1);
+        if (cancelled) throw Error('CONFLICT_FINANCIAL_OPERATION_CANCELLED');
         const [receipt] = await tx.select().from(financialOperationReceipts)
           .where(eq(financialOperationReceipts.operationId, key)).limit(1);
         if (receipt) {

@@ -14,6 +14,7 @@ const entry=`
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {PatientDetailSheet} from './src/components/PatientDetailSheet.tsx';
+import {FinancialOperationReviewPanel} from './src/components/FinancialOperationReviewPanel.tsx';
 import {PatientsAndTreatmentsModule} from './src/modules/PatientsAndTreatmentsModule.tsx';
 import * as storage from './src/utils/clinicIndexedDb.ts';
 import {makeClinicCacheScope} from './src/lib/clinicCacheScope.mjs';
@@ -73,13 +74,23 @@ function renderStandalone(permission=true){
  if(!root){const element=document.createElement('main');document.body.appendChild(element);root=createRoot(element);}
  root.render(React.createElement(PatientsAndTreatmentsModule,{mode:'treatments',onBack:()=>{},onNavigate:()=>{}}));
 }
+let reviewMode='ok', reviewCalls=0, reviewResolve=null;
+function renderReview(mode='ok'){
+ reviewMode=mode;reviewCalls=0;
+ if(!root){const element=document.createElement('main');document.body.appendChild(element);root=createRoot(element);}
+ root.render(React.createElement(FinancialOperationReviewPanel,{
+  preview:async()=>{if(reviewMode==='unknown')throw Error('unknown');
+   return {operationId:'fixture-key',entityId:'fixture-fin',reviewed:false,status:'committed',reviewToken:'fixture-token',record:{id:'fixture-fin',patientName:'بیمار آزمایشی مالی',title:'سند آزمایشی',amount:750,status:'paid'}};},
+  confirm:async()=>{reviewCalls++;if(reviewMode==='stale')throw Error('changed');if(reviewMode==='hold')await new Promise(r=>{reviewResolve=r;});}
+ }));
+}
 let failDraftWrites=false;
 const originalPut=IDBObjectStore.prototype.put;
 IDBObjectStore.prototype.put=function(...args){
  if(failDraftWrites&&this.name==='encrypted_treatment_drafts_v1'){this.transaction.abort();return;}
  return originalPut.apply(this,args);
 };
-globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,
+globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,renderReview,reviewCalls:()=>reviewCalls,finishReview:()=>{reviewResolve?.();reviewResolve=null;},
  seedIdentityCollision:()=>{
   patientA.phone='09120000000';patientB.phone=patientA.phone;patientB.fullName=patientA.fullName;
   const row={doctorId:doctor.id,doctorName:doctor.name,patientName:patientA.fullName,patientPhone:patientA.phone,serviceId:'synthetic-service',dateKey:'1405/09/18',toothPalmer:'UR 6',basePrice:100000,finalPrice:100000,paidAmount:0,labCost:0,discount:0,status:'completed',priceLocked:true,notes:''};
@@ -346,4 +357,29 @@ test('two real tabs cannot both reserve a financial intent in the same scope',{t
  await second.evaluate(()=>fixture.unlock(fixture.other));
  assert.equal(await second.evaluate(()=>fixture.storage.readPendingFinancialIntent()),null);
  assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),pending);
+}));
+
+test('actual finance review panel requires explicit confirmation and suppresses repeated clicks while busy',{timeout:60000},async()=>isolated(async page=>{
+ await page.evaluate(()=>fixture.renderReview('hold'));
+ await page.getByRole('button',{name:'بررسی عملیات مالی معلق'}).click();
+ const confirm=page.getByRole('button',{name:'ثبت بازبینی و رفع قفل این عملیات'});
+ await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+ await page.getByRole('checkbox').check();await confirm.click();
+ assert.equal(await confirm.isDisabled(),true);assert.equal(await page.evaluate(()=>fixture.reviewCalls()),1);
+ await page.evaluate(()=>fixture.finishReview());
+ await page.getByRole('status').filter({hasText:'هیچ پرداخت جدیدی انجام نشد'}).waitFor();
+ assert.equal(await confirm.count(),0);assert.equal(await page.evaluate(()=>fixture.reviewCalls()),1);
+}));
+test('actual finance review panel holds unknown and stale outcomes; no success or stale confirmation',{timeout:60000},async()=>isolated(async page=>{
+ await page.evaluate(()=>fixture.renderReview('unknown'));
+ await page.getByRole('button',{name:'بررسی عملیات مالی معلق'}).click();
+ await page.getByRole('status').filter({hasText:'وضعیت عملیات قابل تأیید نیست'}).waitFor();
+ assert.equal(await page.getByRole('checkbox').count(),0);
+ await page.evaluate(()=>fixture.renderReview('stale'));
+ await page.getByRole('button',{name:'بررسی عملیات مالی معلق'}).click();
+ await page.getByRole('checkbox').check();
+ await page.getByRole('button',{name:'ثبت بازبینی و رفع قفل این عملیات'}).click();
+ await page.getByRole('status').filter({hasText:'بازبینی تکمیل نشد'}).waitFor();
+ assert.equal(await page.getByRole('checkbox').count(),0);
+ assert.equal(await page.evaluate(()=>fixture.reviewCalls()),1);
 }));
