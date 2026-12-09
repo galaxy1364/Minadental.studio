@@ -638,6 +638,7 @@ export async function idbSavePatientConsentsLocal(patientId: string, list: impor
 
 export type TreatmentDraftFields = {
   patientId: string; doctorId: string; editingTreatmentId?: string; linkedAppointmentId: string | null;
+  source?: 'patient-detail' | 'standalone'; auto24hReminder?: boolean;
   tooth: string; serviceId: string; title: string; procedure: string; diagnosis: string; plan: string;
   dateKey: string; basePrice: number; labCost: number; materialCost: number; otherCost: number;
   discount: number; insuranceShare: number; insuranceClaimStatus: string; paidAmount: number;
