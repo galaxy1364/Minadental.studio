@@ -246,6 +246,42 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const row=(await pool.query("SELECT patient_id,patient_name,amount FROM financial_items WHERE id='finance-shift-test'")).rows[0];
       assert.deepEqual(row,{patient_id:'',patient_name:'Synthetic staff',amount:0});
     });
+
+    await t.test('financial metadata round trips through SQL and HTTP, with valid lab and purchase links',async()=>{
+      await pool.query("INSERT INTO lab_orders VALUES ('meta-lab',$1,'fixture-patient'),('meta-lab-other',$1,'finance-other-patient'),('meta-lab-cross','other-clinic','fixture-patient')",[clinic]);
+      const prefs=await getPrefs();
+      await pool.query('UPDATE clinics SET reminder_prefs_json=$1 WHERE clinic_id=$2',[JSON.stringify({...prefs,purchaseOrders:[{id:'meta-po',supplierName:'Synthetic vendor'}]}),clinic]);
+      const save=record=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record}});
+      const p={id:'meta-lab-fin',patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic lab',amount:100,dueDateKey:'1405/09/18',status:'paid',linkedLabOrderId:'meta-lab',notes:'Synthetic note'};
+      for(const linkedLabOrderId of ['meta-lab-other','meta-lab-cross','missing-lab']){
+        const res=await save({...p,linkedLabOrderId});assert.equal(res.status,400);assert.equal((await res.json()).code,'INVALID_FINANCIAL_REFERENCE');
+      }
+      const expense={id:'meta-po-fin',patientId:'',patientName:'Synthetic vendor',kind:'expense',title:'Synthetic purchase',amount:200,dueDateKey:'1405/09/18',status:'paid',linkedPurchaseOrderId:'meta-po',vendorName:'Synthetic vendor',notes:'Synthetic purchase note'};
+      const bad=await save({...expense,linkedPurchaseOrderId:'missing-po'});assert.equal(bad.status,400);await bad.text();
+      for(const record of [p,expense]){const res=await save(record);assert.equal(res.status,200);await res.text();}
+      const search=await request('/api/sql/financials/search?q=Synthetic%20purchase',{token:admin});assert.equal(search.status,200);
+      const restored=(await search.json()).financials.find(x=>x.id===expense.id);
+      assert.equal(restored.linkedPurchaseOrderId,'meta-po');assert.equal(restored.vendorName,'Synthetic vendor');assert.equal(restored.notes,'Synthetic purchase note');
+      const searchLab=await request('/api/sql/financials/search?q=Synthetic%20lab',{token:admin});assert.equal(searchLab.status,200);
+      assert.equal((await searchLab.json()).financials.find(x=>x.id===p.id).linkedLabOrderId,'meta-lab');
+      const before=(await pool.query("SELECT * FROM financial_items WHERE id='meta-po-fin'")).rows[0];
+      const omit=await save({...expense,linkedPurchaseOrderId:undefined});assert.equal(omit.status,409);assert.equal((await omit.json()).code,'CONFLICT_FINANCIAL_METADATA_REVIEW');
+      assert.deepEqual((await pool.query("SELECT * FROM financial_items WHERE id='meta-po-fin'")).rows[0],before);
+      await pool.query('UPDATE clinics SET reminder_prefs_json=$1 WHERE clinic_id=$2',[JSON.stringify(prefs),clinic]);
+    });
+    await t.test('malformed stored metadata and injected note markers cannot be silently overwritten or deleted',async()=>{
+      const record={id:'meta-corrupt',patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic corrupt',amount:100,dueDateKey:'1405/09/18',status:'paid',notes:'Plain note'};
+      const save=record=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record}});
+      const injected=await save({...record,notes:'Plain note\n[MINADENTAL_FIN_META]:{}'});assert.equal(injected.status,400);assert.equal((await injected.json()).code,'INVALID_FINANCIAL_METADATA');
+      const ok=await save(record);assert.equal(ok.status,200);await ok.text();
+      for(const corrupt of ['{broken','null','[]','{"guaranteeCheckId":42}']){
+        await pool.query("UPDATE financial_items SET notes=$1 WHERE id='meta-corrupt'",['Plain note\n[MINADENTAL_FIN_META]:'+corrupt]);
+        const before=(await pool.query("SELECT * FROM financial_items WHERE id='meta-corrupt'")).rows[0];
+        const res=await save(record);assert.equal(res.status,409);assert.equal((await res.json()).code,'CONFLICT_FINANCIAL_METADATA_REVIEW');
+        await assert.rejects(repo.deleteEntitySql({entityType:'financial',id:record.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_METADATA_REVIEW/);
+        assert.deepEqual((await pool.query("SELECT * FROM financial_items WHERE id='meta-corrupt'")).rows[0],before);
+      }
+    });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();
       await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_staff_password CHECK (action <> 'staff_password_set') NOT VALID");

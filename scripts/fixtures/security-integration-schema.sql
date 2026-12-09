@@ -44,3 +44,8 @@ CREATE TABLE treatments (
 CREATE TABLE implant_cases (
  id text PRIMARY KEY, clinic_id text NOT NULL, patient_id text NOT NULL
 );
+
+-- Minimal lab ownership projection only.
+CREATE TABLE lab_orders (
+ id text PRIMARY KEY, clinic_id text NOT NULL, patient_id text NOT NULL
+);

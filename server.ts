@@ -670,6 +670,8 @@ async function startServer() {
       if(msg==='INVALID_GUARANTEE_PATIENT'||msg==='INVALID_FINANCIAL_PATIENT'){res.status(400).json({error:'شناسه پرونده فعال و معتبر برای سند مالی الزامی است.',code:msg});return;}
       if(msg==='INVALID_FINANCIAL_REFERENCE'){res.status(400).json({error:'ارتباط سند مالی با پرونده یا سند وابسته معتبر نیست.',code:msg});return;}
       if(msg==='CONFLICT_FINANCIAL_OWNER'){res.status(409).json({error:'تغییر مالک سند مالی مجاز نیست؛ نیاز به بررسی مستقل دارد.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ تغییر ذخیره نشد.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_METADATA'){res.status(400).json({error:'اطلاعات وابسته سند مالی نامعتبر است.',code:msg});return;}
       if (msg === 'INVALID_TREATMENT_RECORD') {
         res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
@@ -1666,6 +1668,7 @@ async function startServer() {
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Delete error';
       if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
+      if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ حذف انجام نشد.',code:msg});return;}
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
         return;

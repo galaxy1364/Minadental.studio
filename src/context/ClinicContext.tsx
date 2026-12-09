@@ -1502,6 +1502,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           refundReason: typeof d.refundReason === 'string' ? d.refundReason : undefined,
           linkedTreatmentId:
             typeof d.linkedTreatmentId === 'string' ? d.linkedTreatmentId : undefined,
+          linkedLabOrderId: typeof d.linkedLabOrderId === 'string' ? d.linkedLabOrderId : undefined,
+          linkedPurchaseOrderId: typeof d.linkedPurchaseOrderId === 'string' ? d.linkedPurchaseOrderId : undefined,
+          vendorName: typeof d.vendorName === 'string' ? d.vendorName : undefined,
           shiftName: typeof d.shiftName === 'string' ? d.shiftName : undefined,
           shiftHandoverTo: typeof d.shiftHandoverTo === 'string' ? d.shiftHandoverTo : undefined,
           shiftPosTotal: typeof d.shiftPosTotal === 'number' ? d.shiftPosTotal : undefined,

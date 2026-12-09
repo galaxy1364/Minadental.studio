@@ -51,7 +51,7 @@ import type {
   StaffPermission,
   Treatment,
 } from '../types/clinic.ts';
-import { packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
+import { assertFinancialMetadataMutationAllowed, packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
 import {
   packImplantNotesForSql,
   packInventorySupplierForSql,
@@ -1685,6 +1685,7 @@ export async function upsertEntitySql(params: {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
         const [prior] = await tx.select().from(financialItems).where(eq(financialItems.id,id)).limit(1);
         if(prior && prior.clinicId!==CLINIC_ID)throw Error('FORBIDDEN_PERMISSION');
+        assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, f);
         assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,f);
         // Exact ownership, not display name or the currently loaded patient page.
         // Blank owner is allowed only for clinic-wide expenses/shift-close.
@@ -1717,6 +1718,24 @@ export async function upsertEntitySql(params: {
             .where(and(eq(financialItems.id, f.guaranteeCheckId), eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, patientId), eq(financialItems.kind, 'guarantee_check')))
             .limit(1).for('share');
           if (!linked) throw Error('INVALID_FINANCIAL_REFERENCE');
+        }
+        if (f.linkedLabOrderId) {
+          const [linked] = await tx.select({id: labOrders.id, patientId: labOrders.patientId}).from(labOrders)
+            .where(and(eq(labOrders.id, f.linkedLabOrderId), eq(labOrders.clinicId, CLINIC_ID)))
+            .limit(1).for('share');
+          if (!linked || (patientId ? linked.patientId !== patientId : f.kind !== 'expense'))
+            throw Error('INVALID_FINANCIAL_REFERENCE');
+        }
+        if (f.linkedPurchaseOrderId) {
+          // Current purchase orders are a bounded clinic settings list, not a ledger.
+          // Validate existence only; absence requires review, not reconstruction.
+          if (patientId || f.kind !== 'expense') throw Error('INVALID_FINANCIAL_REFERENCE');
+          const [clinic] = await tx.select({prefs: clinics.reminderPrefsJson}).from(clinics)
+            .where(eq(clinics.clinicId, CLINIC_ID)).limit(1).for('share');
+          const orders = parseStoredClinicPrefs(clinic?.prefs).purchaseOrders;
+          if (!Array.isArray(orders) || orders.filter((o: unknown) =>
+            !!o && typeof o === 'object' && 'id' in o && o.id === f.linkedPurchaseOrderId).length !== 1)
+            throw Error('INVALID_FINANCIAL_REFERENCE');
         }
         const finPayload = {
           id: String(f.id),
@@ -1958,6 +1977,7 @@ export async function deleteEntitySql(params: {
       } else if (entityType === 'financial') {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
         const [prior]=await tx.select().from(financialItems).where(and(eq(financialItems.id,id),eq(financialItems.clinicId,CLINIC_ID))).limit(1);
+        assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, null);
         assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,null);
         await tx.delete(financialItems).where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
       } else if (entityType === 'inventory') {
