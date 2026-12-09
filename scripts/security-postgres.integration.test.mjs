@@ -140,6 +140,18 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       await login(doctorEmail,doctorPassword,401);
     });
     const current=await login(doctorEmail,newPassword);
+    await t.test('server rejects guarantee return, reclassification and reduction without changing stored row',async()=>{
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,'fixture','Synthetic patient')",['fixture-patient',clinic]);
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status,check_number) VALUES('fixture-guarantee',$1,'fixture-patient','Synthetic patient','guarantee_check','Synthetic guarantee',120000,'1405/09/18','pending','fixture-check')",[clinic]);
+      const g={id:'fixture-guarantee',patientId:'fixture-patient',patientName:'Synthetic patient',kind:'guarantee_check',title:'Synthetic guarantee',amount:120000,dueDateKey:'1405/09/18',status:'pending',checkNumber:'fixture-check'};
+      const before=(await pool.query("SELECT * FROM financial_items WHERE id='fixture-guarantee'")).rows[0];
+      for(const record of [{...g,status:'returned'},{...g,kind:'check'},{...g,amount:1},{...g,patientId:'wrong-patient'},{...g,sayadiStatus:'replaced'}]){
+        const r=await request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record}});
+        assert.equal(r.status,409);assert.equal((await r.json()).code,'CONFLICT_GUARANTEE_REVIEW_REQUIRED');
+      }
+      await assert.rejects(repo.deleteEntitySql({entityType:'financial',id:g.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_GUARANTEE_REVIEW_REQUIRED/);
+      assert.deepEqual((await pool.query("SELECT * FROM financial_items WHERE id='fixture-guarantee'")).rows[0],before);
+    });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();
       await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_staff_password CHECK (action <> 'staff_password_set') NOT VALID");

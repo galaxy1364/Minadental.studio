@@ -1757,7 +1757,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     });
     if (!cov.canReturnGuarantee) {
       setFeedback(
-        `امکان عودت نیست: ${f.patientName} هنوز بدهی/قسط تسویه‌نشده دارد و چک ضمانت باید نزد مطب بماند.`
+        'عودت چک ضمانت تا تأیید کامل سوابق مالی در سرور مسدود است.'
       );
       return;
     }

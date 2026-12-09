@@ -23,3 +23,16 @@ CREATE TABLE audit_logs (
  action text NOT NULL, entity_type text NOT NULL, entity_id text NOT NULL,
  created_at timestamp NOT NULL DEFAULT now()
 );
+
+-- Synthetic financial guard fixture; no real records.
+CREATE TABLE patients (
+ id text PRIMARY KEY, clinic_id text NOT NULL, file_number text NOT NULL, full_name text NOT NULL,
+ phone text NOT NULL DEFAULT '', archived_at timestamp
+);
+CREATE TABLE financial_items (
+ id text PRIMARY KEY, clinic_id text NOT NULL, patient_id text NOT NULL, patient_name text NOT NULL,
+ doctor_name text NOT NULL DEFAULT '', tooth_palmer text NOT NULL DEFAULT '', kind text NOT NULL,
+ title text NOT NULL, amount integer NOT NULL DEFAULT 0, due_date_key text NOT NULL, status text NOT NULL DEFAULT 'pending',
+ bank_name text NOT NULL DEFAULT '', check_number text NOT NULL DEFAULT '', reminder_days_before integer NOT NULL DEFAULT 3,
+ notes text NOT NULL DEFAULT '', updated_at timestamp NOT NULL DEFAULT now()
+);

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {guaranteeChangeBlocked,assertGuaranteeChangeAllowed,GUARANTEE_HOLD_CODE} from '../src/lib/guaranteeReleaseHold.mjs';
+const g={id:'fixture-check',kind:'guarantee_check',patientId:'fixture-a',amount:120000,status:'pending',checkNumber:'fixture-number',sayadiId:'123'};
+test('temporary hold refuses return or paid status including forged direct creation',()=>{for(const status of ['returned','paid']){assert.ok(guaranteeChangeBlocked(g,{...g,status}));assert.ok(guaranteeChangeBlocked(null,{...g,status}));}});
+test('hold rejects deletion, conversion and replacement markers',()=>{for(const next of [null,{...g,kind:'check'},{...g,sayadiStatus:'replaced'},{...g,replacedByCheckId:'other'}])assert.ok(guaranteeChangeBlocked(g,next));assert.ok(guaranteeChangeBlocked({...g,kind:'check'},g));});
+test('hold preserves canonical owner, value and instrument identifiers',()=>{for(const next of [{...g,patientId:'fixture-b'},{...g,amount:1},{...g,amount:130000},{...g,checkNumber:'other'},{...g,sayadiId:'other'}])assert.ok(guaranteeChangeBlocked(g,next));});
+test('new guarantee must be pending with valid identity and integer amount',()=>{assert.equal(guaranteeChangeBlocked(null,g),false);for(const next of [{...g,patientId:''},{...g,patientId:' fixture-a'},{...g,amount:-1},{...g,amount:NaN},{...g,amount:1.5},{...g,status:'bounced'}])assert.ok(guaranteeChangeBlocked(null,next));});
+test('ordinary note edit and recording a bounce remain possible but no reset',()=>{assert.equal(guaranteeChangeBlocked(g,{...g,notes:'fixture'}),false);assert.equal(guaranteeChangeBlocked(g,{...g,status:'bounced'}),false);assert.ok(guaranteeChangeBlocked({...g,status:'bounced'},g));});
+test('unrelated payment and expense operations are not blanket blocked',()=>{assert.equal(guaranteeChangeBlocked(null,{kind:'expense',patientId:''}),false);assert.equal(guaranteeChangeBlocked({kind:'payment'},null),false);assert.throws(()=>assertGuaranteeChangeAllowed(g,{...g,status:'returned'}),{message:GUARANTEE_HOLD_CODE});});

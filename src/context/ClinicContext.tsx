@@ -1,3 +1,4 @@
+import { guaranteeChangeBlocked, GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from '../lib/guaranteeReleaseHold.mjs';
 import { canonicalPatientKey } from '../lib/patientIdentityPolicy.mjs';
 import React, {
   createContext,
@@ -3384,6 +3385,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const existing = financials.find((f) => f.id === input.id);
+      if(guaranteeChangeBlocked(existing,input)){showSecurityAlert(GUARANTEE_HOLD_MESSAGE);throw Error(GUARANTEE_HOLD_CODE);}
       const targetDate = input.dueDateKey || input.issueDateKey || getTodayJalaliKey();
       const existingDate = existing?.dueDateKey || existing?.issueDateKey;
       if (
@@ -3522,6 +3524,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     async (id: string) => {
       if (!assertCanDelete('حذف سند مالی')) return;
       const target = financials.find((f) => f.id === id);
+      if(guaranteeChangeBlocked(target,null)){showSecurityAlert(GUARANTEE_HOLD_MESSAGE);return;}
       const targetDate = target?.dueDateKey || target?.issueDateKey;
       if (targetDate && isFinanceMonthLocked(targetDate)) {
         showSecurityAlert(

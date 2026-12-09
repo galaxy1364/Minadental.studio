@@ -3941,7 +3941,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         setChkError('');
                         if (!patientCoverage.canReturnGuarantee) {
                           setChkError(
-                            'تا زمان تسویه کامل بدهی درمان و اقساط بیمار، امکان عودت چک ضمانت وجود ندارد.'
+                            'عودت چک ضمانت تا تأیید کامل سوابق مالی در سرور مسدود است.'
                           );
                           return;
                         }
@@ -3950,7 +3950,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       className="w-full py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-black flex items-center justify-center gap-1"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      عودت چک ضمانت پس از تسویه
+                      عودت چک ضمانت — نیازمند بررسی سرور
                     </button>
                   )}
                 </div>

@@ -1,3 +1,4 @@
+import { GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from './src/lib/guaranteeReleaseHold.mjs';
 import 'dotenv/config';
 import { publicReleaseMetadata } from './src/lib/publicReleaseMetadata.mjs';
 import { validateRecoveryBatch, classifyRecoveryBatch } from './src/lib/recoveryPatientPlan.mjs';
@@ -664,6 +665,8 @@ async function startServer() {
         res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
         return;
       }
+      if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
+      if(msg==='INVALID_GUARANTEE_PATIENT'){res.status(400).json({error:'شناسه پرونده فعال برای چک ضمانت الزامی است.',code:msg});return;}
       if (msg === 'INVALID_TREATMENT_RECORD') {
         res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
@@ -1659,6 +1662,7 @@ async function startServer() {
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Delete error';
+      if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
         return;

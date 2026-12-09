@@ -135,11 +135,8 @@ export function evaluatePatientGuaranteeCoverage(params: {
   const shortfallGuarantee =
     heldGuaranteeTotal > 0 ? Math.max(0, requiredGuaranteeForCurrent - heldGuaranteeTotal) : 0;
 
-  const canReturnGuarantee =
-    unpaidTreatmentDebt <= 0 &&
-    openInstallmentTotal <= 0 &&
-    pendingSpendableChecksTotal <= 0 &&
-    bouncedTotal <= 0;
+  // Local/paginated balances cannot authorize return. Keep held until server reconciliation is implemented.
+  const canReturnGuarantee = false;
 
   return {
     heldGuarantees,

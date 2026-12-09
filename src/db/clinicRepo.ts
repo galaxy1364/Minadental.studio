@@ -1,3 +1,4 @@
+import { assertGuaranteeChangeAllowed } from '../lib/guaranteeReleaseHold.mjs';
 import crypto from 'crypto';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
@@ -1681,6 +1682,14 @@ export async function upsertEntitySql(params: {
           throw new Error('FORBIDDEN_PERMISSION');
         }
         const f = record as unknown as FinancialItem;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
+        const [prior] = await tx.select().from(financialItems).where(eq(financialItems.id,id)).limit(1);
+        if(prior && prior.clinicId!==CLINIC_ID)throw Error('FORBIDDEN_PERMISSION');
+        assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,f);
+        if(f.kind==='guarantee_check'){
+          const [linked]=await tx.select({id:patients.id}).from(patients).where(and(eq(patients.id,f.patientId),eq(patients.clinicId,CLINIC_ID),isNull(patients.archivedAt))).limit(1);
+          if(!linked)throw Error('INVALID_GUARANTEE_PATIENT');
+        }
         const finPayload = {
           id: String(f.id),
           clinicId: CLINIC_ID,
@@ -1919,6 +1928,9 @@ export async function deleteEntitySql(params: {
       } else if (entityType === 'implant') {
         await tx.delete(implantCases).where(and(eq(implantCases.id, id), eq(implantCases.clinicId, CLINIC_ID)));
       } else if (entityType === 'financial') {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
+        const [prior]=await tx.select().from(financialItems).where(and(eq(financialItems.id,id),eq(financialItems.clinicId,CLINIC_ID))).limit(1);
+        assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,null);
         await tx.delete(financialItems).where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
       } else if (entityType === 'inventory') {
         await tx.delete(inventoryItems).where(and(eq(inventoryItems.id, id), eq(inventoryItems.clinicId, CLINIC_ID)));
@@ -1941,6 +1953,7 @@ export async function deleteEntitySql(params: {
     });
     return await getClinicRevision();
   } catch (error) {
+    if(error instanceof Error && error.message==='CONFLICT_GUARANTEE_REVIEW_REQUIRED')throw error;
     console.error('Database deleteEntity failed:', error);
     throw new Error('خطا در بروزرسانی رکورد در پایگاه داده', { cause: error });
   }
