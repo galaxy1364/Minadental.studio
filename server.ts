@@ -34,6 +34,7 @@ import {
   getFinancialIntegrityAuditSql,
   getFinancialOperationStatusSql,
   reviewFinancialOperationSql,
+  settleStandaloneInstallmentSql,
   cancelUncommittedFinancialOperationSql,
   validFinancialOperationId,
   getOrCreateUser,
@@ -681,6 +682,7 @@ async function startServer() {
       if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({error:'شناسه عملیات مالی نامعتبر است.',code:msg});return;}
       if(msg==='CONFLICT_FINANCIAL_OPERATION_REUSE'){res.status(409).json({error:'شناسه عملیات مالی با درخواست دیگری استفاده شده است.',code:msg});return;}
       if(msg==='CONFLICT_FINANCIAL_OPERATION_CANCELLED'){res.status(409).json({error:'این شناسه عملیات مالی مسدود شده است.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'){res.status(409).json({code:msg,error:'سند تسویه اتمیک فقط از مسیر اصلاح حسابداری قابل تغییر است.'});return;}
       if (msg === 'INVALID_TREATMENT_RECORD') {
         res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
@@ -1680,7 +1682,7 @@ async function startServer() {
       if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
       if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ حذف انجام نشد.',code:msg});return;}
       if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code:msg,error:'شناسه عملیات مالی نامعتبر است.'});return;}
-      if(['CONFLICT_FINANCIAL_OPERATION_CANCELLED','CONFLICT_FINANCIAL_OPERATION_REUSE','CONFLICT_FINANCIAL_DELETE_MISSING'].includes(msg)){res.status(409).json({code:msg,error:'حذف سند نیازمند بررسی است.'});return;}
+      if(['CONFLICT_FINANCIAL_OPERATION_CANCELLED','CONFLICT_FINANCIAL_OPERATION_REUSE','CONFLICT_FINANCIAL_DELETE_MISSING','CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'].includes(msg)){res.status(409).json({code:msg,error:'حذف سند نیازمند بررسی است.'});return;}
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
         return;
@@ -1878,6 +1880,28 @@ async function startServer() {
       if(code==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code,error:'شناسه عملیات نامعتبر است.'});return;}
       if(code==='CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE'){res.status(409).json({code,error:'مسدودکردن این عملیات ممکن نیست؛ نیاز به بررسی دارد.'});return;}
       res.status(503).json({status:'unknown'});
+    }
+  });
+
+  // Explicit recording of a received card payment; never charges a card.
+  app.post('/api/sql/financials/installments/:id/settle-standalone', requireAuth, async (req: AuthRequest,res) => {
+    res.setHeader('Cache-Control','no-store');
+    const ctx=await resolveAuthorizedStaff(req,res);
+    if(!ctx||!req.user?.uid||!req.user.email)return;
+    if(!isClinicAdmin(ctx)){res.status(403).json({error:'فقط مدیر مجاز به این تسویه است.'});return;}
+    if(req.body?.confirm !== true){res.status(400).json({error:'تأیید صریح وصول الزامی است.'});return;}
+    try{
+      const out=await settleStandaloneInstallmentSql({sourceId:req.params.id,
+        expectedPatientId:req.body?.expectedPatientId,expectedAmount:req.body?.expectedAmount,
+        expectedDueDateKey:req.body?.expectedDueDateKey,dateKey:getIranNowParts().jalaliKey,
+        actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});
+      broadcastClinicRevision(out.revision,out.serverTime,req.user.email.toLowerCase());
+      res.json({ok:true,...out});
+    }catch(error){
+      const code=error instanceof Error?error.message:'';
+      if(code==='INVALID_INSTALLMENT_SETTLEMENT'||code==='INVALID_FINANCIAL_PATIENT'){res.status(400).json({code,error:'اطلاعات قسط معتبر نیست.'});return;}
+      if(code.startsWith('CONFLICT_')){res.status(409).json({code,error:'تسویه انجام نشد یا قبلاً انجام شده است؛ وضعیت قطعی سند را بررسی کنید.'});return;}
+      res.status(503).json({status:'unknown',error:'نتیجه تسویه نیازمند بررسی است.'});
     }
   });
 

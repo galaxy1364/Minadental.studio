@@ -81,6 +81,17 @@ export const financialOperationCancellations = pgTable('financial_operation_canc
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// Durable one-time settlement link for a simple independent installment.
+export const financialInstallmentSettlements = pgTable('financial_installment_settlements', {
+  sourceId: text('source_id').primaryKey(),
+  paymentId: text('payment_id').notNull().unique(),
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  amount: integer('amount').notNull(),
+  settledDateKey: text('settled_date_key').notNull(),
+  createdAt: timestamp('created_at', {withTimezone:true}).defaultNow().notNull(),
+});
+
 // Patients table indexed for millions of records (cursor & search)
 export const patients = pgTable(
   'patients',

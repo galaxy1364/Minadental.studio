@@ -12,6 +12,7 @@ import {
   financialItems,
   financialOperationReceipts,
   financialOperationCancellations,
+  financialInstallmentSettlements,
   implantCases,
   inventoryItems,
   labOrders,
@@ -1462,6 +1463,77 @@ export async function cancelUncommittedFinancialOperationSql(params: {
   });
 }
 
+// First deliberately bounded settlement path: one standalone installment, no dependent
+// treatment, guarantee, plan, on-account or implant accounting. No external payment is initiated.
+export async function settleStandaloneInstallmentSql(params:{
+  sourceId: string; expectedPatientId: unknown; expectedAmount: unknown; expectedDueDateKey: unknown;
+  dateKey: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
+}) {
+  const {sourceId,expectedPatientId,expectedAmount,expectedDueDateKey,dateKey,actorUid,actorEmail,ctx}=params;
+  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+  if (typeof sourceId !== 'string' || !sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 ||
+      typeof expectedPatientId !== 'string' || !expectedPatientId || expectedPatientId !== expectedPatientId.trim() ||
+      typeof expectedAmount !== 'number' || !Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 ||
+      typeof expectedDueDateKey !== 'string' || !isValidJalaliKey(expectedDueDateKey) || !isValidJalaliKey(dateKey))
+    throw Error('INVALID_INSTALLMENT_SETTLEMENT');
+  const paymentId='settlement-'+crypto.createHash('sha256').update(CLINIC_ID+':'+sourceId).digest('hex');
+  const result=await db.transaction(async tx=>{
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+sourceId}))`);
+    const [existing]=await tx.select().from(financialInstallmentSettlements)
+      .where(eq(financialInstallmentSettlements.sourceId,sourceId)).limit(1);
+    if(existing) throw Error('CONFLICT_INSTALLMENT_ALREADY_SETTLED');
+    const [row]=await tx.select().from(financialItems).where(and(eq(financialItems.id,sourceId),eq(financialItems.clinicId,CLINIC_ID))).limit(1).for('update');
+    if(!row || row.patientId!==expectedPatientId || row.amount!==expectedAmount || row.dueDateKey!==expectedDueDateKey ||
+        row.kind!=='installment' || row.status!=='pending')
+      throw Error('CONFLICT_INSTALLMENT_STALE');
+    assertFinancialMetadataMutationAllowed(row as unknown as FinancialItem,null);
+    const item=unpackFinancialItem(row as unknown as FinancialItem);
+    // Restrict legacy metadata to known lossless projection; never silently strip unknown fields.
+    if(packFinancialNotesForSql(item)!==row.notes ||
+       item.installmentPlanId || item.guaranteeCheckId || item.linkedTreatmentId || item.linkedLabOrderId ||
+       item.linkedPurchaseOrderId || item.isOnAccount || item.replacedByCheckId || item.sayadiId ||
+       (item.subType && item.subType!=='standard') ||
+       (item.installmentTotalCount??1)!==1 || (item.installmentPaidCount??0)!==0 ||
+       (item.installmentAmountEach!==undefined && item.installmentAmountEach!==row.amount))
+      throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
+    const [patient]=await tx.select({id:patients.id,fullName:patients.fullName}).from(patients)
+      .where(and(eq(patients.id,row.patientId),eq(patients.clinicId,CLINIC_ID),isNull(patients.archivedAt))).limit(1).for('share');
+    if(!patient) throw Error('INVALID_FINANCIAL_PATIENT');
+    const [implant]=await tx.select({id:implantCases.id}).from(implantCases)
+      .where(and(eq(implantCases.clinicId,CLINIC_ID),eq(implantCases.patientId,row.patientId))).limit(1);
+    if(implant) throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
+    const [clinic]=await tx.select({prefs:clinics.reminderPrefsJson}).from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1).for('share');
+    if(!clinic) throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
+    const locked=parseStoredClinicPrefs(clinic.prefs).lockedFinanceMonths;
+    if(locked!==undefined && (!Array.isArray(locked)||locked.some(x=>typeof x!=='string')))
+      throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
+    if(Array.isArray(locked)&&[row.dueDateKey,item.issueDateKey,dateKey].some(k=>k&&locked.includes(k.slice(0,7))))
+      throw Error('CONFLICT_FINANCE_PERIOD_LOCKED');
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+paymentId}))`);
+    const now=new Date();
+    const [source]=await tx.update(financialItems).set({status:'paid',updatedAt:now,
+      notes:packFinancialNotesForSql({...item,installmentTotalCount:1,installmentPaidCount:1})})
+      .where(and(eq(financialItems.id,sourceId),eq(financialItems.clinicId,CLINIC_ID))).returning();
+    const [payment]=await tx.insert(financialItems).values({
+      id:paymentId,clinicId:CLINIC_ID,patientId:row.patientId,patientName:patient.fullName,
+      doctorName:row.doctorName,toothPalmer:row.toothPalmer,kind:'payment',title:'وصول قسط: '+row.title,
+      amount:row.amount,dueDateKey:dateKey,status:'paid',bankName:'',checkNumber:'',reminderDaysBefore:0,
+      notes:packFinancialNotesForSql({issueDateKey:dateKey,paymentMethod:'card',notes:'وصول قسط مستقل'}),
+      updatedAt:now,
+    }).returning();
+    await tx.insert(financialInstallmentSettlements).values({
+      sourceId,paymentId,clinicId:CLINIC_ID,actorUid,amount:row.amount,settledDateKey:dateKey,
+    });
+    await tx.insert(auditLogs).values([
+      {clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',entityType:'financial',entityId:sourceId},
+      {clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',entityType:'financial',entityId:paymentId},
+      {clinicId:CLINIC_ID,actorUid,actorEmail,action:'SETTLE_STANDALONE_INSTALLMENT',entityType:'financial_settlement',entityId:sourceId},
+    ]);
+    return {source:unpackFinancialItem(source as unknown as FinancialItem),payment:unpackFinancialItem(payment as unknown as FinancialItem)};
+  });
+  return {...result,...await getClinicRevision()};
+}
+
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
@@ -1810,6 +1882,9 @@ export async function upsertEntitySql(params: {
         }
         const f = record as unknown as FinancialItem;
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
+        const [settledLink] = await tx.select({sourceId:financialInstallmentSettlements.sourceId})
+          .from(financialInstallmentSettlements).where(or(eq(financialInstallmentSettlements.sourceId,id),eq(financialInstallmentSettlements.paymentId,id))).limit(1);
+        if(settledLink || id.startsWith('settlement-')) throw Error('CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE');
         const [prior] = await tx.select().from(financialItems).where(eq(financialItems.id,id)).limit(1);
         if(prior && prior.clinicId!==CLINIC_ID)throw Error('FORBIDDEN_PERMISSION');
         assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, f);
@@ -2128,6 +2203,9 @@ export async function deleteEntitySql(params: {
         await tx.delete(implantCases).where(and(eq(implantCases.id, id), eq(implantCases.clinicId, CLINIC_ID)));
       } else if (entityType === 'financial') {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
+        const [settledLink] = await tx.select({sourceId:financialInstallmentSettlements.sourceId})
+          .from(financialInstallmentSettlements).where(or(eq(financialInstallmentSettlements.sourceId,id),eq(financialInstallmentSettlements.paymentId,id))).limit(1);
+        if(settledLink || id.startsWith('settlement-')) throw Error('CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE');
         const [prior]=await tx.select().from(financialItems).where(and(eq(financialItems.id,id),eq(financialItems.clinicId,CLINIC_ID))).limit(1);
         if (key && !prior) throw Error('CONFLICT_FINANCIAL_DELETE_MISSING');
         assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, null);
