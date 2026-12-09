@@ -14,6 +14,7 @@ const entry=`
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {PatientDetailSheet} from './src/components/PatientDetailSheet.tsx';
+import {PatientsAndTreatmentsModule} from './src/modules/PatientsAndTreatmentsModule.tsx';
 import * as storage from './src/utils/clinicIndexedDb.ts';
 import {makeClinicCacheScope} from './src/lib/clinicCacheScope.mjs';
 import {setActor} from 'fixture-identity';
@@ -45,7 +46,8 @@ const doctor={id:'synthetic-doctor',name:'پزشک آزمایشی',email:'doctor
 let canWrite=true, pendingWrite=null, holdWrite=false, writeCalls=[], reminderCalls=0, inventoryCalls=0, markerBeforeWrite=[];
 const asyncNoop=async()=>{};
 const clinic={
- patients:[patientA,patientB],appointments:[],treatments:[],financials:[],labOrders:[],implants:[],inventory:[],messages:[],notifications:[],customReminders:[],staff:[doctor],activeStaff:doctor,labs:[],
+ patients:[patientA,patientB],archivedPatients:[],appointments:[],treatments:[],financials:[],labOrders:[],implants:[],inventory:[],messages:[],notifications:[],customReminders:[],staff:[doctor],activeStaff:doctor,labs:[],
+ totalCloudPatients:2,loadingMorePatients:false,treatmentsHasMore:false,loadingMoreTreatments:false,loadMorePatientsCloud:asyncNoop,searchPatientsCloud:asyncNoop,loadMoreTreatmentsCloud:asyncNoop,searchTreatmentsCloud:asyncNoop,restoreArchivedPatient:asyncNoop,upsertAppointment:asyncNoop,getPatientDebtInfo:()=>({totalDebt:0,totalCost:0,totalPaid:0}),
  services:[{id:'synthetic-service',title:'خدمت آزمایشی',price:100000,defaultLabCost:0,category:'ترمیم'}],
  clinicName:'کلینیک آزمایشی',reminderPrefs:{},canEditLockedPrices:true,isAdminUser:true,defaultDoctorIdForStaff:doctor.id,defaultDoctorNameForStaff:doctor.name,strictAdminOnlyEdit:false,firebaseUser:null,isDoctorLockedAccount:false,
  hasPermission:permission=>permission!=='treatments_write'||canWrite,
@@ -66,13 +68,18 @@ function renderDetail(id='a',permission=true){
  if(!root){const element=document.createElement('main');document.body.appendChild(element);root=createRoot(element);}
  root.render(React.createElement(PatientDetailSheet,{patient:visiblePatient,initialTab:'treatments',onClose:()=>renderDetail(null,canWrite),onEditPatient:()=>{},onNavigate:()=>{}}));
 }
+function renderStandalone(permission=true){
+ canWrite=permission;
+ if(!root){const element=document.createElement('main');document.body.appendChild(element);root=createRoot(element);}
+ root.render(React.createElement(PatientsAndTreatmentsModule,{mode:'treatments',onBack:()=>{},onNavigate:()=>{}}));
+}
 let failDraftWrites=false;
 const originalPut=IDBObjectStore.prototype.put;
 IDBObjectStore.prototype.put=function(...args){
  if(failDraftWrites&&this.name==='encrypted_treatment_drafts_v1'){this.transaction.abort();return;}
  return originalPut.apply(this,args);
 };
-globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,
+globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,
  failWrites:v=>{failDraftWrites=v;},holdWrite:v=>{holdWrite=v;},finishWrite:()=>{pendingWrite?.();pendingWrite=null;},
  writeState:()=>({calls:writeCalls,markerBeforeWrite,reminderCalls,inventoryCalls,pending:!!pendingWrite})};
 `;
@@ -248,4 +255,49 @@ test('actual patient-detail treatment entry cannot open without treatment write 
  assert.equal(await noteInput(page).count(),0);
  assert.deepEqual(await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints()),[]);
  assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
+}));
+
+async function standalone(page,permission=true,handoff=null){
+ await page.evaluate(async({permission,handoff})=>{await fixture.unlock();if(handoff)sessionStorage.setItem('minadental_focus_patient_treatment',JSON.stringify(handoff));fixture.renderStandalone(permission);},{permission,handoff});
+ await page.getByPlaceholder('جستجو بیمار، درمان یا دندان...').waitFor({state:'visible'});
+}
+const standaloneDialog=page=>page.getByRole('dialog',{name:'درمان جدید',exact:true});
+const standaloneTitle=page=>standaloneDialog(page).getByPlaceholder('نام خدمت...');
+const standaloneSave=page=>standaloneDialog(page).getByRole('button',{name:'ذخیره درمان',exact:true});
+async function openStandalone(page){await standalone(page);await page.getByRole('button',{name:'درمان جدید',exact:true}).click();await standaloneTitle(page).waitFor({state:'visible'});}
+test('actual standalone treatment form checkpoints latest title on close',{timeout:60000},async()=>uiIsolated(async page=>{
+ await openStandalone(page);await standaloneTitle(page).fill('standalone checkpoint');
+ await storedStatus(page).waitFor({state:'visible'});
+ await standaloneDialog(page).getByRole('button',{name:'بستن',exact:true}).click();await standaloneDialog(page).waitFor({state:'hidden'});
+ const drafts=await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints());assert.equal(drafts.length,1);assert.equal(drafts[0].fields.source,'standalone');assert.equal(drafts[0].fields.patientId,'ui-fixture-a');assert.equal(drafts[0].fields.title,'standalone checkpoint');assert.equal(drafts[0].phase,'editing');assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
+}));
+test('actual standalone close failure retains form and permits retry',{timeout:60000},async()=>uiIsolated(async page=>{
+ await openStandalone(page);await standaloneTitle(page).fill('standalone close retry');await storedStatus(page).waitFor({state:'visible'});
+ await page.evaluate(()=>fixture.failWrites(true));await standaloneDialog(page).getByRole('button',{name:'بستن',exact:true}).click();
+ await page.getByText('پیش‌نویس ذخیره نشد یا تغییر کرد؛ فرم را باز نگه دارید و دوباره تلاش کنید.',{exact:true}).waitFor({state:'visible'});
+ assert.equal(await standaloneTitle(page).inputValue(),'standalone close retry');
+ await page.evaluate(()=>fixture.failWrites(false));await standaloneDialog(page).getByRole('button',{name:'بستن',exact:true}).click();await standaloneDialog(page).waitFor({state:'hidden'});
+ assert.equal((await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints()))[0].fields.title,'standalone close retry');
+}));
+test('actual standalone submit checkpoint failure and safe retry; busy close denied',{timeout:60000},async()=>uiIsolated(async page=>{
+ await openStandalone(page);await standaloneTitle(page).fill('standalone submit retry');await storedStatus(page).waitFor({state:'visible'});
+ await page.evaluate(()=>fixture.failWrites(true));await standaloneSave(page).click();
+ await page.getByText('ارسال درمان متوقف شد؛ ثبت امن پیش‌نویس تأیید نشد. می‌توانید دوباره تلاش کنید.',{exact:true}).waitFor({state:'visible'});
+ assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
+ await page.evaluate(()=>{fixture.failWrites(false);fixture.holdWrite(true);});await standaloneSave(page).click();
+ await page.waitForFunction(()=>fixture.writeState().pending);assert.equal(await standaloneSave(page).isDisabled(),true);
+ await standaloneDialog(page).getByRole('button',{name:'بستن',exact:true}).click();assert.equal(await standaloneTitle(page).isVisible(),true);
+ const during=await page.evaluate(()=>fixture.writeState());assert.equal(during.calls.length,1);assert.deepEqual(during.markerBeforeWrite,[true]);
+ await page.evaluate(()=>fixture.finishWrite());await standaloneDialog(page).waitFor({state:'hidden'});
+ assert.equal((await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints()))[0].phase,'submission_started');
+}));
+test('actual standalone appointment handoff rejects a mismatched patient id even with a matching name',{timeout:60000},async()=>uiIsolated(async page=>{
+ await standalone(page,true,{patientId:'not-present',patientName:'بیمار آزمایشی الف',reason:'invalid handoff'});
+ await page.getByText('بیمار درخواست نوبت‌دهی با شناسه معتبر پیدا نشد؛ پرونده را انتخاب کنید.',{exact:true}).waitFor({state:'visible'});
+ assert.equal(await standaloneDialog(page).count(),0);assert.deepEqual(await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints()),[]);
+}));
+test('actual standalone valid patient handoff starts a fresh draft for exact id',{timeout:60000},async()=>uiIsolated(async page=>{
+ await standalone(page,true,{patientId:'ui-fixture-b',patientName:'بیمار آزمایشی الف',reason:'valid exact identity',toothPalmer:'UL 6'});
+ await standaloneTitle(page).waitFor({state:'visible'});assert.equal(await standaloneTitle(page).inputValue(),'valid exact identity');await storedStatus(page).waitFor({state:'visible'});
+ const drafts=await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints());assert.equal(drafts.length,1);assert.equal(drafts[0].fields.patientId,'ui-fixture-b');assert.equal(drafts[0].fields.tooth,'UL 6');assert.equal(drafts[0].fields.notes,'');assert.equal(drafts[0].fields.linkedAppointmentId,null);
 }));

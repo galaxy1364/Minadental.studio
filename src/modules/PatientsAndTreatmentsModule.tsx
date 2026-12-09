@@ -285,7 +285,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [duplicateExistingPatient, setDuplicateExistingPatient] = useState<Patient | null>(null);
 
   // Treatment Form State (Frosted Sheet)
-  const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
+  const doctors = staff.filter((s) => s.active && (s.role === 'admin' || s.role === 'doctor'));
   const [trtPatientId, setTrtPatientId] = useState(patients[0]?.id ?? '');
   const [trtDoctorId, setTrtDoctorId] = useState(defaultDoctorIdForStaff || doctors[0]?.id || '');
   const [trtServiceId, setTrtServiceId] = useState(services[0]?.id ?? '');
@@ -314,6 +314,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const draftWriter = useRef<ReturnType<typeof createTreatmentDraftWriter> | null>(null);
   type DraftAction = 'idle' | 'closing' | 'preparing' | 'sending' | 'review';
   const draftOperation = useRef<DraftAction>('idle');
+  const draftGeneration=useRef(0);
   const [draftAction,setDraftAction]=useState<DraftAction>('idle');
   const draftMounted=useRef(true);
   useEffect(()=>{draftMounted.current=true;return()=>{draftMounted.current=false;draftWriter.current=null;};},[]);
@@ -322,18 +323,20 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [draftState,setDraftState]=useState<'idle'|'pending'|'stored'|'failed'|'submitted'>('idle');
   const [draftReview,setDraftReview]=useState<Array<TreatmentCheckpoint & {id:string}> | null>(null);
   const [draftReviewError,setDraftReviewError]=useState('');
-  const draftFields = useMemo<TreatmentDraftFields>(()=>({patientId:trtPatientId,doctorId:trtDoctorId,editingTreatmentId,linkedAppointmentId,tooth:selectedTooth,serviceId:trtServiceId,title:trtTitle,procedure:trtProcedureShort,diagnosis:trtDiagnosis,plan:trtPlan,dateKey:trtDateKey,basePrice:trtBasePrice,labCost:trtLabCost,materialCost:trtMaterialCost,otherCost:trtOtherCost,discount:trtDiscount,insuranceShare:trtInsuranceShare,insuranceClaimStatus:trtInsuranceClaimStatus,paidAmount:trtPaidAmount,status:trtStatus,notes:trtNotes,consumables:trtConsumables}),[trtPatientId,trtDoctorId,editingTreatmentId,linkedAppointmentId,selectedTooth,trtServiceId,trtTitle,trtProcedureShort,trtDiagnosis,trtPlan,trtDateKey,trtBasePrice,trtLabCost,trtMaterialCost,trtOtherCost,trtDiscount,trtInsuranceShare,trtInsuranceClaimStatus,trtPaidAmount,trtStatus,trtNotes,trtConsumables]);
+  const draftFields = useMemo<TreatmentDraftFields>(()=>({source:'standalone',patientId:trtPatientId,doctorId:trtDoctorId,editingTreatmentId,linkedAppointmentId,tooth:selectedTooth,serviceId:trtServiceId,title:trtTitle,procedure:trtProcedureShort,diagnosis:trtDiagnosis,plan:trtPlan,dateKey:trtDateKey,basePrice:trtBasePrice,labCost:trtLabCost,materialCost:trtMaterialCost,otherCost:trtOtherCost,discount:trtDiscount,insuranceShare:trtInsuranceShare,insuranceClaimStatus:trtInsuranceClaimStatus,paidAmount:trtPaidAmount,status:trtStatus,notes:trtNotes,consumables:trtConsumables}),[trtPatientId,trtDoctorId,editingTreatmentId,linkedAppointmentId,selectedTooth,trtServiceId,trtTitle,trtProcedureShort,trtDiagnosis,trtPlan,trtDateKey,trtBasePrice,trtLabCost,trtMaterialCost,trtOtherCost,trtDiscount,trtInsuranceShare,trtInsuranceClaimStatus,trtPaidAmount,trtStatus,trtNotes,trtConsumables]);
   const latestDraftFields=useRef(draftFields);
   latestDraftFields.current=draftFields;
   const latestWritePermission=useRef(canWriteTreatments);
   latestWritePermission.current=canWriteTreatments;
+  const renderedDraftGeneration=draftGeneration.current;
+  const acceptsDraftInput=()=>draftMounted.current&&latestWritePermission.current&&draftOperation.current==='idle'&&treatmentSheetOpen&&draftGeneration.current===renderedDraftGeneration;
   const isCurrentDraft=(writer:ReturnType<typeof createTreatmentDraftWriter>)=>{
     if(!draftMounted.current||draftWriter.current!==writer)return false;
     try{writer.assertActive();return true;}catch{return false;}
   };
   useEffect(()=>{
-    if(!treatmentSheetOpen){draftWriter.current=null;setDraftOperation('idle');setDraftState('idle');return;}
-    if(draftOperation.current!=='idle')return;
+    if(!treatmentSheetOpen){draftGeneration.current++;draftWriter.current=null;setDraftOperation('idle');setDraftState('idle');return;}
+    if(draftOperation.current!=='idle'||!canWriteTreatments)return;
     try{draftWriter.current??=createTreatmentDraftWriter();}catch{setDraftState('failed');return;}
     const writer=draftWriter.current;
     let cancelled=false;
@@ -342,7 +345,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       void writer.checkpoint(draftFields).then(()=>{if(!cancelled&&draftOperation.current==='idle'&&isCurrentDraft(writer))setDraftState('stored');},()=>{if(!cancelled&&draftMounted.current&&draftOperation.current==='idle'&&draftWriter.current===writer)setDraftState('failed');});
     },200);
     return ()=>{cancelled=true;window.clearTimeout(timer);};
-  },[treatmentSheetOpen,draftFields,draftAction]);
+  },[treatmentSheetOpen,draftFields,draftAction,canWriteTreatments]);
   const reviewDrafts=async()=>{
     setDraftReviewError('');setDraftReview(null);
     try{const rows=await listTreatmentCheckpoints();if(draftMounted.current)setDraftReview(rows);}catch{if(draftMounted.current)setDraftReviewError('خواندن پیش‌نویس‌های رمزگذاری‌شده ممکن نشد. هیچ رکوردی حذف نشده است.');}
@@ -377,32 +380,24 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         doctorName?: string;
         unitName?: string;
       };
-      if (payload.appointmentId) {
-        setLinkedAppointmentId(payload.appointmentId);
-      }
-      const matchedPat = patients.find(
-        (p) =>
-          (payload.patientId && p.id === payload.patientId) ||
-          (payload.patientName && p.fullName.trim() === payload.patientName.trim())
-      );
-      if (matchedPat) {
-        setSelectedPatientId(matchedPat.id);
-        setTrtPatientId(matchedPat.id);
-        if (mode === 'patients') {
-          setActiveDetailTab('info');
-          setActiveDetailPatientId(matchedPat.id);
+      const matchedPat = patients.find(p=>p.id===payload.patientId);
+      if(!matchedPat){setFeedbackMsg('بیمار درخواست نوبت‌دهی با شناسه معتبر پیدا نشد؛ پرونده را انتخاب کنید.');return;}
+      if(mode==='treatments'){
+        if(!canWriteTreatments){setFeedbackMsg('مجوز ثبت درمان ندارید.');return;}
+        const linked=payload.appointmentId ? appointments.find(a=>a.id===payload.appointmentId&&a.patientId===matchedPat.id&&a.status!=='cancelled'&&a.status!=='completed') : undefined;
+        if(payload.appointmentId&&!linked){setFeedbackMsg('نوبت معتبر متعلق به این بیمار پیدا نشد؛ درمان خودکار باز نشد.');return;}
+        openNewTreatmentSheet(matchedPat.id);
+        setSelectedTooth(payload.toothPalmer||'UR 1');
+        setLinkedAppointmentId(linked?.id??null);
+        if(payload.reason){
+          const tag=inferClinicalProcedureTag(payload.reason,undefined,payload.toothPalmer);
+          if(tag)setTrtProcedureShort(tag.shortLabel);
+          setTrtTitle(payload.reason);
         }
-      }
-      if (payload.toothPalmer) {
-        setSelectedTooth(payload.toothPalmer);
-      }
-      if (payload.reason) {
-        const tag = inferClinicalProcedureTag(payload.reason, undefined, payload.toothPalmer);
-        if (tag) setTrtProcedureShort(tag.shortLabel);
-        setTrtTitle(payload.reason);
-      }
-      if (mode === 'treatments') {
-        setTreatmentSheetOpen(true);
+      } else {
+        setSelectedPatientId(matchedPat.id);
+        setActiveDetailTab('info');
+        setActiveDetailPatientId(matchedPat.id);
       }
     } catch {
       // ignore invalid payload
@@ -981,7 +976,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   };
 
   const openNewTreatmentSheet = (prefillPatientId?: string) => {
-    if(treatmentSheetOpen || !draftOperationAllowed(draftOperation.current,'open'))return;
+    if(!canWriteTreatments||treatmentSheetOpen || !draftOperationAllowed(draftOperation.current,'open'))return;
+    draftGeneration.current++;draftWriter.current=null;
     setLinkedAppointmentId(null);
     setEditingTreatmentId(undefined);
     setTrtPatientId(prefillPatientId || patients[0]?.id || '');
@@ -1007,7 +1003,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   };
 
   const openEditTreatmentSheet = (t: Treatment) => {
-    if(treatmentSheetOpen || !draftOperationAllowed(draftOperation.current,'open'))return;
+    if(!canWriteTreatments||!canEditExistingRecords||treatmentSheetOpen || !draftOperationAllowed(draftOperation.current,'open'))return;
+    draftGeneration.current++;draftWriter.current=null;
     setLinkedAppointmentId(null);
     setEditingTreatmentId(t.id);
     setTrtPatientId(t.patientId);
@@ -1054,7 +1051,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
   const handleSaveTreatment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if(!canWriteTreatments || !draftOperationAllowed(draftOperation.current,'submit'))return;
+    if(!canWriteTreatments || (editingTreatmentId&&!canEditExistingRecords) || !draftOperationAllowed(draftOperation.current,'submit'))return;
     const patient = patients.find((p) => p.id === trtPatientId);
     const doctor = doctors.find((d) => d.id === trtDoctorId);
     if (!patient) {
@@ -3481,7 +3478,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         <form id="treatment-entry-form" onSubmit={handleSaveTreatment} className="space-y-3">
           <p role="status" className={`text-xs font-bold ${draftState==='failed'?'text-rose-700':'text-slate-600'}`}>{draftState==='stored'?'پیش‌نویس رمزگذاری‌شده در دستگاه محفوظ است.':draftState==='pending'?'در حال ثبت پیش‌نویس…':draftState==='submitted'?'ارسال آغاز شده؛ وضعیت ثبت نیازمند بررسی است.':draftState==='failed'?'ثبت امن تأیید نشد؛ قبل از خروج بررسی کنید.':'پیش‌نویس هنوز تأیید نشده است.'}</p>
           {draftAction==='review'&&<button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 text-xs font-bold" onClick={()=>void closeTreatmentWithCheckpoint()}>بستن و بررسی وضعیت ثبت</button>}
-          <fieldset disabled={draftAction!=='idle'} className="min-w-0 space-y-3">
+          <fieldset disabled={draftAction!=='idle'||!canWriteTreatments} className="min-w-0 space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -3761,7 +3758,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
       {/* STACKED SUB-SHEET: TREATMENT SECONDARY COSTS, INSURANCE & PLAN (LEVEL 1) */}
       <GlassBottomSheet
-        open={treatmentSheetOpen && trtSubSheetOpen && draftAction==='idle'}
+        open={treatmentSheetOpen && trtSubSheetOpen && draftAction==='idle' && canWriteTreatments}
         onClose={() => setTrtSubSheetOpen(false)}
         stackLevel={1}
         title="جزئیات مالی و طرح درمان"
@@ -3939,9 +3936,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             />
             <VoiceDictationButton
               compact
-              onTranscript={(txt) =>
-                setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
-              }
+              onTranscript={(txt) => {if(acceptsDraftInput())setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt));}}
             />
           </div>
         </div>
@@ -3981,7 +3976,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       />
 
       <IOSWheelPickerModal
-        open={trtPatientWheelOpen && draftAction==='idle'}
+        open={trtPatientWheelOpen && draftAction==='idle' && canWriteTreatments}
         onClose={() => setTrtPatientWheelOpen(false)}
         title="انتخاب بیمار"
         accentHex="#7C3AED"
@@ -3992,11 +3987,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           subtitle: `پرونده ${toPersianDigits(p.fileNumber)} · ${toPersianDigits(p.phone)}`,
         }))}
         value={trtPatientId}
-        onChange={setTrtPatientId}
+        onChange={id=>{if(acceptsDraftInput()&&patients.some(p=>p.id===id))setTrtPatientId(id);}}
       />
 
       <IOSWheelPickerModal
-        open={trtDoctorWheelOpen && draftAction==='idle'}
+        open={trtDoctorWheelOpen && draftAction==='idle' && canWriteTreatments}
         onClose={() => setTrtDoctorWheelOpen(false)}
         title="انتخاب پزشک معالج"
         accentHex="#7C3AED"
@@ -4005,11 +4000,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           label: d.name,
         }))}
         value={trtDoctorId}
-        onChange={setTrtDoctorId}
+        onChange={id=>{if(acceptsDraftInput()&&doctors.some(d=>d.id===id))setTrtDoctorId(id);}}
       />
 
       <IOSWheelPickerModal
-        open={trtServiceWheelOpen && draftAction==='idle'}
+        open={trtServiceWheelOpen && draftAction==='idle' && canWriteTreatments}
         onClose={() => setTrtServiceWheelOpen(false)}
         title="انتخاب خدمت درمانی"
         accentHex="#7C3AED"
@@ -4022,7 +4017,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           category: s.category,
         }))}
         value={trtServiceId}
-        onChange={handleServiceSelect}
+        onChange={id=>{if(acceptsDraftInput())handleServiceSelect(id);}}
       />
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
