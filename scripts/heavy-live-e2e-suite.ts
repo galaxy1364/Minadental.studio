@@ -1434,7 +1434,7 @@ async function main() {
       const secretaryToken = await loginFixture('SECRETARY');
       // Deliberately invalid current credential, but correctly signed in the test server's keyspace.
       const nowSec = Math.floor(Date.now()/1000);
-      const intruderClaims={uid:'staff:e2e-unregistered',staffId:'e2e-unregistered',email:'intruder@example.invalid',name:'Synthetic intruder',role:'admin',credentialVersion:'0'.repeat(64),iat:nowSec,exp:nowSec+43200};
+      const intruderClaims={uid:'staff:e2e-unregistered',staffId:'e2e-unregistered',email:'intruder@example.invalid',name:'Synthetic intruder',role:'admin',credentialVersion:'0'.repeat(64),sessionId:crypto.randomUUID(),iat:nowSec,exp:nowSec+43200};
       const payloadB64=Buffer.from(JSON.stringify(intruderClaims)).toString('base64url');
       const intruderToken='mdstaff.'+payloadB64+'.'+crypto.createHmac('sha256',crypto.createHash('sha256').update(TEST_SESSION_SECRET).digest()).update(payloadB64).digest('base64url');
       // This is only a local token-format check, not authorization evidence.

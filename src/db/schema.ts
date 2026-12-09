@@ -53,6 +53,14 @@ export const staffMembers = pgTable(
   (table) => [uniqueIndex('staff_clinic_email_idx').on(table.clinicId, table.email)]
 );
 
+// Independent staff session revocations; never store the bearer token.
+export const revokedStaffSessions = pgTable('revoked_staff_sessions', {
+  sessionId: text('session_id').primaryKey(),
+  staffId: text('staff_id').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }).defaultNow().notNull(),
+}, table => [index('revoked_staff_sessions_expiry_idx').on(table.expiresAt)]);
+
 // Patients table indexed for millions of records (cursor & search)
 export const patients = pgTable(
   'patients',

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth, getCurrentClinicActorUid, signInWithGoogleClinic, signInWithStaffCredentials, signOutClinic, subscribeStaffPasswordSession } from '../firebase';
+import { auth, getCurrentClinicActorUid, getStaffLogoutWarning, signInWithGoogleClinic, signInWithStaffCredentials, signOutClinic, subscribeStaffPasswordSession } from '../firebase';
 import { fetchSqlRevision, SqlForbiddenError, SqlUnauthorizedError } from '../utils/sqlSyncClient';
 import { CLINIC_RECHECK_MS, evaluateLeaseCheck } from '../lib/clinicSessionLease.mjs';
 import { activateClinicCacheScope, clearClinicCacheScope, getClinicCacheScope, renewClinicCacheScope, hasClinicVaultHeader, isClinicVaultUnlocked, unlockClinicVault } from '../utils/clinicIndexedDb';
@@ -13,6 +13,7 @@ interface Props { children: (grant: Grant) => React.ReactNode }
 
 export function ClinicAccessBoundary({ children }: Props) {
   const [actor, setActor] = useState<string | null>(null);
+  const [logoutWarning, setLogoutWarning] = useState(getStaffLogoutWarning);
   const [ready, setReady] = useState(false);
   const [grant, setGrant] = useState<Grant | null>(null);
   const [retry, setRetry] = useState(0);
@@ -26,7 +27,7 @@ export function ClinicAccessBoundary({ children }: Props) {
   const [vaultReady, setVaultReady] = useState(false);
 
   useEffect(() => {
-    const refresh = () => setActor(getCurrentClinicActorUid());
+    const refresh = () => { setActor(getCurrentClinicActorUid()); setLogoutWarning(getStaffLogoutWarning()); };
     const unFb = onAuthStateChanged(auth, () => { refresh(); setReady(true); });
     const unStaff = subscribeStaffPasswordSession(refresh);
     const interval = window.setInterval(refresh, 1000);
@@ -183,6 +184,7 @@ export function ClinicAccessBoundary({ children }: Props) {
             {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
           </>
         )}
+        {logoutWarning && <p role="alert" className="text-xs leading-6 text-amber-800">{logoutWarning}</p>}
         <p className="text-xs leading-6 text-slate-500">تأیید اولیه دسترسی نیازمند اینترنت است. اعتبار آفلاین حداکثر ۱۵ دقیقه از آخرین تأیید سرور است؛ پیش از قطع ارتباط، تغییرات را ثبت کنید. اطلاعات قدیمی دستگاه به‌صورت خودکار به حساب جدید منتقل نمی‌شوند.</p>
       </section>
     </main>

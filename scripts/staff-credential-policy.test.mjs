@@ -4,7 +4,7 @@ import {staffCredentialVersion,staffCredentialCurrent,validStaffClaims,activeSta
 const credential={saltHex:'a'.repeat(32),hashHex:'b'.repeat(128),updatedAtIso:'2026-12-01T10:00:00.000Z'};
 const version=staffCredentialVersion(credential);
 const ttl=43200,now=10000;
-const claims={staffId:'s1',uid:'staff:s1',email:'test@example.invalid',name:'Test',role:'doctor',credentialVersion:version,iat:now,exp:now+ttl};
+const claims={staffId:'s1',uid:'staff:s1',email:'test@example.invalid',name:'Test',role:'doctor',credentialVersion:version,sessionId:'00000000-0000-4000-8000-000000000001',iat:now,exp:now+ttl};
 const staff={id:'s1',email:'test@example.invalid',active:true};
 test('credential version is deterministic and does not contain raw salt or hash',()=>{assert.match(version,/^[a-f0-9]{64}$/);assert.equal(version,staffCredentialVersion(credential));assert.ok(!version.includes(credential.saltHex));});
 test('password reset invalidates existing token even within same second',()=>{assert.equal(staffCredentialCurrent({...credential,saltHex:'c'.repeat(32)},version),false);});

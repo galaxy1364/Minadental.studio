@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { validStaffClaims } from './staffCredentialPolicy.mjs';
+import { newStaffSessionId } from './staffRevocationPolicy.mjs';
 
 // Uses STAFF_SESSION_SECRET from process.env when configured, falling back to an ephemeral 32-byte key in memory.
 const SESSION_SECRET: Buffer = (() => {
@@ -20,6 +21,7 @@ export interface StaffSessionClaims {
   name: string;
   role: string;
   credentialVersion: string;
+  sessionId: string;
   iat: number;
   exp: number;
 }
@@ -56,6 +58,7 @@ export function signStaffSessionToken(params: {
     name: params.name,
     role: params.role,
     credentialVersion: params.credentialVersion,
+    sessionId: newStaffSessionId(),
     iat: nowSec,
     exp: nowSec + SESSION_TTL_SEC,
   };

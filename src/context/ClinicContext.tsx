@@ -6583,8 +6583,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
     },
     signOut: async () => {
-      await lockDeleteNow();
+      // Do not wait for a network request before dropping local identity.
+      const lock = lockDeleteNow();
       await signOutClinic();
+      await lock;
     },
     refreshDriveBackups,
     backupToGoogleDrive,

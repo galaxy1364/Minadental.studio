@@ -17,6 +17,7 @@ import {
   patientIntakes,
   patients,
   staffMembers,
+  revokedStaffSessions,
   treatments,
   users,
 } from './schema.ts';
@@ -66,6 +67,7 @@ import { mergeTreatmentEdit } from '../lib/treatmentAccessPolicy.mjs';
 import { staffCredentialVersion, activeStaffCredentialMatches } from '../lib/staffCredentialPolicy.mjs';
 import { parseStoredClinicPrefs, restoreClinicPrefs } from '../lib/clinicPrefsPolicy.mjs';
 import type { StaffSessionClaims } from '../lib/staffSession.ts';
+import { sessionNotRevoked } from '../lib/staffRevocationPolicy.mjs';
 
 export const CLINIC_ID = 'minadental_main';
 export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
@@ -2297,15 +2299,20 @@ export async function verifyStaffCredentialsSql(params: {
 
 // Validate every password-token request against the current database credential and active staff row.
 export async function isStaffSessionCurrentSql(claims: StaffSessionClaims): Promise<boolean> {
-  const rows = await db.select({ staff: staffMembers, reminderPrefsJson: clinics.reminderPrefsJson })
+  const rows = await db.select({ staff: staffMembers, reminderPrefsJson: clinics.reminderPrefsJson, revokedId: revokedStaffSessions.sessionId })
     .from(staffMembers).innerJoin(clinics, eq(staffMembers.clinicId, clinics.clinicId))
+    .leftJoin(revokedStaffSessions, eq(revokedStaffSessions.sessionId, claims.sessionId))
     .where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.id, claims.staffId))).limit(1);
   if (!rows[0]) return false;
   let prefs: Record<string, unknown>;
   try { prefs = JSON.parse(rows[0].reminderPrefsJson || '{}'); } catch { return false; }
   const creds = prefs?.staffCredentials;
   const cred = creds && typeof creds === 'object' && Object.hasOwn(creds, claims.staffId) ? (creds as Record<string, StoredStaffCredential>)[claims.staffId] : null;
-  return activeStaffCredentialMatches(rows[0].staff, cred, claims);
+  return sessionNotRevoked(claims, rows[0].revokedId, Math.floor(Date.now()/1000)) && activeStaffCredentialMatches(rows[0].staff, cred, claims);
+}
+
+export async function revokeStaffSessionSql(claims: StaffSessionClaims): Promise<void> {
+  await db.insert(revokedStaffSessions).values({sessionId:claims.sessionId,staffId:claims.staffId,expiresAt:new Date(claims.exp*1000)}).onConflictDoNothing();
 }
 
 export async function updateClinicCatalogsSql(params: {

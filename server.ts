@@ -12,7 +12,9 @@ import { GoogleGenAI } from '@google/genai';
 import { toGregorian, toJalaali } from 'jalaali-js';
 import * as webpush from 'web-push';
 import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
-import { signStaffSessionToken } from './src/lib/staffSession.ts';
+import { signStaffSessionToken, verifyStaffSessionToken, isStaffSessionToken } from './src/lib/staffSession.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
+import { streamGrantStamp, streamGrantUnchanged } from './src/lib/staffRevocationPolicy.mjs';
 import {
   assertClinicStaffAccess,
   type ClinicEntityType,
@@ -71,6 +73,8 @@ import {
   verifyClinicDeletePasswordSql,
   verifyConsentByTrackingCodeSql,
   verifyStaffCredentialsSql,
+  isStaffSessionCurrentSql,
+  revokeStaffSessionSql,
 } from './src/db/clinicRepo.ts';
 import {
   runAiAgent,
@@ -169,6 +173,9 @@ function verifyDeleteUnlockToken(token: string, expectedUid: string): boolean {
 interface ClinicSseClient {
   res: express.Response;
   uid: string;
+  sessionId?: string;
+  send: (frame: string) => Promise<void>;
+  close: () => void;
 }
 
 const sseClients = new Set<ClinicSseClient>();
@@ -176,21 +183,11 @@ const sseClients = new Set<ClinicSseClient>();
 function broadcastClinicRevision(
   revision: string,
   serverTime = new Date().toISOString(),
-  actorEmail?: string
+  _actorEmail?: string
 ) {
-  const frame = `data: ${JSON.stringify({
-    type: 'revision',
-    revision,
-    serverTime,
-    actorEmail,
-  })}\n\n`;
-  for (const client of sseClients) {
-    try {
-      client.res.write(frame);
-    } catch {
-      sseClients.delete(client);
-    }
-  }
+  // Revision notifications contain no staff email or clinical payload.
+  const frame = `data: ${JSON.stringify({ type: 'revision', revision, serverTime })}\n\n`;
+  for (const client of sseClients) void client.send(frame);
 }
 
 async function startServer() {
@@ -243,33 +240,55 @@ async function startServer() {
   app.get('/api/sql/events', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.uid) return;
+    const uid = req.user.uid;
+    const email = req.user.email!.trim().toLowerCase();
+    const token = req.headers.authorization!.slice('Bearer '.length).trim();
+    const staffClaims = isStaffSessionToken(token) ? verifyStaffSessionToken(token) : null;
+    const stamp = streamGrantStamp(uid, ctx);
+    if (!stamp || (isStaffSessionToken(token) && !staffClaims)) { res.status(401).end(); return; }
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Cache-Control', 'no-store, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    const client: ClinicSseClient = { res, uid: req.user.uid };
+    let closed = false, checking = false;
+    let pendingFrame: string | null = null;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    const close = () => {
+      if (closed) return;
+      closed = true; pendingFrame = null;
+      if (heartbeat) clearInterval(heartbeat);
+      sseClients.delete(client);
+      if (!res.writableEnded) res.end();
+    };
+    const send = async (frame: string) => {
+      if (closed) return;
+      if (checking) { if (!frame.startsWith(':')) pendingFrame = frame; return; }
+      checking = true;
+      try {
+        if (staffClaims) {
+          if (!await isStaffSessionCurrentSql(staffClaims)) { close(); return; }
+        } else {
+          const decoded = await adminAuth.verifyIdToken(token, true);
+          if (decoded.uid !== uid || decoded.email?.trim().toLowerCase() !== email || decoded.email_verified !== true) { close(); return; }
+        }
+        const current = await assertClinicStaffAccess(email);
+        if (!streamGrantUnchanged(stamp, uid, current)) { close(); return; }
+        if (!closed && !res.writableEnded) res.write(frame);
+      } catch { close(); }
+      finally {
+        checking = false;
+        if (!closed && pendingFrame) { const next = pendingFrame; pendingFrame = null; void send(next); }
+      }
+    };
+    const client: ClinicSseClient = { res, uid, sessionId: staffClaims?.sessionId, send, close };
     sseClients.add(client);
-
+    res.on('close', close);
+    heartbeat = setInterval(() => { void send(': keepalive\n\n'); }, 25000);
     try {
       const rev = await getClinicRevision();
-      res.write(`data: ${JSON.stringify({ type: 'connected', ...rev })}\n\n`);
-    } catch {
-      res.write('data: {"type":"connected"}\n\n');
-    }
-
-    const heartbeat = setInterval(() => {
-      try {
-        res.write(': keepalive\n\n');
-      } catch {
-        sseClients.delete(client);
-      }
-    }, 25000);
-
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      sseClients.delete(client);
-    });
+      await send(`data: ${JSON.stringify({type:'connected', ...rev})}\n\n`);
+    } catch { close(); }
   });
 
   app.get('/api/widget/live', requireAuth, async (req: AuthRequest, res) => {
@@ -377,6 +396,8 @@ async function startServer() {
         credentialVersion: staffMember.credentialVersion,
       });
 
+      // Refuse to issue an unusable token if the reviewed revocation schema is not available.
+      if (!await isStaffSessionCurrentSql(signed.claims)) { res.status(401).json({ok:false,error:'نشست پرسنلی معتبر نیست.'}); return; }
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
@@ -397,6 +418,19 @@ async function startServer() {
         error: error instanceof Error ? error.message : 'خطا در ورود پرسنل',
       });
     }
+  });
+
+  app.post('/api/auth/staff-logout', async (req, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const header=req.headers.authorization;
+    const claims=header?.startsWith('Bearer ') ? verifyStaffSessionToken(header.slice(7).trim()) : null;
+    if (!claims) { res.status(401).json({ok:false}); return; }
+    try {
+      await revokeStaffSessionSql(claims);
+      revokedDeleteUnlockBeforeMs.set(claims.uid,Date.now());
+      for(const client of sseClients) if(client.sessionId===claims.sessionId) client.close();
+      res.json({ok:true});
+    } catch { res.status(503).json({ok:false,error:'ابطال نشست در سرور تأیید نشد.'}); }
   });
 
   app.post('/api/auth/staff-password', requireAuth, async (req: AuthRequest, res) => {
