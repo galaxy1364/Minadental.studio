@@ -1384,6 +1384,45 @@ export async function getFinancialOperationStatusSql(operationId: string, actorU
   return receipt ? { ...receipt, status: 'committed' as const } : null;
 }
 
+// Review historical commit against the current authoritative row, never replay a payment.
+// Preview and confirm use the same lock order as keyed upsert. Confirm audits only.
+export async function reviewFinancialOperationSql(params: {
+  operationId: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
+  expectedReviewToken?: string;
+}) {
+  const {operationId, actorUid, actorEmail, ctx, expectedReviewToken} = params;
+  if (!hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
+  if (!validFinancialOperationId(operationId)) throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + operationId}))`);
+    const [receipt] = await tx.select().from(financialOperationReceipts).where(and(
+      eq(financialOperationReceipts.operationId, operationId),
+      eq(financialOperationReceipts.clinicId, CLINIC_ID),
+      eq(financialOperationReceipts.actorUid, actorUid)
+    )).limit(1);
+    if (!receipt) return null;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:' + receipt.entityId}))`);
+    const [row] = await tx.select().from(financialItems).where(and(eq(financialItems.id, receipt.entityId), eq(financialItems.clinicId, CLINIC_ID))).limit(1).for('share');
+    if (!row) throw Error('CONFLICT_FINANCIAL_REVIEW_MISSING');
+    assertFinancialMetadataMutationAllowed(row as unknown as FinancialItem, null);
+    const reviewToken = crypto.createHash('sha256').update(stableFinancialRequest(JSON.parse(JSON.stringify(row)))).digest('hex');
+    if (expectedReviewToken !== undefined) {
+      if (expectedReviewToken !== reviewToken) throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID, actorUid, actorEmail, action: 'REVIEW_FINANCIAL_OPERATION',
+        entityType: 'financial_operation', entityId: operationId,
+      });
+    }
+    const record = unpackFinancialItem(row as unknown as FinancialItem);
+    return {
+      operationId, entityId: receipt.entityId, committedAt: receipt.committedAt.toISOString(),
+      reviewToken, status: 'committed' as const, reviewed: expectedReviewToken !== undefined,
+      // Current row, not the original request or a statement of total patient balance.
+      record,
+    };
+  });
+}
+
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;

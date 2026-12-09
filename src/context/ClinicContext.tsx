@@ -119,6 +119,8 @@ import {
   fetchArchivedPatientsSql,
   fetchFinancialsPageSql,
   fetchFinancialOperationStatus,
+  fetchFinancialOperationReview,
+  type FinancialOperationReview,
   fetchPatientDossierSql,
   fetchPatientsPageSql,
   fetchSqlBootstrap,
@@ -345,6 +347,8 @@ interface ClinicContextValue {
     options?: { skipConfirmation?: boolean }
   ) => Promise<FinancialItem>;
   deleteFinancial: (id: string) => Promise<void>;
+  previewFinancialReview: () => Promise<FinancialOperationReview | null>;
+  confirmFinancialReview: (preview: FinancialOperationReview) => Promise<void>;
   upsertInventory: (
     i: Omit<InventoryItem, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
@@ -3342,6 +3346,39 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     } finally {
       financialMutationInProgressRef.current = false;
     }
+  }, [actorUid, showSecurityAlert]);
+
+  const previewFinancialReview = useCallback(async () => {
+    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
+    const pending = await readPendingFinancialIntent();
+    if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+    if (!pending) return null;
+    const review = await fetchFinancialOperationReview(pending.operationId);
+    if (getCurrentClinicActorUid() !== actorUid || review.status !== 'committed' || review.reviewed !== false ||
+        review.operationId !== pending.operationId || review.entityId !== pending.entityId ||
+        review.record?.id !== pending.entityId || !/^[0-9a-f]{64}$/.test(review.reviewToken))
+      throw Error('FINANCIAL_REVIEW_UNVERIFIED');
+    return review;
+  }, [actorUid]);
+  const confirmFinancialReview = useCallback(async (preview: FinancialOperationReview) => {
+    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
+    financialMutationInProgressRef.current = true;
+    try {
+      const pending = await readPendingFinancialIntent();
+      if (getCurrentClinicActorUid() !== actorUid || !pending || preview.operationId !== pending.operationId ||
+          preview.entityId !== pending.entityId || preview.record?.id !== pending.entityId || preview.reviewed !== false)
+        throw Error('FINANCIAL_REVIEW_UNVERIFIED');
+      const confirmed = await fetchFinancialOperationReview(pending.operationId, preview.reviewToken);
+      if (getCurrentClinicActorUid() !== actorUid || confirmed.status !== 'committed' || confirmed.reviewed !== true ||
+          confirmed.operationId !== pending.operationId || confirmed.entityId !== pending.entityId ||
+          confirmed.record?.id !== pending.entityId || confirmed.reviewToken !== preview.reviewToken)
+        throw Error('FINANCIAL_REVIEW_UNVERIFIED');
+      await closeFinancialIntent(pending.operationId);
+      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+      // Never restore the previously submitted payload. This is the reviewed SQL projection.
+      setFinancials(prev => [confirmed.record, ...prev.filter(x => x.id !== pending.entityId)]);
+      showSecurityAlert('بازبینی سند فعلی ثبت شد؛ هیچ پرداخت جدیدی انجام نشد.');
+    } finally { financialMutationInProgressRef.current = false; }
   }, [actorUid, showSecurityAlert]);
 
   const upsertFinancial = useCallback(
@@ -6585,6 +6622,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     deleteImplant,
     upsertFinancial,
     deleteFinancial,
+    previewFinancialReview,
+    confirmFinancialReview,
     upsertInventory,
     deleteInventory,
     updateInventoryOps,

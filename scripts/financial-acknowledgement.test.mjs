@@ -69,3 +69,14 @@ test('keyed financial submission persists intent before network and closes only 
   assert.match(region,/throw Error\('FINANCIAL_PREVIOUS_COMMITTED_REVIEW'\)/);
   assert.match(region,/throw Error\('FINANCIAL_INTENT_REVIEW_REQUIRED'\)/);
 });
+
+test('explicit review checks exact pending identity and confirmed server snapshot before clearing marker',()=>{
+  const region=source.slice(source.indexOf('  const confirmFinancialReview ='),source.indexOf('  const upsertFinancial ='));
+  const check=region.indexOf('preview.operationId !== pending.operationId');
+  const request=region.indexOf('await fetchFinancialOperationReview(pending.operationId, preview.reviewToken)');
+  const verified=region.indexOf('confirmed.reviewed !== true');
+  const close=region.indexOf('await closeFinancialIntent(pending.operationId)');
+  const update=region.indexOf('setFinancials(prev => [confirmed.record');
+  assert.ok(check>=0&&request>check&&verified>request&&close>verified&&update>close);
+  assert.doesNotMatch(region,/upsertSqlEntity|deleteSqlEntity/);
+});

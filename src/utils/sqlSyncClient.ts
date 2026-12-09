@@ -245,6 +245,16 @@ export async function fetchFinancialOperationStatus(operationId: string): Promis
   return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId), {cache:'no-store'});
 }
 
+export interface FinancialOperationReview {
+  operationId: string; entityId: string; committedAt: string; reviewToken: string;
+  status: 'committed'; reviewed: boolean; record: FinancialItem;
+}
+export async function fetchFinancialOperationReview(operationId: string, reviewToken?: string): Promise<FinancialOperationReview> {
+  return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId)+'/review', {
+    cache:'no-store', ...(reviewToken === undefined ? {} : {method:'POST',body:JSON.stringify({reviewToken})}),
+  });
+}
+
 export async function fetchRemindersSummarySqlApi(): Promise<{
   totalActive: number;
   overdueCount: number;

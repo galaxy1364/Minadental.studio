@@ -59,6 +59,7 @@ import {
   ReminderFollowupLogModal,
 } from '../components/RemindersComplianceAndTestPanel';
 import { ClinicAutoPilotPanel } from '../components/ClinicAutoPilotPanel';
+import { FinancialOperationReviewPanel } from '../components/FinancialOperationReviewPanel';
 import { compressImageFile } from '../utils/imageCompress';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
@@ -209,6 +210,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     searchFinancialsCloud,
     upsertFinancial,
     deleteFinancial,
+    previewFinancialReview,
+    confirmFinancialReview,
     upsertImplant,
     upsertLabOrder,
     upsertStaff,
@@ -1807,6 +1810,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           </button>
         </div>
       )}
+
+      {mode === 'finance' && canManageFinance && <FinancialOperationReviewPanel preview={previewFinancialReview} confirm={confirmFinancialReview}/>}
 
       {/* ==================== EXTENDED FINANCE TABS ==================== */}
       {mode === 'finance' &&

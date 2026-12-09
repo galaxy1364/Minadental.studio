@@ -317,6 +317,28 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const ok=await save();assert.equal(ok.status,200);assert.equal((await ok.json()).replayed,false);
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_operation_receipts WHERE operation_id=$1",[operationId])).rows[0].n,1);
     });
+
+    await t.test('financial review uses current SQL row, audits explicit confirmation, rejects stale or missing records',async()=>{
+      const operationId=randomUUID();
+      const p={id:'review-finance',patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic review',amount:75,dueDateKey:'1405/09/18',status:'paid'};
+      const saved=await request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record:p,operationId}});
+      assert.equal(saved.status,200);await saved.text();
+      const endpoint='/api/sql/financials/operations/'+operationId+'/review';
+      const preview=async()=>{const res=await request(endpoint,{token:admin});assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');return res.json();};
+      const count=async()=> (await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='financial_operation' AND entity_id=$1 AND action='REVIEW_FINANCIAL_OPERATION'",[operationId])).rows[0].n;
+      const before=await preview();assert.equal(before.reviewed,false);assert.equal(before.record.amount,75);assert.equal(await count(),0);
+      const denied=await request(endpoint,{token:current});assert.equal(denied.status,403);await denied.text();
+      const unknown=await request('/api/sql/financials/operations/'+randomUUID()+'/review',{token:admin});assert.equal(unknown.status,404);await unknown.text();
+      await pool.query("UPDATE financial_items SET amount=76 WHERE id=$1",[p.id]);
+      const confirm=reviewToken=>request(endpoint,{token:admin,method:'POST',body:{reviewToken}});
+      const stale=await confirm(before.reviewToken);assert.equal(stale.status,409);assert.equal((await stale.json()).code,'CONFLICT_FINANCIAL_REVIEW_CHANGED');assert.equal(await count(),0);
+      const fresh=await preview();assert.equal(fresh.record.amount,76);
+      const rowBefore=(await pool.query("SELECT * FROM financial_items WHERE id=$1",[p.id])).rows[0];
+      const ok=await confirm(fresh.reviewToken);assert.equal(ok.status,200);const result=await ok.json();assert.equal(result.reviewed,true);assert.equal(result.record.amount,76);assert.equal(result.operationId,operationId);assert.equal(await count(),1);
+      assert.deepEqual((await pool.query("SELECT * FROM financial_items WHERE id=$1",[p.id])).rows[0],rowBefore);
+      await pool.query("DELETE FROM financial_items WHERE id=$1",[p.id]);
+      const missing=await confirm(fresh.reviewToken);assert.equal(missing.status,409);assert.equal((await missing.json()).code,'CONFLICT_FINANCIAL_REVIEW_MISSING');assert.equal(await count(),1);
+    });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();
       await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_staff_password CHECK (action <> 'staff_password_set') NOT VALID");

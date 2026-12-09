@@ -33,6 +33,7 @@ import {
   getGlobalAuditLogsSql,
   getFinancialIntegrityAuditSql,
   getFinancialOperationStatusSql,
+  reviewFinancialOperationSql,
   validFinancialOperationId,
   getOrCreateUser,
   getPatientAuditLogsSql,
@@ -1824,6 +1825,37 @@ async function startServer() {
       res.status(503).json({status: 'unknown'});
     }
   });
+
+  const handleFinancialOperationReview = async (req: AuthRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid || !req.user.email) return;
+    if (!hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'}); return;
+    }
+    const key = req.params.operationId;
+    if (!validFinancialOperationId(key)) {
+      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'}); return;
+    }
+    const expectedReviewToken = req.method === 'POST' ? req.body?.reviewToken : undefined;
+    if (req.method === 'POST' && (typeof expectedReviewToken !== 'string' || !/^[0-9a-f]{64}$/.test(expectedReviewToken))) {
+      res.status(400).json({error: 'ابتدا سند فعلی را بررسی کنید.'}); return;
+    }
+    try {
+      const result = await reviewFinancialOperationSql({operationId:key, actorUid:req.user.uid,
+        actorEmail:req.user.email.toLowerCase(),ctx,expectedReviewToken});
+      if (!result) { res.status(404).json({status:'unknown'}); return; }
+      res.json(result);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (['CONFLICT_FINANCIAL_REVIEW_CHANGED','CONFLICT_FINANCIAL_REVIEW_MISSING','CONFLICT_FINANCIAL_METADATA_REVIEW'].includes(code)) {
+        res.status(409).json({code,error:'وضعیت سند نیازمند بازبینی مجدد است؛ قفل حفظ شد.'}); return;
+      }
+      res.status(503).json({status:'unknown'});
+    }
+  };
+  app.get('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
+  app.post('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
 
   app.get('/api/sql/financials/page', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
