@@ -255,6 +255,18 @@ export async function fetchFinancialOperationReview(operationId: string, reviewT
   });
 }
 
+export interface FinancialCancellationCandidate {
+  operationId: string; entityId: string;
+}
+export interface FinancialCancellationReceipt extends FinancialCancellationCandidate {
+  status: 'cancelled'; cancelledAt: string;
+}
+export async function cancelUncommittedFinancialOperation(candidate: FinancialCancellationCandidate): Promise<FinancialCancellationReceipt> {
+  return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(candidate.operationId)+'/cancel-uncommitted', {
+    method:'POST', cache:'no-store', body:JSON.stringify({entityId:candidate.entityId,confirm:true}),
+  });
+}
+
 export async function fetchRemindersSummarySqlApi(): Promise<{
   totalActive: number;
   overdueCount: number;

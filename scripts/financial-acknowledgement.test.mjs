@@ -80,3 +80,14 @@ test('explicit review checks exact pending identity and confirmed server snapsho
   assert.ok(check>=0&&request>check&&verified>request&&close>verified&&update>close);
   assert.doesNotMatch(region,/upsertSqlEntity|deleteSqlEntity/);
 });
+
+test('administrative cancellation verifies exact barrier before closing the pending marker; no ledger mutation',()=>{
+  const region=source.slice(source.indexOf('  const confirmFinancialCancellation ='),source.indexOf('  const previewFinancialReview ='));
+  const check=region.indexOf('candidate.operationId !== pending.operationId');
+  const request=region.indexOf('await cancelUncommittedFinancialOperation(candidate)');
+  const verified=region.indexOf("barrier.status !== 'cancelled'");
+  const close=region.indexOf('await closeFinancialIntent(pending.operationId)');
+  assert.ok(region.includes('!isAdminUser'));
+  assert.ok(check>=0&&request>check&&verified>request&&close>verified);
+  assert.doesNotMatch(region,/setFinancials|upsertSqlEntity|deleteSqlEntity/);
+});

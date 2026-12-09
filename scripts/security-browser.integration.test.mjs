@@ -15,6 +15,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {PatientDetailSheet} from './src/components/PatientDetailSheet.tsx';
 import {FinancialOperationReviewPanel} from './src/components/FinancialOperationReviewPanel.tsx';
+import {FinancialCancellationPanel} from './src/components/FinancialCancellationPanel.tsx';
 import {PatientsAndTreatmentsModule} from './src/modules/PatientsAndTreatmentsModule.tsx';
 import * as storage from './src/utils/clinicIndexedDb.ts';
 import {makeClinicCacheScope} from './src/lib/clinicCacheScope.mjs';
@@ -84,13 +85,22 @@ function renderReview(mode='ok'){
   confirm:async()=>{reviewCalls++;if(reviewMode==='stale')throw Error('changed');if(reviewMode==='hold')await new Promise(r=>{reviewResolve=r;});}
  }));
 }
+let cancelCalls=0, cancelResolve=null;
+function renderCancellation(mode='ok'){
+ cancelCalls=0;
+ if(!root){const element=document.createElement('main');document.body.appendChild(element);root=createRoot(element);}
+ root.render(React.createElement(FinancialCancellationPanel,{
+  preview:async()=>{if(mode==='unavailable')throw Error('unknown');return {operationId:'fixture-cancel-key',entityId:'fixture-fin'};},
+  confirm:async()=>{cancelCalls++;if(mode==='conflict')throw Error('already committed');if(mode==='hold')await new Promise(r=>{cancelResolve=r;});}
+ }));
+}
 let failDraftWrites=false;
 const originalPut=IDBObjectStore.prototype.put;
 IDBObjectStore.prototype.put=function(...args){
  if(failDraftWrites&&this.name==='encrypted_treatment_drafts_v1'){this.transaction.abort();return;}
  return originalPut.apply(this,args);
 };
-globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,renderReview,reviewCalls:()=>reviewCalls,finishReview:()=>{reviewResolve?.();reviewResolve=null;},
+globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,renderReview,renderCancellation,cancelCalls:()=>cancelCalls,finishCancellation:()=>{cancelResolve?.();cancelResolve=null;},reviewCalls:()=>reviewCalls,finishReview:()=>{reviewResolve?.();reviewResolve=null;},
  seedIdentityCollision:()=>{
   patientA.phone='09120000000';patientB.phone=patientA.phone;patientB.fullName=patientA.fullName;
   const row={doctorId:doctor.id,doctorName:doctor.name,patientName:patientA.fullName,patientPhone:patientA.phone,serviceId:'synthetic-service',dateKey:'1405/09/18',toothPalmer:'UR 6',basePrice:100000,finalPrice:100000,paidAmount:0,labCost:0,discount:0,status:'completed',priceLocked:true,notes:''};
@@ -382,4 +392,29 @@ test('actual finance review panel holds unknown and stale outcomes; no success o
  await page.getByRole('status').filter({hasText:'بازبینی تکمیل نشد'}).waitFor();
  assert.equal(await page.getByRole('checkbox').count(),0);
  assert.equal(await page.evaluate(()=>fixture.reviewCalls()),1);
+}));
+
+test('actual cancellation panel requires explicit acknowledgement and waits for server barrier',{timeout:60000},async()=>isolated(async page=>{
+ await page.evaluate(()=>fixture.renderCancellation('hold'));
+ await page.getByRole('button',{name:'بررسی امکان مسدودسازی درخواست معلق'}).click();
+ const confirm=page.getByRole('button',{name:'تأیید مسدودسازی همین شناسه'});
+ await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+ await page.getByRole('checkbox').check();await confirm.click();
+ assert.equal(await confirm.isDisabled(),true);assert.equal(await page.evaluate(()=>fixture.cancelCalls()),1);
+ await page.evaluate(()=>fixture.finishCancellation());
+ await page.getByRole('status').filter({hasText:'مسدودسازی شناسه تأیید شد'}).waitFor();
+ assert.equal(await confirm.count(),0);assert.equal(await page.evaluate(()=>fixture.cancelCalls()),1);
+}));
+test('actual cancellation panel does not imply success on unavailable or committed conflict',{timeout:60000},async()=>isolated(async page=>{
+ await page.evaluate(()=>fixture.renderCancellation('unavailable'));
+ await page.getByRole('button',{name:'بررسی امکان مسدودسازی درخواست معلق'}).click();
+ await page.getByRole('status').filter({hasText:'مسدودسازی در دسترس نیست'}).waitFor();
+ assert.equal(await page.getByRole('checkbox').count(),0);
+ await page.evaluate(()=>fixture.renderCancellation('conflict'));
+ await page.getByRole('button',{name:'بررسی امکان مسدودسازی درخواست معلق'}).click();
+ await page.getByRole('checkbox').check();
+ await page.getByRole('button',{name:'تأیید مسدودسازی همین شناسه'}).click();
+ await page.getByRole('status').filter({hasText:'مسدودسازی تأیید نشد'}).waitFor();
+ assert.equal(await page.getByRole('checkbox').count(),0);
+ assert.equal(await page.evaluate(()=>fixture.cancelCalls()),1);
 }));

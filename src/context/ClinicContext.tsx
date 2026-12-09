@@ -121,6 +121,8 @@ import {
   fetchFinancialOperationStatus,
   fetchFinancialOperationReview,
   type FinancialOperationReview,
+  type FinancialCancellationCandidate,
+  cancelUncommittedFinancialOperation,
   fetchPatientDossierSql,
   fetchPatientsPageSql,
   fetchSqlBootstrap,
@@ -349,6 +351,8 @@ interface ClinicContextValue {
   deleteFinancial: (id: string) => Promise<void>;
   previewFinancialReview: () => Promise<FinancialOperationReview | null>;
   confirmFinancialReview: (preview: FinancialOperationReview) => Promise<void>;
+  previewFinancialCancellation: () => Promise<FinancialCancellationCandidate | null>;
+  confirmFinancialCancellation: (candidate: FinancialCancellationCandidate) => Promise<void>;
   upsertInventory: (
     i: Omit<InventoryItem, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
@@ -3347,6 +3351,45 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       financialMutationInProgressRef.current = false;
     }
   }, [actorUid, showSecurityAlert]);
+
+  // Administrative cancellation never interprets a missing receipt as proof of non-commit.
+  const previewFinancialCancellation = useCallback(async () => {
+    if (!isAdminUser || getCurrentClinicActorUid() !== actorUid) throw Error('FORBIDDEN_PERMISSION');
+    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
+    const pending = await readPendingFinancialIntent();
+    if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+    if (!pending) return null;
+    // A successful status lookup means committed: use the existing record-review path.
+    try {
+      await fetchFinancialOperationStatus(pending.operationId);
+    } catch (error) {
+      if (!(error instanceof SqlRequestRejectedError && error.status === 404)) throw error;
+      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+      return {operationId:pending.operationId,entityId:pending.entityId};
+    }
+    throw Error('FINANCIAL_PREVIOUS_COMMITTED_REVIEW');
+  }, [actorUid,isAdminUser]);
+
+  const confirmFinancialCancellation = useCallback(async (candidate: FinancialCancellationCandidate) => {
+    if (!isAdminUser || getCurrentClinicActorUid() !== actorUid) throw Error('FORBIDDEN_PERMISSION');
+    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
+    financialMutationInProgressRef.current = true;
+    try {
+      const pending = await readPendingFinancialIntent();
+      if (getCurrentClinicActorUid() !== actorUid || !pending ||
+          candidate.operationId !== pending.operationId || candidate.entityId !== pending.entityId)
+        throw Error('FINANCIAL_CANCELLATION_UNVERIFIED');
+      const barrier = await cancelUncommittedFinancialOperation(candidate);
+      if (getCurrentClinicActorUid() !== actorUid || barrier.status !== 'cancelled' ||
+          barrier.operationId !== pending.operationId || barrier.entityId !== pending.entityId ||
+          typeof barrier.cancelledAt !== 'string' || !Number.isFinite(Date.parse(barrier.cancelledAt)))
+        throw Error('FINANCIAL_CANCELLATION_UNVERIFIED');
+      await closeFinancialIntent(pending.operationId);
+      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+      // Do not modify any local financial row or assert a payment was reversed.
+      showSecurityAlert('شناسه عملیات معلق مسدود شد. هیچ سند مالی حذف یا برگشت داده نشد.');
+    } finally { financialMutationInProgressRef.current = false; }
+  }, [actorUid,isAdminUser,showSecurityAlert]);
 
   const previewFinancialReview = useCallback(async () => {
     if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
@@ -6624,6 +6667,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     deleteFinancial,
     previewFinancialReview,
     confirmFinancialReview,
+    previewFinancialCancellation,
+    confirmFinancialCancellation,
     upsertInventory,
     deleteInventory,
     updateInventoryOps,
