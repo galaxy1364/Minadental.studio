@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { randomBytes } from 'node:crypto';
+
+// No production credentials, no remote hosts, no reused databases.
+assert.equal(process.env.GITHUB_ACTIONS, 'true', 'CI-only fixture suite');
+assert.equal(process.env.MINADENTAL_ISOLATED_DB_TEST, '1');
+assert.equal(process.env.SQL_HOST, '127.0.0.1');
+assert.equal(process.env.SQL_USER, 'fixture_user');
+assert.equal(process.env.SQL_DB_NAME, 'minadental_test_security');
+assert.equal(process.env.SQL_PASSWORD, 'fixture-only-postgres-password');
+assert.ok(!process.env.PGHOST && !process.env.PGSERVICE && !process.env.DATABASE_URL);
+const { pool } = await import('../src/db/index.ts');
+const repo = await import('../src/db/clinicRepo.ts');
+const { verifyStaffSessionToken } = await import('../src/lib/staffSession.ts');
+const clinic = 'minadental_main';
+const adminEmail = 'admin@fixture.invalid', doctorEmail = 'doctor@fixture.invalid';
+const adminPassword = randomBytes(18).toString('hex'), doctorPassword = randomBytes(18).toString('hex');
+const adminId = 'synthetic-admin', doctorId = 'synthetic-doctor';
+let child;
+let childExit;
+const base = 'http://127.0.0.1:39147';
+const headers = token => ({Authorization:'Bearer '+token,'Content-Type':'application/json'});
+async function request(path, {token, method='GET', body}={}) {
+  return fetch(base+path,{method,headers:token?headers(token):{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+}
+async function login(email,password,status=200) {
+  const r=await request('/api/auth/staff-login',{method:'POST',body:{identifier:email,password}});
+  assert.equal(r.status,status);
+  const data=await r.json();
+  if(status!==200)return null;
+  assert.equal(data.ok,true); assert.equal(typeof data.token,'string');
+  assert.equal(r.headers.get('cache-control'),'no-store');
+  assert.ok(!Object.hasOwn(data.staff,'credentialVersion'));
+  return data.token;
+}
+async function revision(token,status=200) {
+  const r=await request('/api/sql/revision',{token});
+  assert.equal(r.status,status);
+  await r.text();
+}
+async function openStream(token) {
+  const abort = new AbortController();
+  const timer = setTimeout(()=>abort.abort(),35000);
+  try {
+    const r=await fetch(base+'/api/sql/events',{headers:headers(token),signal:abort.signal});
+    assert.equal(r.status,200); assert.match(r.headers.get('content-type'),/text\/event-stream/);
+    const reader=r.body.getReader(), decoder=new TextDecoder();
+    let buffer='';
+    while (!buffer.includes('\n\n')) {
+      const chunk=await reader.read(); assert.equal(chunk.done,false);
+      buffer+=decoder.decode(chunk.value,{stream:true});
+    }
+    const first=JSON.parse(buffer.split('\n\n')[0].slice(6));
+    assert.equal(first.type,'connected');assert.ok(!Object.hasOwn(first,'actorEmail'));
+    return {reader,close:()=>{clearTimeout(timer);abort.abort();}};
+  } catch(e) {clearTimeout(timer);abort.abort();throw e;}
+}
+async function expectStreamClosed(stream) {
+  // Heartbeats already queued may arrive before the close; require a clean EOF.
+  try { for (;;) { const r=await stream.reader.read(); if(r.done)return; } }
+  finally {stream.close();}
+}
+async function getPrefs() {
+  const r=await pool.query('SELECT reminder_prefs_json FROM clinics WHERE clinic_id=$1',[clinic]);
+  return JSON.parse(r.rows[0].reminder_prefs_json);
+}
+async function resetPassword(staffId,newPassword,ctx) {
+  return repo.setStaffPasswordSql({staffId,newPassword,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+}
+test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, async t=>{
+  try {
+    const check=await pool.query('SELECT current_database() db, current_user usr, inet_server_addr()::text addr');
+    assert.equal(check.rows[0].db,'minadental_test_security');
+    assert.equal(check.rows[0].usr,'fixture_user');
+    const empty=await pool.query("SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public'");
+    assert.equal(empty.rows[0].n,0,'Refuse a non-empty DB; never reset an existing clinic');
+    await pool.query(await readFile(new URL('./fixtures/security-integration-schema.sql',import.meta.url),'utf8'));
+    const migration=await readFile(new URL('../src/db/migrations/014_revoked_staff_sessions.sql',import.meta.url),'utf8');
+    await pool.query(migration);await pool.query(migration);
+    await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
+      const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
+      assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
+    });
+    await pool.query('INSERT INTO clinics(clinic_id,clinic_name,owner_email,reminder_prefs_json) VALUES($1,$2,$3,$4)',[clinic,'Synthetic test clinic',adminEmail,JSON.stringify({securityLock:{strictAdminOnlyEdit:true}})]);
+    for(const [id,email,role] of [[adminId,adminEmail,'admin'],[doctorId,doctorEmail,'doctor']]){
+      await pool.query('INSERT INTO staff_members(id,clinic_id,name,email,role,share_model,permissions_json) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,clinic,id,email,role,'percent',JSON.stringify(['patients_view'])]);
+    }
+    const ctx=await repo.assertClinicStaffAccess(adminEmail);
+    assert.equal(ctx.staff.role,'admin');
+    await resetPassword(adminId,adminPassword,ctx);
+    await resetPassword(doctorId,doctorPassword,ctx);
+    // Child sees only fixture credentials and no external-provider secrets.
+    const childEnv={PATH:process.env.PATH,HOME:process.env.HOME,SQL_HOST:'127.0.0.1',SQL_USER:'fixture_user',SQL_PASSWORD:'fixture-only-postgres-password',SQL_DB_NAME:'minadental_test_security',NODE_ENV:'production',PORT:'39147',STAFF_SESSION_SECRET:process.env.STAFF_SESSION_SECRET,GEMINI_API_KEY:'synthetic-unused-key'};
+    child=spawn(process.execPath,['--import','tsx','server.ts'],{env:childEnv,stdio:['ignore','ignore','pipe']});
+    childExit=once(child,'exit');
+    let ready=false;
+    for(let i=0;i<60;i++){
+      if(child.exitCode!==null)break;
+      try{const r=await fetch(base+'/api/health',{signal:AbortSignal.timeout(500)});if(r.ok){ready=true;break;}}catch{}
+      await delay(250);
+    }
+    assert.ok(ready,'Production server did not start');
+    const admin=await login(adminEmail,adminPassword);
+    const a=await login(doctorEmail,doctorPassword),b=await login(doctorEmail,doctorPassword);
+    const ca=verifyStaffSessionToken(a),cb=verifyStaffSessionToken(b);
+    assert.ok(ca&&cb);assert.notEqual(ca.sessionId,cb.sessionId);
+    await t.test('real HTTP login and two independent doctor sessions',async()=>{
+      await revision(a);await revision(b);await login(doctorEmail,'invalid-fixture-password',401);
+      const r=await request('/api/auth/staff-password',{token:b,method:'POST',body:{staffId:adminId,newPassword:'unauthorized-change'}});
+      assert.equal(r.status,403);await r.text();
+    });
+    await t.test('logout persists revocation, closes active SSE, leaves second session valid',async()=>{
+      const stream=await openStream(a);
+      try{
+        for(let i=0;i<2;i++){const r=await request('/api/auth/staff-logout',{token:a,method:'POST'});assert.equal(r.status,200);await r.text();}
+        await expectStreamClosed(stream);
+        await revision(a,401);await revision(b);
+        const row=await pool.query('SELECT staff_id FROM revoked_staff_sessions WHERE session_id=$1',[ca.sessionId]);
+        assert.equal(row.rowCount,1);assert.equal(row.rows[0].staff_id,doctorId);
+        assert.equal(await repo.isStaffSessionCurrentSql(ca),false);
+        assert.equal(await repo.isStaffSessionCurrentSql(cb),true);
+      }finally{stream.close();}
+    });
+    const newPassword=randomBytes(18).toString('hex');
+    await t.test('real concurrent catalog update and password reset preserve both changes',async()=>{
+      const before=await getPrefs();
+      await Promise.all([
+        resetPassword(doctorId,newPassword,ctx),
+        repo.updateClinicCatalogsSql({reminderPrefs:{integrationMarker:'catalog-kept',staffCredentials:{[doctorId]:before.staffCredentials[doctorId]}},actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx})
+      ]);
+      const prefs=await getPrefs();assert.equal(prefs.integrationMarker,'catalog-kept');
+      assert.notEqual(prefs.staffCredentials[doctorId].saltHex,before.staffCredentials[doctorId].saltHex);
+      assert.deepEqual(prefs.staffCredentials[adminId],before.staffCredentials[adminId]);
+      await revision(b,401);await revision(admin);
+      await login(doctorEmail,doctorPassword,401);
+    });
+    const current=await login(doctorEmail,newPassword);
+    await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
+      const before=await getPrefs();
+      await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_staff_password CHECK (action <> 'staff_password_set') NOT VALID");
+      try {await assert.rejects(resetPassword(doctorId,randomBytes(18).toString('hex'),ctx));}
+      finally {await pool.query('ALTER TABLE audit_logs DROP CONSTRAINT fixture_reject_staff_password');}
+      assert.deepEqual(await getPrefs(),before);
+      await revision(current);
+    });
+    await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
+      const stream=await openStream(current);
+      try{
+        await pool.query('UPDATE staff_members SET permissions_json=$1 WHERE id=$2',[JSON.stringify(['patients_view','finance_view']),doctorId]);
+        await expectStreamClosed(stream);
+        await pool.query('UPDATE staff_members SET active=false WHERE id=$1',[doctorId]);
+        await revision(current,401);await login(doctorEmail,newPassword,403);
+      }finally{stream.close();}
+    });
+  }finally{
+    if(child&&child.exitCode===null){child.kill('SIGTERM');await Promise.race([childExit,delay(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}
+    await pool.end();
+  }
+});
