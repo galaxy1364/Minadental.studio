@@ -1826,7 +1826,7 @@ async function startServer() {
     }
   });
 
-  const handleFinancialOperationReview = async (req: AuthRequest, res: Response) => {
+  const handleFinancialOperationReview = async (req: AuthRequest, res: express.Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.uid || !req.user.email) return;
