@@ -31,6 +31,7 @@ import {
   getClinicRevision,
   getClinicSecurityConfigSql,
   getGlobalAuditLogsSql,
+  getFinancialIntegrityAuditSql,
   getOrCreateUser,
   getPatientAuditLogsSql,
   getPatientDossierSql,
@@ -1770,6 +1771,23 @@ async function startServer() {
       res.json({ treatments: safeRows });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Treatments search error' });
+    }
+  });
+
+
+  // Admin-only diagnostic. Never use these counts as a financial release decision.
+  app.get('/api/sql/financials/integrity-audit', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'ممیزی یکپارچگی مالی فقط برای مدیر مجاز است.' });
+      return;
+    }
+    try {
+      res.json(await getFinancialIntegrityAuditSql(ctx));
+    } catch {
+      res.status(503).json({ error: 'ممیزی مالی در دسترس نیست؛ مجوز تسویه صادر نشد.', releaseAuthorized: false });
     }
   });
 

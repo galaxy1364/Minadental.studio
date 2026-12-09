@@ -36,3 +36,11 @@ CREATE TABLE financial_items (
  bank_name text NOT NULL DEFAULT '', check_number text NOT NULL DEFAULT '', reminder_days_before integer NOT NULL DEFAULT 3,
  notes text NOT NULL DEFAULT '', updated_at timestamp NOT NULL DEFAULT now()
 );
+
+-- Identity-audit projection only; not a full clinical schema parity fixture.
+CREATE TABLE treatments (
+ id text PRIMARY KEY, clinic_id text NOT NULL, patient_id text NOT NULL
+);
+CREATE TABLE implant_cases (
+ id text PRIMARY KEY, clinic_id text NOT NULL, patient_id text NOT NULL
+);

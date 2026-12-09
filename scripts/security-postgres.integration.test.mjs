@@ -152,6 +152,57 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       await assert.rejects(repo.deleteEntitySql({entityType:'financial',id:g.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_GUARANTEE_REVIEW_REQUIRED/);
       assert.deepEqual((await pool.query("SELECT * FROM financial_items WHERE id='fixture-guarantee'")).rows[0],before);
     });
+
+    await t.test('integrity audit is admin only and cannot authorize release',async()=>{
+      const endpoint='/api/sql/financials/integrity-audit';
+      for(const token of [undefined,current]){
+        const r=await request(endpoint,{token});
+        assert.equal(r.status,token?403:401);
+        const body=await r.json();assert.ok(!Object.hasOwn(body,'sources'));
+      }
+      const doctorCtx=await repo.assertClinicStaffAccess(doctorEmail);
+      await assert.rejects(repo.getFinancialIntegrityAuditSql(doctorCtx),/FORBIDDEN_PERMISSION/);
+      const r=await request(endpoint,{token:admin});
+      assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');
+      const body=await r.json();
+      assert.equal(body.releaseAuthorized,false);
+      assert.equal(body.sources.length,3);
+      assert.ok(body.sources.every(x=>x.unlinked===0&&x.orphan===0&&x.wrong_clinic===0));
+      assert.equal(body.sources.find(x=>x.source==='treatments').total,0);
+    });
+    await t.test('full SQL snapshot classifies financial and clinical ownership beyond UI pagination without changing rows',async()=>{
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name,archived_at) VALUES ('audit-archived',$1,'same','Synthetic patient',now()),('audit-other','other-clinic','same','Synthetic patient',null)",[clinic]);
+      const rows=[
+        ['audit-empty','','payment',10,'paid'],
+        ['audit-space','   ','check',10,'pending'],
+        ['audit-malformed',' fixture-patient','check',10,'pending'],
+        ['audit-orphan','audit-missing','installment',10,'pending'],
+        ['audit-arch','audit-archived','payment',10,'paid'],
+        ['audit-cross','audit-other','check',10,'pending'],
+        ['audit-expense','','expense',10,'paid'],
+        ['audit-value','fixture-patient','unknown',0,'unknown']
+      ];
+      for(const [id,pid,kind,amount,status] of rows){
+        await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status) VALUES($1,$2,$3,'Synthetic patient',$4,'Synthetic audit',$5,'1405/09/18',$6)",[id,clinic,pid,kind,amount,status]);
+      }
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status) SELECT 'audit-page-'||n,$1,'fixture-patient','Synthetic patient','payment','Synthetic page',1,'1405/09/18','paid' FROM generate_series(1,305) n",[clinic]);
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status) VALUES('audit-foreign-row','other-clinic','','Synthetic outside','payment','Synthetic outside',0,'1405/09/18','paid')");
+      await pool.query("INSERT INTO treatments VALUES ('audit-t1',$1,'fixture-patient'),('audit-t2',$1,'audit-missing'),('audit-t3',$1,''),('audit-t4','other-clinic','')",[clinic]);
+      await pool.query("INSERT INTO implant_cases VALUES ('audit-i1',$1,'audit-other'),('audit-i2',$1,'audit-archived')",[clinic]);
+      const snapshot=async()=> (await pool.query("SELECT md5(COALESCE(string_agg(to_jsonb(f)::text,',' ORDER BY id),'')) AS hash FROM financial_items f")).rows[0].hash;
+      const before=await snapshot();
+      const r=await request('/api/sql/financials/integrity-audit',{token:admin});
+      assert.equal(r.status,200);
+      const body=await r.json();
+      assert.equal(body.releaseAuthorized,false);
+      assert.deepEqual(body.sources,[
+        {source:'financials',total:314,unlinked:2,malformed:1,orphan:1,archived:1,wrong_clinic:1,invalid_financial_value:1},
+        {source:'implants',total:2,unlinked:0,malformed:0,orphan:0,archived:1,wrong_clinic:1,invalid_financial_value:0},
+        {source:'treatments',total:3,unlinked:1,malformed:0,orphan:1,archived:0,wrong_clinic:0,invalid_financial_value:0}
+      ]);
+      assert.doesNotMatch(JSON.stringify(body),/fixture-patient|Synthetic patient|audit-other/);
+      assert.equal(await snapshot(),before);
+    });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
       const before=await getPrefs();
       await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_staff_password CHECK (action <> 'staff_password_set') NOT VALID");

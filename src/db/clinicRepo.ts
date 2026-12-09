@@ -4491,6 +4491,1705 @@ export async function searchTreatmentsSql(term: string, limit = 80): Promise<Tre
   return rows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
 }
 
+
+/**
+ * Diagnostic only. One PostgreSQL statement gives a consistent snapshot of these
+ * three tables, independent of browser cache/pagination. No names or IDs returned.
+ * A zero anomaly count is NOT authorization for a settlement, return or replacement:
+ * embedded metadata references, other writers/stores and concurrent changes are not certified.
+ */
+export async function getFinancialIntegrityAuditSql(ctx: AuthorizedStaffContext) {
+  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+  type AuditRow = {
+    source: string;
+    total: number;
+    unlinked: number;
+    malformed: number;
+    orphan: number;
+    archived: number;
+    wrong_clinic: number;
+    invalid_financial_value: number;
+  };
+  const result = await db.execute<AuditRow>(sql`
+    WITH records AS (
+      SELECT 'financials'::text AS source, patient_id,
+             (kind = 'expense' AND patient_id = '') AS exempt,
+             (kind NOT IN ('installment','check','guarantee_check','payment','promissory_note','expense')
+              OR status NOT IN ('pending','paid','bounced','returned') OR amount <= 0) AS invalid_value
+      FROM financial_items WHERE clinic_id = ${CLINIC_ID}
+      UNION ALL
+      SELECT 'treatments', patient_id, false, false
+      FROM treatments WHERE clinic_id = ${CLINIC_ID}
+      UNION ALL
+      SELECT 'implants', patient_id, false, false
+      FROM implant_cases WHERE clinic_id = ${CLINIC_ID}
+    ), classified AS (
+      SELECT r.source, r.invalid_value,
+        CASE
+          WHEN r.exempt THEN 'exempt'
+          WHEN r.patient_id IS NULL OR r.patient_id ~ '^[[:space:]]*
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+  kind?: string;
+  status?: string;
+}): Promise<{
+  financials: FinancialItem[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
+  const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
+
+  const conds = [eq(financialItems.clinicId, CLINIC_ID)];
+  if (opts.kind && opts.kind !== 'all') {
+    conds.push(eq(financialItems.kind, opts.kind));
+  }
+  if (opts.status && opts.status !== 'all') {
+    conds.push(eq(financialItems.status, opts.status));
+  }
+  if (validCursor) {
+    conds.push(
+      sql`(${financialItems.updatedAt}, ${financialItems.id}) < (${validCursor.tsText}::timestamp, ${validCursor.id})`
+    );
+  }
+
+  const rows = await db
+    .select({
+      row: financialItems,
+      updatedAtUs: sql<string>`to_char(${financialItems.updatedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
+    .from(financialItems)
+    .where(and(...conds))
+    .orderBy(desc(financialItems.updatedAt), desc(financialItems.id))
+    .limit(pageLimit + 1);
+
+  const hasMore = rows.length > pageLimit;
+  const slice = hasMore ? rows.slice(0, pageLimit) : rows;
+  const lastRow = slice[slice.length - 1];
+
+  return {
+    financials: slice.map((item) => unpackFinancialItem(item.row as unknown as FinancialItem)),
+    nextCursor:
+      hasMore && lastRow ? { updatedAtIso: lastRow.updatedAtUs, id: lastRow.row.id } : null,
+    hasMore,
+  };
+}
+
+export async function searchFinancialsSql(term: string, limit = 80): Promise<FinancialItem[]> {
+  const q = toAsciiDigits(term.trim()).slice(0, 80);
+  if (!q) return [];
+  const pattern = `%${q}%`;
+  const safeLimit = Math.min(Math.max(Number(limit || 80), 1), 200);
+  const rows = await db
+    .select()
+    .from(financialItems)
+    .where(
+      and(
+        eq(financialItems.clinicId, CLINIC_ID),
+        or(
+          ilike(financialItems.patientName, pattern),
+          ilike(financialItems.title, pattern),
+          ilike(financialItems.checkNumber, pattern),
+          ilike(financialItems.doctorName, pattern)
+        )
+      )
+    )
+    .orderBy(desc(financialItems.updatedAt))
+    .limit(safeLimit);
+  return rows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
+}
+
+// ============================================================================
+// EXTENDED CLINIC OPS: ATTENDANCE, STOCKTAKE, CRM CAMPAIGNS, INTRADAY BLOCKS, BOOKING
+// ============================================================================
+
+export async function updateClinicExtendedOpsSql(params: {
+  staffAttendance?: StaffAttendanceLog[];
+  stocktakes?: InventoryStocktakeSession[];
+  campaigns?: ClinicCampaignRecord[];
+  intradayBlocks?: DoctorIntradayBlock[];
+  publicBooking?: ClinicBookingSettings;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  const isAdmin = isClinicAdmin(params.ctx);
+  if (
+    params.staffAttendance !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'finance_manage') &&
+    !hasStaffPermission(params.ctx, 'settings_manage')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.campaigns !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'settings_manage') &&
+    !hasStaffPermission(params.ctx, 'appointments_write') &&
+    !hasStaffPermission(params.ctx, 'patients_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.stocktakes !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'inventory_manage')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.intradayBlocks !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'appointments_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (params.publicBooking !== undefined && !isAdmin && !hasStaffPermission(params.ctx, 'settings_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+    const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+    const cur = existing[0];
+    const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
+
+    const nextPrefs: Record<string, unknown> = {
+      ...curPrefs,
+      ...(Array.isArray(params.staffAttendance)
+        ? { staffAttendance: params.staffAttendance.slice(0, 1200) }
+        : {}),
+      ...(Array.isArray(params.stocktakes)
+        ? { stocktakes: params.stocktakes.slice(0, 150) }
+        : {}),
+      ...(Array.isArray(params.campaigns)
+        ? { campaigns: params.campaigns.slice(0, 200) }
+        : {}),
+      ...(Array.isArray(params.intradayBlocks)
+        ? { intradayBlocks: params.intradayBlocks.slice(0, 400) }
+        : {}),
+      ...(params.publicBooking !== undefined ? { publicBooking: params.publicBooking } : {}),
+    };
+
+    await tx
+      .update(clinics)
+      .set({ reminderPrefsJson: JSON.stringify(nextPrefs), updatedAt: new Date() })
+      .where(eq(clinics.clinicId, CLINIC_ID));
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'UPDATE_EXTENDED_OPS',
+      entityType: 'clinic',
+      entityId: CLINIC_ID,
+    });
+  });
+
+  return await getClinicRevision();
+}
+
+// ============================================================================
+// PUBLIC ONLINE PATIENT SELF-BOOKING (ZERO PII LEAK, CONFLICT CHECKED)
+// ============================================================================
+
+function timeStrToMinutes(hhmm: string): number {
+  const m = toAsciiDigits(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return -1;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function minutesToTimeStr(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function persianWeekdayFromJalaliKey(dateKey: string): number {
+  const norm = toAsciiDigits(dateKey).replace(/\//g, '-');
+  const m = norm.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return 0;
+  const jy = Number(m[1]);
+  const jm = Number(m[2]);
+  const jd = Number(m[3]);
+  const epbase = jy - (jy >= 0 ? 474 : 473);
+  const epyear = 474 + (epbase % 2820);
+  const mdays = jm <= 7 ? (jm - 1) * 31 : (jm - 1) * 30 + 6;
+  const jdn =
+    jd +
+    mdays +
+    Math.floor((epyear * 682 - 110) / 2816) +
+    (epyear - 1) * 365 +
+    Math.floor(epbase / 2820) * 1029983 +
+    (1948320 - 1);
+  return (jdn + 2) % 7;
+}
+
+export async function getPublicBookingPortalDataSql() {
+  const [clinicRows, staffRows] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db.select().from(staffMembers).where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.active, true))),
+  ]);
+  const c = clinicRows[0];
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (c?.reminderPrefsJson) prefs = JSON.parse(c.reminderPrefsJson) as Record<string, unknown>;
+  } catch {
+    prefs = {};
+  }
+  const letterhead = (prefs.letterhead && typeof prefs.letterhead === 'object'
+    ? prefs.letterhead
+    : {}) as { clinicTitle?: string; phone?: string; address?: string };
+  const booking = (prefs.publicBooking && typeof prefs.publicBooking === 'object'
+    ? prefs.publicBooking
+    : {
+        enabled: true,
+        clinicHeadline: 'رزرو آنلاین نوبت دندانپزشکی مینادنتال',
+        slotDurationMin: 30,
+        advanceDays: 14,
+        workStartTime: '09:00',
+        workEndTime: '20:30',
+        allowedServices: ['معاینه و مشاوره تخصصی', 'جرم‌گیری و بروساژ', 'ترمیم و پرکردن دندان', 'عصب‌کشی (اندو)', 'ایمپلنت و پروتز'],
+      }) as ClinicBookingSettings;
+
+  const doctors = staffRows
+    .filter((s) => s.role === 'doctor' || s.role === 'admin')
+    .map((s) => ({
+      name: s.name,
+      role: s.role,
+    }));
+
+  return {
+    enabled: booking.enabled !== false,
+    clinicName: letterhead.clinicTitle || c?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    clinicHeadline: booking.clinicHeadline || 'رزرو آنلاین نوبت کلینیک مینادنتال',
+    clinicPhone: letterhead.phone || '',
+    clinicAddress: letterhead.address || '',
+    slotDurationMin: Math.max(15, Math.min(120, Number(booking.slotDurationMin || 30))),
+    advanceDays: Math.max(1, Math.min(45, Number(booking.advanceDays || 14))),
+    allowedServices: booking.allowedServices?.length
+      ? booking.allowedServices
+      : ['معاینه و مشاوره تخصصی', 'جرم‌گیری و بروساژ', 'ترمیم و پرکردن دندان', 'عصب‌کشی (اندو)', 'مشاوره ایمپلنت'],
+    doctors: doctors.length > 0 ? doctors : [{ name: 'دکتر مهدی امیری', role: 'admin' }],
+  };
+}
+
+export async function getPublicAvailableSlotsSql(params: { dateKey: string; doctorName: string }) {
+  const cleanDate = toAsciiDigits(params.dateKey || '').replace(/\//g, '-').slice(0, 12);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return { slots: [] as string[], closedReason: 'فرمت تاریخ نامعتبر است.' };
+  }
+
+  const [clinicRows, existingApts] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db
+      .select()
+      .from(appointments)
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, cleanDate))),
+  ]);
+
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (clinicRows[0]?.reminderPrefsJson) {
+      prefs = JSON.parse(clinicRows[0].reminderPrefsJson) as Record<string, unknown>;
+    }
+  } catch {
+    prefs = {};
+  }
+
+  const booking = (prefs.publicBooking || {}) as Partial<ClinicBookingSettings>;
+  if (booking.enabled === false) {
+    return { slots: [] as string[], closedReason: 'نوبت‌دهی آنلاین در حال حاضر غیرفعال است.' };
+  }
+
+  const shifts = (Array.isArray(prefs.doctorShifts) ? prefs.doctorShifts : []) as DoctorShiftSchedule[];
+  const docShift = shifts.find((s) => s.doctorName === params.doctorName);
+  const weekday = persianWeekdayFromJalaliKey(cleanDate);
+
+  if (docShift) {
+    if (Array.isArray(docShift.blockedDates) && docShift.blockedDates.includes(cleanDate)) {
+      return { slots: [] as string[], closedReason: `${params.doctorName} در این تاریخ مرخصی / مسدود است.` };
+    }
+    if (Array.isArray(docShift.weekdays) && docShift.weekdays.length > 0 && !docShift.weekdays.includes(weekday)) {
+      return { slots: [] as string[], closedReason: `${params.doctorName} در این روز هفته شیفت کلینیکی ندارد.` };
+    }
+  } else if (weekday === 6) {
+    return { slots: [] as string[], closedReason: 'کلینیک در روز جمعه تعطیل است.' };
+  }
+
+  const startMin = timeStrToMinutes(docShift?.startTime || booking.workStartTime || '09:00');
+  const endMin = timeStrToMinutes(docShift?.endTime || booking.workEndTime || '20:30');
+  const stepMin = Math.max(15, Math.min(90, Number(booking.slotDurationMin || 30)));
+  if (startMin < 0 || endMin <= startMin) return { slots: [] as string[] };
+
+  const blocks = (Array.isArray(prefs.intradayBlocks) ? prefs.intradayBlocks : []) as DoctorIntradayBlock[];
+  const dayBlocks = blocks.filter(
+    (b) =>
+      b.dateKey === cleanDate &&
+      (b.doctorName === 'همه' || b.doctorName === params.doctorName)
+  );
+
+  const busyApts = existingApts.filter(
+    (a) =>
+      a.doctorName === params.doctorName &&
+      a.status !== 'cancelled' &&
+      a.status !== 'no_show'
+  );
+
+  const freeSlots: string[] = [];
+  for (let cur = startMin; cur + stepMin <= endMin; cur += stepMin) {
+    const slotEnd = cur + stepMin;
+    const blocked = dayBlocks.some((b) => {
+      const bStart = timeStrToMinutes(b.startTime);
+      const bEnd = timeStrToMinutes(b.endTime);
+      return bStart >= 0 && bEnd > bStart && cur < bEnd && slotEnd > bStart;
+    });
+    if (blocked) continue;
+
+    const overlapping = busyApts.some((a) => {
+      const aStart = timeStrToMinutes(a.time);
+      const aEnd = aStart + Math.max(15, Number(a.durationMin || 30));
+      return aStart >= 0 && cur < aEnd && slotEnd > aStart;
+    });
+    if (!overlapping) {
+      freeSlots.push(minutesToTimeStr(cur));
+    }
+  }
+
+  return { slots: freeSlots, closedReason: freeSlots.length === 0 ? 'ظرفیت نوبت این روز تکمیل شده است.' : undefined };
+}
+
+export async function createPublicBookingSql(input: {
+  fullName: string;
+  phone: string;
+  doctorName: string;
+  dateKey: string;
+  time: string;
+  reason: string;
+  notes?: string;
+}) {
+  const cleanName = String(input.fullName || '').trim().slice(0, 120);
+  const cleanPhone = normalizePhoneDigits(String(input.phone || ''));
+  const cleanDate = toAsciiDigits(String(input.dateKey || '')).replace(/\//g, '-').slice(0, 12);
+  const cleanTime = toAsciiDigits(String(input.time || '')).trim().slice(0, 5);
+  const cleanDoctor = String(input.doctorName || '').trim().slice(0, 80);
+  const cleanReason = String(input.reason || 'معاینه و مشاوره').trim().slice(0, 140);
+
+  if (cleanName.length < 3) throw new Error('BOOKING_INVALID_NAME');
+  if (!/^09\d{9}$/.test(cleanPhone)) throw new Error('BOOKING_INVALID_PHONE');
+  const tMatch = /^(\d{2}):(\d{2})$/.exec(cleanTime);
+  const tHh = tMatch ? Number(tMatch[1]) : -1;
+  const tMm = tMatch ? Number(tMatch[2]) : -1;
+  if (!isValidJalaliKey(cleanDate) || !tMatch || tHh < 0 || tHh > 23 || tMm < 0 || tMm > 59) {
+    throw new Error('BOOKING_INVALID_DATETIME');
+  }
+
+  const slotCheck = await getPublicAvailableSlotsSql({ dateKey: cleanDate, doctorName: cleanDoctor });
+  if (!slotCheck.slots.includes(cleanTime)) {
+    throw new Error('BOOKING_SLOT_TAKEN');
+  }
+
+  const portalInfo = await getPublicBookingPortalDataSql();
+  const durationMin = portalInfo.slotDurationMin || 30;
+  const suffix = cleanPhone.slice(-10);
+
+  const created = await db.transaction(async (tx) => {
+    const existingPatients = await tx
+      .select()
+      .from(patients)
+      .where(
+        and(
+          eq(patients.clinicId, CLINIC_ID),
+          isNull(patients.archivedAt),
+          or(ilike(patients.phone, `%${suffix}`), ilike(patients.secondaryPhone, `%${suffix}`))
+        )
+      )
+      .limit(1);
+
+    let patientId = existingPatients[0]?.id;
+    let patientName = existingPatients[0]?.fullName || cleanName;
+    if (!patientId) {
+      const clinicRow = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+      const nextNum = Number(clinicRow[0]?.nextFileNumber || 1050) + 1;
+      await tx
+        .update(clinics)
+        .set({ nextFileNumber: nextNum, updatedAt: new Date() })
+        .where(eq(clinics.clinicId, CLINIC_ID));
+
+      patientId = `pat-web-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+      patientName = cleanName;
+      await tx.insert(patients).values({
+        id: patientId,
+        clinicId: CLINIC_ID,
+        fileNumber: String(nextNum),
+        fullName: cleanName,
+        phone: cleanPhone,
+        secondaryPhone: '',
+        nationalId: '',
+        birthYear: '',
+        medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین (تکمیل شرح حال در مطب)',
+        notes: packPatientNotesForSql({
+          id: patientId,
+          fileNumber: String(nextNum),
+          fullName: cleanName,
+          phone: cleanPhone,
+          nationalId: '',
+          birthYear: '',
+          medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین',
+          referralSource: 'رزرو آنلاین وب‌سایت',
+          notes: input.notes ? String(input.notes).slice(0, 240) : '',
+          createdByUid: 'public_booking',
+        }),
+        createdByUid: 'public_booking',
+        isLocked: false,
+        updatedAt: new Date(),
+      });
+    }
+
+    const existingSlotRows = await tx
+      .select()
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.clinicId, CLINIC_ID),
+          eq(appointments.dateKey, cleanDate),
+          eq(appointments.doctorName, cleanDoctor)
+        )
+      );
+    const reqStartMin = timeStrToMinutes(cleanTime);
+    const reqEndMin = reqStartMin + durationMin;
+    const slotOverlap = existingSlotRows.some((a) => {
+      if (a.status === 'cancelled' || a.status === 'no_show') return false;
+      const aStart = timeStrToMinutes(a.time);
+      const aEnd = aStart + Math.max(15, Number(a.durationMin || 30));
+      return aStart >= 0 && reqStartMin < aEnd && reqEndMin > aStart;
+    });
+    if (slotOverlap) {
+      throw new Error('BOOKING_SLOT_TAKEN');
+    }
+
+    const aptId = `apt-web-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    await tx.insert(appointments).values({
+      id: aptId,
+      clinicId: CLINIC_ID,
+      patientId,
+      patientName,
+      patientPhone: cleanPhone,
+      doctorName: cleanDoctor,
+      unitName: 'یونیت ۱ (جراحی و ایمپلنت)',
+      dateKey: cleanDate,
+      time: cleanTime,
+      durationMin,
+      reason: `${cleanReason} (رزرو آنلاین)`,
+      toothPalmer: '',
+      sessionStep: '',
+      estimatedCost: 0,
+      status: 'scheduled',
+      reminderDaysBefore: 1,
+      notes: input.notes ? `رزرو آنلاین بیمار: ${String(input.notes).slice(0, 200)}` : 'رزرو آنلاین بیمار از وب‌سایت کلینیک',
+      updatedAt: new Date(),
+    });
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: 'public_booking',
+      actorEmail: cleanPhone,
+      action: 'PUBLIC_BOOKING',
+      entityType: 'appointment',
+      entityId: aptId,
+    });
+
+    return {
+      appointmentId: aptId,
+      dateKey: cleanDate,
+      time: cleanTime,
+      doctorName: cleanDoctor,
+      clinicName: portalInfo.clinicName,
+      durationMin,
+    };
+  });
+
+  const rev = await getClinicRevision();
+  return { ok: true, booking: created, ...rev };
+}
+
+// ============================================================================
+// TWO-WAY SMS WEBHOOK PROCESSOR (تایید یا لغو خودکار نوبت با پیامک ۱ یا ۲)
+// ============================================================================
+
+export async function processIncomingSmsReplySql(params: {
+  fromPhone: string;
+  text: string;
+  todayJalaliKey: string;
+}) {
+  const normalizedPhone = normalizePhoneDigits(params.fromPhone || '');
+  const cleanText = toAsciiDigits(String(params.text || '').trim());
+  const suffix = normalizedPhone.length >= 10 ? normalizedPhone.slice(-10) : normalizedPhone;
+  if (suffix.length < 9) {
+    return { matched: false, reason: 'INVALID_PHONE' };
+  }
+
+  const isConfirm = /^(1|تایید|تائید|بله|ok|yes|موافقم)$/i.test(cleanText) || /تایید|تائید|حتما|میام/i.test(cleanText);
+  const isCancel = /^(2|لغو|کنسل|نه|cancel|no|نمیام)$/i.test(cleanText) || /لغو|کنسل|انصراف/i.test(cleanText);
+
+  const upcomingRows = await db
+    .select()
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.clinicId, CLINIC_ID),
+        ilike(appointments.patientPhone, `%${suffix}%`),
+        sql`${appointments.dateKey} >= ${params.todayJalaliKey}`,
+        inArray(appointments.status, ['scheduled', 'confirmed'])
+      )
+    )
+    .orderBy(asc(appointments.dateKey), asc(appointments.time))
+    .limit(5);
+
+  const targetApt = upcomingRows[0];
+  let newStatus: 'confirmed' | 'cancelled' | null = null;
+  if (isCancel) newStatus = 'cancelled';
+  else if (isConfirm) newStatus = 'confirmed';
+
+  if (targetApt && newStatus) {
+    await db
+      .update(appointments)
+      .set({
+        status: newStatus,
+        notes: `${targetApt.notes ? targetApt.notes + ' | ' : ''}پاسخ پیامکی بیمار: «${cleanText.slice(0, 60)}»`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, targetApt.id)));
+  }
+
+  const msgId = `msg-in-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+  await db.insert(clinicMessages).values({
+    id: msgId,
+    clinicId: CLINIC_ID,
+    targetName: targetApt?.patientName || `دریافتی از ${normalizedPhone}`,
+    targetPhone: normalizedPhone,
+    category: 'sms',
+    title:
+      newStatus === 'confirmed'
+        ? 'پاسخ پیامک: تایید نوبت توسط بیمار ✓'
+        : newStatus === 'cancelled'
+        ? 'پاسخ پیامک: لغو نوبت توسط بیمار ✕'
+        : 'پیامک ورودی از بیمار',
+    body: cleanText.slice(0, 400),
+    sentDateKey: params.todayJalaliKey,
+    status: 'sent',
+    updatedAt: new Date(),
+  });
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: 'sms_webhook',
+    actorEmail: normalizedPhone,
+    action: newStatus ? `SMS_REPLY_${newStatus.toUpperCase()}` : 'SMS_REPLY_LOG',
+    entityType: targetApt ? 'appointment' : 'message',
+    entityId: targetApt ? targetApt.id : msgId,
+  });
+
+  const rev = await getClinicRevision();
+  return {
+    ok: true,
+    matched: Boolean(targetApt),
+    updatedStatus: newStatus,
+    appointmentId: targetApt?.id,
+    dateKey: targetApt?.dateKey,
+    time: targetApt?.time,
+    ...rev,
+  };
+}
+
+// ============================================================================
+// PUBLIC LAB COURIER QR TRACKING & HANDOVER
+// ============================================================================
+
+function maskPatientNameForCourier(fullName: string): string {
+  const clean = String(fullName || '').trim();
+  if (!clean) return 'بیمار مطب';
+  const parts = clean.split(/\s+/);
+  return `${parts[0]} ***`;
+}
+
+export async function getPublicLabCourierViewSql(trackingCode: string) {
+  const code = String(trackingCode || '').trim();
+  if (!code) return null;
+  const rows = await db
+    .select()
+    .from(labOrders)
+    .where(eq(labOrders.clinicId, CLINIC_ID))
+    .orderBy(desc(labOrders.updatedAt))
+    .limit(1000);
+
+  const unpacked = rows.map((r) => unpackLabOrderItem(r as unknown as LabOrder));
+  const found = unpacked.find(
+    (l) =>
+      (l.trackingCode && l.trackingCode.toUpperCase() === code.toUpperCase()) ||
+      l.id === code
+  );
+  if (!found) return null;
+
+  return {
+    id: found.id,
+    trackingCode: found.trackingCode || found.id,
+    labName: found.labName,
+    labType: found.labType,
+    workType: found.workType,
+    toothPalmer: found.toothPalmer,
+    stage: found.stage,
+    sendDateKey: found.sendDateKey,
+    dueDateKey: found.dueDateKey,
+    receivedDateKey: found.receivedDateKey,
+    courierName: found.courierName || '',
+    patientDisplayHint: maskPatientNameForCourier(found.patientName),
+    requiresPin: Boolean(found.handoverPin),
+    stageHistory: found.stageHistory || [],
+  };
+}
+
+export async function handoverLabCourierByTrackingCodeSql(params: {
+  trackingCode: string;
+  pin?: string;
+  action: 'dispatch_to_lab' | 'receive_at_clinic';
+  courierName?: string;
+  note?: string;
+  dateKey: string;
+  time: string;
+}) {
+  const code = String(params.trackingCode || '').trim();
+  const rows = await db
+    .select()
+    .from(labOrders)
+    .where(eq(labOrders.clinicId, CLINIC_ID))
+    .orderBy(desc(labOrders.updatedAt))
+    .limit(1000);
+
+  const unpacked = rows.map((r) => unpackLabOrderItem(r as unknown as LabOrder));
+  const found = unpacked.find(
+    (l) =>
+      (l.trackingCode && l.trackingCode.toUpperCase() === code.toUpperCase()) ||
+      l.id === code
+  );
+  if (!found) throw new Error('LAB_NOT_FOUND');
+
+  if (found.handoverPin) {
+    const cleanPin = toAsciiDigits(String(params.pin || '').trim());
+    const expectedPin = toAsciiDigits(String(found.handoverPin).trim());
+    if (!timingSafeHexEqual(cleanPin, expectedPin)) {
+      throw new Error('LAB_INVALID_PIN');
+    }
+  }
+
+  const nextStage: LabOrder['stage'] =
+    params.action === 'dispatch_to_lab' ? 'sent' : 'received';
+  const nextHistory = [
+    ...(found.stageHistory || []),
+    {
+      stage: nextStage,
+      dateKey: params.dateKey,
+      time: params.time,
+      verifiedBy: params.courierName?.trim() || 'پیک لابراتوار (QR)',
+      handoverCode: found.trackingCode || found.id,
+      note: params.note?.trim() || (nextStage === 'sent' ? 'تحویل بسته به پیک' : 'دریافت از پیک در مطب'),
+    },
+  ];
+
+  const updatedOrder: LabOrder = {
+    ...found,
+    stage: nextStage,
+    courierName: params.courierName?.trim() || found.courierName,
+    receivedDateKey: nextStage === 'received' ? params.dateKey : found.receivedDateKey,
+    stageHistory: nextHistory,
+  };
+
+  await db
+    .update(labOrders)
+    .set({
+      stage: nextStage,
+      receivedDateKey: updatedOrder.receivedDateKey || '',
+      notes: packLabNotesForSql(updatedOrder),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.id, found.id)));
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: 'lab_qr_courier',
+    actorEmail: params.courierName?.trim() || 'courier',
+    action: `LAB_QR_${nextStage.toUpperCase()}`,
+    entityType: 'labOrder',
+    entityId: found.id,
+  });
+
+  const rev = await getClinicRevision();
+  return {
+    ok: true,
+    stage: nextStage,
+    trackingCode: found.trackingCode || found.id,
+    ...rev,
+  };
+}
+
+// ============================================================================
+// REAL POSTGRESQL STRESS BENCHMARK (CLEAN TRANSACTIONAL ISOLATION)
+// ============================================================================
+
+export async function runPostgresStressBenchmarkSql(params: {
+  batchSize?: number;
+  todayJalaliKey: string;
+}) {
+  const safeBatch = Math.min(Math.max(Number(params.batchSize || 1000), 100), 5000);
+  const startedAtIso = new Date().toISOString();
+
+  const [
+    patCountRow,
+    trtCountRow,
+    finCountRow,
+    remCountRow,
+  ] = await Promise.all([
+    db.select({ count: sql<number>`count(*)::int` }).from(patients).where(eq(patients.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
+  ]);
+
+  const t0 = performance.now();
+  await listPatientsPageSql({ limit: 200 });
+  const patientsPageMs = Math.round((performance.now() - t0) * 100) / 100;
+
+  const t1 = performance.now();
+  await listTreatmentsPageSql({ limit: 200 });
+  const treatmentsPageMs = Math.round((performance.now() - t1) * 100) / 100;
+
+  const t2 = performance.now();
+  await listFinancialsPageSql({ limit: 200 });
+  const financialsPageMs = Math.round((performance.now() - t2) * 100) / 100;
+
+  const t3 = performance.now();
+  await lookupCallerByPhoneSql('09121112233');
+  const callerLookupMs = Math.round((performance.now() - t3) * 100) / 100;
+
+  const t4 = performance.now();
+  await getRemindersSummarySql(params.todayJalaliKey);
+  const remindersSummaryMs = Math.round((performance.now() - t4) * 100) / 100;
+
+  const benchPhoneSuffix = '9998887776';
+  const benchPhone = `0${benchPhoneSuffix}`;
+  let batchInsertMs = 0;
+  let syntheticLookupMs = 0;
+  let cleanedUp = false;
+
+  await db.transaction(async (tx) => {
+    const tInsertStart = performance.now();
+    const batchValues = Array.from({ length: safeBatch }, (_, i) => ({
+      id: `bench-pat-${i}`,
+      clinicId: CLINIC_ID,
+      fileNumber: `BENCH-${i}`,
+      fullName: `تست بنچمارک ${i}`,
+      phone: i === safeBatch - 1 ? benchPhone : `0912${String(1000000 + i).slice(-7)}`,
+      secondaryPhone: '',
+      nationalId: '',
+      birthYear: '1370',
+      medicalAlerts: 'ندارد',
+      notes: '',
+      createdByUid: 'benchmark',
+      isLocked: false,
+      updatedAt: new Date(),
+    }));
+
+    for (let offset = 0; offset < batchValues.length; offset += 250) {
+      await tx.insert(patients).values(batchValues.slice(offset, offset + 250));
+    }
+    batchInsertMs = Math.round((performance.now() - tInsertStart) * 100) / 100;
+
+    const tLookStart = performance.now();
+    await tx
+      .select()
+      .from(patients)
+      .where(and(eq(patients.clinicId, CLINIC_ID), ilike(patients.phone, `%${benchPhoneSuffix}%`)))
+      .limit(5);
+    syntheticLookupMs = Math.round((performance.now() - tLookStart) * 100) / 100;
+
+    await tx.delete(patients).where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.createdByUid, 'benchmark')));
+    cleanedUp = true;
+  });
+
+  return {
+    ok: true,
+    startedAtIso,
+    counts: {
+      patients: Number(patCountRow[0]?.count ?? 0),
+      treatments: Number(trtCountRow[0]?.count ?? 0),
+      financials: Number(finCountRow[0]?.count ?? 0),
+      reminders: Number(remCountRow[0]?.count ?? 0),
+    },
+    timingsMs: {
+      patientsPage200: patientsPageMs,
+      treatmentsPage200: treatmentsPageMs,
+      financialsPage200: financialsPageMs,
+      callerIdPhoneLookup: callerLookupMs,
+      remindersSummary: remindersSummaryMs,
+      syntheticInsertBatch: batchInsertMs,
+      syntheticIndexedLookup: syntheticLookupMs,
+    },
+    batchInsertedRows: safeBatch,
+    cleanedUp,
+  };
+}
+
+
+
+ THEN 'unlinked'
+          WHEN r.patient_id ~ '^[[:space:]]|[[:space:]]
+  limit?: number;
+  cursorUpdatedAt?: string;
+  cursorId?: string;
+  kind?: string;
+  status?: string;
+}): Promise<{
+  financials: FinancialItem[];
+  nextCursor: { updatedAtIso: string; id: string } | null;
+  hasMore: boolean;
+}> {
+  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
+  const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
+
+  const conds = [eq(financialItems.clinicId, CLINIC_ID)];
+  if (opts.kind && opts.kind !== 'all') {
+    conds.push(eq(financialItems.kind, opts.kind));
+  }
+  if (opts.status && opts.status !== 'all') {
+    conds.push(eq(financialItems.status, opts.status));
+  }
+  if (validCursor) {
+    conds.push(
+      sql`(${financialItems.updatedAt}, ${financialItems.id}) < (${validCursor.tsText}::timestamp, ${validCursor.id})`
+    );
+  }
+
+  const rows = await db
+    .select({
+      row: financialItems,
+      updatedAtUs: sql<string>`to_char(${financialItems.updatedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
+    .from(financialItems)
+    .where(and(...conds))
+    .orderBy(desc(financialItems.updatedAt), desc(financialItems.id))
+    .limit(pageLimit + 1);
+
+  const hasMore = rows.length > pageLimit;
+  const slice = hasMore ? rows.slice(0, pageLimit) : rows;
+  const lastRow = slice[slice.length - 1];
+
+  return {
+    financials: slice.map((item) => unpackFinancialItem(item.row as unknown as FinancialItem)),
+    nextCursor:
+      hasMore && lastRow ? { updatedAtIso: lastRow.updatedAtUs, id: lastRow.row.id } : null,
+    hasMore,
+  };
+}
+
+export async function searchFinancialsSql(term: string, limit = 80): Promise<FinancialItem[]> {
+  const q = toAsciiDigits(term.trim()).slice(0, 80);
+  if (!q) return [];
+  const pattern = `%${q}%`;
+  const safeLimit = Math.min(Math.max(Number(limit || 80), 1), 200);
+  const rows = await db
+    .select()
+    .from(financialItems)
+    .where(
+      and(
+        eq(financialItems.clinicId, CLINIC_ID),
+        or(
+          ilike(financialItems.patientName, pattern),
+          ilike(financialItems.title, pattern),
+          ilike(financialItems.checkNumber, pattern),
+          ilike(financialItems.doctorName, pattern)
+        )
+      )
+    )
+    .orderBy(desc(financialItems.updatedAt))
+    .limit(safeLimit);
+  return rows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
+}
+
+// ============================================================================
+// EXTENDED CLINIC OPS: ATTENDANCE, STOCKTAKE, CRM CAMPAIGNS, INTRADAY BLOCKS, BOOKING
+// ============================================================================
+
+export async function updateClinicExtendedOpsSql(params: {
+  staffAttendance?: StaffAttendanceLog[];
+  stocktakes?: InventoryStocktakeSession[];
+  campaigns?: ClinicCampaignRecord[];
+  intradayBlocks?: DoctorIntradayBlock[];
+  publicBooking?: ClinicBookingSettings;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}) {
+  const isAdmin = isClinicAdmin(params.ctx);
+  if (
+    params.staffAttendance !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'finance_manage') &&
+    !hasStaffPermission(params.ctx, 'settings_manage')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.campaigns !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'settings_manage') &&
+    !hasStaffPermission(params.ctx, 'appointments_write') &&
+    !hasStaffPermission(params.ctx, 'patients_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.stocktakes !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'inventory_manage')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (
+    params.intradayBlocks !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'appointments_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  if (params.publicBooking !== undefined && !isAdmin && !hasStaffPermission(params.ctx, 'settings_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
+    const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+    const cur = existing[0];
+    const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
+
+    const nextPrefs: Record<string, unknown> = {
+      ...curPrefs,
+      ...(Array.isArray(params.staffAttendance)
+        ? { staffAttendance: params.staffAttendance.slice(0, 1200) }
+        : {}),
+      ...(Array.isArray(params.stocktakes)
+        ? { stocktakes: params.stocktakes.slice(0, 150) }
+        : {}),
+      ...(Array.isArray(params.campaigns)
+        ? { campaigns: params.campaigns.slice(0, 200) }
+        : {}),
+      ...(Array.isArray(params.intradayBlocks)
+        ? { intradayBlocks: params.intradayBlocks.slice(0, 400) }
+        : {}),
+      ...(params.publicBooking !== undefined ? { publicBooking: params.publicBooking } : {}),
+    };
+
+    await tx
+      .update(clinics)
+      .set({ reminderPrefsJson: JSON.stringify(nextPrefs), updatedAt: new Date() })
+      .where(eq(clinics.clinicId, CLINIC_ID));
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'UPDATE_EXTENDED_OPS',
+      entityType: 'clinic',
+      entityId: CLINIC_ID,
+    });
+  });
+
+  return await getClinicRevision();
+}
+
+// ============================================================================
+// PUBLIC ONLINE PATIENT SELF-BOOKING (ZERO PII LEAK, CONFLICT CHECKED)
+// ============================================================================
+
+function timeStrToMinutes(hhmm: string): number {
+  const m = toAsciiDigits(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return -1;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function minutesToTimeStr(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function persianWeekdayFromJalaliKey(dateKey: string): number {
+  const norm = toAsciiDigits(dateKey).replace(/\//g, '-');
+  const m = norm.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return 0;
+  const jy = Number(m[1]);
+  const jm = Number(m[2]);
+  const jd = Number(m[3]);
+  const epbase = jy - (jy >= 0 ? 474 : 473);
+  const epyear = 474 + (epbase % 2820);
+  const mdays = jm <= 7 ? (jm - 1) * 31 : (jm - 1) * 30 + 6;
+  const jdn =
+    jd +
+    mdays +
+    Math.floor((epyear * 682 - 110) / 2816) +
+    (epyear - 1) * 365 +
+    Math.floor(epbase / 2820) * 1029983 +
+    (1948320 - 1);
+  return (jdn + 2) % 7;
+}
+
+export async function getPublicBookingPortalDataSql() {
+  const [clinicRows, staffRows] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db.select().from(staffMembers).where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.active, true))),
+  ]);
+  const c = clinicRows[0];
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (c?.reminderPrefsJson) prefs = JSON.parse(c.reminderPrefsJson) as Record<string, unknown>;
+  } catch {
+    prefs = {};
+  }
+  const letterhead = (prefs.letterhead && typeof prefs.letterhead === 'object'
+    ? prefs.letterhead
+    : {}) as { clinicTitle?: string; phone?: string; address?: string };
+  const booking = (prefs.publicBooking && typeof prefs.publicBooking === 'object'
+    ? prefs.publicBooking
+    : {
+        enabled: true,
+        clinicHeadline: 'رزرو آنلاین نوبت دندانپزشکی مینادنتال',
+        slotDurationMin: 30,
+        advanceDays: 14,
+        workStartTime: '09:00',
+        workEndTime: '20:30',
+        allowedServices: ['معاینه و مشاوره تخصصی', 'جرم‌گیری و بروساژ', 'ترمیم و پرکردن دندان', 'عصب‌کشی (اندو)', 'ایمپلنت و پروتز'],
+      }) as ClinicBookingSettings;
+
+  const doctors = staffRows
+    .filter((s) => s.role === 'doctor' || s.role === 'admin')
+    .map((s) => ({
+      name: s.name,
+      role: s.role,
+    }));
+
+  return {
+    enabled: booking.enabled !== false,
+    clinicName: letterhead.clinicTitle || c?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    clinicHeadline: booking.clinicHeadline || 'رزرو آنلاین نوبت کلینیک مینادنتال',
+    clinicPhone: letterhead.phone || '',
+    clinicAddress: letterhead.address || '',
+    slotDurationMin: Math.max(15, Math.min(120, Number(booking.slotDurationMin || 30))),
+    advanceDays: Math.max(1, Math.min(45, Number(booking.advanceDays || 14))),
+    allowedServices: booking.allowedServices?.length
+      ? booking.allowedServices
+      : ['معاینه و مشاوره تخصصی', 'جرم‌گیری و بروساژ', 'ترمیم و پرکردن دندان', 'عصب‌کشی (اندو)', 'مشاوره ایمپلنت'],
+    doctors: doctors.length > 0 ? doctors : [{ name: 'دکتر مهدی امیری', role: 'admin' }],
+  };
+}
+
+export async function getPublicAvailableSlotsSql(params: { dateKey: string; doctorName: string }) {
+  const cleanDate = toAsciiDigits(params.dateKey || '').replace(/\//g, '-').slice(0, 12);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return { slots: [] as string[], closedReason: 'فرمت تاریخ نامعتبر است.' };
+  }
+
+  const [clinicRows, existingApts] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db
+      .select()
+      .from(appointments)
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, cleanDate))),
+  ]);
+
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (clinicRows[0]?.reminderPrefsJson) {
+      prefs = JSON.parse(clinicRows[0].reminderPrefsJson) as Record<string, unknown>;
+    }
+  } catch {
+    prefs = {};
+  }
+
+  const booking = (prefs.publicBooking || {}) as Partial<ClinicBookingSettings>;
+  if (booking.enabled === false) {
+    return { slots: [] as string[], closedReason: 'نوبت‌دهی آنلاین در حال حاضر غیرفعال است.' };
+  }
+
+  const shifts = (Array.isArray(prefs.doctorShifts) ? prefs.doctorShifts : []) as DoctorShiftSchedule[];
+  const docShift = shifts.find((s) => s.doctorName === params.doctorName);
+  const weekday = persianWeekdayFromJalaliKey(cleanDate);
+
+  if (docShift) {
+    if (Array.isArray(docShift.blockedDates) && docShift.blockedDates.includes(cleanDate)) {
+      return { slots: [] as string[], closedReason: `${params.doctorName} در این تاریخ مرخصی / مسدود است.` };
+    }
+    if (Array.isArray(docShift.weekdays) && docShift.weekdays.length > 0 && !docShift.weekdays.includes(weekday)) {
+      return { slots: [] as string[], closedReason: `${params.doctorName} در این روز هفته شیفت کلینیکی ندارد.` };
+    }
+  } else if (weekday === 6) {
+    return { slots: [] as string[], closedReason: 'کلینیک در روز جمعه تعطیل است.' };
+  }
+
+  const startMin = timeStrToMinutes(docShift?.startTime || booking.workStartTime || '09:00');
+  const endMin = timeStrToMinutes(docShift?.endTime || booking.workEndTime || '20:30');
+  const stepMin = Math.max(15, Math.min(90, Number(booking.slotDurationMin || 30)));
+  if (startMin < 0 || endMin <= startMin) return { slots: [] as string[] };
+
+  const blocks = (Array.isArray(prefs.intradayBlocks) ? prefs.intradayBlocks : []) as DoctorIntradayBlock[];
+  const dayBlocks = blocks.filter(
+    (b) =>
+      b.dateKey === cleanDate &&
+      (b.doctorName === 'همه' || b.doctorName === params.doctorName)
+  );
+
+  const busyApts = existingApts.filter(
+    (a) =>
+      a.doctorName === params.doctorName &&
+      a.status !== 'cancelled' &&
+      a.status !== 'no_show'
+  );
+
+  const freeSlots: string[] = [];
+  for (let cur = startMin; cur + stepMin <= endMin; cur += stepMin) {
+    const slotEnd = cur + stepMin;
+    const blocked = dayBlocks.some((b) => {
+      const bStart = timeStrToMinutes(b.startTime);
+      const bEnd = timeStrToMinutes(b.endTime);
+      return bStart >= 0 && bEnd > bStart && cur < bEnd && slotEnd > bStart;
+    });
+    if (blocked) continue;
+
+    const overlapping = busyApts.some((a) => {
+      const aStart = timeStrToMinutes(a.time);
+      const aEnd = aStart + Math.max(15, Number(a.durationMin || 30));
+      return aStart >= 0 && cur < aEnd && slotEnd > aStart;
+    });
+    if (!overlapping) {
+      freeSlots.push(minutesToTimeStr(cur));
+    }
+  }
+
+  return { slots: freeSlots, closedReason: freeSlots.length === 0 ? 'ظرفیت نوبت این روز تکمیل شده است.' : undefined };
+}
+
+export async function createPublicBookingSql(input: {
+  fullName: string;
+  phone: string;
+  doctorName: string;
+  dateKey: string;
+  time: string;
+  reason: string;
+  notes?: string;
+}) {
+  const cleanName = String(input.fullName || '').trim().slice(0, 120);
+  const cleanPhone = normalizePhoneDigits(String(input.phone || ''));
+  const cleanDate = toAsciiDigits(String(input.dateKey || '')).replace(/\//g, '-').slice(0, 12);
+  const cleanTime = toAsciiDigits(String(input.time || '')).trim().slice(0, 5);
+  const cleanDoctor = String(input.doctorName || '').trim().slice(0, 80);
+  const cleanReason = String(input.reason || 'معاینه و مشاوره').trim().slice(0, 140);
+
+  if (cleanName.length < 3) throw new Error('BOOKING_INVALID_NAME');
+  if (!/^09\d{9}$/.test(cleanPhone)) throw new Error('BOOKING_INVALID_PHONE');
+  const tMatch = /^(\d{2}):(\d{2})$/.exec(cleanTime);
+  const tHh = tMatch ? Number(tMatch[1]) : -1;
+  const tMm = tMatch ? Number(tMatch[2]) : -1;
+  if (!isValidJalaliKey(cleanDate) || !tMatch || tHh < 0 || tHh > 23 || tMm < 0 || tMm > 59) {
+    throw new Error('BOOKING_INVALID_DATETIME');
+  }
+
+  const slotCheck = await getPublicAvailableSlotsSql({ dateKey: cleanDate, doctorName: cleanDoctor });
+  if (!slotCheck.slots.includes(cleanTime)) {
+    throw new Error('BOOKING_SLOT_TAKEN');
+  }
+
+  const portalInfo = await getPublicBookingPortalDataSql();
+  const durationMin = portalInfo.slotDurationMin || 30;
+  const suffix = cleanPhone.slice(-10);
+
+  const created = await db.transaction(async (tx) => {
+    const existingPatients = await tx
+      .select()
+      .from(patients)
+      .where(
+        and(
+          eq(patients.clinicId, CLINIC_ID),
+          isNull(patients.archivedAt),
+          or(ilike(patients.phone, `%${suffix}`), ilike(patients.secondaryPhone, `%${suffix}`))
+        )
+      )
+      .limit(1);
+
+    let patientId = existingPatients[0]?.id;
+    let patientName = existingPatients[0]?.fullName || cleanName;
+    if (!patientId) {
+      const clinicRow = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+      const nextNum = Number(clinicRow[0]?.nextFileNumber || 1050) + 1;
+      await tx
+        .update(clinics)
+        .set({ nextFileNumber: nextNum, updatedAt: new Date() })
+        .where(eq(clinics.clinicId, CLINIC_ID));
+
+      patientId = `pat-web-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+      patientName = cleanName;
+      await tx.insert(patients).values({
+        id: patientId,
+        clinicId: CLINIC_ID,
+        fileNumber: String(nextNum),
+        fullName: cleanName,
+        phone: cleanPhone,
+        secondaryPhone: '',
+        nationalId: '',
+        birthYear: '',
+        medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین (تکمیل شرح حال در مطب)',
+        notes: packPatientNotesForSql({
+          id: patientId,
+          fileNumber: String(nextNum),
+          fullName: cleanName,
+          phone: cleanPhone,
+          nationalId: '',
+          birthYear: '',
+          medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین',
+          referralSource: 'رزرو آنلاین وب‌سایت',
+          notes: input.notes ? String(input.notes).slice(0, 240) : '',
+          createdByUid: 'public_booking',
+        }),
+        createdByUid: 'public_booking',
+        isLocked: false,
+        updatedAt: new Date(),
+      });
+    }
+
+    const existingSlotRows = await tx
+      .select()
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.clinicId, CLINIC_ID),
+          eq(appointments.dateKey, cleanDate),
+          eq(appointments.doctorName, cleanDoctor)
+        )
+      );
+    const reqStartMin = timeStrToMinutes(cleanTime);
+    const reqEndMin = reqStartMin + durationMin;
+    const slotOverlap = existingSlotRows.some((a) => {
+      if (a.status === 'cancelled' || a.status === 'no_show') return false;
+      const aStart = timeStrToMinutes(a.time);
+      const aEnd = aStart + Math.max(15, Number(a.durationMin || 30));
+      return aStart >= 0 && reqStartMin < aEnd && reqEndMin > aStart;
+    });
+    if (slotOverlap) {
+      throw new Error('BOOKING_SLOT_TAKEN');
+    }
+
+    const aptId = `apt-web-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    await tx.insert(appointments).values({
+      id: aptId,
+      clinicId: CLINIC_ID,
+      patientId,
+      patientName,
+      patientPhone: cleanPhone,
+      doctorName: cleanDoctor,
+      unitName: 'یونیت ۱ (جراحی و ایمپلنت)',
+      dateKey: cleanDate,
+      time: cleanTime,
+      durationMin,
+      reason: `${cleanReason} (رزرو آنلاین)`,
+      toothPalmer: '',
+      sessionStep: '',
+      estimatedCost: 0,
+      status: 'scheduled',
+      reminderDaysBefore: 1,
+      notes: input.notes ? `رزرو آنلاین بیمار: ${String(input.notes).slice(0, 200)}` : 'رزرو آنلاین بیمار از وب‌سایت کلینیک',
+      updatedAt: new Date(),
+    });
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: 'public_booking',
+      actorEmail: cleanPhone,
+      action: 'PUBLIC_BOOKING',
+      entityType: 'appointment',
+      entityId: aptId,
+    });
+
+    return {
+      appointmentId: aptId,
+      dateKey: cleanDate,
+      time: cleanTime,
+      doctorName: cleanDoctor,
+      clinicName: portalInfo.clinicName,
+      durationMin,
+    };
+  });
+
+  const rev = await getClinicRevision();
+  return { ok: true, booking: created, ...rev };
+}
+
+// ============================================================================
+// TWO-WAY SMS WEBHOOK PROCESSOR (تایید یا لغو خودکار نوبت با پیامک ۱ یا ۲)
+// ============================================================================
+
+export async function processIncomingSmsReplySql(params: {
+  fromPhone: string;
+  text: string;
+  todayJalaliKey: string;
+}) {
+  const normalizedPhone = normalizePhoneDigits(params.fromPhone || '');
+  const cleanText = toAsciiDigits(String(params.text || '').trim());
+  const suffix = normalizedPhone.length >= 10 ? normalizedPhone.slice(-10) : normalizedPhone;
+  if (suffix.length < 9) {
+    return { matched: false, reason: 'INVALID_PHONE' };
+  }
+
+  const isConfirm = /^(1|تایید|تائید|بله|ok|yes|موافقم)$/i.test(cleanText) || /تایید|تائید|حتما|میام/i.test(cleanText);
+  const isCancel = /^(2|لغو|کنسل|نه|cancel|no|نمیام)$/i.test(cleanText) || /لغو|کنسل|انصراف/i.test(cleanText);
+
+  const upcomingRows = await db
+    .select()
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.clinicId, CLINIC_ID),
+        ilike(appointments.patientPhone, `%${suffix}%`),
+        sql`${appointments.dateKey} >= ${params.todayJalaliKey}`,
+        inArray(appointments.status, ['scheduled', 'confirmed'])
+      )
+    )
+    .orderBy(asc(appointments.dateKey), asc(appointments.time))
+    .limit(5);
+
+  const targetApt = upcomingRows[0];
+  let newStatus: 'confirmed' | 'cancelled' | null = null;
+  if (isCancel) newStatus = 'cancelled';
+  else if (isConfirm) newStatus = 'confirmed';
+
+  if (targetApt && newStatus) {
+    await db
+      .update(appointments)
+      .set({
+        status: newStatus,
+        notes: `${targetApt.notes ? targetApt.notes + ' | ' : ''}پاسخ پیامکی بیمار: «${cleanText.slice(0, 60)}»`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, targetApt.id)));
+  }
+
+  const msgId = `msg-in-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+  await db.insert(clinicMessages).values({
+    id: msgId,
+    clinicId: CLINIC_ID,
+    targetName: targetApt?.patientName || `دریافتی از ${normalizedPhone}`,
+    targetPhone: normalizedPhone,
+    category: 'sms',
+    title:
+      newStatus === 'confirmed'
+        ? 'پاسخ پیامک: تایید نوبت توسط بیمار ✓'
+        : newStatus === 'cancelled'
+        ? 'پاسخ پیامک: لغو نوبت توسط بیمار ✕'
+        : 'پیامک ورودی از بیمار',
+    body: cleanText.slice(0, 400),
+    sentDateKey: params.todayJalaliKey,
+    status: 'sent',
+    updatedAt: new Date(),
+  });
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: 'sms_webhook',
+    actorEmail: normalizedPhone,
+    action: newStatus ? `SMS_REPLY_${newStatus.toUpperCase()}` : 'SMS_REPLY_LOG',
+    entityType: targetApt ? 'appointment' : 'message',
+    entityId: targetApt ? targetApt.id : msgId,
+  });
+
+  const rev = await getClinicRevision();
+  return {
+    ok: true,
+    matched: Boolean(targetApt),
+    updatedStatus: newStatus,
+    appointmentId: targetApt?.id,
+    dateKey: targetApt?.dateKey,
+    time: targetApt?.time,
+    ...rev,
+  };
+}
+
+// ============================================================================
+// PUBLIC LAB COURIER QR TRACKING & HANDOVER
+// ============================================================================
+
+function maskPatientNameForCourier(fullName: string): string {
+  const clean = String(fullName || '').trim();
+  if (!clean) return 'بیمار مطب';
+  const parts = clean.split(/\s+/);
+  return `${parts[0]} ***`;
+}
+
+export async function getPublicLabCourierViewSql(trackingCode: string) {
+  const code = String(trackingCode || '').trim();
+  if (!code) return null;
+  const rows = await db
+    .select()
+    .from(labOrders)
+    .where(eq(labOrders.clinicId, CLINIC_ID))
+    .orderBy(desc(labOrders.updatedAt))
+    .limit(1000);
+
+  const unpacked = rows.map((r) => unpackLabOrderItem(r as unknown as LabOrder));
+  const found = unpacked.find(
+    (l) =>
+      (l.trackingCode && l.trackingCode.toUpperCase() === code.toUpperCase()) ||
+      l.id === code
+  );
+  if (!found) return null;
+
+  return {
+    id: found.id,
+    trackingCode: found.trackingCode || found.id,
+    labName: found.labName,
+    labType: found.labType,
+    workType: found.workType,
+    toothPalmer: found.toothPalmer,
+    stage: found.stage,
+    sendDateKey: found.sendDateKey,
+    dueDateKey: found.dueDateKey,
+    receivedDateKey: found.receivedDateKey,
+    courierName: found.courierName || '',
+    patientDisplayHint: maskPatientNameForCourier(found.patientName),
+    requiresPin: Boolean(found.handoverPin),
+    stageHistory: found.stageHistory || [],
+  };
+}
+
+export async function handoverLabCourierByTrackingCodeSql(params: {
+  trackingCode: string;
+  pin?: string;
+  action: 'dispatch_to_lab' | 'receive_at_clinic';
+  courierName?: string;
+  note?: string;
+  dateKey: string;
+  time: string;
+}) {
+  const code = String(params.trackingCode || '').trim();
+  const rows = await db
+    .select()
+    .from(labOrders)
+    .where(eq(labOrders.clinicId, CLINIC_ID))
+    .orderBy(desc(labOrders.updatedAt))
+    .limit(1000);
+
+  const unpacked = rows.map((r) => unpackLabOrderItem(r as unknown as LabOrder));
+  const found = unpacked.find(
+    (l) =>
+      (l.trackingCode && l.trackingCode.toUpperCase() === code.toUpperCase()) ||
+      l.id === code
+  );
+  if (!found) throw new Error('LAB_NOT_FOUND');
+
+  if (found.handoverPin) {
+    const cleanPin = toAsciiDigits(String(params.pin || '').trim());
+    const expectedPin = toAsciiDigits(String(found.handoverPin).trim());
+    if (!timingSafeHexEqual(cleanPin, expectedPin)) {
+      throw new Error('LAB_INVALID_PIN');
+    }
+  }
+
+  const nextStage: LabOrder['stage'] =
+    params.action === 'dispatch_to_lab' ? 'sent' : 'received';
+  const nextHistory = [
+    ...(found.stageHistory || []),
+    {
+      stage: nextStage,
+      dateKey: params.dateKey,
+      time: params.time,
+      verifiedBy: params.courierName?.trim() || 'پیک لابراتوار (QR)',
+      handoverCode: found.trackingCode || found.id,
+      note: params.note?.trim() || (nextStage === 'sent' ? 'تحویل بسته به پیک' : 'دریافت از پیک در مطب'),
+    },
+  ];
+
+  const updatedOrder: LabOrder = {
+    ...found,
+    stage: nextStage,
+    courierName: params.courierName?.trim() || found.courierName,
+    receivedDateKey: nextStage === 'received' ? params.dateKey : found.receivedDateKey,
+    stageHistory: nextHistory,
+  };
+
+  await db
+    .update(labOrders)
+    .set({
+      stage: nextStage,
+      receivedDateKey: updatedOrder.receivedDateKey || '',
+      notes: packLabNotesForSql(updatedOrder),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.id, found.id)));
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: 'lab_qr_courier',
+    actorEmail: params.courierName?.trim() || 'courier',
+    action: `LAB_QR_${nextStage.toUpperCase()}`,
+    entityType: 'labOrder',
+    entityId: found.id,
+  });
+
+  const rev = await getClinicRevision();
+  return {
+    ok: true,
+    stage: nextStage,
+    trackingCode: found.trackingCode || found.id,
+    ...rev,
+  };
+}
+
+// ============================================================================
+// REAL POSTGRESQL STRESS BENCHMARK (CLEAN TRANSACTIONAL ISOLATION)
+// ============================================================================
+
+export async function runPostgresStressBenchmarkSql(params: {
+  batchSize?: number;
+  todayJalaliKey: string;
+}) {
+  const safeBatch = Math.min(Math.max(Number(params.batchSize || 1000), 100), 5000);
+  const startedAtIso = new Date().toISOString();
+
+  const [
+    patCountRow,
+    trtCountRow,
+    finCountRow,
+    remCountRow,
+  ] = await Promise.all([
+    db.select({ count: sql<number>`count(*)::int` }).from(patients).where(eq(patients.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+    db.select({ count: sql<number>`count(*)::int` }).from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
+  ]);
+
+  const t0 = performance.now();
+  await listPatientsPageSql({ limit: 200 });
+  const patientsPageMs = Math.round((performance.now() - t0) * 100) / 100;
+
+  const t1 = performance.now();
+  await listTreatmentsPageSql({ limit: 200 });
+  const treatmentsPageMs = Math.round((performance.now() - t1) * 100) / 100;
+
+  const t2 = performance.now();
+  await listFinancialsPageSql({ limit: 200 });
+  const financialsPageMs = Math.round((performance.now() - t2) * 100) / 100;
+
+  const t3 = performance.now();
+  await lookupCallerByPhoneSql('09121112233');
+  const callerLookupMs = Math.round((performance.now() - t3) * 100) / 100;
+
+  const t4 = performance.now();
+  await getRemindersSummarySql(params.todayJalaliKey);
+  const remindersSummaryMs = Math.round((performance.now() - t4) * 100) / 100;
+
+  const benchPhoneSuffix = '9998887776';
+  const benchPhone = `0${benchPhoneSuffix}`;
+  let batchInsertMs = 0;
+  let syntheticLookupMs = 0;
+  let cleanedUp = false;
+
+  await db.transaction(async (tx) => {
+    const tInsertStart = performance.now();
+    const batchValues = Array.from({ length: safeBatch }, (_, i) => ({
+      id: `bench-pat-${i}`,
+      clinicId: CLINIC_ID,
+      fileNumber: `BENCH-${i}`,
+      fullName: `تست بنچمارک ${i}`,
+      phone: i === safeBatch - 1 ? benchPhone : `0912${String(1000000 + i).slice(-7)}`,
+      secondaryPhone: '',
+      nationalId: '',
+      birthYear: '1370',
+      medicalAlerts: 'ندارد',
+      notes: '',
+      createdByUid: 'benchmark',
+      isLocked: false,
+      updatedAt: new Date(),
+    }));
+
+    for (let offset = 0; offset < batchValues.length; offset += 250) {
+      await tx.insert(patients).values(batchValues.slice(offset, offset + 250));
+    }
+    batchInsertMs = Math.round((performance.now() - tInsertStart) * 100) / 100;
+
+    const tLookStart = performance.now();
+    await tx
+      .select()
+      .from(patients)
+      .where(and(eq(patients.clinicId, CLINIC_ID), ilike(patients.phone, `%${benchPhoneSuffix}%`)))
+      .limit(5);
+    syntheticLookupMs = Math.round((performance.now() - tLookStart) * 100) / 100;
+
+    await tx.delete(patients).where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.createdByUid, 'benchmark')));
+    cleanedUp = true;
+  });
+
+  return {
+    ok: true,
+    startedAtIso,
+    counts: {
+      patients: Number(patCountRow[0]?.count ?? 0),
+      treatments: Number(trtCountRow[0]?.count ?? 0),
+      financials: Number(finCountRow[0]?.count ?? 0),
+      reminders: Number(remCountRow[0]?.count ?? 0),
+    },
+    timingsMs: {
+      patientsPage200: patientsPageMs,
+      treatmentsPage200: treatmentsPageMs,
+      financialsPage200: financialsPageMs,
+      callerIdPhoneLookup: callerLookupMs,
+      remindersSummary: remindersSummaryMs,
+      syntheticInsertBatch: batchInsertMs,
+      syntheticIndexedLookup: syntheticLookupMs,
+    },
+    batchInsertedRows: safeBatch,
+    cleanedUp,
+  };
+}
+
+
+
+ THEN 'malformed'
+          WHEN p.id IS NULL THEN 'orphan'
+          WHEN p.clinic_id <> ${CLINIC_ID} THEN 'wrong_clinic'
+          WHEN p.archived_at IS NOT NULL THEN 'archived'
+          ELSE 'linked'
+        END AS identity_state
+      FROM records r LEFT JOIN patients p ON p.id = r.patient_id
+    )
+    SELECT s.source,
+      count(c.source)::int AS total,
+      (count(*) FILTER (WHERE c.identity_state = 'unlinked'))::int AS unlinked,
+      (count(*) FILTER (WHERE c.identity_state = 'malformed'))::int AS malformed,
+      (count(*) FILTER (WHERE c.identity_state = 'orphan'))::int AS orphan,
+      (count(*) FILTER (WHERE c.identity_state = 'archived'))::int AS archived,
+      (count(*) FILTER (WHERE c.identity_state = 'wrong_clinic'))::int AS wrong_clinic,
+      (count(*) FILTER (WHERE c.invalid_value))::int AS invalid_financial_value
+    FROM (VALUES ('financials'), ('treatments'), ('implants')) AS s(source)
+    LEFT JOIN classified c ON c.source = s.source
+    GROUP BY s.source ORDER BY s.source
+  `);
+  if (result.rows.length !== 3) throw Error('FINANCIAL_AUDIT_INCOMPLETE');
+  return {
+    scope: 'sql-clinic-identity-diagnostic-v1' as const,
+    releaseAuthorized: false as const,
+    sources: result.rows,
+  };
+}
+
 export async function listFinancialsPageSql(opts: {
   limit?: number;
   cursorUpdatedAt?: string;
