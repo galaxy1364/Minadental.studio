@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runConfirmedFinancialMutation } from '../src/lib/financialAcknowledgement.mjs';
+
+const ack={ok:true,revision:'1:fixture',serverTime:'2026-01-01T00:00:00Z'};
+const setup=(overrides={})=>{
+  const events=[];
+  const opts={expectedActor:'a',getActor:()=> 'a',isOnline:()=>true,request:async()=>{events.push('request');return ack;},onCommit:()=>events.push('commit'),...overrides};
+  return {events,opts};
+};
+test('financial acknowledgement does not mutate before positive server reply',async()=>{
+  let resolve;
+  const {events,opts}=setup({request:()=>new Promise(r=>{resolve=r;})});
+  const pending=runConfirmedFinancialMutation(opts);
+  assert.deepEqual(events,[]);resolve(ack);
+  assert.deepEqual(await pending,ack);assert.deepEqual(events,['commit']);
+});
+test('offline financial mutation never sends or commits',async()=>{
+  const {events,opts}=setup({isOnline:()=>false});
+  await assert.rejects(runConfirmedFinancialMutation(opts),/FINANCIAL_ONLINE_REQUIRED/);assert.deepEqual(events,[]);
+});
+test('financial mutation with wrong actor never sends',async()=>{
+  const {events,opts}=setup({getActor:()=> 'b'});
+  await assert.rejects(runConfirmedFinancialMutation(opts),/FINANCIAL_SESSION_CHANGED/);assert.deepEqual(events,[]);
+});
+test('actor switch during financial request cannot commit locally',async()=>{
+  let actor='a';
+  const {events,opts}=setup({getActor:()=>actor,request:async()=>{actor='b';return ack;}});
+  await assert.rejects(runConfirmedFinancialMutation(opts),/FINANCIAL_SESSION_CHANGED/);assert.deepEqual(events,[]);
+});
+test('financial rejection or uncertain transport failure never commits or retries',async()=>{
+  let calls=0;
+  const {events,opts}=setup({request:async()=>{calls++;throw Error('transport or rejection');}});
+  await assert.rejects(runConfirmedFinancialMutation(opts),/transport or rejection/);assert.equal(calls,1);assert.deepEqual(events,[]);
+});
+test('invalid success body cannot commit financial mutation',async()=>{
+  for(const response of [null,{}, {...ack,ok:false},{...ack,ok:1},{...ack,revision:''},{...ack,serverTime:'invalid'}]){
+    const {events,opts}=setup({request:async()=>response});
+    await assert.rejects(runConfirmedFinancialMutation(opts),/FINANCIAL_ACK_UNVERIFIED/);assert.deepEqual(events,[]);
+  }
+});
+const source=readFileSync(new URL('../src/context/ClinicContext.tsx',import.meta.url),'utf8');
+test('financial context uses confirmed SQL path rather than optimistic mirror/queue',()=>{
+  const region=source.slice(source.indexOf('  const upsertFinancial = useCallback('),source.indexOf('  const upsertInventory = useCallback('));
+  assert.ok(region.includes("() => upsertSqlEntity('financial', record)"));
+  assert.ok(region.includes("() => deleteSqlEntity('financial', id)"));
+  assert.equal(region.match(/deferCommittedNotice: true/g)?.length,2);
+  assert.doesNotMatch(region,/writeDocCloud\(|deleteDocCloud\(/);
+  assert.ok(region.indexOf('await commitFinancialMutation(')<region.indexOf('setFinancials('));
+  assert.ok(source.includes('if (!opts.deferCommittedNotice) showCommittedNotice'));
+});
+test('legacy financial outbox is held and not merged with authoritative live rows',()=>{
+  assert.ok(source.includes("if (item.entityType === 'financial')"));
+  assert.ok(source.includes("await idbBlockOutboxItem(item, 'invalid');"));
+  assert.doesNotMatch(source,/pendingUpserts\('financial'\)/);
+  assert.doesNotMatch(source,/syncMergedFinancials\(/);
+});

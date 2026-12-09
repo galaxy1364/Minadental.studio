@@ -1,5 +1,6 @@
 import { guaranteeChangeBlocked, GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from '../lib/guaranteeReleaseHold.mjs';
 import { canonicalPatientKey } from '../lib/patientIdentityPolicy.mjs';
+import { runConfirmedFinancialMutation } from '../lib/financialAcknowledgement.mjs';
 import React, {
   createContext,
   useCallback,
@@ -518,6 +519,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const idbHydratedRef = useRef(false);
   const cloudSyncedRef = useRef(false);
   const outboxFlushInProgressRef = useRef(false);
+  const financialMutationInProgressRef = useRef(false);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const [pendingPreview, setPendingPreview] = useState<PendingMutationPreview | null>(null);
   const [committedNotice, setCommittedNotice] = useState<CommittedMutationNotice | null>(null);
@@ -546,6 +548,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   // Capture the acting identity from the operation's React context, not a later login.
   const enqueueActorOutbox = useCallback(async (item: OutboxMutation) => {
     const owner = actorUid;
+    if (item.entityType === 'financial') throw Error('FINANCIAL_ONLINE_REQUIRED');
     try {
       await idbEnqueueOutbox(item, owner, cacheScope);
       if (!owner) showSecurityAlert('تغییر آفلاین بدون حساب معتبر محفوظ ماند؛ ارسال خودکار تا بررسی مدیر متوقف است.');
@@ -762,9 +765,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       fields: PreviewFieldItem[];
       requiresDeletePassword?: boolean;
       isPatientDelete?: boolean;
+      deferCommittedNotice?: boolean;
     }): Promise<boolean> => {
       // Deletions can NEVER bypass confirmation; only chained create/update sub-actions within 850ms may proceed
-      if (opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
+      if (!opts.deferCommittedNotice && opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
         return Promise.resolve(true);
       }
       return new Promise<boolean>((resolve) => {
@@ -785,7 +789,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           onConfirmFinal: () => {
             lastConfirmedTsRef.current = Date.now();
             setPendingPreview(null);
-            showCommittedNotice(opts.actionTitle, opts.summaryText, opts.kind);
+            if (!opts.deferCommittedNotice) showCommittedNotice(opts.actionTitle, opts.summaryText, opts.kind);
             resolve(true);
           },
           onCancel: () => {
@@ -1452,124 +1456,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         })
       );
 
-      const mapFinancialDoc = (id: string, d: Record<string, unknown>): FinancialItem =>
-        unpackFinancialItem({
-          id,
-          patientId: String(d.patientId ?? ''),
-          patientName: String(d.patientName ?? ''),
-          doctorName: String(d.doctorName ?? ''),
-          toothPalmer: String(d.toothPalmer ?? ''),
-          kind: (d.kind as FinancialItem['kind']) ?? 'installment',
-          title: String(d.title ?? ''),
-          amount: Number(d.amount ?? 0),
-          issueDateKey: typeof d.issueDateKey === 'string' ? d.issueDateKey : undefined,
-          dueDateKey: String(d.dueDateKey ?? ''),
-          status: (d.status as FinancialItem['status']) ?? 'pending',
-          paymentMethod: d.paymentMethod as FinancialItem['paymentMethod'] | undefined,
-          bankName: String(d.bankName ?? ''),
-          checkNumber: String(d.checkNumber ?? ''),
-          checkStage: d.checkStage as FinancialItem['checkStage'] | undefined,
-          isOnAccount: typeof d.isOnAccount === 'boolean' ? d.isOnAccount : undefined,
-          endorsedTo: typeof d.endorsedTo === 'string' ? d.endorsedTo : undefined,
-          spentDateKey: typeof d.spentDateKey === 'string' ? d.spentDateKey : undefined,
-          backedTotalAmount:
-            typeof d.backedTotalAmount === 'number' ? d.backedTotalAmount : undefined,
-          guaranteeCheckId:
-            typeof d.guaranteeCheckId === 'string' ? d.guaranteeCheckId : undefined,
-          guarantorName: typeof d.guarantorName === 'string' ? d.guarantorName : undefined,
-          guarantorPhone: typeof d.guarantorPhone === 'string' ? d.guarantorPhone : undefined,
-          installmentTotalCount:
-            typeof d.installmentTotalCount === 'number' ? d.installmentTotalCount : undefined,
-          installmentPaidCount:
-            typeof d.installmentPaidCount === 'number' ? d.installmentPaidCount : undefined,
-          installmentAmountEach:
-            typeof d.installmentAmountEach === 'number' ? d.installmentAmountEach : undefined,
-          installmentPlanId:
-            typeof d.installmentPlanId === 'string' ? d.installmentPlanId : undefined,
-          subType: d.subType as FinancialItem['subType'] | undefined,
-          sayadiId: typeof d.sayadiId === 'string' ? d.sayadiId : undefined,
-          sayadiStatus: d.sayadiStatus as FinancialItem['sayadiStatus'] | undefined,
-          depositedBank: typeof d.depositedBank === 'string' ? d.depositedBank : undefined,
-          bounceReason: typeof d.bounceReason === 'string' ? d.bounceReason : undefined,
-          replacedByCheckId:
-            typeof d.replacedByCheckId === 'string' ? d.replacedByCheckId : undefined,
-          expenseCategory: d.expenseCategory as FinancialItem['expenseCategory'] | undefined,
-          isRecurringExpense:
-            typeof d.isRecurringExpense === 'boolean' ? d.isRecurringExpense : undefined,
-          recurringDay: typeof d.recurringDay === 'number' ? d.recurringDay : undefined,
-          staffMemberId: typeof d.staffMemberId === 'string' ? d.staffMemberId : undefined,
-          payrollMonthKey: typeof d.payrollMonthKey === 'string' ? d.payrollMonthKey : undefined,
-          refundReason: typeof d.refundReason === 'string' ? d.refundReason : undefined,
-          linkedTreatmentId:
-            typeof d.linkedTreatmentId === 'string' ? d.linkedTreatmentId : undefined,
-          linkedLabOrderId: typeof d.linkedLabOrderId === 'string' ? d.linkedLabOrderId : undefined,
-          linkedPurchaseOrderId: typeof d.linkedPurchaseOrderId === 'string' ? d.linkedPurchaseOrderId : undefined,
-          vendorName: typeof d.vendorName === 'string' ? d.vendorName : undefined,
-          shiftName: typeof d.shiftName === 'string' ? d.shiftName : undefined,
-          shiftHandoverTo: typeof d.shiftHandoverTo === 'string' ? d.shiftHandoverTo : undefined,
-          shiftPosTotal: typeof d.shiftPosTotal === 'number' ? d.shiftPosTotal : undefined,
-          shiftTransferTotal:
-            typeof d.shiftTransferTotal === 'number' ? d.shiftTransferTotal : undefined,
-          shiftCashTotal: typeof d.shiftCashTotal === 'number' ? d.shiftCashTotal : undefined,
-          shiftCheckTotal: typeof d.shiftCheckTotal === 'number' ? d.shiftCheckTotal : undefined,
-          shiftRefundTotal: typeof d.shiftRefundTotal === 'number' ? d.shiftRefundTotal : undefined,
-          shiftExpenseCashTotal:
-            typeof d.shiftExpenseCashTotal === 'number' ? d.shiftExpenseCashTotal : undefined,
-          shiftExpectedCash:
-            typeof d.shiftExpectedCash === 'number' ? d.shiftExpectedCash : undefined,
-          shiftCountedCash: typeof d.shiftCountedCash === 'number' ? d.shiftCountedCash : undefined,
-          shiftVariance: typeof d.shiftVariance === 'number' ? d.shiftVariance : undefined,
-          reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
-          notes: String(d.notes ?? ''),
-        });
-
-      // Dual-window financials: always keep ALL open checks & installments (up to 1000) + recent 300 settled
-      let recentFinancialDocs: FinancialItem[] = [];
-      let pendingFinancialDocs: FinancialItem[] = [];
-      const syncMergedFinancials = () => {
-        const merged = new Map<string, FinancialItem>();
-        pendingFinancialDocs.forEach((f) => merged.set(f.id, f));
-        recentFinancialDocs.forEach((f) => {
-          if (!merged.has(f.id)) merged.set(f.id, f);
-        });
-        setFinancials(Array.from(merged.values()));
-      };
-
-      unsubs.push(
-        onSnapshot(
-          buildBoundedQuery('financials', LIVE_WINDOW_LIMIT),
-          { includeMetadataChanges: true },
-          (snap) => {
-            if (snap.metadata.hasPendingWrites) setHasPendingCloudWrites(true);
-            recentFinancialDocs = snap.docs.map((d) => mapFinancialDoc(d.id, d.data()));
-            syncMergedFinancials();
-          },
-          (err) => {
-            console.warn('Financials recent listener:', err.message);
-          }
-        )
-      );
-
-      if (userEmail === OWNER_EMAIL) {
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(firestoreDb, 'clinics', CLINIC_ID, 'financials'),
-              where('status', '==', 'pending'),
-              limit(1000)
-            ),
-            { includeMetadataChanges: true },
-            (snap) => {
-              if (snap.metadata.hasPendingWrites) setHasPendingCloudWrites(true);
-              pendingFinancialDocs = snap.docs.map((d) => mapFinancialDoc(d.id, d.data()));
-              syncMergedFinancials();
-            },
-            (err) => {
-              console.warn('Open checks/installments listener:', err.message);
-            }
-          )
-        );
-      }
+      // SQL is the authoritative live financial source. Do not overwrite it with Firestore mirrors.
 
       bindCol<InventoryItem>('inventory', setInventory, (id, d) =>
         unpackInventoryItem({
@@ -1744,12 +1631,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             (pendingUpserts('implant') as ImplantCase[]).map((im) => unpackImplantCaseItem(im))
           )
         );
-        setFinancials(
-          mergeById(
-            boot.financials.map((f) => unpackFinancialItem(f)),
-            pendingUpserts('financial') as FinancialItem[]
-          )
-        );
+        // Unconfirmed legacy financial outbox data must not contribute to balances.
+        setFinancials(boot.financials.map((f) => unpackFinancialItem(f)));
         setInventory(
           mergeById(
             boot.inventory.map((inv) => unpackInventoryItem(inv)),
@@ -1787,6 +1670,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       for (const item of ordered) {
         if (getCurrentClinicActorUid() !== actor || item.ownerUid !== actor || item.vaultScope !== cacheScope) break;
         try {
+          if (item.entityType === 'financial') {
+            await idbBlockOutboxItem(item, 'invalid');
+            showSecurityAlert('عملیات مالی آفلاین قبلی برای بررسی مستقل محفوظ ماند؛ ارسال خودکار انجام نشد.');
+            continue;
+          }
           if (item.method === 'UPSERT' && item.entityType) {
             await upsertSqlEntity(item.entityType as Parameters<typeof upsertSqlEntity>[0], item.payload);
           } else if (item.method === 'CATALOGS') {
@@ -3378,6 +3266,36 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     [implants, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
+  // Separate financial write path; the generic cloud helper can queue/mirror failed writes.
+  const commitFinancialMutation = useCallback(async (
+    request: () => Promise<{ ok: boolean; revision: string; serverTime: string }>,
+    onCommit: () => void
+  ) => {
+    if (financialMutationInProgressRef.current) {
+      showSecurityAlert('یک عملیات مالی در حال بررسی است؛ دوباره ارسال نکنید.');
+      throw Error('FINANCIAL_MUTATION_BUSY');
+    }
+    financialMutationInProgressRef.current = true;
+    try {
+      await runConfirmedFinancialMutation({
+        expectedActor: actorUid,
+        getActor: getCurrentClinicActorUid,
+        isOnline: () => typeof navigator === 'undefined' || navigator.onLine,
+        request,
+        onCommit,
+      });
+    } catch (error) {
+      if (getCurrentClinicActorUid() === actorUid) {
+        showSecurityAlert(error instanceof Error && error.message === 'FINANCIAL_ONLINE_REQUIRED'
+          ? 'ثبت مالی آفلاین مجاز نیست؛ اتصال را بررسی کنید.'
+          : 'موفقیت عملیات مالی تأیید نشد. پیش از ارسال مجدد، وضعیت سند را از سرور بررسی کنید.');
+      }
+      throw error;
+    } finally {
+      financialMutationInProgressRef.current = false;
+    }
+  }, [actorUid, showSecurityAlert]);
+
   const upsertFinancial = useCallback(
     async (
       input: Omit<FinancialItem, 'id'> & { id?: string },
@@ -3422,6 +3340,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (!options?.skipConfirmation) {
         await requestTwoStepConfirmation({
         kind: isNew ? 'create' : 'update',
+        deferCommittedNotice: true,
         moduleLabel: 'مالی، چک و اقساط',
         actionTitle: isNew
           ? `ثبت ${finKindLabels[record.kind]} برای ${record.patientName}`
@@ -3468,15 +3387,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         });
       }
 
-      setFinancials((prev) =>
-        isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
+      await commitFinancialMutation(
+        () => upsertSqlEntity('financial', record),
+        () => {
+          setFinancials((prev) => [record, ...prev.filter((x) => x.id !== record.id)]);
+          showCommittedNotice(isNew ? 'ثبت سند مالی' : 'ویرایش سند مالی', 'تأیید ثبت در سرور دریافت شد.', isNew ? 'create' : 'update');
+        }
       );
-      await writeDocCloud(
-        'financials',
-        record.id,
-        record as unknown as Record<string, unknown>,
-        isNew
-      );
+      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
       let auditAction: FinanceAuditAction | null = null;
       if (record.subType === 'refund' && isNew) {
         auditAction = 'refund_issued';
@@ -3515,7 +3433,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     },
     [
       financials,
-      writeDocCloud,
+      commitFinancialMutation,
+      showCommittedNotice,
+      actorUid,
       requestTwoStepConfirmation,
       assertCanEditExisting,
       activeStaff,
@@ -3537,6 +3457,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
       await requestTwoStepConfirmation({
         kind: 'delete',
+        deferCommittedNotice: true,
         moduleLabel: 'مالی، چک و اقساط',
         actionTitle: `حذف سند مالی ${target?.patientName || ''}`,
         summaryText: target ? `${target.title} (${formatToman(target.amount)})` : 'حذف سند مالی',
@@ -3547,8 +3468,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           { label: 'مبلغ', afterValue: target ? formatToman(target.amount) : '—' },
         ],
       });
-      setFinancials((prev) => prev.filter((x) => x.id !== id));
-      await deleteDocCloud('financials', id);
+      try {
+        await commitFinancialMutation(
+          () => deleteSqlEntity('financial', id),
+          () => {
+            setFinancials((prev) => prev.filter((x) => x.id !== id));
+            showCommittedNotice('حذف سند مالی', 'تأیید حذف در سرور دریافت شد.', 'delete');
+          }
+        );
+      } catch {
+        if (getCurrentClinicActorUid() === actorUid) await lockDeleteNow();
+        return;
+      }
+      if (getCurrentClinicActorUid() !== actorUid) return;
       if (target) {
         const now = new Date();
         const auditEntry: FinanceAuditEntry = {
@@ -3574,7 +3506,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     },
     [
       financials,
-      deleteDocCloud,
+      commitFinancialMutation,
+      showCommittedNotice,
+      actorUid,
       requestTwoStepConfirmation,
       assertCanDelete,
       lockDeleteNow,
