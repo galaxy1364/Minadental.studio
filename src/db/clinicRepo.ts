@@ -2001,7 +2001,7 @@ export async function deleteEntitySql(params: {
     });
     return await getClinicRevision();
   } catch (error) {
-    if(error instanceof Error && error.message==='CONFLICT_GUARANTEE_REVIEW_REQUIRED')throw error;
+    if(error instanceof Error && (error.message==='CONFLICT_GUARANTEE_REVIEW_REQUIRED'||error.message==='CONFLICT_FINANCIAL_METADATA_REVIEW'))throw error;
     console.error('Database deleteEntity failed:', error);
     throw new Error('خطا در بروزرسانی رکورد در پایگاه داده', { cause: error });
   }
