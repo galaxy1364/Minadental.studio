@@ -7,6 +7,7 @@ import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
 import { isLeaseFresh, canRenewLease } from '../lib/clinicSessionLease.mjs';
 import { createVaultHeader, unlockVaultHeader, sealVaultRecord, openVaultRecord, isVaultEnvelope, deriveVaultIndexKey, privateIndexToken } from '../lib/clinicVault.mjs';
 import { privateRowRevision, phoneBucketAfterUpdate, isPrivateRow } from '../lib/privateCachePolicy.mjs';
+import { makeTreatmentCheckpoint, sortTreatmentDrafts } from '../lib/treatmentDraftPolicy.mjs';
 
 // Keep the old database intact for the identity-bound outbox and controlled recovery.
 const LEGACY_OUTBOX_DB = 'minadental_idb_v3';
@@ -34,7 +35,8 @@ export function renewClinicCacheScope(actorUid: string, scope: string): boolean 
   current.verifiedAt = Date.now();
   return true;
 }
-const DB_VERSION = 4;
+const DB_VERSION = 5;
+const PRIVATE_TREATMENT_DRAFTS = 'encrypted_treatment_drafts_v1';
 const PRIVATE_OUTBOX = 'encrypted_outbox_v1';
 const PRIVATE_PATIENTS = 'encrypted_patients_v1';
 const PRIVATE_PHONES = 'encrypted_phone_directory_v1';
@@ -271,7 +273,7 @@ function openNamedDb(dbName: string): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
         db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' });
       }
-      for (const name of [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS, PRIVATE_OUTBOX]) {
+      for (const name of [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS, PRIVATE_OUTBOX, PRIVATE_TREATMENT_DRAFTS]) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };
@@ -631,4 +633,58 @@ export async function idbReadPatientConsentsLocal(patientId: string): Promise<im
 }
 export async function idbSavePatientConsentsLocal(patientId: string, list: import('../types/clinic').PatientConsent[]): Promise<void> {
   await writeProtectedKv(`con_${patientId}`, list.slice(0, 60));
+}
+
+export type TreatmentDraftFields = {
+  patientId: string; doctorId: string; editingTreatmentId?: string; linkedAppointmentId: string | null;
+  tooth: string; serviceId: string; title: string; procedure: string; diagnosis: string; plan: string;
+  dateKey: string; basePrice: number; labCost: number; materialCost: number; otherCost: number;
+  discount: number; insuranceShare: number; insuranceClaimStatus: string; paidAmount: number;
+  status: string; notes: string;
+  consumables: Array<{inventoryItemId:string;itemName:string;quantityPieces:number;unitName?:string}>;
+};
+export type TreatmentCheckpoint = {
+  version: 1; phase: 'editing' | 'submission_started'; fields: TreatmentDraftFields;
+  createdAt: number; updatedAt: number;
+};
+export function createTreatmentDraftWriter() {
+  const grant = requireVault(getClinicCacheScope());
+  const id = crypto.randomUUID(); // opaque random key, no patient ID in storage metadata
+  let queue: Promise<unknown> = Promise.resolve();
+  let terminal = false;
+  return {
+    checkpoint(fields: TreatmentDraftFields, phase: TreatmentCheckpoint['phase'] = 'editing'): Promise<void> {
+      if (terminal) return Promise.reject(new Error('DRAFT_RECONCILIATION_REQUIRED'));
+      // Capture the form immediately, not a mutable reference to later UI state.
+      const captured = JSON.parse(JSON.stringify(fields)) as TreatmentDraftFields;
+      if (phase === 'submission_started') terminal = true;
+      const task = queue.catch(()=>{}).then(async()=>{
+        assertCurrentVault(grant);
+        const db = await openClinicDb(grant.scope);
+        try {
+          const prior = await getPrivateRow(db, PRIVATE_TREATMENT_DRAFTS, id);
+          const previous = await decodePrivate<TreatmentCheckpoint>(grant, PRIVATE_TREATMENT_DRAFTS, prior);
+          const record = makeTreatmentCheckpoint(previous, captured, phase, Date.now());
+          const next = await encodePrivate(grant, PRIVATE_TREATMENT_DRAFTS, id, record);
+          if (!await commitPrivateChanges(db, grant, [{store:PRIVATE_TREATMENT_DRAFTS,prior,next}])) throw Error('DRAFT_CONFLICT');
+        } finally {db.close();}
+      });
+      queue=task;
+      return task;
+    }
+  };
+}
+export async function listTreatmentCheckpoints(): Promise<Array<TreatmentCheckpoint & {id:string}>> {
+  const grant=requireVault(getClinicCacheScope());
+  const db=await openClinicDb(grant.scope);
+  try {
+    const rows=await listPrivateRows(db,PRIVATE_TREATMENT_DRAFTS);
+    const decoded=await Promise.all(rows.map(async row=>{
+      const record=await decodePrivate<TreatmentCheckpoint>(grant,PRIVATE_TREATMENT_DRAFTS,row);
+      if(!record || record.version!==1 || !['editing','submission_started'].includes(record.phase))throw Error('DRAFT_INVALID_RECORD');
+      return {...record,id:row.id};
+    }));
+    assertCurrentVault(grant);
+    return sortTreatmentDrafts(decoded) as Array<TreatmentCheckpoint & {id:string}>;
+  }finally{db.close();}
 }

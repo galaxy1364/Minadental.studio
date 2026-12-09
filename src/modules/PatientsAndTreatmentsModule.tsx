@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createTreatmentDraftWriter, listTreatmentCheckpoints, type TreatmentDraftFields, type TreatmentCheckpoint } from '../utils/clinicIndexedDb';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -309,6 +310,36 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   >([]);
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [linkedAppointmentId, setLinkedAppointmentId] = useState<string | null>(null);
+  const draftWriter = useRef<ReturnType<typeof createTreatmentDraftWriter> | null>(null);
+  const draftSubmitting = useRef(false);
+  const [draftState,setDraftState]=useState<'idle'|'pending'|'stored'|'failed'|'submitted'>('idle');
+  const [draftReview,setDraftReview]=useState<Array<TreatmentCheckpoint & {id:string}> | null>(null);
+  const [draftReviewError,setDraftReviewError]=useState('');
+  const draftFields = useMemo<TreatmentDraftFields>(()=>({patientId:trtPatientId,doctorId:trtDoctorId,editingTreatmentId,linkedAppointmentId,tooth:selectedTooth,serviceId:trtServiceId,title:trtTitle,procedure:trtProcedureShort,diagnosis:trtDiagnosis,plan:trtPlan,dateKey:trtDateKey,basePrice:trtBasePrice,labCost:trtLabCost,materialCost:trtMaterialCost,otherCost:trtOtherCost,discount:trtDiscount,insuranceShare:trtInsuranceShare,insuranceClaimStatus:trtInsuranceClaimStatus,paidAmount:trtPaidAmount,status:trtStatus,notes:trtNotes,consumables:trtConsumables}),[trtPatientId,trtDoctorId,editingTreatmentId,linkedAppointmentId,selectedTooth,trtServiceId,trtTitle,trtProcedureShort,trtDiagnosis,trtPlan,trtDateKey,trtBasePrice,trtLabCost,trtMaterialCost,trtOtherCost,trtDiscount,trtInsuranceShare,trtInsuranceClaimStatus,trtPaidAmount,trtStatus,trtNotes,trtConsumables]);
+  useEffect(()=>{
+    if(!treatmentSheetOpen){draftWriter.current=null;draftSubmitting.current=false;setDraftState('idle');return;}
+    if(draftSubmitting.current)return;
+    try{draftWriter.current??=createTreatmentDraftWriter();}catch{setDraftState('failed');return;}
+    const writer=draftWriter.current;
+    let cancelled=false;
+    setDraftState('pending');
+    const timer=window.setTimeout(()=>{
+      void writer.checkpoint(draftFields).then(()=>{if(!cancelled&&!draftSubmitting.current&&draftWriter.current===writer)setDraftState('stored');},()=>{if(!cancelled&&!draftSubmitting.current&&draftWriter.current===writer)setDraftState('failed');});
+    },200);
+    return ()=>{cancelled=true;window.clearTimeout(timer);};
+  },[treatmentSheetOpen,draftFields]);
+  const reviewDrafts=async()=>{
+    setDraftReviewError('');setDraftReview(null);
+    try{setDraftReview(await listTreatmentCheckpoints());}catch{setDraftReviewError('خواندن پیش‌نویس‌های رمزگذاری‌شده ممکن نشد. هیچ رکوردی حذف نشده است.');}
+  };
+  const closeTreatmentWithCheckpoint=async()=>{
+    if(draftSubmitting.current){setTreatmentSheetOpen(false);setTrtSubSheetOpen(false);return;}
+    try{
+      const writer=draftWriter.current??(draftWriter.current=createTreatmentDraftWriter());
+      await writer.checkpoint(draftFields);
+      setTreatmentSheetOpen(false);setTrtSubSheetOpen(false);
+    }catch{setDraftState('failed');setFeedbackMsg('پیش‌نویس ذخیره نشد؛ فرم را باز نگه دارید و دوباره تلاش کنید.');}
+  };
 
   useEffect(() => {
     const raw = sessionStorage.getItem('minadental_focus_patient_treatment');
@@ -1058,6 +1089,18 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       ? treatments.find((x) => x.id === editingTreatmentId)
       : undefined;
 
+    if(draftSubmitting.current)return;
+    draftSubmitting.current=true;
+    setDraftState('pending');
+    try{
+      const writer=draftWriter.current??(draftWriter.current=createTreatmentDraftWriter());
+      await writer.checkpoint(draftFields,'submission_started');
+    }catch{
+      // Do not initiate a clinical write without a durable pre-submit checkpoint.
+      setDraftState('failed');setFeedbackMsg('ارسال درمان متوقف شد؛ ثبت امن پیش‌نویس تأیید نشد. فرم را نبندید.');return;
+    }
+    setDraftState('submitted');
+    try {
     const savedTrt = await upsertTreatment({
       id: editingTreatmentId,
       patientId: patient.id,
@@ -1118,7 +1161,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
     setTreatmentSheetOpen(false);
     setTrtConsumables([]);
-    setFeedbackMsg(`درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)}) ذخیره شد.`);
+    setFeedbackMsg(`درخواست ثبت درمان ${patient.fullName} انجام شد؛ برای اطمینان، پرونده و وضعیت همگام‌سازی را بررسی کنید.`);
+    } catch { setFeedbackMsg('نتیجه ثبت درمان قطعی نیست؛ پیش‌نویس محفوظ است. قبل از تلاش دوباره، پرونده را بررسی کنید.'); }
   };
 
   const openPatientStatement = (p: Patient) => {
@@ -1216,6 +1260,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           </button>
         </div>
       )}
+
+      {canWriteTreatments && <section className="mb-3 rounded-2xl border border-slate-200 bg-white p-3 space-y-2">
+        <button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 text-xs font-bold" onClick={()=>void reviewDrafts()}>بررسی پیش‌نویس‌های محفوظ درمان</button>
+        {draftReviewError&&<p role="alert" className="text-xs text-rose-700">{draftReviewError}</p>}
+        {draftReview&&<><p className="text-xs text-slate-600">{draftReview.length} پیش‌نویس · فقط بررسی؛ بازیابی قابل‌ویرایش و تعیین وضعیت ثبت هنوز فعال نیست.</p><button type="button" className="min-h-12 text-xs underline" onClick={()=>setDraftReview(null)}>بستن فهرست</button>{draftReview.map(d=><details key={d.id} className="border-t border-slate-200 py-2"><summary className="min-h-12 text-xs font-bold">{patients.find(p=>p.id===d.fields.patientId)?.fullName||'پرونده نیازمند بررسی'} · {d.fields.title||'درمان'} · {d.phase==='submission_started'?'نیازمند بررسی ثبت':'ثبت‌نشده'}</summary><div className="text-xs space-y-1 whitespace-pre-wrap break-words"><p>دندان: {d.fields.tooth} · تاریخ: {d.fields.dateKey}</p><p>پزشک: {doctors.find(x=>x.id===d.fields.doctorId)?.name||'نیازمند بررسی'}</p><p>تشخیص: {d.fields.diagnosis}</p><p>طرح درمان: {d.fields.plan}</p><p>یادداشت: {d.fields.notes}</p><p>مبلغ پایه: {formatToman(d.fields.basePrice)}</p></div></details>)}</>}
+      </section>}
 
       {/* DEBTOR ALERT ON SEARCH */}
       {searchQuery.trim() && matchedSearchDebtors.length > 0 && (
@@ -3369,10 +3419,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       {/* ==================== NEW / EDIT TREATMENT FROSTED SHEET (023710 - 023731, L-SHAPED PALMER) ==================== */}
       <GlassBottomSheet
         open={treatmentSheetOpen}
-        onClose={() => {
-          setTreatmentSheetOpen(false);
-          setTrtSubSheetOpen(false);
-        }}
+        onClose={() => { void closeTreatmentWithCheckpoint(); }}
         title={editingTreatmentId ? 'ویرایش درمان' : 'درمان جدید'}
         accentHex="#7C3AED"
         icon={<Stethoscope className="w-5 h-5" />}
@@ -3381,6 +3428,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             type="submit"
             form="treatment-entry-form"
             disabled={
+              draftState === 'pending' || draftState === 'submitted' || draftSubmitting.current ||
               !trtPatientId ||
               !trtDoctorId ||
               !selectedTooth.trim() ||
@@ -3394,6 +3442,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         }
       >
         <form id="treatment-entry-form" onSubmit={handleSaveTreatment} className="space-y-3">
+          <p role="status" className={`text-xs font-bold ${draftState==='failed'?'text-rose-700':'text-slate-600'}`}>{draftState==='stored'?'پیش‌نویس رمزگذاری‌شده در دستگاه محفوظ است.':draftState==='pending'?'در حال ثبت پیش‌نویس…':draftState==='submitted'?'ارسال آغاز شده؛ وضعیت ثبت نیازمند بررسی است.':draftState==='failed'?'ثبت امن تأیید نشد؛ قبل از خروج بررسی کنید.':'پیش‌نویس هنوز تأیید نشده است.'}</p>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
