@@ -373,7 +373,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     },200);
     return()=>{cancelled=true;window.clearTimeout(timer);};
   },[showAddTrt,inlinePatientId,patient?.id,canWriteTreatments,inlineFields,inlineAction]);
+  const inlineFormGeneration=useRef(0);
   const finishInlineForm=()=>{
+    inlineFormGeneration.current++;
     inlineWriter.current=null;setInlinePatientId(null);setShowAddTrt(false);
     setServiceWheelOpen(false);setDoctorWheelOpen(false);
     setInlineOperation('idle');setInlineDraftState('idle');
@@ -753,6 +755,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     });
   }, [patient, pTreatments, pFinancials, pImplants, today]);
 
+  const systemicRiskEval = useMemo(
+    () => evaluateDentalDrugInteractions(patient, [], showAddTrt ? trtTitle : 'جراحی ایمپلنت'),
+    [patient, showAddTrt, trtTitle]
+  );
+
   if (!patient) return null;
 
   // Active treatments only (exclude 'planned' treatment proposals) & deduct insurance share from patient-payable total
@@ -1002,6 +1009,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
   const openInlineNewTrt = (prefillTooth?: string) => {
     if(!canWriteTreatments||showAddTrt||!draftOperationAllowed(inlineOperation.current,'open'))return;
+    inlineFormGeneration.current++;
     inlineWriter.current=null;setInlinePatientId(patient.id);setInlineDraftState('idle');
     setTrtConsumables([]);setTrtShowConsumables(false);
     setEditingTrtId(undefined);
@@ -1024,6 +1032,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
   const openInlineEditTrt = (t: Treatment) => {
     if(!canWriteTreatments||!canEditExistingRecords||t.patientId!==patient.id||showAddTrt||!draftOperationAllowed(inlineOperation.current,'open'))return;
+    inlineFormGeneration.current++;
     inlineWriter.current=null;setInlinePatientId(patient.id);setInlineDraftState('idle');
     setTrtConsumables([]);setTrtShowConsumables(false);setTrtAuto24hReminder(false);
     setEditingTrtId(t.id);
@@ -1119,16 +1128,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     implants,
   });
 
-  const systemicRiskEval = useMemo(
-    () => evaluateDentalDrugInteractions(patient, [], showAddTrt ? trtTitle : 'جراحی ایمپلنت'),
-    [patient, showAddTrt, trtTitle]
-  );
 
   const hasClinicalMedicalAlert =
     medicalRedFlags.length > 0 ||
     systemicRiskEval.alerts.length > 0 ||
     systemicRiskEval.anesthesiaAlerts.length > 0 ||
     Boolean(patient.medicalAlerts && patient.medicalAlerts !== 'ندارد');
+
+  const renderedInlineGeneration=inlineFormGeneration.current;
+  const acceptsInlineInput=()=>inlineMounted.current&&latestPatientId.current===patient.id&&inlinePatientId===patient.id&&inlineFormGeneration.current===renderedInlineGeneration&&inlineOperation.current==='idle'&&latestInlinePermission.current;
 
   return (
     <>
@@ -2520,9 +2528,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   />
                   <VoiceDictationButton
                     compact
-                    onTranscript={(txt) =>
-                      setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
-                    }
+                    onTranscript={(txt) => {
+                      if(acceptsInlineInput())setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt));
+                    }}
                   />
                 </div>
                 {!editingTrtId && inventory.length > 0 && (
@@ -5061,6 +5069,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         }))}
         value={trtServiceId}
         onChange={(id) => {
+          if(!acceptsInlineInput())return;
           setTrtServiceId(id);
           const srv = services.find((s) => s.id === id);
           if (srv) {
@@ -5083,7 +5092,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           label: d.name,
         }))}
         value={trtDoctorId}
-        onChange={setTrtDoctorId}
+        onChange={id=>{if(acceptsInlineInput())setTrtDoctorId(id);}}
       />
 
       <ClockTimePickerModal

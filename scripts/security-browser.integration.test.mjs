@@ -11,6 +11,9 @@ const engine=process.env.MD_BROWSER;
 assert.ok(['chromium','webkit'].includes(engine));
 let server,browser,origin;
 const entry=`
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {PatientDetailSheet} from './src/components/PatientDetailSheet.tsx';
 import * as storage from './src/utils/clinicIndexedDb.ts';
 import {makeClinicCacheScope} from './src/lib/clinicCacheScope.mjs';
 import {setActor} from 'fixture-identity';
@@ -35,13 +38,51 @@ async function tamper(store){
   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(scope);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
   try{await new Promise((resolve,reject)=>{const tx=db.transaction(store,'readwrite');const s=tx.objectStore(store);const req=s.getAll();req.onsuccess=()=>{const row=req.result[0];row.encrypted.cipher[0]^=1;s.put(row);};tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}finally{db.close();}
 }
-globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper};
+// Actual React component and real vault. Only identity and ClinicContext's data/remote-write boundary are fixtures.
+const patientA={id:'ui-fixture-a',fullName:'بیمار آزمایشی الف',fileNumber:'101',phone:'',nationalId:'',birthYear:'1370',medicalAlerts:'ندارد',notes:'',createdByUid:actor};
+const patientB={...patientA,id:'ui-fixture-b',fullName:'بیمار آزمایشی ب',fileNumber:'102'};
+const doctor={id:'synthetic-doctor',name:'پزشک آزمایشی',email:'doctor@fixture.invalid',active:true,role:'doctor',permissions:['treatments_write']};
+let canWrite=true, pendingWrite=null, holdWrite=false, writeCalls=[], reminderCalls=0, inventoryCalls=0, markerBeforeWrite=[];
+const asyncNoop=async()=>{};
+const clinic={
+ patients:[patientA,patientB],appointments:[],treatments:[],financials:[],labOrders:[],implants:[],inventory:[],messages:[],notifications:[],customReminders:[],staff:[doctor],activeStaff:doctor,labs:[],
+ services:[{id:'synthetic-service',title:'خدمت آزمایشی',price:100000,defaultLabCost:0,category:'ترمیم'}],
+ clinicName:'کلینیک آزمایشی',reminderPrefs:{},canEditLockedPrices:true,isAdminUser:true,defaultDoctorIdForStaff:doctor.id,defaultDoctorNameForStaff:doctor.name,strictAdminOnlyEdit:false,firebaseUser:null,isDoctorLockedAccount:false,
+ hasPermission:permission=>permission!=='treatments_write'||canWrite,
+ hydratePatientDossier:async()=>({attachmentsCount:0,consentsCount:0}),
+ upsertTreatment:async(payload)=>{
+  writeCalls.push(payload);
+  const records=await storage.listTreatmentCheckpoints();markerBeforeWrite.push(records.some(d=>d.phase==='submission_started'&&d.fields.patientId===payload.patientId&&d.fields.notes===payload.notes));
+  if(holdWrite)await new Promise(resolve=>{pendingWrite=resolve;});
+  return {...payload,id:'synthetic-treatment-result'};
+ },
+ consumeInventoryForTreatment:async()=>{inventoryCalls++;},upsertCustomReminder:async()=>{reminderCalls++;},
+ deleteTreatment:asyncNoop,upsertFinancial:asyncNoop,deleteFinancial:asyncNoop,upsertLabOrder:asyncNoop,deleteLabOrder:asyncNoop,upsertImplant:asyncNoop,deleteImplant:asyncNoop,upsertInventory:asyncNoop,deleteCustomReminder:asyncNoop,toggleCustomReminderDone:asyncNoop,upsertPatient:asyncNoop,deletePatient:asyncNoop,upsertMessage:asyncNoop
+};
+globalThis.__fixtureClinic=clinic;
+let root, visiblePatient=null;
+function renderDetail(id='a',permission=true){
+ canWrite=permission;visiblePatient=id==='a'?patientA:id==='b'?patientB:null;
+ if(!root){const element=document.createElement('main');document.body.appendChild(element);root=createRoot(element);}
+ root.render(React.createElement(PatientDetailSheet,{patient:visiblePatient,initialTab:'treatments',onClose:()=>renderDetail(null,canWrite),onEditPatient:()=>{},onNavigate:()=>{}}));
+}
+let failDraftWrites=false;
+const originalPut=IDBObjectStore.prototype.put;
+IDBObjectStore.prototype.put=function(...args){
+ if(failDraftWrites&&this.name==='encrypted_treatment_drafts_v1'){this.transaction.abort();return;}
+ return originalPut.apply(this,args);
+};
+globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,
+ failWrites:v=>{failDraftWrites=v;},holdWrite:v=>{holdWrite=v;},finishWrite:()=>{pendingWrite?.();pendingWrite=null;},
+ writeState:()=>({calls:writeCalls,markerBeforeWrite,reminderCalls,inventoryCalls,pending:!!pendingWrite})};
 `;
 before(async()=>{
  const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'js'},bundle:true,write:false,platform:'browser',format:'iife',target:'es2022',plugins:[{name:'fixture-identity-only',setup(build){
   // Replace only the identity source in this disposable test bundle. No production auth bypass.
   build.onResolve({filter:/^(\.\.\/firebase|fixture-identity)$/},args=>({path:'actor',namespace:'fixture-identity'}));
-  build.onLoad({filter:/.*/,namespace:'fixture-identity'},()=>({contents:"let actor=null;export const setActor=x=>{actor=x};export const getCurrentClinicActorUid=()=>actor;",loader:'js'}));
+  build.onLoad({filter:/.*/,namespace:'fixture-identity'},()=>({contents:"let actor=null;export const setActor=x=>{actor=x};export const getCurrentClinicActorUid=()=>actor;export const getFirebaseIdToken=async()=>null;",loader:'js'}));
+  build.onResolve({filter:/^\.\.\/context\/ClinicContext$/},()=>({path:'clinic',namespace:'fixture-clinic'}));
+  build.onLoad({filter:/.*/,namespace:'fixture-clinic'},()=>({contents:'export const useClinic=()=>globalThis.__fixtureClinic;',loader:'js'}));
  }}]});
  const js=bundle.outputFiles[0].text;
  server=createServer((req,res)=>{
@@ -137,4 +178,74 @@ test('real IndexedDB version upgrade retains legacy rows without automatic repla
   await f.unlock();const replay=await f.storage.idbReadOutbox();const status=await f.storage.idbReadOutboxStatus();const legacy=await f.rawRows('minadental_idb_v3','sync_outbox');return {replay,status,legacy};
  });
  assert.deepEqual(result.replay,[]);assert.equal(result.status.unassigned,1);assert.equal(result.legacy[0].payload.notes,'legacy-preserved');
+}));
+
+async function inlineForm(page,permission=true){
+  await page.evaluate(async p=>{await fixture.unlock();fixture.renderDetail('a',p);},permission);
+  const add=page.getByRole('button',{name:'درمان جدید',exact:true});
+  await add.waitFor({state:'visible'});
+  return add;
+}
+const noteInput=page=>page.getByPlaceholder('یادداشت درمان...');
+const saveButton=page=>page.getByRole('button',{name:'ذخیره درمان',exact:true});
+const storedStatus=page=>page.getByText('پیش‌نویس رمزگذاری‌شده در دستگاه محفوظ است.',{exact:true});
+async function openInline(page){
+  const add=await inlineForm(page);await add.click();await noteInput(page).waitFor({state:'visible'});return add;
+}
+async function uiIsolated(run){
+ return isolated(async(page,context)=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await run(page,context);assert.deepEqual(errors,[],'No uncaught React/browser errors');
+ });
+}
+test('actual PatientDetailSheet edit and normal close persist draft, including patient-null rerender',{timeout:60000},async()=>uiIsolated(async page=>{
+ await openInline(page);await noteInput(page).fill('آخرین یادداشت آزمایشی');
+ await storedStatus(page).waitFor({state:'visible'});
+ await page.getByRole('button',{name:'بستن',exact:true}).click();
+ await page.getByRole('dialog',{name:'بیمار آزمایشی الف',exact:true}).waitFor({state:'hidden'});
+ const result=await page.evaluate(async()=>({drafts:await fixture.storage.listTreatmentCheckpoints(),writes:fixture.writeState()}));
+ assert.equal(result.drafts.length,1);assert.equal(result.drafts[0].fields.patientId,'ui-fixture-a');assert.equal(result.drafts[0].fields.notes,'آخرین یادداشت آزمایشی');assert.equal(result.drafts[0].phase,'editing');assert.equal(result.writes.calls.length,0);
+ await page.evaluate(()=>fixture.renderDetail('b'));
+ await page.getByRole('dialog',{name:'بیمار آزمایشی ب',exact:true}).waitFor({state:'visible'});
+}));
+test('actual inline form refuses close on failed IndexedDB commit then permits retry',{timeout:60000},async()=>uiIsolated(async page=>{
+ const add=await openInline(page);await noteInput(page).fill('checkpoint retry');await storedStatus(page).waitFor({state:'visible'});
+ await page.evaluate(()=>fixture.failWrites(true));await add.click();
+ await page.getByText('پیش‌نویس ذخیره نشد؛ فرم را باز نگه دارید و دوباره تلاش کنید.',{exact:true}).waitFor({state:'visible'});
+ assert.equal(await noteInput(page).inputValue(),'checkpoint retry');assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
+ await page.evaluate(()=>fixture.failWrites(false));await add.click();await noteInput(page).waitFor({state:'hidden'});
+ const drafts=await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints());assert.equal(drafts[0].fields.notes,'checkpoint retry');
+}));
+test('actual inline form blocks clinical callback on failed pre-submit checkpoint and permits safe retry',{timeout:60000},async()=>uiIsolated(async page=>{
+ await openInline(page);await noteInput(page).fill('submit retry');await storedStatus(page).waitFor({state:'visible'});
+ await page.evaluate(()=>fixture.failWrites(true));await saveButton(page).click();
+ await page.getByText('ثبت امن پیش‌نویس تأیید نشد؛ درمان ارسال نشد. دوباره تلاش کنید.',{exact:true}).waitFor({state:'visible'});
+ assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
+ await page.evaluate(()=>{fixture.failWrites(false);fixture.holdWrite(true);});await saveButton(page).click();
+ await page.waitForFunction(()=>fixture.writeState().pending);
+ assert.equal(await saveButton(page).isDisabled(),true);
+ await page.getByRole('button',{name:'بستن',exact:true}).click();
+ assert.equal(await noteInput(page).isVisible(),true);
+ const during=await page.evaluate(()=>fixture.writeState());assert.equal(during.calls.length,1);assert.deepEqual(during.markerBeforeWrite,[true]);
+ await page.evaluate(()=>fixture.finishWrite());
+ await page.getByRole('button',{name:'بستن و بررسی وضعیت ثبت',exact:true}).waitFor({state:'visible'});
+ await page.getByRole('button',{name:'بستن و بررسی وضعیت ثبت',exact:true}).click();
+ await noteInput(page).waitFor({state:'hidden'});
+ assert.equal((await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints()))[0].phase,'submission_started');
+}));
+test('actual patient change preserves committed old draft without attributing it to new patient',{timeout:60000},async()=>uiIsolated(async page=>{
+ await openInline(page);await noteInput(page).fill('patient-a-only');await storedStatus(page).waitFor({state:'visible'});
+ await page.evaluate(()=>fixture.renderDetail('b'));
+ await page.getByRole('dialog',{name:'بیمار آزمایشی ب',exact:true}).waitFor({state:'visible'});
+ await noteInput(page).waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'درمان جدید',exact:true}).click();await noteInput(page).fill('patient-b-only');await storedStatus(page).waitFor({state:'visible'});
+ const drafts=await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints());
+ assert.deepEqual(drafts.map(d=>[d.fields.patientId,d.fields.notes]).sort(),[['ui-fixture-a','patient-a-only'],['ui-fixture-b','patient-b-only']]);
+ assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
+}));
+test('actual patient-detail treatment entry cannot open without treatment write permission',{timeout:60000},async()=>uiIsolated(async page=>{
+ const add=await inlineForm(page,false);assert.equal(await add.isDisabled(),true);
+ assert.equal(await noteInput(page).count(),0);
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.listTreatmentCheckpoints()),[]);
+ assert.equal((await page.evaluate(()=>fixture.writeState())).calls.length,0);
 }));
