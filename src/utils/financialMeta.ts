@@ -145,10 +145,12 @@ function parseFinancialPackedMeta(rawNotes: string): FinancialPackedMeta {
 export function assertFinancialMetadataMutationAllowed(previous: Partial<FinancialItem> | null, next: Partial<FinancialItem> | null) {
   if (next && String(next.notes ?? '').includes(META_MARKER)) throw Error('INVALID_FINANCIAL_METADATA');
   if (next) {
-    for (const key of [...protectedLinks, 'vendorName'] as const) {
+    // Preserve the established reference-validation API contract for malformed IDs.
+    for (const key of protectedLinks) {
       const field = next[key];
-      if (field !== undefined && (typeof field !== 'string' || (key !== 'vendorName' && field !== field.trim()))) throw Error('INVALID_FINANCIAL_METADATA');
+      if (field !== undefined && (typeof field !== 'string' || field !== field.trim())) throw Error('INVALID_FINANCIAL_REFERENCE');
     }
+    if (next.vendorName !== undefined && typeof next.vendorName !== 'string') throw Error('INVALID_FINANCIAL_METADATA');
   }
   if (!previous) return;
   const meta = parseFinancialPackedMeta(String(previous.notes ?? ''));
