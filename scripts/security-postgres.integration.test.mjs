@@ -423,13 +423,18 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
 
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('settle-patient',$1,'settle-fixture','Synthetic settlement patient')",[clinic]);
-      const p={id:'settle-source',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405/09/18',status:'pending'};
+      const p={id:'settle-source',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405-09-18',status:'pending'};
       await repo.upsertEntitySql({entityType:'financial',record:p,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
       const endpoint='/api/sql/financials/installments/'+p.id+'/settle-standalone';
       const body={expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true};
       const submit=(payload=body,token=admin)=>request(endpoint,{token,method:'POST',body:payload});
       const denied=await submit(body,current);assert.equal(denied.status,403);await denied.text();
-      const stale=await submit({...body,expectedAmount:121});assert.equal(stale.status,409);await stale.text();
+      const invalidDate = await submit({...body, expectedDueDateKey:'1405/09/18'});
+      assert.equal(invalidDate.status, 400);
+      assert.equal((await invalidDate.json()).code, 'INVALID_INSTALLMENT_SETTLEMENT');
+      const stale = await submit({...body, expectedAmount:121});
+      assert.equal(stale.status, 409);
+      assert.equal((await stale.json()).code, 'CONFLICT_INSTALLMENT_STALE');
       const results=await Promise.all([submit(),submit()]);
       assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
       const ok=await results.find(x=>x.status===200).json();await results.find(x=>x.status===409).text();
@@ -443,13 +448,18 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       }
     });
     await t.test('standalone installment rejects dependencies and locked period, rolls back both rows on audit failure',async()=>{
-      const p={id:'settle-rollback',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic rollback',amount:50,dueDateKey:'1405/09/18',status:'pending'};
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('rollback-patient',$1,'rollback-fixture','Synthetic rollback patient')",[clinic]);
+      const p={id:'settle-rollback',patientId:'rollback-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic rollback',amount:50,dueDateKey:'1405-09-18',status:'pending'};
       const save=record=>repo.upsertEntitySql({entityType:'financial',record,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
-      const settle=()=>request('/api/sql/financials/installments/'+p.id+'/settle-standalone',{token:admin,method:'POST',body:{expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true}});
-      await save({...p,installmentPlanId:'fixture-plan'});const dependent=await settle();assert.equal(dependent.status,409);await dependent.text();
+      const settle=(id=p.id)=>request('/api/sql/financials/installments/'+id+'/settle-standalone',{token:admin,method:'POST',body:{expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true}});
+      const dependentId = 'settle-with-plan';
+      await save({...p, id:dependentId, installmentPlanId:'fixture-plan'});
+      const dependent = await settle(dependentId);
+      assert.equal(dependent.status, 409);
+      assert.equal((await dependent.json()).code, 'CONFLICT_INSTALLMENT_DEPENDENCIES');
       await save(p);
       const oldPrefs=(await pool.query('SELECT reminder_prefs_json FROM clinics WHERE clinic_id=$1',[clinic])).rows[0].reminder_prefs_json;
-      await pool.query('UPDATE clinics SET reminder_prefs_json=$1 WHERE clinic_id=$2',[JSON.stringify({...JSON.parse(oldPrefs||'{}'),lockedFinanceMonths:['1405/09']}),clinic]);
+      await pool.query('UPDATE clinics SET reminder_prefs_json=$1 WHERE clinic_id=$2',[JSON.stringify({...JSON.parse(oldPrefs||'{}'),lockedFinanceMonths:[p.dueDateKey.slice(0,7)]}),clinic]);
       try{const locked=await settle();assert.equal(locked.status,409);assert.equal((await locked.json()).code,'CONFLICT_FINANCE_PERIOD_LOCKED');}
       finally{await pool.query('UPDATE clinics SET reminder_prefs_json=$1 WHERE clinic_id=$2',[oldPrefs,clinic]);}
       await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_settlement CHECK (action <> 'SETTLE_STANDALONE_INSTALLMENT' OR entity_id <> 'settle-rollback') NOT VALID");
@@ -457,7 +467,7 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       finally{await pool.query('ALTER TABLE audit_logs DROP CONSTRAINT fixture_reject_settlement');}
       assert.equal((await pool.query("SELECT status FROM financial_items WHERE id=$1",[p.id])).rows[0].status,'pending');
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_installment_settlements WHERE source_id=$1",[p.id])).rows[0].n,0);
-      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE patient_id=$1 AND kind='payment'",[p.patientId])).rows[0].n,1);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE patient_id=$1 AND kind='payment'",[p.patientId])).rows[0].n,0);
       const ok=await settle();assert.equal(ok.status,200);await ok.text();
     });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{
