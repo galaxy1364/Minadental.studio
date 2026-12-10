@@ -1,5 +1,7 @@
 # Engineering constitution — 20 sections
 
+> **Mandatory current continuation lock (2026-12-11):** [MD-ENG-TRACE-001 — evidence and task ledger](CHANGE_TRACEABILITY.md). Read first; exact current HEAD, verified tests, unimplemented candidates, remaining tasks and stricter pre-push requirements take precedence over older narrative entries. All historical content is retained below.
+
 Engineering baseline: 2026-12-09 · GATE 000 / Continuation 012 · draft governance baseline, not a release certificate.
 
 1. Zero context loss: verify branch and SHA; never substitute a different repo.

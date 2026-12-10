@@ -1,5 +1,7 @@
 # Mandatory incomplete-work register — ZERO CONTEXT LOSS
 
+> **Mandatory current continuation lock (2026-12-11):** [MD-ENG-TRACE-001 — evidence and task ledger](CHANGE_TRACEABILITY.md). Read first; exact current HEAD, verified tests, unimplemented candidates, remaining tasks and stricter pre-push requirements take precedence over older narrative entries. All historical content is retained below.
+
 Updated 2026-12-09 · GATE 000 / Continuation 016A. All rows OPEN or PARTIAL. Passing isolated tests do not automatically close a requirement. Never delete this history; record closing evidence, exact commit/run, remaining exceptions and approval. Read this file before any continuation. Code HEAD at writing 223180f546e024ab4c3b9991e0d3b908c7b4ce0c; documentation commit follows. Resolve current HEAD from GitHub before editing.
 
 | ID | Status / priority | Unfinished work and acceptance evidence required |

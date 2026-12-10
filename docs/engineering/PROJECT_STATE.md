@@ -1,5 +1,7 @@
 # MinaDental — project state
 
+> **Mandatory current continuation lock (2026-12-11):** [MD-ENG-TRACE-001 — evidence and task ledger](CHANGE_TRACEABILITY.md). Read first; exact current HEAD, verified tests, unimplemented candidates, remaining tasks and stricter pre-push requirements take precedence over older narrative entries. All historical content is retained below.
+
 Engineering baseline: 2026-12-09 · GATE 000 / Continuation 012 · draft governance baseline, not a release certificate.
 
 Repository: https://github.com/galaxy1364/Minadental.studio. Branch: `security/gate-000-release-safety`. Production/main reference observed unchanged: `11cc426394bc0fdaf14b4601d63cede8e89b3126`. Last code commit recorded: `cd2856c9c02c886796b8ecb29c34190f1a6b6a05`. Documentation commit follows that commit; resolve actual branch HEAD before editing. Last previously verified full CI: `c222e8002002b30c49beaca39117b8dd65ebaadd`, [48179889936](https://github.com/galaxy1364/Minadental.studio/actions/runs/48179889936), 78/78. Stage 012 CI 48180648712 failed; inspect exact job logs and repair before further feature changes.

@@ -1,5 +1,7 @@
 # Quality gates
 
+> **Mandatory current continuation lock (2026-12-11):** [MD-ENG-TRACE-001 — evidence and task ledger](CHANGE_TRACEABILITY.md). Read first; exact current HEAD, verified tests, unimplemented candidates, remaining tasks and stricter pre-push requirements take precedence over older narrative entries. All historical content is retained below.
+
 Engineering baseline: 2026-12-09 · GATE 000 / Continuation 012 · draft governance baseline, not a release certificate.
 
 PASS means exact SHA and actual evidence; defined tests are not passing tests. GitHub CI = Node regressions + TypeScript + Vite + fixture/static/HTTP smoke, not E2E. Record failures and subsequent verified fixes. Local full checkout previously blocked by DNS; report limitations, don't claim local integration.
