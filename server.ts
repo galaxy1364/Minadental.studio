@@ -34,6 +34,7 @@ import {
   getFinancialIntegrityAuditSql,
   getFinancialOperationStatusSql,
   reviewFinancialOperationSql,
+  getStandaloneInstallmentReceiptSql,
   settleStandaloneInstallmentSql,
   cancelUncommittedFinancialOperationSql,
   validFinancialOperationId,
@@ -1884,6 +1885,30 @@ async function startServer() {
   });
 
   // Explicit recording of a received card payment; never charges a card.
+  app.get('/api/sql/financials/installments/:id/settlement-receipt', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({error: 'مشاهدهٔ رسید تسویه فقط برای مدیر مجاز است.'});
+      return;
+    }
+    try {
+      const receipt = await getStandaloneInstallmentReceiptSql(req.params.id, ctx);
+      if (!receipt) {
+        res.status(404).json({status: 'unknown'});
+        return;
+      }
+      res.json({status: 'committed', receipt});
+    } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_INSTALLMENT_SETTLEMENT') {
+        res.status(400).json({code: error.message});
+        return;
+      }
+      res.status(503).json({status: 'unknown'});
+    }
+  });
+
   app.post('/api/sql/financials/installments/:id/settle-standalone', requireAuth, async (req: AuthRequest,res) => {
     res.setHeader('Cache-Control','no-store');
     const ctx=await resolveAuthorizedStaff(req,res);

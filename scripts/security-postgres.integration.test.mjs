@@ -442,6 +442,26 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal(ok.source.installmentPaidCount,1);assert.equal(ok.payment.kind,'payment');
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_installment_settlements WHERE source_id=$1",[p.id])).rows[0].n,1);
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE patient_id=$1 AND kind='payment'",[p.patientId])).rows[0].n,1);
+      const receiptUrl = '/api/sql/financials/installments/'+p.id+'/settlement-receipt';
+      const forbidden = await request(receiptUrl, {token:current});
+      assert.equal(forbidden.status, 403);
+      await forbidden.text();
+      const firstRead = await request(receiptUrl, {token:admin});
+      assert.equal(firstRead.status, 200);
+      assert.equal(firstRead.headers.get('cache-control'), 'no-store');
+      const committed = await firstRead.json();
+      assert.equal(committed.status, 'committed');
+      const stored = await pool.query('SELECT created_at FROM financial_installment_settlements WHERE source_id=$1', [p.id]);
+      assert.deepEqual(committed.receipt, {
+        sourceId: p.id,
+        paymentId: ok.payment.id,
+        amount: p.amount,
+        settledDateKey: ok.payment.dueDateKey,
+        committedAt: stored.rows[0].created_at.toISOString(),
+      });
+      const secondRead = await request(receiptUrl, {token:admin});
+      assert.equal(secondRead.status, 200);
+      assert.deepEqual(await secondRead.json(), committed);
       for(const row of [ok.source,ok.payment]){
         await assert.rejects(repo.upsertEntitySql({entityType:'financial',record:{...row,amount:999},actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE/);
         await assert.rejects(repo.deleteEntitySql({entityType:'financial',id:row.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE/);
@@ -468,6 +488,10 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal((await pool.query("SELECT status FROM financial_items WHERE id=$1",[p.id])).rows[0].status,'pending');
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_installment_settlements WHERE source_id=$1",[p.id])).rows[0].n,0);
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE patient_id=$1 AND kind='payment'",[p.patientId])).rows[0].n,0);
+      const missing = await request('/api/sql/financials/installments/'+p.id+'/settlement-receipt', {token:admin});
+      assert.equal(missing.status, 404);
+      assert.equal(missing.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await missing.json(), {status:'unknown'});
       const ok=await settle();assert.equal(ok.status,200);await ok.text();
     });
     await t.test('SQL audit failure rolls back password update instead of partial commit',async()=>{

@@ -1463,6 +1463,23 @@ export async function cancelUncommittedFinancialOperationSql(params: {
   });
 }
 
+export async function getStandaloneInstallmentReceiptSql(sourceId: string, ctx: AuthorizedStaffContext) {
+  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+  if (!sourceId || sourceId !== sourceId.trim() || sourceId.length > 200) {
+    throw Error('INVALID_INSTALLMENT_SETTLEMENT');
+  }
+
+  const links = financialInstallmentSettlements;
+  const [receipt] = await db.select({
+    sourceId: links.sourceId,
+    paymentId: links.paymentId,
+    amount: links.amount,
+    settledDateKey: links.settledDateKey,
+    committedAt: links.createdAt,
+  }).from(links).where(and(eq(links.clinicId, CLINIC_ID), eq(links.sourceId, sourceId))).limit(1);
+  return receipt ?? null;
+}
+
 // First deliberately bounded settlement path: one standalone installment, no dependent
 // treatment, guarantee, plan, on-account or implant accounting. No external payment is initiated.
 export async function settleStandaloneInstallmentSql(params:{
