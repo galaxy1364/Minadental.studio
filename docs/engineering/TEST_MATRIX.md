@@ -343,3 +343,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 027B — C2A RED verified / GREEN candidate
 [Supplemental evidence](evidence/CONTINUITY-027-C2A.md) · [JSON](evidence/CONTINUITY-027-C2A.json). Six expected RED assertions verified, candidate GREEN on isolated QA, not applied. Scope/limitations retained.
+
+
+### Continuity 028 — C2A raw CI verified, mounted lifecycle pending
+[Evidence](evidence/CONTINUITY-028.md) · [JSON](evidence/CONTINUITY-028.json). 330/330 ordinary, 31/31 each bridge; 12 extracted callback tests pass; C2A candidate NOT INTEGRATED pending mounted provider lifecycle proof. No source changes; preserve all OPEN items.

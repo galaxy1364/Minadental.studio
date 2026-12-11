@@ -11,3 +11,6 @@ Latest continuation: [024](docs/engineering/evidence/CONTINUITY-024.md) and [025
 Latest continuation: [026](docs/engineering/evidence/CONTINUITY-026.md) and [027](docs/engineering/evidence/CONTINUITY-027.md). Read both, preserve prior records.
 
 Continuation 027 supplement: [C2A RED/GREEN](docs/engineering/evidence/CONTINUITY-027-C2A.md).
+
+
+Latest continuation: [028](docs/engineering/evidence/CONTINUITY-028.md). C2A raw CI verified; mounted provider evidence pending; NOT INTEGRATED.
