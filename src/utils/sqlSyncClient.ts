@@ -173,6 +173,8 @@ export async function fetchPatientsPageSql(opts?: {
 export interface PatientDossierResponse {
   /** Only limit coverage, not a verified balance; null/absent is unknown or restricted. */
   balanceInputTruncation?: { treatments: boolean; financials: boolean; implants: boolean } | null;
+  /** Same SQL read snapshot coverage only; never a certified monetary balance. */
+  balanceInputSnapshot?: { scope: 'sql-patient-inputs-repeatable-read-v1'; counts: { treatments: number; financials: number; implants: number }; monetaryAuthority: false } | null;
   patient: Patient;
   appointments: Appointment[];
   treatments: Treatment[];

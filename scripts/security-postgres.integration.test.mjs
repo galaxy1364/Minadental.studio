@@ -664,6 +664,49 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal(restricted.balanceInputSnapshot,null);
       assert.deepEqual(restricted.financials,[]);
     });
+    await t.test('MD-TST-017B-C07-C1-002 exact count beyond lookahead and consistent snapshot under concurrent writer',async()=>{
+      const patientId='synthetic-dossier-coverage', otherId='synthetic-dossier-other';
+      const get=async id=>{const res=await request('/api/sql/patients/'+id+'/dossier',{token:admin});assert.equal(res.status,200);return res.json();};
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key) VALUES('coverage-more-f-1',$1,$2,'Synthetic','installment','Coverage',1,'1405-09-18'),('coverage-more-f-2',$1,$2,'Synthetic','installment','Coverage',1,'1405-09-18')",[clinic,patientId]);
+      const large=await get(patientId);
+      assert.equal(large.balanceInputSnapshot.counts.financials,303);
+      assert.equal(large.financials.length,300);
+      const before=await get(otherId);
+      assert.equal(before.balanceInputSnapshot.counts.financials,1);
+      assert.equal(before.treatments[0].id,'coverage-other-t-1');
+      const writer=await pool.connect();
+      let pending;
+      try {
+        await writer.query('BEGIN');
+        const {rows:[owner]}=await writer.query('SELECT pg_backend_pid() AS pid');
+        await writer.query('LOCK TABLE appointments IN ACCESS EXCLUSIVE MODE');
+        // API must have selected the patient before reaching the blocked appointment read.
+        pending=get(otherId).then(value=>({value}),error=>({error}));
+        let blocked=false;
+        for(let attempt=0;attempt<100;attempt++){
+          const {rows:[row]}=await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query ILIKE '%appointments%' AND $1::int=ANY(pg_blocking_pids(pid))) AS blocked",[owner.pid]);
+          if(row.blocked){blocked=true;break;}
+          await delay(30);
+        }
+        assert.equal(blocked,true,'dossier did not reach the controlled concurrent-write barrier');
+        await writer.query("UPDATE treatments SET final_price=final_price+12345 WHERE id='coverage-other-t-1' AND clinic_id=$1 AND patient_id=$2",[clinic,otherId]);
+        await writer.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key) VALUES('coverage-concurrent-f',$1,$2,'Synthetic','installment','Concurrent',42,'1405-09-18')",[clinic,otherId]);
+        await writer.query('COMMIT');
+        const result=await pending;
+        if(result.error)throw result.error;
+        const during=result.value;
+        assert.deepEqual(during.balanceInputSnapshot,before.balanceInputSnapshot);
+        assert.deepEqual(during.treatments,before.treatments);
+        assert.deepEqual(during.financials,before.financials);
+        const after=await get(otherId);
+        assert.equal(after.balanceInputSnapshot.counts.financials,2);
+        assert.equal(after.treatments[0].finalPrice,before.treatments[0].finalPrice+12345);
+        assert.ok(after.financials.some(row=>row.id==='coverage-concurrent-f'&&row.amount===42));
+      } finally {
+        try{await writer.query('ROLLBACK');}finally{writer.release();}
+        if(pending)await pending;
+      }
+    });
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{
