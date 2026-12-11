@@ -387,3 +387,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 038 — OUTBOX verified integration; postpush pending
 [Evidence](evidence/CONTINUITY-038.md) · [JSON](evidence/CONTINUITY-038.json). C2B-OUTBOX G02 PREPUSH_VERIFIED / APPLIED_TO_ENGINEERING exact runtime and two permanent test blobs at 079908ba5d4dad4dadc47011ae9cde75a3b65501. Eight raw logs all successful: ordinary 335/335, bridges each32/32, mounted each9/9; OUTBOX-001..007 PASS, prior C2A regressions PASS. Postpush runs 48865427046, 48865427079, 48865427008 in progress at observation; final docs-head CI also required. Scope remains conservative queue guard, not full reconciliation. All OPEN items retained.
+
+
+### Continuity 039 — OUTBOX postpush accepted; RACE RED candidate
+[Evidence](evidence/CONTINUITY-039.md) · [JSON](evidence/CONTINUITY-039.json). C2B-OUTBOX POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE: eight final-head raw logs, ordinary335/335, bridges each32/32, mounted each9/9; OUTBOX-001..007 PASS. C2B-RACE isolated RED candidate 4c8ad1be65ea8f3a67fadd8b60bca4b831a736a8 CI48869005700 running, actual NOT VERIFIED. Runtime unchanged; all OPEN items retained.
