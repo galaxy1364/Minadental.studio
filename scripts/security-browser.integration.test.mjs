@@ -18,6 +18,7 @@ import {FinancialOperationReviewPanel} from './src/components/FinancialOperation
 import {FinancialCancellationPanel} from './src/components/FinancialCancellationPanel.tsx';
 import {PatientsAndTreatmentsModule} from './src/modules/PatientsAndTreatmentsModule.tsx';
 import * as storage from './src/utils/clinicIndexedDb.ts';
+import {recoverStandaloneSettlement} from './src/lib/standaloneSettlementRecovery.mjs';
 import {makeClinicCacheScope} from './src/lib/clinicCacheScope.mjs';
 import {setActor} from 'fixture-identity';
 const phrase='synthetic-browser-only-passphrase';
@@ -94,13 +95,31 @@ function renderCancellation(mode='ok'){
   confirm:async()=>{cancelCalls++;if(mode==='conflict')throw Error('already committed');if(mode==='hold')await new Promise(r=>{cancelResolve=r;});}
  }));
 }
-let failDraftWrites=false;
+let failDraftWrites=false,failSettlementWrites=false;
+let recoveryEvents=[],resumeAsk=null;
+async function runSettlementRecovery(mode='ok'){
+ recoveryEvents=[];
+ const guard=storage.captureClinicVaultGuard(scope);
+ return recoverStandaloneSettlement({isCurrent:guard,readPending:storage.readPendingFinancialIntent,close:storage.closeFinancialIntent,
+  review:async(sourceId,key,token)=>{
+   recoveryEvents.push(token?'confirm':'preview');
+   if(token&&mode==='lost')throw Error('fixture response lost');
+   const date='1405-09-18',amount=120,paymentId='settlement-'+'a'.repeat(64),patientId='synthetic-patient';
+   return {status:'committed',reviewed:!!token,operationId:key,sourceId,reviewToken:'b'.repeat(64),
+    source:{id:sourceId,patientId,patientName:'Synthetic',kind:'installment',status:'paid',installmentPaidCount:1,installmentTotalCount:1,amount,dueDateKey:date},
+    payment:{id:paymentId,patientId,kind:'payment',status:'paid',amount,paymentMethod:'card',issueDateKey:date,dueDateKey:date},
+    receipt:{operationId:key,sourceId,paymentId,amount,settledDateKey:date,committedAt:'2026-12-11T00:00:00Z'}};
+  },ask:async(shown)=>{recoveryEvents.push('ask');if(shown.amount!==120)throw Error('unexpected preview');
+    if(mode==='hold')await new Promise(r=>{resumeAsk=r;});return mode!=='cancel';}
+ });
+}
 const originalPut=IDBObjectStore.prototype.put;
 IDBObjectStore.prototype.put=function(...args){
  if(failDraftWrites&&this.name==='encrypted_treatment_drafts_v1'){this.transaction.abort();return;}
+ if(failSettlementWrites&&this.name==='encrypted_financial_intent_v1'){this.transaction.abort();return;}
  return originalPut.apply(this,args);
 };
-globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,renderReview,renderCancellation,cancelCalls:()=>cancelCalls,finishCancellation:()=>{cancelResolve?.();cancelResolve=null;},reviewCalls:()=>reviewCalls,finishReview:()=>{reviewResolve?.();reviewResolve=null;},
+globalThis.fixture={storage,unlock,setActor,scope,scopeFor,actor,other,fields,mutation,rawRows,tamper,renderDetail,renderStandalone,renderReview,renderCancellation,runSettlementRecovery,recoveryEvents:()=>recoveryEvents.slice(),askWaiting:()=>!!resumeAsk,resumeAsk:()=>{resumeAsk?.();resumeAsk=null;},failSettlementWrites:v=>{failSettlementWrites=v;},cancelCalls:()=>cancelCalls,finishCancellation:()=>{cancelResolve?.();cancelResolve=null;},reviewCalls:()=>reviewCalls,finishReview:()=>{reviewResolve?.();reviewResolve=null;},
  seedIdentityCollision:()=>{
   patientA.phone='09120000000';patientB.phone=patientA.phone;patientB.fullName=patientA.fullName;
   const row={doctorId:doctor.id,doctorName:doctor.name,patientName:patientA.fullName,patientPhone:patientA.phone,serviceId:'synthetic-service',dateKey:'1405/09/18',toothPalmer:'UR 6',basePrice:100000,finalPrice:100000,paidAmount:0,labCost:0,discount:0,status:'completed',priceLocked:true,notes:''};
@@ -438,4 +457,55 @@ test('encrypted deletion intent retains exact kind and key across reload',{timeo
  await assert.rejects(page.evaluate(()=>fixture.storage.beginFinancialIntent('fixture-new','upsert')));
  await page.evaluate(id=>fixture.storage.closeFinancialIntent(id),intent.operationId);
  assert.equal(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),null);
+}));
+
+// C05: production recovery helper + actual encrypted IndexedDB; synthetic server review boundary.
+test('MD-TST-017B-C05-001 settlement recovery survives reload and closes exact encrypted marker',{timeout:60000},async()=>isolated(async page=>{
+ const marker=await page.evaluate(async()=>{await fixture.unlock();return fixture.storage.beginFinancialIntent('fixture-settlement','installment-settlement');});
+ const raw=await page.evaluate(async()=>JSON.stringify(await fixture.rawRows(fixture.scope,'encrypted_financial_intent_v1')));
+ assert.ok(!raw.includes(marker.operationId));assert.ok(!raw.includes(marker.entityId));
+ await page.reload();await page.waitForFunction(()=>!!fixture);await page.evaluate(()=>fixture.unlock());
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),marker);
+ assert.deepEqual(await page.evaluate(()=>fixture.runSettlementRecovery()),{status:'reviewed'});
+ assert.deepEqual(await page.evaluate(()=>fixture.recoveryEvents()),['preview','ask','confirm']);
+ assert.equal(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),null);
+}));
+test('MD-TST-017B-C05-002 cancelled review and lost simulated confirm response retain marker across reload',{timeout:60000},async()=>isolated(async page=>{
+ const marker=await page.evaluate(async()=>{await fixture.unlock();return fixture.storage.beginFinancialIntent('fixture-lost','installment-settlement');});
+ assert.deepEqual(await page.evaluate(()=>fixture.runSettlementRecovery('cancel')),{status:'cancelled'});
+ assert.deepEqual(await page.evaluate(()=>fixture.recoveryEvents()),['preview','ask']);
+ await assert.rejects(page.evaluate(()=>fixture.runSettlementRecovery('lost')),/fixture response lost/);
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),marker);
+ await page.reload();await page.waitForFunction(()=>!!fixture);await page.evaluate(()=>fixture.unlock());
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),marker);
+ assert.deepEqual(await page.evaluate(()=>fixture.runSettlementRecovery()),{status:'reviewed'});
+}));
+test('MD-TST-017B-C05-003 two real tabs cannot clear replacement marker after old review',{timeout:60000},async()=>isolated(async(page,context)=>{
+ await page.evaluate(async()=>{await fixture.unlock();await fixture.storage.beginFinancialIntent('fixture-old','installment-settlement');});
+ const first=page.evaluate(()=>fixture.runSettlementRecovery('hold')).then(v=>({ok:true,v}),e=>({ok:false,message:String(e)}));
+ await page.waitForFunction(()=>fixture.askWaiting());
+ const second=await context.newPage();await second.goto(origin);await second.waitForFunction(()=>!!fixture);await second.evaluate(()=>fixture.unlock());
+ assert.deepEqual(await second.evaluate(()=>fixture.runSettlementRecovery()),{status:'reviewed'});
+ const replacement=await second.evaluate(()=>fixture.storage.beginFinancialIntent('fixture-replacement','installment-settlement'));
+ await page.evaluate(()=>fixture.resumeAsk());
+ const outcome=await first;assert.equal(outcome.ok,false);assert.match(outcome.message,/SETTLEMENT_INTENT_UNVERIFIED/);
+ assert.deepEqual(await page.evaluate(()=>fixture.recoveryEvents()),['preview','ask']);
+ assert.deepEqual(await second.evaluate(()=>fixture.storage.readPendingFinancialIntent()),replacement);
+}));
+test('MD-TST-017B-C05-004 real IndexedDB transaction abort preserves pending settlement',{timeout:60000},async()=>isolated(async page=>{
+ const marker=await page.evaluate(async()=>{await fixture.unlock();return fixture.storage.beginFinancialIntent('fixture-abort','installment-settlement');});
+ await page.evaluate(()=>fixture.failSettlementWrites(true));
+ try{await assert.rejects(page.evaluate(()=>fixture.runSettlementRecovery()));}
+ finally{await page.evaluate(()=>fixture.failSettlementWrites(false));}
+ assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),marker);
+ assert.deepEqual(await page.evaluate(()=>fixture.runSettlementRecovery()),{status:'reviewed'});
+}));
+test('MD-TST-017B-C05-005 switching real vault scope while review open preserves original intent',{timeout:60000},async()=>isolated(async page=>{
+ const marker=await page.evaluate(async()=>{await fixture.unlock();return fixture.storage.beginFinancialIntent('fixture-session','installment-settlement');});
+ const first=page.evaluate(()=>fixture.runSettlementRecovery('hold')).then(v=>({ok:true,v}),e=>({ok:false,message:String(e)}));
+ await page.waitForFunction(()=>fixture.askWaiting());
+ await page.evaluate(()=>fixture.unlock(fixture.other));await page.evaluate(()=>fixture.resumeAsk());
+ const result=await first;assert.equal(result.ok,false);assert.match(result.message,/FINANCIAL_SESSION_CHANGED/);
+ assert.equal(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),null);
+ await page.evaluate(()=>fixture.unlock());assert.deepEqual(await page.evaluate(()=>fixture.storage.readPendingFinancialIntent()),marker);
 }));
