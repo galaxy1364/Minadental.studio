@@ -1,0 +1,226 @@
+{
+  "continuity": 51,
+  "change_id": "MD-CHG-TRACE-051",
+  "parent": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+  "parent_tree": "632f821770c9292c44153f1121b806790d8c6e3e",
+  "runtime": "c07daabcef7cf0cfb2a980504eea46634b932339",
+  "main": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+  "postpush": {
+    "status": "ACCEPTED_WITHIN_SCOPE",
+    "jobs": [
+      {
+        "run_id": 48899251168,
+        "job_id": 150385817387,
+        "pass": 255,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899251168,
+        "job_id": 150385817821,
+        "pass": 31,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899251168,
+        "job_id": 150385817839,
+        "pass": 32,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899251168,
+        "job_id": 150385817763,
+        "pass": 32,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899251084,
+        "job_id": 150385708806,
+        "pass": 32,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899251084,
+        "job_id": 150385708496,
+        "pass": 32,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899251062,
+        "job_id": 150385708818,
+        "pass": 17,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899251062,
+        "job_id": 150385708391,
+        "pass": 17,
+        "checkout": "9126f51cc3f703ffe4731c37aef250ee88f49dd8",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      }
+    ],
+    "cancelled_runtime_job": 150384872009
+  },
+  "red": {
+    "sha": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+    "tests": [
+      "DELETE-019"
+    ],
+    "jobs": [
+      {
+        "run_id": 48899080192,
+        "job_id": 150385127771,
+        "pass": 255,
+        "fail": 0,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899080192,
+        "job_id": 150385128317,
+        "pass": 31,
+        "fail": 0,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899080192,
+        "job_id": 150385128249,
+        "pass": 32,
+        "fail": 0,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899080192,
+        "job_id": 150385128199,
+        "pass": 32,
+        "fail": 0,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899080217,
+        "job_id": 150385128112,
+        "pass": 32,
+        "fail": 0,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899080217,
+        "job_id": 150385128416,
+        "pass": 32,
+        "fail": 0,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899080226,
+        "job_id": 150385128418,
+        "pass": 17,
+        "fail": 1,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899080226,
+        "job_id": 150385128056,
+        "pass": 17,
+        "fail": 1,
+        "checkout": "19cacaa951bdae9ee04f5240725207b782cdd93a",
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      }
+    ],
+    "expected_requests": 1,
+    "actual_requests": 2,
+    "status": "RED_VERIFIED"
+  },
+  "candidate": {
+    "sha": "1956c57bb86d490068c342d347385f9fff96791a",
+    "tree": "a56724d501e154dbb9ad50104831ce58b6980067",
+    "blobs": {
+      "src/utils/clinicIndexedDb.ts": "fd90137fec3dc34234cac10af64c37352ddff8aa",
+      "src/context/ClinicContext.tsx": "255a6ca01c251f5e988954d94483d1b712b8dbc8",
+      "src/utils/sqlSyncClient.ts": "57dd07863d1f565a79e992ddd66b864771730dda",
+      "scripts/dossier-hydration-guard.test.mjs": "739300de0aecd11d66e23495ccc68d98fe5b261a",
+      "scripts/dossier-mounted-provider.test.mjs": "8721f9f54f3fab0ad26e2770edcc6456d0dddc4e"
+    },
+    "tests": [
+      "DELETE-020",
+      "DELETE-021"
+    ],
+    "runs": [
+      48899861785,
+      48899861822,
+      48899861828
+    ],
+    "status": "IMPLEMENTED_CANDIDATE_NOT_VERIFIED",
+    "scope": "same vault scope/browser database, no server receipt",
+    "integrated": false
+  },
+  "release": "BLOCKED",
+  "open_items": "OPEN-001..020 retained"
+}

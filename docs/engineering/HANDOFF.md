@@ -445,3 +445,7 @@ Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md
 
 ### Continuity 050 — G02 verified and applied; durable reload RED candidate
 [Evidence](evidence/CONTINUITY-050.md) · [JSON](evidence/CONTINUITY-050.json). 049 docs-head eight raw jobs PASS 438/438. DELETE-RETRY G02 eight raw jobs PASS 448/448; DELETE-011..018 PASS. Exact three tested runtime/test blobs applied to engineering c07daabcef7cf0cfb2a980504eea46634b932339; postpush CI pending. Provider-lifetime scope only. DELETE-DURABLE RED 019 full document reload test candidate 19cacaa951bdae9ee04f5240725207b782cdd93a, queued, NOT VERIFIED. Owner explicitly confirmed PR3 was merged by himself; incident actor uncertainty resolved, protection/deployment/release risk remains OPEN, no rollback or main change. All OPEN items retained.
+
+
+### Continuity 051 — retry postpush verified; durable RED verified; G01 candidate
+[Evidence](evidence/CONTINUITY-051.md) · [JSON](evidence/CONTINUITY-051.json). 050 final-head eight raw jobs PASS 448/448; DELETE-RETRY G02 POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE. Runtime-head Chromium storage cancelled, retained. DELETE-DURABLE RED 019 verified both mounted engines, actual two requests vs expected one after reload. G01 isolated candidate 1956c57bb86d490068c342d347385f9fff96791a implements encrypted scope-local target reservation, CAS, session guard, tests 020/021, CI in progress; NOT VERIFIED or integrated. Server reconciliation/cross-device/backup remain OPEN. All OPEN items retained.
