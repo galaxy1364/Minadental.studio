@@ -330,3 +330,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 029 — mounted provider RED candidate
 [Evidence](evidence/CONTINUITY-029.md) · [JSON](evidence/CONTINUITY-029.json). Docs CI 318/318 raw verified. C2A-013..016 isolated actual React tests queued; results unverified; no runtime integration. Preserve all OPEN items.
+
+
+### Continuity 030 — pending CI and independent message identity RED
+[Evidence](evidence/CONTINUITY-030.md) · [JSON](evidence/CONTINUITY-030.json). C2A mounted CI pending, C2B-MSG-001 isolated PG/HTTP candidate running. No runtime integration; preserve all OPEN items.

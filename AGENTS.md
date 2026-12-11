@@ -17,3 +17,6 @@ Latest continuation: [028](docs/engineering/evidence/CONTINUITY-028.md). C2A raw
 
 
 Latest continuation: [029](docs/engineering/evidence/CONTINUITY-029.md). Mounted provider RED candidate running; NOT INTEGRATED.
+
+
+Latest continuation: [030](docs/engineering/evidence/CONTINUITY-030.md). Independent message RED and mounted CI pending.
