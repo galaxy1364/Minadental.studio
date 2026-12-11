@@ -148,3 +148,11 @@ Read [COMPACT_HANDOFF_PROTOCOL.md](COMPACT_HANDOFF_PROTOCOL.md) and [CONTINUITY-
 
 ### Continuity 029 — mounted provider RED candidate
 [Evidence](evidence/CONTINUITY-029.md) · [JSON](evidence/CONTINUITY-029.json). Docs CI 318/318 raw verified. C2A-013..016 isolated actual React tests queued; results unverified; no runtime integration. Preserve all OPEN items.
+
+
+### Continuity 030 — pending CI and independent message identity RED
+[Evidence](evidence/CONTINUITY-030.md) · [JSON](evidence/CONTINUITY-030.json). C2A mounted CI pending, C2B-MSG-001 isolated PG/HTTP candidate running. No runtime integration; preserve all OPEN items.
+
+
+### Continuity 031 — message RED confirmed; GREEN and harness H01 running
+[Evidence](evidence/CONTINUITY-031.md) · [JSON](evidence/CONTINUITY-031.json). 030 evidence transferred; C2B-MSG actual RED, candidate fix unverified; C2A mounted timeout, harness-only retry. No runtime integration; preserve OPEN items.
