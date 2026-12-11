@@ -1067,77 +1067,72 @@ export async function getPatientDossierSql(patientId: string) {
   const cleanId = patientId.trim();
   if (!cleanId) throw new Error('BAD_REQUEST_MISSING_ID');
 
-  const patRows = await db
-    .select()
-    .from(patients)
-    .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, cleanId)))
-    .limit(1);
+  // One connection, one MVCC snapshot; no writes or parallel pooled reads.
+  // This certifies SQL input coverage, not a monetary balance or cross-store freshness.
+  return db.transaction(async (tx) => {
+    const patRows = await tx.select().from(patients)
+      .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, cleanId)))
+      .limit(1);
+    const patRow = patRows[0];
+    if (!patRow) return null;
 
-  const patRow = patRows[0];
-  if (!patRow) return null;
-
-  const [aptRows, trtRows, finRows, labRows, impRows, msgRows, attCountRows, conCountRows] = await Promise.all([
-    db
-      .select()
-      .from(appointments)
+    const aptRows = await tx.select().from(appointments)
       .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.patientId, cleanId)))
-      .orderBy(desc(appointments.dateKey), desc(appointments.updatedAt))
-      .limit(200),
-    db
-      .select()
-      .from(treatments)
+      .orderBy(desc(appointments.dateKey), desc(appointments.updatedAt)).limit(200);
+    const trtRows = await tx.select().from(treatments)
       .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId)))
-      .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt), desc(treatments.id))
-      .limit(301),
-    db
-      .select()
-      .from(financialItems)
+      .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt), desc(treatments.id)).limit(301);
+    const finRows = await tx.select().from(financialItems)
       .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId)))
-      .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt), desc(financialItems.id))
-      .limit(301),
-    db
-      .select()
-      .from(labOrders)
+      .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt), desc(financialItems.id)).limit(301);
+    const labRows = await tx.select().from(labOrders)
       .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.patientId, cleanId)))
-      .orderBy(desc(labOrders.dueDateKey), desc(labOrders.updatedAt))
-      .limit(150),
-    db
-      .select()
-      .from(implantCases)
+      .orderBy(desc(labOrders.dueDateKey), desc(labOrders.updatedAt)).limit(150);
+    const impRows = await tx.select().from(implantCases)
       .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)))
-      .orderBy(desc(implantCases.updatedAt), desc(implantCases.id))
-      .limit(101),
-    patRow.phone
-      ? db
-          .select()
-          .from(clinicMessages)
+      .orderBy(desc(implantCases.updatedAt), desc(implantCases.id)).limit(101);
+    const msgRows = patRow.phone
+      ? await tx.select().from(clinicMessages)
           .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone)))
-          .orderBy(desc(clinicMessages.updatedAt))
-          .limit(100)
-      : Promise.resolve([]),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(patientAttachments)
-      .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, cleanId))),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(patientConsents)
-      .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, cleanId))),
-  ]);
+          .orderBy(desc(clinicMessages.updatedAt)).limit(100)
+      : [];
+    const attCountRows = await tx.select({ count: sql<number>`count(*)::int` }).from(patientAttachments)
+      .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, cleanId)));
+    const conCountRows = await tx.select({ count: sql<number>`count(*)::int` }).from(patientConsents)
+      .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, cleanId)));
+    const [trtCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(treatments)
+      .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId)));
+    const [finCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(financialItems)
+      .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId)));
+    const [impCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(implantCases)
+      .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)));
+    const counts = { treatments: trtCount?.count, financials: finCount?.count, implants: impCount?.count };
+    if (!Object.values(counts).every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) ||
+        counts.treatments === undefined || counts.financials === undefined || counts.implants === undefined ||
+        trtRows.length !== Math.min(counts.treatments, 301) ||
+        finRows.length !== Math.min(counts.financials, 301) ||
+        impRows.length !== Math.min(counts.implants, 101)) {
+      throw new Error('DOSSIER_SNAPSHOT_COVERAGE_INVALID');
+    }
 
-  return {
-    patient: unpackPatientSqlRow(patRow),
-    appointments: aptRows,
-    treatments: trtRows.slice(0, 300).map((r) => unpackTreatmentItem(r as unknown as Treatment)),
-    financials: finRows.slice(0, 300).map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
-    labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
-    implants: impRows.slice(0, 100).map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
-    // False means no row omitted by this query's limit, NOT an authoritative balance or a transactional snapshot.
-    balanceInputTruncation: { treatments: trtRows.length > 300, financials: finRows.length > 300, implants: impRows.length > 100 },
-    messages: msgRows,
-    attachmentsCount: attCountRows[0]?.count ?? 0,
-    consentsCount: conCountRows[0]?.count ?? 0,
-  };
+    return {
+      patient: unpackPatientSqlRow(patRow),
+      appointments: aptRows,
+      treatments: trtRows.slice(0, 300).map((r) => unpackTreatmentItem(r as unknown as Treatment)),
+      financials: finRows.slice(0, 300).map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
+      labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
+      implants: impRows.slice(0, 100).map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
+      balanceInputTruncation: { treatments: trtRows.length > 300, financials: finRows.length > 300, implants: impRows.length > 100 },
+      balanceInputSnapshot: {
+        scope: 'sql-patient-inputs-repeatable-read-v1' as const,
+        counts,
+        monetaryAuthority: false as const,
+      },
+      messages: msgRows,
+      attachmentsCount: attCountRows[0]?.count ?? 0,
+      consentsCount: conCountRows[0]?.count ?? 0,
+    };
+  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }
 
 /**
