@@ -196,3 +196,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 045 — DELETE G01 GREEN; mounted G02 pending
 [Evidence](evidence/CONTINUITY-045.md) · [JSON](evidence/CONTINUITY-045.json). DELETE G01 eight raw jobs GREEN (ordinary344/344, bridges each32/32, mounted each13/13; DELETE-001..008 PASS extracted). G02 test-only candidate 5665789d919864f7446a4ca6e56e68add84d9693 adds DELETE-009/010 mounted real two-step modal with synthetic admin/HTTP, delayed archive success and forbidden rejection, exact G01 runtime retained. Three CI runs in progress; not integrated. All OPEN items retained.
+
+
+### Continuity 046 — DELETE verified integration; postpush pending
+[Evidence](evidence/CONTINUITY-046.md) · [JSON](evidence/CONTINUITY-046.json). DELETE G02 PREPUSH_VERIFIED / APPLIED_TO_ENGINEERING at 1d5082149e78a97ec14ad0eb55918d8f12983a88. Eight raw jobs PASS, ordinary344/344, bridges each32/32, mounted each15/15, DELETE-001..010 PASS. Exact three code/test blobs integrated, permanent workflows retained. Postpush not verified. All OPEN items retained.
