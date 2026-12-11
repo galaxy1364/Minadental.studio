@@ -200,3 +200,7 @@ Read [COMPACT_HANDOFF_PROTOCOL.md](COMPACT_HANDOFF_PROTOCOL.md) and [CONTINUITY-
 
 ### Continuity 042 — RACE verified integration; postpush pending
 [Evidence](evidence/CONTINUITY-042.md) · [JSON](evidence/CONTINUITY-042.json). RACE G02 PREPUSH_VERIFIED / APPLIED_TO_ENGINEERING at 07cb95ad6d3b3b7ce4c4eb37e2c3268041ffb84b. Eight raw jobs PASS: ordinary336/336, bridges each32/32, mounted each13/13, RACE-001..005 PASS. Exact four code/test blobs integrated; permanent CI retained. Postpush 48878942186, 48878942126, 48878942320 running; not verified. All OPEN items retained.
+
+
+### Continuity 043 — RACE postpush accepted; DELETE RED candidate
+[Evidence](evidence/CONTINUITY-043.md) · [JSON](evidence/CONTINUITY-043.json). RACE G02 POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE: eight final-head raw jobs PASS, ordinary336/336, bridge each32/32, mounted each13/13, RACE-001..005 PASS. DELETE-001..003 isolated RED candidate 9e7189362df4ae5e6aa93df2cb6b59d97afeda45 CI48880324718 queued; actual NOT VERIFIED. Engineering runtime unchanged. All OPEN items retained.
