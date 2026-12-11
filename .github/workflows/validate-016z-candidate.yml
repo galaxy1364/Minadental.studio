@@ -1,0 +1,236 @@
+name: MD-CHG-016Z-005 isolated candidate validation (no deploy)
+
+on:
+  push:
+    branches: [validation/016z-c-isolated]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minadental-candidate-016z-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: MD-TST-016Z-005-001 apply pinned candidate in disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 8e96aa586e6ad10f589c131d7151874391a054ec
+          archive="$RUNNER_TEMP/016Z-all-candidates.tar.xz"
+          cp docs/engineering/candidates/016Z-all-candidates.tar.xz "$archive"
+          echo "133875b70b30b74f47cea24f9248fa507264ebcd19ff510780341bd7dd3ab861  $archive" | sha256sum -c -
+          work="$(mktemp -d "$RUNNER_TEMP/md016z.XXXXXX")"
+          tar -xJf "$archive" -C "$work" --no-same-owner --no-same-permissions
+          mapfile -t candidates < <(find "$work" -name apply_candidate.py -type f -print)
+          selected=""
+          for path in "${candidates[@]}"; do
+            if test "$(sha256sum "$path" | cut -d ' ' -f1)" = f9a83ede8a60305cb6bfb7cd1fd0144b3e0724e6f5af3852a8daa636b80a94f9; then
+              test -z "$selected"
+              selected="$(dirname "$path")"
+            fi
+          done
+          test -n "$selected"
+          (
+            cd "$selected"
+            sha256sum -c <<'HASHES'
+          f9a83ede8a60305cb6bfb7cd1fd0144b3e0724e6f5af3852a8daa636b80a94f9  apply_candidate.py
+          76e0dd0ca46f9ee339fc9b0cadb88e5032b4f1e2bec68f96cf401333b32dbf30  src/lib/standaloneSettlementFlow.mjs
+          c6a87fa505a936b85e00b32dd6acf9221f1be4f65e54fa15eade8978f205852a  src/lib/standaloneSettlementPolicy.mjs
+          7489e4b777d5b676f80b9c882818fc7708b0ff1e6377ba5a463cb21f2dcbf930  scripts/standalone-settlement-flow.test.mjs
+          2fc13dc3bd0371fe8ae144945d8e3bda38e1d991de02d8000309f01b901ea9fa  scripts/standalone-settlement-policy.test.mjs
+          HASHES
+          )
+          git checkout --detach 28146a5895d769fb3f45fbee17c1fc1e65ba7d55
+          test -z "$(git status --porcelain)"
+          python3 "$selected/apply_candidate.py" "$GITHUB_WORKSPACE"
+          python3 "$selected/apply_candidate.py" "$GITHUB_WORKSPACE" --apply
+          git add -A
+          git diff --cached --check
+          test "$(git diff --cached --name-only | wc -l)" -eq 13
+          git diff --cached --stat
+          echo "MD-CHG-016Z-CANDIDATE_TREE=$(git write-tree)"
+          echo "Validation only; never commit or deploy from runner."
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Public metadata regression tests
+        run: node --test scripts/public-release-metadata.test.mjs scripts/treatment-price-policy.test.mjs scripts/treatment-access-policy.test.mjs scripts/offline-outbox-policy.test.mjs scripts/clinic-cache-scope.test.mjs scripts/clinic-vault.test.mjs scripts/private-cache-policy.test.mjs scripts/encrypted-outbox.test.mjs scripts/legacy-recovery.test.mjs scripts/recovery-patient-plan.test.mjs scripts/clinic-session-lease.test.mjs scripts/staff-credential-policy.test.mjs scripts/clinic-prefs-policy.test.mjs scripts/staff-revocation-policy.test.mjs scripts/treatment-draft-policy.test.mjs scripts/treatment-draft-lifecycle.test.mjs scripts/patient-identity-policy.test.mjs scripts/guarantee-release-hold.test.mjs scripts/financial-acknowledgement.test.mjs scripts/standalone-settlement-policy.test.mjs scripts/standalone-settlement-flow.test.mjs
+      - name: Install existing dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: TypeScript typecheck
+        run: npm run lint
+      - name: Build PWA and unsigned platform metadata
+        run: npm run build
+      - name: Existing fixture, static and HTTP smoke regression suite
+        run: npm run verify:platforms
+      - name: Release status
+        run: echo "RELEASE BLOCKED - no deployment or native signing authorized"
+
+  postgres-security-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture_user -d minadental_test_security"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      SQL_HOST: '127.0.0.1'
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: MD-TST-016Z-005-001 apply pinned candidate in disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 8e96aa586e6ad10f589c131d7151874391a054ec
+          archive="$RUNNER_TEMP/016Z-all-candidates.tar.xz"
+          cp docs/engineering/candidates/016Z-all-candidates.tar.xz "$archive"
+          echo "133875b70b30b74f47cea24f9248fa507264ebcd19ff510780341bd7dd3ab861  $archive" | sha256sum -c -
+          work="$(mktemp -d "$RUNNER_TEMP/md016z.XXXXXX")"
+          tar -xJf "$archive" -C "$work" --no-same-owner --no-same-permissions
+          mapfile -t candidates < <(find "$work" -name apply_candidate.py -type f -print)
+          selected=""
+          for path in "${candidates[@]}"; do
+            if test "$(sha256sum "$path" | cut -d ' ' -f1)" = f9a83ede8a60305cb6bfb7cd1fd0144b3e0724e6f5af3852a8daa636b80a94f9; then
+              test -z "$selected"
+              selected="$(dirname "$path")"
+            fi
+          done
+          test -n "$selected"
+          (
+            cd "$selected"
+            sha256sum -c <<'HASHES'
+          f9a83ede8a60305cb6bfb7cd1fd0144b3e0724e6f5af3852a8daa636b80a94f9  apply_candidate.py
+          76e0dd0ca46f9ee339fc9b0cadb88e5032b4f1e2bec68f96cf401333b32dbf30  src/lib/standaloneSettlementFlow.mjs
+          c6a87fa505a936b85e00b32dd6acf9221f1be4f65e54fa15eade8978f205852a  src/lib/standaloneSettlementPolicy.mjs
+          7489e4b777d5b676f80b9c882818fc7708b0ff1e6377ba5a463cb21f2dcbf930  scripts/standalone-settlement-flow.test.mjs
+          2fc13dc3bd0371fe8ae144945d8e3bda38e1d991de02d8000309f01b901ea9fa  scripts/standalone-settlement-policy.test.mjs
+          HASHES
+          )
+          git checkout --detach 28146a5895d769fb3f45fbee17c1fc1e65ba7d55
+          test -z "$(git status --porcelain)"
+          python3 "$selected/apply_candidate.py" "$GITHUB_WORKSPACE"
+          python3 "$selected/apply_candidate.py" "$GITHUB_WORKSPACE" --apply
+          git add -A
+          git diff --cached --check
+          test "$(git diff --cached --name-only | wc -l)" -eq 13
+          git diff --cached --stat
+          echo "MD-CHG-016Z-CANDIDATE_TREE=$(git write-tree)"
+          echo "Validation only; never commit or deploy from runner."
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: Test real PostgreSQL and staff HTTP/SSE using only synthetic fixtures
+        shell: bash
+        run: |
+          export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
+          node --import tsx --test scripts/security-postgres.integration.test.mjs
+
+  browser-storage-integration:
+    # Playwright 1.56.1 does not support ubuntu-latest after its 26.04 transition.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      MINADENTAL_ISOLATED_BROWSER_TEST: '1'
+      MD_BROWSER: ${{ matrix.browser }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: MD-TST-016Z-005-001 apply pinned candidate in disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 8e96aa586e6ad10f589c131d7151874391a054ec
+          archive="$RUNNER_TEMP/016Z-all-candidates.tar.xz"
+          cp docs/engineering/candidates/016Z-all-candidates.tar.xz "$archive"
+          echo "133875b70b30b74f47cea24f9248fa507264ebcd19ff510780341bd7dd3ab861  $archive" | sha256sum -c -
+          work="$(mktemp -d "$RUNNER_TEMP/md016z.XXXXXX")"
+          tar -xJf "$archive" -C "$work" --no-same-owner --no-same-permissions
+          mapfile -t candidates < <(find "$work" -name apply_candidate.py -type f -print)
+          selected=""
+          for path in "${candidates[@]}"; do
+            if test "$(sha256sum "$path" | cut -d ' ' -f1)" = f9a83ede8a60305cb6bfb7cd1fd0144b3e0724e6f5af3852a8daa636b80a94f9; then
+              test -z "$selected"
+              selected="$(dirname "$path")"
+            fi
+          done
+          test -n "$selected"
+          (
+            cd "$selected"
+            sha256sum -c <<'HASHES'
+          f9a83ede8a60305cb6bfb7cd1fd0144b3e0724e6f5af3852a8daa636b80a94f9  apply_candidate.py
+          76e0dd0ca46f9ee339fc9b0cadb88e5032b4f1e2bec68f96cf401333b32dbf30  src/lib/standaloneSettlementFlow.mjs
+          c6a87fa505a936b85e00b32dd6acf9221f1be4f65e54fa15eade8978f205852a  src/lib/standaloneSettlementPolicy.mjs
+          7489e4b777d5b676f80b9c882818fc7708b0ff1e6377ba5a463cb21f2dcbf930  scripts/standalone-settlement-flow.test.mjs
+          2fc13dc3bd0371fe8ae144945d8e3bda38e1d991de02d8000309f01b901ea9fa  scripts/standalone-settlement-policy.test.mjs
+          HASHES
+          )
+          git checkout --detach 28146a5895d769fb3f45fbee17c1fc1e65ba7d55
+          test -z "$(git status --porcelain)"
+          python3 "$selected/apply_candidate.py" "$GITHUB_WORKSPACE"
+          python3 "$selected/apply_candidate.py" "$GITHUB_WORKSPACE" --apply
+          git add -A
+          git diff --cached --check
+          test "$(git diff --cached --name-only | wc -l)" -eq 13
+          git diff --cached --stat
+          echo "MD-CHG-016Z-CANDIDATE_TREE=$(git write-tree)"
+          echo "Validation only; never commit or deploy from runner."
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing dependencies and pinned browser harness
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Verify pinned browser environment
+        run: |
+          . /etc/os-release
+          test "$VERSION_ID" = '24.04'
+          printf 'Ubuntu %s\n' "$VERSION_ID"
+          node --version
+          test "$(node -p "require('playwright/package.json').version")" = '1.56.1'
+          npx --no-install playwright --version
+      - name: Install actual browser engine
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+      - name: Run real IndexedDB and Web Crypto integration
+        run: node --test scripts/security-browser.integration.test.mjs
