@@ -85,6 +85,7 @@ export const financialOperationCancellations = pgTable('financial_operation_canc
 export const financialInstallmentSettlements = pgTable('financial_installment_settlements', {
   sourceId: text('source_id').primaryKey(),
   paymentId: text('payment_id').notNull().unique(),
+  operationId: text('operation_id').unique().references(() => financialOperationReceipts.operationId), // null only for historical settlements
   clinicId: text('clinic_id').notNull(),
   actorUid: text('actor_uid').notNull(),
   amount: integer('amount').notNull(),

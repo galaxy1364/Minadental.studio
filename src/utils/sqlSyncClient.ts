@@ -243,16 +243,26 @@ export async function upsertSqlEntity(
   });
 }
 export interface StandaloneSettlementAck {
-  ok: boolean; revision: string; serverTime: string; source: FinancialItem; payment: FinancialItem;
+  ok: boolean; operationId: string; revision: string; serverTime: string; source: FinancialItem; payment: FinancialItem;
 }
 export interface StandaloneSettlementReceipt {
-  status: 'committed'; receipt: {sourceId:string;paymentId:string;amount:number;settledDateKey:string;committedAt:string};
+  status: 'committed'; receipt: {operationId:string;sourceId:string;paymentId:string;amount:number;settledDateKey:string;committedAt:string};
 }
-export async function submitStandaloneSettlement(sourceId:string, request:{expectedPatientId:string;expectedAmount:number;expectedDueDateKey:string;confirm:boolean}, isCurrent:()=>boolean): Promise<StandaloneSettlementAck> {
+export async function submitStandaloneSettlement(sourceId:string, request:{operationId:string;expectedPatientId:string;expectedAmount:number;expectedDueDateKey:string;confirm:boolean}, isCurrent:()=>boolean): Promise<StandaloneSettlementAck> {
   return sqlFetch('/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settle-standalone',{method:'POST',cache:'no-store',body:JSON.stringify(request)},isCurrent);
 }
-export async function lookupStandaloneSettlement(sourceId:string, isCurrent:()=>boolean): Promise<StandaloneSettlementReceipt> {
-  return sqlFetch('/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settlement-receipt',{cache:'no-store'},isCurrent);
+export async function lookupStandaloneSettlement(sourceId:string, operationId:string, isCurrent:()=>boolean): Promise<StandaloneSettlementReceipt> {
+  return sqlFetch('/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settlement-receipt?operationId='+encodeURIComponent(operationId),{cache:'no-store'},isCurrent);
+}
+export interface StandaloneSettlementReview extends StandaloneSettlementReceipt {
+  operationId:string; sourceId:string; reviewed:boolean; reviewToken:string;
+  source:FinancialItem; payment:FinancialItem;
+}
+export async function reviewStandaloneSettlement(sourceId:string,operationId:string,isCurrent:()=>boolean,reviewToken?:string):Promise<StandaloneSettlementReview>{
+  const url='/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settlement-review';
+  return reviewToken===undefined
+    ? sqlFetch(url+'?operationId='+encodeURIComponent(operationId),{cache:'no-store'},isCurrent)
+    : sqlFetch(url,{method:'POST',cache:'no-store',body:JSON.stringify({operationId,reviewToken,confirm:true})},isCurrent);
 }
 export async function fetchFinancialOperationStatus(operationId: string): Promise<{status:'committed';operationId:string;entityId:string;committedAt:string;operationKind:'upsert'|'delete'}> {
   return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId), {cache:'no-store'});

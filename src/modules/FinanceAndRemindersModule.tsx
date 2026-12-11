@@ -1750,7 +1750,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
       {mode === 'finance' && canManageFinance && <FinancialOperationReviewPanel preview={previewFinancialReview} confirm={confirmFinancialReview}/>}
       {mode === 'finance' && isAdminUser && <FinancialCancellationPanel preview={previewFinancialCancellation} confirm={confirmFinancialCancellation}/>}
-      {mode === 'finance' && isAdminUser && <button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 px-3 text-xs font-bold" onClick={()=>void reviewPendingStandaloneSettlement()}>بررسی رسید تسویه قسط معلق</button>}
+      {mode === 'finance' && isAdminUser && <button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 px-3 text-xs font-bold" onClick={()=>void reviewPendingStandaloneSettlement()}>تطبیق وصول قسط معلق</button>}
 
       {/* ==================== EXTENDED FINANCE TABS ==================== */}
       {mode === 'finance' &&

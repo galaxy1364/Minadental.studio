@@ -35,6 +35,7 @@ import {
   getFinancialOperationStatusSql,
   reviewFinancialOperationSql,
   getStandaloneInstallmentReceiptSql,
+  reviewStandaloneSettlementSql,
   settleStandaloneInstallmentSql,
   cancelUncommittedFinancialOperationSql,
   validFinancialOperationId,
@@ -1895,7 +1896,7 @@ async function startServer() {
       return;
     }
     try {
-      const receipt = await getStandaloneInstallmentReceiptSql(req.params.id, ctx);
+      const receipt = await getStandaloneInstallmentReceiptSql(req.params.id, req.query.operationId, req.user.uid, ctx);
       if (!receipt) {
         res.status(404).json({status: 'unknown'});
         return;
@@ -1910,6 +1911,32 @@ async function startServer() {
     }
   });
 
+  const settlementReviewHandler=async(req:AuthRequest,res:express.Response)=>{
+    res.setHeader('Cache-Control','no-store');
+    const ctx=await resolveAuthorizedStaff(req,res);
+    if(!ctx||!req.user?.uid||!req.user.email)return;
+    if(!isClinicAdmin(ctx)){res.status(403).json({error:'فقط مدیر مجاز به تطبیق تسویه است.'});return;}
+    const operationId=req.method==='POST'?req.body?.operationId:req.query.operationId;
+    const expectedReviewToken=req.method==='POST'?req.body?.reviewToken:undefined;
+    if(!validFinancialOperationId(operationId)||(req.method==='POST'&&
+      (req.body?.confirm!==true||typeof expectedReviewToken!=='string'||!/^[0-9a-f]{64}$/.test(expectedReviewToken)))){
+      res.status(400).json({error:'شناسه عملیات و تأیید صریح تطبیق الزامی است.'});return;
+    }
+    try{
+      const result=await reviewStandaloneSettlementSql({sourceId:req.params.id,operationId,actorUid:req.user.uid,
+        actorEmail:req.user.email.toLowerCase(),ctx,expectedReviewToken});
+      if(!result){res.status(404).json({status:'unknown'});return;}
+      res.json(result);
+    }catch(error){
+      const code=error instanceof Error?error.message:'';
+      if(code.startsWith('INVALID_')){res.status(400).json({code});return;}
+      if(code.startsWith('CONFLICT_')){res.status(409).json({code});return;}
+      res.status(503).json({status:'unknown'});
+    }
+  };
+  app.get('/api/sql/financials/installments/:id/settlement-review',requireAuth,settlementReviewHandler);
+  app.post('/api/sql/financials/installments/:id/settlement-review',requireAuth,settlementReviewHandler);
+
   app.post('/api/sql/financials/installments/:id/settle-standalone', requireAuth, async (req: AuthRequest,res) => {
     res.setHeader('Cache-Control','no-store');
     const ctx=await resolveAuthorizedStaff(req,res);
@@ -1917,7 +1944,7 @@ async function startServer() {
     if(!isClinicAdmin(ctx)){res.status(403).json({error:'فقط مدیر مجاز به این تسویه است.'});return;}
     if(req.body?.confirm !== true){res.status(400).json({error:'تأیید صریح وصول الزامی است.'});return;}
     try{
-      const out=await settleStandaloneInstallmentSql({sourceId:req.params.id,
+      const out=await settleStandaloneInstallmentSql({sourceId:req.params.id,operationId:req.body?.operationId,
         expectedPatientId:req.body?.expectedPatientId,expectedAmount:req.body?.expectedAmount,
         expectedDueDateKey:req.body?.expectedDueDateKey,dateKey:getIranNowParts().jalaliKey,
         actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});

@@ -4,8 +4,8 @@ import {runStandaloneSettlement,assertGenericFinancialIntent} from '../src/lib/s
 const item={id:'fixture-source',patientId:'fixture-patient',amount:120,kind:'installment',status:'pending',dueDateKey:'1405-09-18'};
 const flags={isAdmin:true,online:true,hasImplant:false,confirmed:true};
 const pid='settlement-'+'a'.repeat(64);
-const ack={ok:true,revision:'r1',serverTime:'2026-12-10T11:53:00Z',source:{...item,status:'paid',installmentPaidCount:1,installmentTotalCount:1},payment:{id:pid,patientId:item.patientId,kind:'payment',status:'paid',amount:120,paymentMethod:'card',issueDateKey:'1405-09-19',dueDateKey:'1405-09-19'}};
-const receipt={status:'committed',receipt:{sourceId:item.id,paymentId:pid,amount:120,settledDateKey:'1405-09-19',committedAt:'2026-12-10T11:53:00Z'}};
+const ack={ok:true,operationId:'00000000-0000-4000-8000-000000000001',revision:'r1',serverTime:'2026-12-10T11:53:00Z',source:{...item,status:'paid',installmentPaidCount:1,installmentTotalCount:1},payment:{id:pid,patientId:item.patientId,kind:'payment',status:'paid',amount:120,paymentMethod:'card',issueDateKey:'1405-09-19',dueDateKey:'1405-09-19'}};
+const receipt={status:'committed',receipt:{operationId:'00000000-0000-4000-8000-000000000001',sourceId:item.id,paymentId:pid,amount:120,settledDateKey:'1405-09-19',committedAt:'2026-12-10T11:53:00Z'}};
 function fixture(overrides={}) {
   const events=[]; let current=true,marker=null;
   const flow={item,flags,isCurrent:()=>current,readPending:async()=>{events.push('read');return marker;},reserve:async(id,kind)=>{events.push('reserve');if(marker)throw Error('CAS');return marker={phase:'pending',entityId:id,operationKind:kind,operationId:'00000000-0000-4000-8000-000000000001'};},submit:async()=>{events.push('submit');return ack;},lookup:async()=>{events.push('lookup');return receipt;},close:async(id)=>{assert.equal(id,marker.operationId);events.push('close');marker=null;},onVerified:()=>events.push('project'),...overrides};

@@ -13,12 +13,16 @@ export async function runStandaloneSettlement({item,flags,isCurrent,readPending,
   const intent = await reserve(sourceId, 'installment-settlement');
   assertCurrent();
   if (!intent || intent.phase !== 'pending' || intent.entityId !== sourceId || intent.operationKind !== 'installment-settlement' || typeof intent.operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(intent.operationId)) throw Error('SETTLEMENT_INTENT_UNVERIFIED');
-  const ack = await submit(sourceId, request);
+  // Pin the validated local key; require the server to prove the same operation.
+  const operationId = intent.operationId;
+  const correlatedRequest = Object.freeze({...request, operationId});
+  const ack = await submit(sourceId, correlatedRequest);
   assertCurrent();
-  const receipt = await lookup(sourceId);
+  const receipt = await lookup(sourceId, operationId);
   assertCurrent();
-  if (!verifyStandaloneSettlementEvidence(sourceId, request, ack, receipt)) throw Error('SETTLEMENT_EVIDENCE_UNVERIFIED');
-  await close(intent.operationId);
+  if (ack?.operationId !== operationId || receipt?.receipt?.operationId !== operationId ||
+      !verifyStandaloneSettlementEvidence(sourceId, correlatedRequest, ack, receipt)) throw Error('SETTLEMENT_EVIDENCE_UNVERIFIED');
+  await close(operationId);
   assertCurrent();
   onVerified(ack);
   return ack;

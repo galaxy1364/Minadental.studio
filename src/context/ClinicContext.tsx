@@ -2,6 +2,7 @@ import { guaranteeChangeBlocked, GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } f
 import { canonicalPatientKey } from '../lib/patientIdentityPolicy.mjs';
 import { runConfirmedFinancialMutation } from '../lib/financialAcknowledgement.mjs';
 import { runStandaloneSettlement, assertGenericFinancialIntent } from '../lib/standaloneSettlementFlow.mjs';
+import {recoverStandaloneSettlement} from '../lib/standaloneSettlementRecovery.mjs';
 import { buildStandaloneSettlementRequest } from '../lib/standaloneSettlementPolicy.mjs';
 import React, {
   createContext,
@@ -126,6 +127,7 @@ import {
   fetchFinancialOperationStatus,
   submitStandaloneSettlement,
   lookupStandaloneSettlement,
+  reviewStandaloneSettlement,
   type StandaloneSettlementAck,
   fetchFinancialOperationReview,
   type FinancialOperationReview,
@@ -3397,7 +3399,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (!confirmed) return;
       await runStandaloneSettlement({item,flags:{...flags,online:navigator.onLine,confirmed},isCurrent,
         readPending:readPendingFinancialIntent,reserve:beginFinancialIntent,submit:(id:string,request:Parameters<typeof submitStandaloneSettlement>[1])=>submitStandaloneSettlement(id,request,isCurrent),
-        lookup:(id:string)=>lookupStandaloneSettlement(id,isCurrent),close:closeFinancialIntent,
+        lookup:(id:string,operationId:string)=>lookupStandaloneSettlement(id,operationId,isCurrent),close:closeFinancialIntent,
         onVerified:(ack:StandaloneSettlementAck)=>{
           setFinancials(prev=>[ack.source,ack.payment,...prev.filter(x=>x.id!==ack.source.id&&x.id!==ack.payment.id)]);
           showCommittedNotice('ثبت وصول قسط مستقل','ثبت سرور و رسید مستقل تطبیق داده شد. مانده کل نیازمند همگام‌سازی است.','update');
@@ -3412,7 +3414,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     } finally { financialMutationInProgressRef.current = false; }
   }, [actorUid,cacheScope,isAdminUser,implants,pendingPreview,requestTwoStepConfirmation,showCommittedNotice,showSecurityAlert]);
 
-  // Historical lookup only. Do not clear the hold without a future audited canonical reconciliation.
+  // Explicit review of the current authoritative settlement pair, never a payment retry.
   const reviewPendingStandaloneSettlement = useCallback(async () => {
     let vaultCurrent: (()=>boolean) | undefined;
     try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch {
@@ -3423,21 +3425,29 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     const capturedGoogle = auth.currentUser;
     const isCurrent = () => getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
       getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle && vaultCurrent?.() === true;
-    if (!isAdminUser || !isCurrent() || financialMutationInProgressRef.current) return;
+    if (!isAdminUser || !isCurrent() || financialMutationInProgressRef.current || pendingPreview) return;
     financialMutationInProgressRef.current = true;
     try {
-      const pending = await readPendingFinancialIntent();
-      if (!isCurrent()) return;
-      if (pending?.operationKind !== 'installment-settlement') { showSecurityAlert('تسویه مستقل معلقی برای بررسی وجود ندارد.'); return; }
-      const found = await lookupStandaloneSettlement(pending.entityId,isCurrent);
-      if (!isCurrent()) return;
-      const receipt = found?.receipt;
-      if (found.status !== 'committed' || receipt?.sourceId !== pending.entityId || !/^settlement-[a-f0-9]{64}$/.test(receipt.paymentId) || !Number.isSafeInteger(receipt.amount) || receipt.amount <= 0 || !Number.isFinite(Date.parse(receipt.committedAt))) throw Error('SETTLEMENT_EVIDENCE_UNVERIFIED');
-      showSecurityAlert('رسید تاریخی وصول به مبلغ '+formatToman(receipt.amount)+' یافت شد. قفل مالی تا تطبیق رسمی مانده و اسناد باقی می‌ماند؛ پرداخت جدید انجام ندهید.');
+      const result=await recoverStandaloneSettlement({
+        isCurrent,readPending:readPendingFinancialIntent,close:closeFinancialIntent,
+        review:(sourceId:string,operationId:string,reviewToken?:string)=>reviewStandaloneSettlement(sourceId,operationId,isCurrent,reviewToken),
+        ask:(shown:{patientName?:string;patientId:string;sourceId:string;paymentId:string;amount:number;dueDateKey:string;settledDateKey:string})=>
+          requestTwoStepConfirmation({kind:'update',deferCommittedNotice:true,resolveOnCancel:true,
+            moduleLabel:'مالی، چک و اقساط',actionTitle:'تطبیق وصول ثبت‌شده',
+            summaryText:'فقط تطبیق دو سند ثبت‌شده و رفع قفل همان عملیات؛ هیچ پرداخت جدیدی ثبت نمی‌شود. مانده کل حساب جداگانه نیازمند بررسی است.',
+            fields:[{label:'بیمار',afterValue:shown.patientName||shown.patientId},
+              {label:'مبلغ وصول ثبت‌شده',afterValue:formatToman(shown.amount)},
+              {label:'سررسید',afterValue:formatJalaliDisplay(shown.dueDateKey)},
+              {label:'تاریخ وصول',afterValue:formatJalaliDisplay(shown.settledDateKey)},
+              {label:'شناسه قسط',afterValue:shown.sourceId},{label:'شناسه پرداخت',afterValue:shown.paymentId}]})
+      });
+      if(!isCurrent())return;
+      if(result.status==='no-pending')showSecurityAlert('عملیات مالی معلقی وجود ندارد.');
+      if(result.status==='reviewed')showSecurityAlert('تطبیق دو سند و ثبت ممیزی تأیید شد؛ قفل همان عملیات رفع شد. پرداخت جدید ثبت نشده است. برای مانده حساب، اطلاعات مالی را مجدداً همگام کنید.');
     } catch {
-      if (isCurrent()) showSecurityAlert('وضعیت تسویه نامشخص است. نبود رسید اثبات عدم ثبت نیست؛ قفل مالی محفوظ ماند.');
+      if (isCurrent()) showSecurityAlert('تطبیق تسویه تأیید نشد. پرداخت را تکرار نکنید؛ وضعیت نشانگر عملیات را دوباره بررسی کنید.');
     } finally { financialMutationInProgressRef.current = false; }
-  }, [actorUid,cacheScope,isAdminUser,showSecurityAlert]);
+  }, [actorUid,cacheScope,isAdminUser,pendingPreview,requestTwoStepConfirmation,showSecurityAlert]);
 
   // Administrative cancellation never interprets a missing receipt as proof of non-commit.
   const previewFinancialCancellation = useCallback(async () => {

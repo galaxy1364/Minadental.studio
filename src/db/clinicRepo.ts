@@ -1382,7 +1382,8 @@ export async function getFinancialOperationStatusSql(operationId: string, actorU
   }).from(financialOperationReceipts).where(and(
     eq(financialOperationReceipts.operationId, operationId),
     eq(financialOperationReceipts.clinicId, CLINIC_ID),
-    eq(financialOperationReceipts.actorUid, actorUid)
+    eq(financialOperationReceipts.actorUid, actorUid),
+    inArray(financialOperationReceipts.operationKind, ['upsert','delete'])
   )).limit(1);
   return receipt ? { ...receipt, status: 'committed' as const } : null;
 }
@@ -1463,38 +1464,122 @@ export async function cancelUncommittedFinancialOperationSql(params: {
   });
 }
 
-export async function getStandaloneInstallmentReceiptSql(sourceId: string, ctx: AuthorizedStaffContext) {
+export async function getStandaloneInstallmentReceiptSql(sourceId: string, operationId: unknown, actorUid: string, ctx: AuthorizedStaffContext) {
   if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-  if (!sourceId || sourceId !== sourceId.trim() || sourceId.length > 200) {
+  if (!sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 || !validFinancialOperationId(operationId)) {
     throw Error('INVALID_INSTALLMENT_SETTLEMENT');
   }
 
   const links = financialInstallmentSettlements;
+  const ops = financialOperationReceipts;
   const [receipt] = await db.select({
+    operationId: ops.operationId,
     sourceId: links.sourceId,
     paymentId: links.paymentId,
     amount: links.amount,
     settledDateKey: links.settledDateKey,
     committedAt: links.createdAt,
-  }).from(links).where(and(eq(links.clinicId, CLINIC_ID), eq(links.sourceId, sourceId))).limit(1);
+  }).from(links).innerJoin(ops,eq(links.operationId,ops.operationId)).where(and(
+    eq(links.clinicId,CLINIC_ID),eq(links.sourceId,sourceId),eq(links.actorUid,actorUid),
+    eq(ops.operationId,operationId),eq(ops.clinicId,CLINIC_ID),eq(ops.actorUid,actorUid),
+    eq(ops.entityId,sourceId),eq(ops.operationKind,'installment-settlement')
+  )).limit(1);
   return receipt ?? null;
+}
+
+// Reconcile an exact committed settlement with current authoritative documents.
+// Never mutate source/payment or infer an entire patient balance from these two rows.
+export async function reviewStandaloneSettlementSql(params: {
+  sourceId:string; operationId:unknown; actorUid:string; actorEmail:string;
+  ctx:AuthorizedStaffContext; expectedReviewToken?:string;
+}) {
+  const {sourceId,operationId,actorUid,actorEmail,ctx,expectedReviewToken}=params;
+  if(!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+  if(!validFinancialOperationId(operationId)||!sourceId||sourceId!==sourceId.trim()||sourceId.length>200||
+    (expectedReviewToken!==undefined&&!/^[0-9a-f]{64}$/.test(expectedReviewToken)))
+    throw Error('INVALID_INSTALLMENT_SETTLEMENT');
+  return db.transaction(async tx=>{
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:'+operationId}))`);
+    const [op]=await tx.select().from(financialOperationReceipts).where(and(
+      eq(financialOperationReceipts.operationId,operationId),eq(financialOperationReceipts.clinicId,CLINIC_ID),
+      eq(financialOperationReceipts.actorUid,actorUid),eq(financialOperationReceipts.entityId,sourceId),
+      eq(financialOperationReceipts.operationKind,'installment-settlement')
+    )).limit(1).for('share');
+    if(!op)return null;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+sourceId}))`);
+    const [link]=await tx.select().from(financialInstallmentSettlements).where(and(
+      eq(financialInstallmentSettlements.sourceId,sourceId),eq(financialInstallmentSettlements.operationId,operationId),
+      eq(financialInstallmentSettlements.clinicId,CLINIC_ID),eq(financialInstallmentSettlements.actorUid,actorUid)
+    )).limit(1).for('share');
+    const paymentId='settlement-'+crypto.createHash('sha256').update(CLINIC_ID+':'+sourceId).digest('hex');
+    if(!link||link.paymentId!==paymentId)throw Error('CONFLICT_SETTLEMENT_REVIEW_MISSING');
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+paymentId}))`);
+    const [source]=await tx.select().from(financialItems).where(and(eq(financialItems.id,sourceId),eq(financialItems.clinicId,CLINIC_ID))).limit(1).for('share');
+    const [payment]=await tx.select().from(financialItems).where(and(eq(financialItems.id,paymentId),eq(financialItems.clinicId,CLINIC_ID))).limit(1).for('share');
+    if(!source||!payment)throw Error('CONFLICT_SETTLEMENT_REVIEW_MISSING');
+    const s=unpackFinancialItem(source as unknown as FinancialItem),p=unpackFinancialItem(payment as unknown as FinancialItem);
+    const currentHash=crypto.createHash('sha256').update(stableFinancialRequest({
+      operationKind:'installment-settlement',sourceId,expectedPatientId:source.patientId,
+      expectedAmount:source.amount,expectedDueDateKey:source.dueDateKey
+    })).digest('hex');
+    if(currentHash!==op.requestHash||s.kind!=='installment'||s.status!=='paid'||s.installmentPaidCount!==1||
+      s.installmentTotalCount!==1||p.kind!=='payment'||p.status!=='paid'||s.patientId!==p.patientId||
+      s.amount!==link.amount||p.amount!==link.amount||p.paymentMethod!=='card'||
+      p.issueDateKey!==link.settledDateKey||p.dueDateKey!==link.settledDateKey)
+      throw Error('CONFLICT_SETTLEMENT_REVIEW_CHANGED');
+    // Full current snapshots, not just the amount. A changed preview cannot be confirmed.
+    const snapshot=JSON.parse(JSON.stringify({op,link,source,payment}));
+    const reviewToken=crypto.createHash('sha256').update(stableFinancialRequest(snapshot)).digest('hex');
+    if(expectedReviewToken!==undefined){
+      if(expectedReviewToken!==reviewToken)throw Error('CONFLICT_SETTLEMENT_REVIEW_CHANGED');
+      const auditEntityId=operationId+':'+reviewToken;
+      const [prior]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(
+        eq(auditLogs.clinicId,CLINIC_ID),eq(auditLogs.actorUid,actorUid),
+        eq(auditLogs.action,'REVIEW_STANDALONE_SETTLEMENT'),eq(auditLogs.entityType,'financial_settlement_review'),
+        eq(auditLogs.entityId,auditEntityId)
+      )).limit(1);
+      // Operation advisory lock serializes confirmation retries; audit insert rolls back on failure.
+      if(!prior)await tx.insert(auditLogs).values({clinicId:CLINIC_ID,actorUid,actorEmail,
+        action:'REVIEW_STANDALONE_SETTLEMENT',entityType:'financial_settlement_review',entityId:auditEntityId});
+    }
+    return {status:'committed' as const,operationId,sourceId,reviewToken,
+      reviewed:expectedReviewToken!==undefined,source:s,payment:p,
+      receipt:{operationId,sourceId,paymentId,amount:link.amount,settledDateKey:link.settledDateKey,committedAt:link.createdAt.toISOString()}};
+  });
 }
 
 // First deliberately bounded settlement path: one standalone installment, no dependent
 // treatment, guarantee, plan, on-account or implant accounting. No external payment is initiated.
 export async function settleStandaloneInstallmentSql(params:{
-  sourceId: string; expectedPatientId: unknown; expectedAmount: unknown; expectedDueDateKey: unknown;
+  sourceId: string; operationId: unknown; expectedPatientId: unknown; expectedAmount: unknown; expectedDueDateKey: unknown;
   dateKey: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
 }) {
-  const {sourceId,expectedPatientId,expectedAmount,expectedDueDateKey,dateKey,actorUid,actorEmail,ctx}=params;
+  const {sourceId,operationId,expectedPatientId,expectedAmount,expectedDueDateKey,dateKey,actorUid,actorEmail,ctx}=params;
   if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-  if (typeof sourceId !== 'string' || !sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 ||
-      typeof expectedPatientId !== 'string' || !expectedPatientId || expectedPatientId !== expectedPatientId.trim() ||
+  if (!validFinancialOperationId(operationId) || typeof sourceId !== 'string' || !sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 ||
+      typeof expectedPatientId !== 'string' || !expectedPatientId || expectedPatientId !== expectedPatientId.trim() || expectedPatientId.length > 200 ||
       typeof expectedAmount !== 'number' || !Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 ||
       typeof expectedDueDateKey !== 'string' || !isValidJalaliKey(expectedDueDateKey) || !isValidJalaliKey(dateKey))
     throw Error('INVALID_INSTALLMENT_SETTLEMENT');
   const paymentId='settlement-'+crypto.createHash('sha256').update(CLINIC_ID+':'+sourceId).digest('hex');
+  const requestHash=crypto.createHash('sha256').update(stableFinancialRequest({
+    operationKind:'installment-settlement',sourceId,expectedPatientId,expectedAmount,expectedDueDateKey
+  })).digest('hex');
   const result=await db.transaction(async tx=>{
+    // Same global operation lock/order as keyed upsert/delete and cancellation.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:'+operationId}))`);
+    const [cancelled]=await tx.select({operationId:financialOperationCancellations.operationId})
+      .from(financialOperationCancellations).where(eq(financialOperationCancellations.operationId,operationId)).limit(1);
+    if(cancelled) throw Error('CONFLICT_FINANCIAL_OPERATION_CANCELLED');
+    const [priorOperation]=await tx.select().from(financialOperationReceipts)
+      .where(eq(financialOperationReceipts.operationId,operationId)).limit(1);
+    if(priorOperation) {
+      if(priorOperation.clinicId!==CLINIC_ID || priorOperation.actorUid!==actorUid ||
+        priorOperation.entityId!==sourceId || priorOperation.operationKind!=='installment-settlement' ||
+        priorOperation.requestHash!==requestHash) throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');
+      // Never return a stale financial projection on repeated POST; recover via exact receipt lookup.
+      throw Error('CONFLICT_INSTALLMENT_ALREADY_SETTLED');
+    }
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+sourceId}))`);
     const [existing]=await tx.select().from(financialInstallmentSettlements)
       .where(eq(financialInstallmentSettlements.sourceId,sourceId)).limit(1);
@@ -1538,15 +1623,18 @@ export async function settleStandaloneInstallmentSql(params:{
       notes:packFinancialNotesForSql({issueDateKey:dateKey,paymentMethod:'card',notes:'وصول قسط مستقل'}),
       updatedAt:now,
     }).returning();
+    await tx.insert(financialOperationReceipts).values({
+      operationId,clinicId:CLINIC_ID,actorUid,entityId:sourceId,requestHash,operationKind:'installment-settlement',
+    });
     await tx.insert(financialInstallmentSettlements).values({
-      sourceId,paymentId,clinicId:CLINIC_ID,actorUid,amount:row.amount,settledDateKey:dateKey,
+      sourceId,paymentId,operationId,clinicId:CLINIC_ID,actorUid,amount:row.amount,settledDateKey:dateKey,
     });
     await tx.insert(auditLogs).values([
       {clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',entityType:'financial',entityId:sourceId},
       {clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',entityType:'financial',entityId:paymentId},
       {clinicId:CLINIC_ID,actorUid,actorEmail,action:'SETTLE_STANDALONE_INSTALLMENT',entityType:'financial_settlement',entityId:sourceId},
     ]);
-    return {source:unpackFinancialItem(source as unknown as FinancialItem),payment:unpackFinancialItem(payment as unknown as FinancialItem)};
+    return {operationId,source:unpackFinancialItem(source as unknown as FinancialItem),payment:unpackFinancialItem(payment as unknown as FinancialItem)};
   });
   return {...result,...await getClinicRevision()};
 }

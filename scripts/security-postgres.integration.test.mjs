@@ -90,6 +90,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await pool.query(kindMigration);await pool.query(kindMigration);
     const settlementMigration=await readFile(new URL('../src/db/migrations/018_financial_installment_settlements.sql',import.meta.url),'utf8');
     await pool.query(settlementMigration);await pool.query(settlementMigration);
+    const identityMigration=await readFile(new URL('../src/db/migrations/019_settlement_operation_identity.sql',import.meta.url),'utf8');
+    await pool.query(identityMigration);await pool.query(identityMigration);
     await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
       const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
       assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
@@ -431,9 +433,11 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       }
       assert.equal((await pool.query('SELECT status FROM financial_items WHERE id=$1',[p.id])).rows[0].status,'pending');
       const endpoint='/api/sql/financials/installments/'+p.id+'/settle-standalone';
-      const body={expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true};
+      const operationId=randomUUID();
+      const body={operationId,expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true};
       const submit=(payload=body,token=admin)=>request(endpoint,{token,method:'POST',body:payload});
       const denied=await submit(body,current);assert.equal(denied.status,403);await denied.text();
+      const unkeyed=await submit({...body,operationId:undefined});assert.equal(unkeyed.status,400);await unkeyed.text();
       const invalidDate = await submit({...body, expectedDueDateKey:'1405/09/18'});
       assert.equal(invalidDate.status, 400);
       assert.equal((await invalidDate.json()).code, 'INVALID_INSTALLMENT_SETTLEMENT');
@@ -443,11 +447,20 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const results=await Promise.all([submit(),submit()]);
       assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
       const ok=await results.find(x=>x.status===200).json();await results.find(x=>x.status===409).text();
+      assert.equal(ok.operationId,operationId);
       assert.equal(ok.source.status,'paid');assert.equal(ok.payment.amount,120);assert.equal(ok.payment.patientId,p.patientId);
       assert.equal(ok.source.installmentPaidCount,1);assert.equal(ok.payment.kind,'payment');
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_installment_settlements WHERE source_id=$1",[p.id])).rows[0].n,1);
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE patient_id=$1 AND kind='payment'",[p.patientId])).rows[0].n,1);
-      const receiptUrl = '/api/sql/financials/installments/'+p.id+'/settlement-receipt';
+      const receiptUrl = '/api/sql/financials/installments/'+p.id+'/settlement-receipt?operationId='+operationId;
+      const otherKey=randomUUID();
+      const other=await submit({...body,operationId:otherKey});assert.equal(other.status,409);await other.text();
+      const wrongReceipt=await request('/api/sql/financials/installments/'+p.id+'/settlement-receipt?operationId='+otherKey,{token:admin});assert.equal(wrongReceipt.status,404);await wrongReceipt.text();
+      assert.equal(await repo.getStandaloneInstallmentReceiptSql(p.id,operationId,'different-actor',ctx),null);
+      const genericStatus=await request('/api/sql/financials/operations/'+operationId,{token:admin});assert.equal(genericStatus.status,404);await genericStatus.text();
+      await assert.rejects(repo.cancelUncommittedFinancialOperationSql({operationId,entityId:p.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE/);
+      await assert.rejects(repo.upsertEntitySql({entityType:'financial',record:p,operationId,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_OPERATION_REUSE/);
+      const storedOp=await pool.query('SELECT operation_kind,entity_id FROM financial_operation_receipts WHERE operation_id=$1',[operationId]);assert.deepEqual(storedOp.rows,[{operation_kind:'installment-settlement',entity_id:p.id}]);
       const forbidden = await request(receiptUrl, {token:current});
       assert.equal(forbidden.status, 403);
       await forbidden.text();
@@ -458,6 +471,7 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal(committed.status, 'committed');
       const stored = await pool.query('SELECT created_at FROM financial_installment_settlements WHERE source_id=$1', [p.id]);
       assert.deepEqual(committed.receipt, {
+        operationId,
         sourceId: p.id,
         paymentId: ok.payment.id,
         amount: p.amount,
@@ -472,11 +486,42 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
         await assert.rejects(repo.deleteEntitySql({entityType:'financial',id:row.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE/);
       }
     });
+    await t.test('keyed settlement review verifies live pair, rejects stale or wrong identity and audits confirmation once',async()=>{
+      const sourceId='settle-source';
+      const stored=(await pool.query('SELECT operation_id,payment_id FROM financial_installment_settlements WHERE source_id=$1',[sourceId])).rows[0];
+      const operationId=stored.operation_id,paymentId=stored.payment_id;
+      const url='/api/sql/financials/installments/'+sourceId+'/settlement-review';
+      const preview=()=>request(url+'?operationId='+operationId,{token:admin});
+      const confirm=(reviewToken,extra={})=>request(url,{token:admin,method:'POST',body:{operationId,reviewToken,confirm:true,...extra}});
+      const countAudit=async()=>Number((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='REVIEW_STANDALONE_SETTLEMENT' AND entity_id LIKE $1",[operationId+':%'])).rows[0].n);
+      const wrong=await request(url+'?operationId='+randomUUID(),{token:admin});assert.equal(wrong.status,404);await wrong.text();
+      const denied=await request(url+'?operationId='+operationId,{token:current});assert.equal(denied.status,403);await denied.text();
+      assert.equal(await repo.reviewStandaloneSettlementSql({sourceId,operationId,actorUid:'different-actor',actorEmail:adminEmail,ctx}),null);
+      const first=await preview();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');
+      const view=await first.json();assert.equal(view.reviewed,false);assert.equal(view.operationId,operationId);assert.equal(view.payment.id,paymentId);assert.equal(view.source.id,sourceId);assert.equal(await countAudit(),0);
+      const unconfirmed=await confirm(view.reviewToken,{confirm:false});assert.equal(unconfirmed.status,400);await unconfirmed.text();
+      const invalid=await confirm('f'.repeat(64));assert.equal(invalid.status,409);await invalid.text();
+      await pool.query('UPDATE financial_items SET amount=amount+1 WHERE id=$1',[paymentId]);
+      try{const bad=await preview();assert.equal(bad.status,409);await bad.text();}
+      finally{await pool.query('UPDATE financial_items SET amount=amount-1 WHERE id=$1',[paymentId]);}
+      await pool.query("UPDATE financial_items SET title=title || ' changed' WHERE id=$1",[paymentId]);
+      const stale=await confirm(view.reviewToken);assert.equal(stale.status,409);await stale.text();
+      const second=await preview();assert.equal(second.status,200);const fresh=await second.json();assert.notEqual(fresh.reviewToken,view.reviewToken);
+      await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_settlement_review CHECK (action <> 'REVIEW_STANDALONE_SETTLEMENT') NOT VALID");
+      try{const bad=await confirm(fresh.reviewToken);assert.equal(bad.status,503);await bad.text();assert.equal(await countAudit(),0);}
+      finally{await pool.query('ALTER TABLE audit_logs DROP CONSTRAINT fixture_reject_settlement_review');}
+      const before=(await pool.query('SELECT id,status,amount,title,updated_at FROM financial_items WHERE id=ANY($1::text[]) ORDER BY id',[[sourceId,paymentId]])).rows;
+      const results=await Promise.all([confirm(fresh.reviewToken),confirm(fresh.reviewToken)]);
+      for(const r of results){assert.equal(r.status,200);const v=await r.json();assert.equal(v.reviewed,true);assert.equal(v.reviewToken,fresh.reviewToken);}
+      assert.equal(await countAudit(),1);
+      assert.deepEqual((await pool.query('SELECT id,status,amount,title,updated_at FROM financial_items WHERE id=ANY($1::text[]) ORDER BY id',[[sourceId,paymentId]])).rows,before);
+    });
     await t.test('standalone installment rejects dependencies and locked period, rolls back both rows on audit failure',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('rollback-patient',$1,'rollback-fixture','Synthetic rollback patient')",[clinic]);
       const p={id:'settle-rollback',patientId:'rollback-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic rollback',amount:50,dueDateKey:'1405-09-18',status:'pending'};
       const save=record=>repo.upsertEntitySql({entityType:'financial',record,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
-      const settle=(id=p.id)=>request('/api/sql/financials/installments/'+id+'/settle-standalone',{token:admin,method:'POST',body:{expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true}});
+      const operationId=randomUUID();
+      const settle=(id=p.id)=>request('/api/sql/financials/installments/'+id+'/settle-standalone',{token:admin,method:'POST',body:{operationId,expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true}});
       const dependentId = 'settle-with-plan';
       await save({...p, id:dependentId, installmentPlanId:'fixture-plan'});
       const dependent = await settle(dependentId);
@@ -493,7 +538,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal((await pool.query("SELECT status FROM financial_items WHERE id=$1",[p.id])).rows[0].status,'pending');
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_installment_settlements WHERE source_id=$1",[p.id])).rows[0].n,0);
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE patient_id=$1 AND kind='payment'",[p.patientId])).rows[0].n,0);
-      const missing = await request('/api/sql/financials/installments/'+p.id+'/settlement-receipt', {token:admin});
+      assert.equal((await pool.query('SELECT count(*)::int n FROM financial_operation_receipts WHERE operation_id=$1',[operationId])).rows[0].n,0);
+      const missing = await request('/api/sql/financials/installments/'+p.id+'/settlement-receipt?operationId='+operationId, {token:admin});
       assert.equal(missing.status, 404);
       assert.equal(missing.headers.get('cache-control'), 'no-store');
       assert.deepEqual(await missing.json(), {status:'unknown'});
