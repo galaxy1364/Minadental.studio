@@ -32,3 +32,6 @@ Latest continuation: [033](docs/engineering/evidence/CONTINUITY-033.md). Mounted
 
 
 Latest continuation: [034](docs/engineering/evidence/CONTINUITY-034.md). C2A verified integration, postpush pending; C2B-MSG accepted within scope.
+
+
+Latest continuation: [035](docs/engineering/evidence/CONTINUITY-035.md). C2A postpush accepted within scope; outbox RED candidate pending.

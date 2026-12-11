@@ -168,3 +168,7 @@ Read [COMPACT_HANDOFF_PROTOCOL.md](COMPACT_HANDOFF_PROTOCOL.md) and [CONTINUITY-
 
 ### Continuity 034 — C2A verified integration, C2B-MSG accepted within scope
 [Evidence](evidence/CONTINUITY-034.md) · [JSON](evidence/CONTINUITY-034.json). C2A 333/333 ordinary, 32/32 each bridge, 4/4 each mounted, 18 dedicated tests PASS. Exact code and tests transferred; permanent CI wiring; postpush pending. StrictMode/reconciliation/whole balance remain OPEN. Message privacy accepted within tested scope.
+
+
+### Continuity 035 — C2A accepted within scope; outbox RED candidate
+[Evidence](evidence/CONTINUITY-035.md) · [JSON](evidence/CONTINUITY-035.json). Eight postpush raw logs verified, 333/333 ordinary plus both bridges and mounted; C2A-001..018 PASS. C2B-OUTBOX-001..003 isolated RED candidate, actual unverified. All OPEN items retained.
