@@ -1,0 +1,38 @@
+{
+  "repo": "galaxy1364/Minadental.studio",
+  "change_id": "MD-CHG-017B-C07-C1",
+  "records": [
+    {
+      "test_id": "MD-TST-017B-C07-C1-001",
+      "status": "PASS",
+      "commit_sha": "eb4335371a54d2868a5ab812d7a9105cc3fb1678",
+      "job_ids": [
+        150030351668,
+        150030351629
+      ],
+      "limitations": "PG/API and Chromium bridge only; WebKit bridge pending"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C1-002",
+      "status": "PASS",
+      "commit_sha": "eb4335371a54d2868a5ab812d7a9105cc3fb1678",
+      "job_ids": [
+        150030351668,
+        150030351629
+      ],
+      "limitations": "bounded fixture, not full monetary authority; performance not verified"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C1-ISOLATION-RED",
+      "status": "RUNNING",
+      "commit_sha": "e28f58a7f3d0fc7fcab4323c9097f26535c2cd08",
+      "tree_sha": "d7a56249edb3d306cbea7d1d44b7bf207d0ac4b3",
+      "test_blob": "375121a6a37be9eea8307c93e1d027e0dbbaf44c",
+      "run_id": 48799319129,
+      "job_id": 150032784123,
+      "expected": "C1-001 pass; C1-002 fail old snapshot comparison",
+      "actual": null,
+      "evidence_sha256": null
+    }
+  ]
+}

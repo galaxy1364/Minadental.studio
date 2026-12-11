@@ -308,3 +308,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 023 — MD-CHG-TRACE-023 / MD-CHG-017B-C07-C1
 
 [Latest evidence](evidence/CONTINUITY-023.md) · [test records](evidence/CONTINUITY-023.json). Continuity 022 pending evidence integrated unchanged; 021 CI complete 315/315 plus both 28/28 bridges. C07-C1-001 targeted RED verified; GREEN candidate and concurrent writer test C1-002 pushed only to isolated QA; CI pending, not applied. Preserve all OPEN-001..020 and historical evidence. No whole-balance authority or release.
+
+
+## Continuity 025 — MD-CHG-TRACE-025
+
+[Latest evidence](evidence/CONTINUITY-025.md) · [test records](evidence/CONTINUITY-025.json). 024 evidence preserved exactly. C07-C1 all six GREEN logs verified (317/317 and both 30/30), isolation-only negative control detected the expected failure. Bounded indexed performance candidate running; not integrated. All prior rules and OPEN-001..020 remain.
