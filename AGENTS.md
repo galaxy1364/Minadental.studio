@@ -62,3 +62,6 @@ Latest continuation: [043](docs/engineering/evidence/CONTINUITY-043.md). RACE G0
 
 
 Latest continuation: [044](docs/engineering/evidence/CONTINUITY-044.md). DELETE-001..003 RED VERIFIED, Node241/244, 3 expected assertion FAIL, PG31/31 and storage each32/32. G01 candidate 7800b79da1ee2a8a038d03900e03c790b358e455 implements guarded online deletion and patient archive only after server ack, adds DELETE-004..008. Three CI runs queued; not verified or integrated. Six infrastructure packages remain, B active A/C partial D/E/F open; all OPEN items retained.
+
+
+Latest continuation: [045](docs/engineering/evidence/CONTINUITY-045.md). DELETE G01 eight raw jobs GREEN (ordinary344/344, bridges each32/32, mounted each13/13; DELETE-001..008 PASS extracted). G02 test-only candidate 5665789d919864f7446a4ca6e56e68add84d9693 adds DELETE-009/010 mounted real two-step modal with synthetic admin/HTTP, delayed archive success and forbidden rejection, exact G01 runtime retained. Three CI runs in progress; not integrated. All OPEN items retained.
