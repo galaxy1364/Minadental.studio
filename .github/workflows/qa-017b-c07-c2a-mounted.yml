@@ -1,0 +1,34 @@
+name: C2A mounted provider isolated candidate (no release)
+on:
+  push:
+    branches: [qa/017b-c07-c2a-mounted-red]
+permissions:
+  contents: read
+jobs:
+  mounted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      MD_C2A_MOUNTED_ISOLATED: '1'
+      MD_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned browser harness
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Identity and syntax
+        run: |
+          git rev-parse HEAD HEAD^{tree} HEAD:scripts/dossier-mounted-provider.test.mjs HEAD:src/context/ClinicContext.tsx
+          node --check scripts/dossier-mounted-provider.test.mjs
+      - name: Install browser
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+      - name: Execute mounted provider behavior tests
+        run: node --test scripts/dossier-mounted-provider.test.mjs
