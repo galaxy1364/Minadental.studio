@@ -289,3 +289,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 018 — MD-CHG-TRACE-018
 
 [Verified C07-A permanent integration, six postpush job logs, RED/GREEN history and C07-B runtime candidate evidence](evidence/CONTINUITY-018.md). MD-CHG-017B-008 APPLIED / POSTPUSH_CI_VERIFIED. C07-B isolated candidate pending CI; no runtime integration yet. Read this record before continuing. Preserve all prior evidence and OPEN items.
+
+
+## Continuity 020 — MD-CHG-TRACE-020
+
+[Complete C07-B GREEN, exact old-runtime RED control, master protocol CI and pending integration evidence](evidence/CONTINUITY-020.md) · [machine-readable test records](evidence/CONTINUITY-020.json). C07-B GREEN verified; RED execution pending at observation. Preserve all historical records and OPEN items; do not claim integration before applicable gates.

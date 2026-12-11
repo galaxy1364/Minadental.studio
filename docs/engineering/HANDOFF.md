@@ -304,3 +304,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## MD-ENG-MASTER-019 — universal supplemental execution protocol
 
 Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md](MASTER_EXECUTION_PROTOCOL.md) from actual current HEAD; root AGENTS.md points to it. Universal 55-category matrix, real evidence IDs, RED/GREEN, pre/postpush integration, historical reconciliation, automated gate requirements and recursive handoff. Project-specific stricter rules remain. This is documentation only, not implementation of automated enforcement or new runtime testing. Preserve CONTINUITY-018 and all OPEN items.
+
+
+## Continuity 020 — MD-CHG-TRACE-020
+
+[Complete C07-B GREEN, exact old-runtime RED control, master protocol CI and pending integration evidence](evidence/CONTINUITY-020.md) · [machine-readable test records](evidence/CONTINUITY-020.json). C07-B GREEN verified; RED execution pending at observation. Preserve all historical records and OPEN items; do not claim integration before applicable gates.
