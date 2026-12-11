@@ -67,3 +67,8 @@ Next implementation acceptance (proposed tests, all NOT RUN): MD-TST-017B-001 lo
 ## MD-CHG-017B-C01 — Continuity 003: first tested candidate for settlement intent correlation
 
 See [candidate, acceptance limits and evidence](candidates/017B-C01/README.md). Exact two source input blobs verified, local Node v22.16.0: RED 3/10 PASS and 7 FAIL, GREEN 10/10 PASS, same ten tests C01..C10, synthetic callbacks. Candidate archived only; no application integration. Existing exact CI 48767145350 rechecked (277/277 four jobs, raw TAP summaries); local full git checkout BLOCKED DNS. Migration 018 has no operationId, client lookup transport currently ignores key; MUST integrate server/schema/transport before applying. All 20 OPEN entries and six-package exit criteria preserved. Next server contract and actual isolated DB/browser test evidence; no release. Repeat cumulative handoff.
+
+
+## MD-CHG-017B-C02 — Continuity 004: isolated keyed settlement candidate
+
+[Candidate manifest and evidence boundary](candidates/017B-C02/README.md). Exact prior CI 48767875457 277/277 raw summaries verified. New candidate correlates settlement operation key via common financial receipt registry, migration 019, scoped lookup, client wiring and synthetic SQL assertions. Runtime branch source unchanged; archived manifest + read-only isolated CI workflow only. Static anchor checks PASS, candidate CI pending; no full local checkout due DNS. Reconciliation/cancellation/reversal and all OPEN-001..020 remain open. No merge/release/deploy. Repeat cumulative handoff.

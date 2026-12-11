@@ -1,0 +1,179 @@
+{
+  "baseline": "8f59f55a1dabb4a942748a4b492972a58d28d386",
+  "edits": [
+    {
+      "path": "src/db/schema.ts",
+      "blob": "f299439598a943b46321b8da4785ea5eb2c7fcd8",
+      "changes": [
+        {
+          "old": "  paymentId: text('payment_id').notNull().unique(),\n  clinicId:",
+          "next": "  paymentId: text('payment_id').notNull().unique(),\n  operationId: text('operation_id').unique().references(() => financialOperationReceipts.operationId), // null only for historical settlements\n  clinicId:"
+        }
+      ]
+    },
+    {
+      "path": "src/db/clinicRepo.ts",
+      "blob": "be2459c630538f1fac724b4ff76a3f52e534926f",
+      "changes": [
+        {
+          "old": "eq(financialOperationReceipts.actorUid, actorUid)\n  )).limit(1);\n  return receipt ? { ...receipt, status: 'committed' as const } : null;",
+          "next": "eq(financialOperationReceipts.actorUid, actorUid),\n    inArray(financialOperationReceipts.operationKind, ['upsert','delete'])\n  )).limit(1);\n  return receipt ? { ...receipt, status: 'committed' as const } : null;"
+        },
+        {
+          "old": "export async function getStandaloneInstallmentReceiptSql(sourceId: string, ctx: AuthorizedStaffContext) {\n  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');\n  if (!sourceId || sourceId !== sourceId.trim() || sourceId.length > 200) {\n    throw Error('INVALID_INSTALLMENT_SETTLEMENT');\n  }\n\n  const links = financialInstallmentSettlements;\n  const [receipt] = await db.select({\n    sourceId: links.sourceId,\n    paymentId: links.paymentId,\n    amount: links.amount,\n    settledDateKey: links.settledDateKey,\n    committedAt: links.createdAt,\n  }).from(links).where(and(eq(links.clinicId, CLINIC_ID), eq(links.sourceId, sourceId))).limit(1);\n  return receipt ?? null;\n}",
+          "next": "export async function getStandaloneInstallmentReceiptSql(sourceId: string, operationId: unknown, actorUid: string, ctx: AuthorizedStaffContext) {\n  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');\n  if (!sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 || !validFinancialOperationId(operationId)) {\n    throw Error('INVALID_INSTALLMENT_SETTLEMENT');\n  }\n\n  const links = financialInstallmentSettlements;\n  const ops = financialOperationReceipts;\n  const [receipt] = await db.select({\n    operationId: ops.operationId,\n    sourceId: links.sourceId,\n    paymentId: links.paymentId,\n    amount: links.amount,\n    settledDateKey: links.settledDateKey,\n    committedAt: links.createdAt,\n  }).from(links).innerJoin(ops,eq(links.operationId,ops.operationId)).where(and(\n    eq(links.clinicId,CLINIC_ID),eq(links.sourceId,sourceId),eq(links.actorUid,actorUid),\n    eq(ops.operationId,operationId),eq(ops.clinicId,CLINIC_ID),eq(ops.actorUid,actorUid),\n    eq(ops.entityId,sourceId),eq(ops.operationKind,'installment-settlement')\n  )).limit(1);\n  return receipt ?? null;\n}"
+        },
+        {
+          "old": "  sourceId: string; expectedPatientId: unknown; expectedAmount: unknown; expectedDueDateKey: unknown;\n  dateKey: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;\n}) {\n  const {sourceId,expectedPatientId,expectedAmount,expectedDueDateKey,dateKey,actorUid,actorEmail,ctx}=params;",
+          "next": "  sourceId: string; operationId: unknown; expectedPatientId: unknown; expectedAmount: unknown; expectedDueDateKey: unknown;\n  dateKey: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;\n}) {\n  const {sourceId,operationId,expectedPatientId,expectedAmount,expectedDueDateKey,dateKey,actorUid,actorEmail,ctx}=params;"
+        },
+        {
+          "old": "  if (typeof sourceId !== 'string' || !sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 ||\n      typeof expectedPatientId !== 'string' || !expectedPatientId || expectedPatientId !== expectedPatientId.trim() ||",
+          "next": "  if (!validFinancialOperationId(operationId) || typeof sourceId !== 'string' || !sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 ||\n      typeof expectedPatientId !== 'string' || !expectedPatientId || expectedPatientId !== expectedPatientId.trim() || expectedPatientId.length > 200 ||"
+        },
+        {
+          "old": "  const paymentId='settlement-'+crypto.createHash('sha256').update(CLINIC_ID+':'+sourceId).digest('hex');\n  const result=await db.transaction(async tx=>{\n    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+sourceId}))`);",
+          "next": "  const paymentId='settlement-'+crypto.createHash('sha256').update(CLINIC_ID+':'+sourceId).digest('hex');\n  const requestHash=crypto.createHash('sha256').update(stableFinancialRequest({\n    operationKind:'installment-settlement',sourceId,expectedPatientId,expectedAmount,expectedDueDateKey\n  })).digest('hex');\n  const result=await db.transaction(async tx=>{\n    // Same global operation lock/order as keyed upsert/delete and cancellation.\n    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:'+operationId}))`);\n    const [cancelled]=await tx.select({operationId:financialOperationCancellations.operationId})\n      .from(financialOperationCancellations).where(eq(financialOperationCancellations.operationId,operationId)).limit(1);\n    if(cancelled) throw Error('CONFLICT_FINANCIAL_OPERATION_CANCELLED');\n    const [priorOperation]=await tx.select().from(financialOperationReceipts)\n      .where(eq(financialOperationReceipts.operationId,operationId)).limit(1);\n    if(priorOperation) {\n      if(priorOperation.clinicId!==CLINIC_ID || priorOperation.actorUid!==actorUid ||\n        priorOperation.entityId!==sourceId || priorOperation.operationKind!=='installment-settlement' ||\n        priorOperation.requestHash!==requestHash) throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');\n      // Never return a stale financial projection on repeated POST; recover via exact receipt lookup.\n      throw Error('CONFLICT_INSTALLMENT_ALREADY_SETTLED');\n    }\n    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+sourceId}))`);"
+        },
+        {
+          "old": "    await tx.insert(financialInstallmentSettlements).values({\n      sourceId,paymentId,clinicId:CLINIC_ID,actorUid,amount:row.amount,settledDateKey:dateKey,\n    });",
+          "next": "    await tx.insert(financialOperationReceipts).values({\n      operationId,clinicId:CLINIC_ID,actorUid,entityId:sourceId,requestHash,operationKind:'installment-settlement',\n    });\n    await tx.insert(financialInstallmentSettlements).values({\n      sourceId,paymentId,operationId,clinicId:CLINIC_ID,actorUid,amount:row.amount,settledDateKey:dateKey,\n    });"
+        },
+        {
+          "old": "    return {source:unpackFinancialItem(source as unknown as FinancialItem),payment:unpackFinancialItem(payment as unknown as FinancialItem)};",
+          "next": "    return {operationId,source:unpackFinancialItem(source as unknown as FinancialItem),payment:unpackFinancialItem(payment as unknown as FinancialItem)};"
+        }
+      ]
+    },
+    {
+      "path": "server.ts",
+      "blob": "4926b916c2eecff4b20360679c8946669a3314c1",
+      "changes": [
+        {
+          "old": "getStandaloneInstallmentReceiptSql(req.params.id, ctx)",
+          "next": "getStandaloneInstallmentReceiptSql(req.params.id, req.query.operationId, req.user.uid, ctx)"
+        },
+        {
+          "old": "const out=await settleStandaloneInstallmentSql({sourceId:req.params.id,",
+          "next": "const out=await settleStandaloneInstallmentSql({sourceId:req.params.id,operationId:req.body?.operationId,"
+        }
+      ]
+    },
+    {
+      "path": "src/utils/sqlSyncClient.ts",
+      "blob": "351ccfa2423fcc5bba3a8ddc3b540f4760e55479",
+      "changes": [
+        {
+          "old": "  ok: boolean; revision: string; serverTime: string; source: FinancialItem; payment: FinancialItem;",
+          "next": "  ok: boolean; operationId: string; revision: string; serverTime: string; source: FinancialItem; payment: FinancialItem;"
+        },
+        {
+          "old": "status: 'committed'; receipt: {sourceId:string;paymentId:string;amount:number;settledDateKey:string;committedAt:string};",
+          "next": "status: 'committed'; receipt: {operationId:string;sourceId:string;paymentId:string;amount:number;settledDateKey:string;committedAt:string};"
+        },
+        {
+          "old": "request:{expectedPatientId:string;expectedAmount:number;expectedDueDateKey:string;confirm:boolean}, isCurrent:()=>boolean",
+          "next": "request:{operationId:string;expectedPatientId:string;expectedAmount:number;expectedDueDateKey:string;confirm:boolean}, isCurrent:()=>boolean"
+        },
+        {
+          "old": "export async function lookupStandaloneSettlement(sourceId:string, isCurrent:()=>boolean)",
+          "next": "export async function lookupStandaloneSettlement(sourceId:string, operationId:string, isCurrent:()=>boolean)"
+        },
+        {
+          "old": "+'/settlement-receipt',{cache:'no-store'},isCurrent);",
+          "next": "+'/settlement-receipt?operationId='+encodeURIComponent(operationId),{cache:'no-store'},isCurrent);"
+        }
+      ]
+    },
+    {
+      "path": "src/context/ClinicContext.tsx",
+      "blob": "d747f1d54e6a9a6dc65276cb614d01350ffc8098",
+      "changes": [
+        {
+          "old": "lookup:(id:string)=>lookupStandaloneSettlement(id,isCurrent),close:closeFinancialIntent,",
+          "next": "lookup:(id:string,operationId:string)=>lookupStandaloneSettlement(id,operationId,isCurrent),close:closeFinancialIntent,"
+        },
+        {
+          "old": "lookupStandaloneSettlement(pending.entityId,isCurrent)",
+          "next": "lookupStandaloneSettlement(pending.entityId,pending.operationId,isCurrent)"
+        },
+        {
+          "old": "found.status !== 'committed' || receipt?.sourceId !== pending.entityId",
+          "next": "found.status !== 'committed' || receipt?.operationId !== pending.operationId || receipt?.sourceId !== pending.entityId"
+        }
+      ]
+    },
+    {
+      "path": "src/lib/standaloneSettlementFlow.mjs",
+      "blob": "315927e7528bc733b9bf8abfc814c75384b22c2c",
+      "changes": [
+        {
+          "old": "import {buildStandaloneSettlementRequest,verifyStandaloneSettlementEvidence} from './standaloneSettlementPolicy.mjs';\n\n// A durable marker is deliberately not released after any uncertain server response.\n// This helper never retries, cancels, or projects a payment on an unverified response.\nexport async function runStandaloneSettlement({item,flags,isCurrent,readPending,reserve,submit,lookup,close,onVerified}) {\n  // Capture identity once; asynchronous callbacks must never retarget this request.\n  const sourceId = item?.id;\n  const request = Object.freeze(buildStandaloneSettlementRequest(item, flags));\n  const assertCurrent = () => { if (!isCurrent()) throw Error('FINANCIAL_SESSION_CHANGED'); };\n  assertCurrent();\n  if (await readPending()) throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');\n  assertCurrent();\n  const intent = await reserve(sourceId, 'installment-settlement');\n  assertCurrent();\n  if (!intent || intent.phase !== 'pending' || intent.entityId !== sourceId || intent.operationKind !== 'installment-settlement' || typeof intent.operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(intent.operationId)) throw Error('SETTLEMENT_INTENT_UNVERIFIED');\n  const ack = await submit(sourceId, request);\n  assertCurrent();\n  const receipt = await lookup(sourceId);\n  assertCurrent();\n  if (!verifyStandaloneSettlementEvidence(sourceId, request, ack, receipt)) throw Error('SETTLEMENT_EVIDENCE_UNVERIFIED');\n  await close(intent.operationId);\n  assertCurrent();\n  onVerified(ack);\n  return ack;\n}\n\n// A settlement marker is not a keyed upsert/delete; their cancellation/review endpoints\n// cannot establish whether a settlement committed or prevent a late settlement request.\nexport function assertGenericFinancialIntent(intent) {\n  if (intent?.operationKind === 'installment-settlement') throw Error('SETTLEMENT_REVIEW_REQUIRED');\n}\n",
+          "next": "import {buildStandaloneSettlementRequest,verifyStandaloneSettlementEvidence} from './standaloneSettlementPolicy.mjs';\n\n// A durable marker is deliberately not released after any uncertain server response.\n// This helper never retries, cancels, or projects a payment on an unverified response.\nexport async function runStandaloneSettlement({item,flags,isCurrent,readPending,reserve,submit,lookup,close,onVerified}) {\n  // Capture identity once; asynchronous callbacks must never retarget this request.\n  const sourceId = item?.id;\n  const request = Object.freeze(buildStandaloneSettlementRequest(item, flags));\n  const assertCurrent = () => { if (!isCurrent()) throw Error('FINANCIAL_SESSION_CHANGED'); };\n  assertCurrent();\n  if (await readPending()) throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');\n  assertCurrent();\n  const intent = await reserve(sourceId, 'installment-settlement');\n  assertCurrent();\n  if (!intent || intent.phase !== 'pending' || intent.entityId !== sourceId || intent.operationKind !== 'installment-settlement' || typeof intent.operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(intent.operationId)) throw Error('SETTLEMENT_INTENT_UNVERIFIED');\n  // Pin the validated local key; require the server to prove the same operation.\n  const operationId = intent.operationId;\n  const correlatedRequest = Object.freeze({...request, operationId});\n  const ack = await submit(sourceId, correlatedRequest);\n  assertCurrent();\n  const receipt = await lookup(sourceId, operationId);\n  assertCurrent();\n  if (ack?.operationId !== operationId || receipt?.receipt?.operationId !== operationId ||\n      !verifyStandaloneSettlementEvidence(sourceId, correlatedRequest, ack, receipt)) throw Error('SETTLEMENT_EVIDENCE_UNVERIFIED');\n  await close(operationId);\n  assertCurrent();\n  onVerified(ack);\n  return ack;\n}\n\n// A settlement marker is not a keyed upsert/delete; their cancellation/review endpoints\n// cannot establish whether a settlement committed or prevent a late settlement request.\nexport function assertGenericFinancialIntent(intent) {\n  if (intent?.operationKind === 'installment-settlement') throw Error('SETTLEMENT_REVIEW_REQUIRED');\n}\n"
+        }
+      ]
+    },
+    {
+      "path": "scripts/standalone-settlement-flow.test.mjs",
+      "blob": "899238d1c83685b8c572710fd69c15e078d3f0f9",
+      "changes": [
+        {
+          "old": "const ack={ok:true,revision:",
+          "next": "const ack={ok:true,operationId:'00000000-0000-4000-8000-000000000001',revision:"
+        },
+        {
+          "old": "const receipt={status:'committed',receipt:{sourceId:",
+          "next": "const receipt={status:'committed',receipt:{operationId:'00000000-0000-4000-8000-000000000001',sourceId:"
+        }
+      ]
+    },
+    {
+      "path": "scripts/security-postgres.integration.test.mjs",
+      "blob": "99fcb5c50436775e18e990f5ad09916fd8c00ee1",
+      "changes": [
+        {
+          "old": "    await pool.query(settlementMigration);await pool.query(settlementMigration);",
+          "next": "    await pool.query(settlementMigration);await pool.query(settlementMigration);\n    const identityMigration=await readFile(new URL('../src/db/migrations/019_settlement_operation_identity.sql',import.meta.url),'utf8');\n    await pool.query(identityMigration);await pool.query(identityMigration);"
+        },
+        {
+          "old": "      const body={expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true};",
+          "next": "      const operationId=randomUUID();\n      const body={operationId,expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true};"
+        },
+        {
+          "old": "      const denied=await submit(body,current);assert.equal(denied.status,403);await denied.text();",
+          "next": "      const denied=await submit(body,current);assert.equal(denied.status,403);await denied.text();\n      const unkeyed=await submit({...body,operationId:undefined});assert.equal(unkeyed.status,400);await unkeyed.text();"
+        },
+        {
+          "old": "      assert.equal(ok.source.status,'paid');assert.equal(ok.payment.amount,120);assert.equal(ok.payment.patientId,p.patientId);",
+          "next": "      assert.equal(ok.operationId,operationId);\n      assert.equal(ok.source.status,'paid');assert.equal(ok.payment.amount,120);assert.equal(ok.payment.patientId,p.patientId);"
+        },
+        {
+          "old": "      const receiptUrl = '/api/sql/financials/installments/'+p.id+'/settlement-receipt';",
+          "next": "      const receiptUrl = '/api/sql/financials/installments/'+p.id+'/settlement-receipt?operationId='+operationId;\n      const otherKey=randomUUID();\n      const other=await submit({...body,operationId:otherKey});assert.equal(other.status,409);await other.text();\n      const wrongReceipt=await request('/api/sql/financials/installments/'+p.id+'/settlement-receipt?operationId='+otherKey,{token:admin});assert.equal(wrongReceipt.status,404);await wrongReceipt.text();\n      assert.equal(await repo.getStandaloneInstallmentReceiptSql(p.id,operationId,'different-actor',ctx),null);\n      const genericStatus=await request('/api/sql/financials/operations/'+operationId,{token:admin});assert.equal(genericStatus.status,404);await genericStatus.text();\n      await assert.rejects(repo.cancelUncommittedFinancialOperationSql({operationId,entityId:p.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE/);\n      await assert.rejects(repo.upsertEntitySql({entityType:'financial',record:p,operationId,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_FINANCIAL_OPERATION_REUSE/);\n      const storedOp=await pool.query('SELECT operation_kind,entity_id FROM financial_operation_receipts WHERE operation_id=$1',[operationId]);assert.deepEqual(storedOp.rows,[{operation_kind:'installment-settlement',entity_id:p.id}]);"
+        },
+        {
+          "old": "      assert.deepEqual(committed.receipt, {\n        sourceId: p.id,",
+          "next": "      assert.deepEqual(committed.receipt, {\n        operationId,\n        sourceId: p.id,"
+        },
+        {
+          "old": "      const settle=(id=p.id)=>request('/api/sql/financials/installments/'+id+'/settle-standalone',{token:admin,method:'POST',body:{expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true}});",
+          "next": "      const operationId=randomUUID();\n      const settle=(id=p.id)=>request('/api/sql/financials/installments/'+id+'/settle-standalone',{token:admin,method:'POST',body:{operationId,expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true}});"
+        },
+        {
+          "old": "      const missing = await request('/api/sql/financials/installments/'+p.id+'/settlement-receipt', {token:admin});",
+          "next": "      assert.equal((await pool.query('SELECT count(*)::int n FROM financial_operation_receipts WHERE operation_id=$1',[operationId])).rows[0].n,0);\n      const missing = await request('/api/sql/financials/installments/'+p.id+'/settlement-receipt?operationId='+operationId, {token:admin});"
+        }
+      ]
+    }
+  ],
+  "newfiles": [
+    {
+      "path": "src/db/migrations/019_settlement_operation_identity.sql",
+      "content": "-- Candidate: isolated synthetic fixture only. Never assign a guessed key to old settlements.\nBEGIN;\nALTER TABLE financial_installment_settlements ADD COLUMN IF NOT EXISTS operation_id text REFERENCES financial_operation_receipts(operation_id);\nCREATE UNIQUE INDEX IF NOT EXISTS financial_installment_settlements_operation_id_key ON financial_installment_settlements(operation_id);\nCOMMIT;\n-- Historical null operation IDs remain historical, not recoverable by guessing.\n"
+    },
+    {
+      "path": "scripts/settlement-correlation.test.mjs",
+      "content": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport {runStandaloneSettlement} from '../src/lib/standaloneSettlementFlow.mjs';\nconst key='00000000-0000-4000-8000-000000000001';\nconst other='00000000-0000-4000-8000-000000000002';\nconst item={id:'source',patientId:'patient',amount:120,kind:'installment',status:'pending',dueDateKey:'1405-09-18'};\nconst flags={isAdmin:true,online:true,hasImplant:false,confirmed:true};\nconst paymentId='settlement-'+'a'.repeat(64);\nconst time='2026-12-11T10:00:00Z';\nfunction fixture(){\n  let marker=null, current=true;const events=[];\n  const ack={ok:true,operationId:key,revision:'r1',serverTime:time,source:{...item,status:'paid',installmentPaidCount:1,installmentTotalCount:1},payment:{id:paymentId,patientId:item.patientId,kind:'payment',status:'paid',amount:120,paymentMethod:'card',issueDateKey:'1405-09-19',dueDateKey:'1405-09-19'}};\n  const receipt={status:'committed',receipt:{operationId:key,sourceId:item.id,paymentId,amount:120,settledDateKey:'1405-09-19',committedAt:time}};\n  let returned;\n  const flow={item,flags,isCurrent:()=>current,readPending:async()=>marker,reserve:async()=>{marker={phase:'pending',entityId:item.id,operationKind:'installment-settlement',operationId:key};return returned={...marker};},submit:async(id,request)=>{events.push(['submit',id,request]);return ack;},lookup:async(id,operationId)=>{events.push(['lookup',id,operationId]);return receipt;},close:async(id)=>{events.push(['close',id]);assert.equal(id,marker.operationId);marker=null;},onVerified:()=>events.push(['project'])};\n  return {flow,ack,receipt,events,marker:()=>marker,returned:()=>returned,loseSession:()=>{current=false;}};\n}\nconst run=f=>runStandaloneSettlement(f.flow);\nfunction held(f){assert.ok(f.marker());assert.ok(!f.events.some(e=>e[0]==='close'||e[0]==='project'));}\ntest('017B-C01 exact durable key sent to POST and lookup',async()=>{const f=fixture();await run(f);assert.equal(f.events[0][2].operationId,key);assert.ok(Object.isFrozen(f.events[0][2]));assert.deepEqual(f.events[1],['lookup',item.id,key]);assert.deepEqual(f.events.slice(2),[['close',key],['project']]);assert.equal(f.marker(),null);});\ntest('017B-C02 missing acknowledgement key holds',async()=>{const f=fixture();delete f.ack.operationId;await assert.rejects(run(f),/EVIDENCE_UNVERIFIED/);held(f);});\ntest('017B-C03 mismatched acknowledgement key holds',async()=>{const f=fixture();f.ack.operationId=other;await assert.rejects(run(f),/EVIDENCE_UNVERIFIED/);held(f);});\ntest('017B-C04 legacy receipt without key holds',async()=>{const f=fixture();delete f.receipt.receipt.operationId;await assert.rejects(run(f),/EVIDENCE_UNVERIFIED/);held(f);});\ntest('017B-C05 other intent receipt holds',async()=>{const f=fixture();f.receipt.receipt.operationId=other;await assert.rejects(run(f),/EVIDENCE_UNVERIFIED/);held(f);});\ntest('017B-C06 both server keys matching each other but not local holds',async()=>{const f=fixture();f.ack.operationId=other;f.receipt.receipt.operationId=other;await assert.rejects(run(f),/EVIDENCE_UNVERIFIED/);held(f);});\ntest('017B-C07 lost acknowledgement retains marker and blocks retry',async()=>{const f=fixture();f.flow.submit=async()=>{f.events.push(['submit']);throw Error('network');};await assert.rejects(run(f),/network/);held(f);await assert.rejects(run(f),/REVIEW_REQUIRED/);assert.equal(f.events.length,1);});\ntest('017B-C08 same key but amount mismatch holds',async()=>{const f=fixture();f.receipt.receipt.amount++;await assert.rejects(run(f),/EVIDENCE_UNVERIFIED/);held(f);});\ntest('017B-C09 changed session after lookup holds',async()=>{const f=fixture();const old=f.flow.lookup;f.flow.lookup=async(...args)=>{const r=await old(...args);f.loseSession();return r;};await assert.rejects(run(f),/SESSION_CHANGED/);held(f);});\ntest('017B-C10 operation key cannot retarget during asynchronous POST',async()=>{const f=fixture();const old=f.flow.submit;f.flow.submit=async(...args)=>{const ack=await old(...args);f.returned().operationId=other;return ack;};await run(f);assert.deepEqual(f.events[1],['lookup',item.id,key]);assert.deepEqual(f.events[2],['close',key]);});\n"
+    }
+  ]
+}
