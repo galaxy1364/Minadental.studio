@@ -160,3 +160,7 @@ Read [COMPACT_HANDOFF_PROTOCOL.md](COMPACT_HANDOFF_PROTOCOL.md) and [CONTINUITY-
 
 ### Continuity 032 — verified message fix integration
 [Evidence](evidence/CONTINUITY-032.md) · [JSON](evidence/CONTINUITY-032.json). C2B-MSG-001 GREEN 319/319 ordinary, 32/32 each bridge; exact source/test transferred in this commit; postpush verification pending. C2A H01 fixture failure, H02 pending. Preserve all OPEN items.
+
+
+### Continuity 033 — mounted RED verified, combined GREEN candidate
+[Evidence](evidence/CONTINUITY-033.md) · [JSON](evidence/CONTINUITY-033.json). Message postpush 319/319 and WebKit32/32 verified, Chromium bridge pending. Mounted 013/014 actual RED both engines, 015/016 PASS; lifetime fix candidate and supplemental 017/018 pending CI. All OPEN items retained.
