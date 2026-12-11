@@ -612,7 +612,7 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeDossier = { ...dossier, financials: canFinance ? dossier.financials : [], treatments: dossier.treatments.map((t) => projectTreatmentFinance(ctx, t)), balanceInputTruncation: admin ? dossier.balanceInputTruncation : null };
+      const safeDossier = { ...dossier, financials: canFinance ? dossier.financials : [], treatments: dossier.treatments.map((t) => projectTreatmentFinance(ctx, t)) };
       res.setHeader('Cache-Control', 'no-store');
       res.json(safeDossier);
     } catch (error) {
