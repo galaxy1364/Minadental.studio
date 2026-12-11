@@ -1904,6 +1904,13 @@ export async function upsertEntitySql(params: {
         if(settledLink || id.startsWith('settlement-')) throw Error('CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE');
         const [prior] = await tx.select().from(financialItems).where(eq(financialItems.id,id)).limit(1);
         if(prior && prior.clinicId!==CLINIC_ID)throw Error('FORBIDDEN_PERMISSION');
+        // A generic upsert must not record a new paid installment or advance its paid steps.
+        // Existing historical rows remain subject to the existing mutation policy.
+        const previousInstallment = prior?.kind === 'installment' ? unpackFinancialItem(prior as unknown as FinancialItem) : null;
+        if ((previousInstallment && f.kind !== 'installment') ||
+            (f.kind === 'installment' && ((f.status === 'paid' && previousInstallment?.status !== 'paid') ||
+            (f.installmentPaidCount ?? 0) > (previousInstallment?.installmentPaidCount ?? 0))))
+          throw Error('CONFLICT_INSTALLMENT_ATOMIC_REQUIRED');
         assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, f);
         assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,f);
         // Exact ownership, not display name or the currently loaded patient page.

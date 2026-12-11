@@ -683,6 +683,7 @@ async function startServer() {
       if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({error:'شناسه عملیات مالی نامعتبر است.',code:msg});return;}
       if(msg==='CONFLICT_FINANCIAL_OPERATION_REUSE'){res.status(409).json({error:'شناسه عملیات مالی با درخواست دیگری استفاده شده است.',code:msg});return;}
       if(msg==='CONFLICT_FINANCIAL_OPERATION_CANCELLED'){res.status(409).json({error:'این شناسه عملیات مالی مسدود شده است.',code:msg});return;}
+      if(msg==='CONFLICT_INSTALLMENT_ATOMIC_REQUIRED'){res.status(409).json({code:msg,error:'ثبت وصول قسط فقط از مسیر تسویه اتمیک مجاز است.'});return;}
       if(msg==='CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'){res.status(409).json({code:msg,error:'سند تسویه اتمیک فقط از مسیر اصلاح حسابداری قابل تغییر است.'});return;}
       if (msg === 'INVALID_TREATMENT_RECORD') {
         res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });

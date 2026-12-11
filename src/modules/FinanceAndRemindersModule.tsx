@@ -211,6 +211,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     searchFinancialsCloud,
     upsertFinancial,
     deleteFinancial,
+    settleStandaloneInstallment,
+    reviewPendingStandaloneSettlement,
     previewFinancialReview,
     confirmFinancialReview,
     previewFinancialCancellation,
@@ -1452,75 +1454,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   };
 
   const handlePayOneInstallment = async (f: FinancialItem) => {
-    if (f.installmentPlanId) {
-      await upsertFinancial({
-        ...f,
-        installmentPaidCount: 1,
-        status: 'paid',
-      });
-      const createdPay = await upsertFinancial(
-        {
-          patientId: f.patientId,
-          patientName: f.patientName,
-          doctorName: f.doctorName || defaultDoctorNameForStaff,
-          toothPalmer: f.toothPalmer || '',
-          kind: 'payment',
-          title: `پرداخت ${f.title}`,
-          amount: f.amount,
-          issueDateKey: today,
-          dueDateKey: today,
-          status: 'paid',
-          paymentMethod: 'card',
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: 0,
-          notes: `وصول قسط سررسید ${formatJalaliDisplay(f.dueDateKey)}`,
-        },
-        { skipConfirmation: true }
-      );
-      await syncClearedFinancialToImplant(f, f.amount, createdPay.id);
-      setFeedback(`${f.title} برای ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`);
-      return;
-    }
-
-    const totalCount = f.installmentTotalCount ?? 1;
-    const paidCount = f.installmentPaidCount ?? 0;
-    const nextPaid = Math.min(totalCount, paidCount + 1);
-    const isCompleted = nextPaid >= totalCount;
-    const stepAmount =
-      f.installmentAmountEach ?? Math.round(f.amount / Math.max(1, totalCount));
-    await upsertFinancial({
-      ...f,
-      installmentTotalCount: totalCount,
-      installmentPaidCount: nextPaid,
-      status: isCompleted ? 'paid' : 'pending',
-    });
-    const createdPay = await upsertFinancial(
-      {
-        patientId: f.patientId,
-        patientName: f.patientName,
-        doctorName: f.doctorName || defaultDoctorNameForStaff,
-        toothPalmer: f.toothPalmer || '',
-        kind: 'payment',
-        title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} (${f.title})`,
-        amount: stepAmount,
-        issueDateKey: today,
-        dueDateKey: today,
-        status: 'paid',
-        paymentMethod: 'card',
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: 0,
-        notes: `وصول قسط ${f.title}`,
-      },
-      { skipConfirmation: true }
-    );
-    await syncClearedFinancialToImplant(f, stepAmount, createdPay.id);
-    setFeedback(
-      isCompleted
-        ? `تمام اقساط ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`
-        : `قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} برای ${f.patientName} ثبت و با پرونده همگام‌سازی شد.`
-    );
+    await settleStandaloneInstallment(f);
   };
 
   const handleConfirmSpendCheck = async (e: React.FormEvent) => {
@@ -1816,6 +1750,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
       {mode === 'finance' && canManageFinance && <FinancialOperationReviewPanel preview={previewFinancialReview} confirm={confirmFinancialReview}/>}
       {mode === 'finance' && isAdminUser && <FinancialCancellationPanel preview={previewFinancialCancellation} confirm={confirmFinancialCancellation}/>}
+      {mode === 'finance' && isAdminUser && <button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 px-3 text-xs font-bold" onClick={()=>void reviewPendingStandaloneSettlement()}>بررسی رسید تسویه قسط معلق</button>}
 
       {/* ==================== EXTENDED FINANCE TABS ==================== */}
       {mode === 'finance' &&
@@ -2312,7 +2247,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                           <button
                                             type="button"
                                             onClick={() => {
-                                              triggerHaptic('success');
                                               void handlePayOneInstallment(step);
                                             }}
                                             className="px-2.5 py-1 rounded-lg bg-green-600 text-white font-black"
@@ -2336,7 +2270,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           <button
                             type="button"
                             onClick={() => {
-                              triggerHaptic('success');
                               void handlePayOneInstallment(nextInst);
                             }}
                             className="flex-1 py-2.5 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs"
@@ -2539,6 +2472,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  if (f.kind === 'installment') { await settleStandaloneInstallment(f); return; }
                                   await upsertFinancial({
                                     ...f,
                                     status: 'paid',

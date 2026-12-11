@@ -425,6 +425,11 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('settle-patient',$1,'settle-fixture','Synthetic settlement patient')",[clinic]);
       const p={id:'settle-source',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405-09-18',status:'pending'};
       await repo.upsertEntitySql({entityType:'financial',record:p,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      // Older generic clients must not mark the installment as paid independently.
+      for (const change of [{status:'paid'},{installmentPaidCount:1},{kind:'payment'}]) {
+        await assert.rejects(repo.upsertEntitySql({entityType:'financial',record:{...p,...change},actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_INSTALLMENT_ATOMIC_REQUIRED/);
+      }
+      assert.equal((await pool.query('SELECT status FROM financial_items WHERE id=$1',[p.id])).rows[0].status,'pending');
       const endpoint='/api/sql/financials/installments/'+p.id+'/settle-standalone';
       const body={expectedPatientId:p.patientId,expectedAmount:p.amount,expectedDueDateKey:p.dueDateKey,confirm:true};
       const submit=(payload=body,token=admin)=>request(endpoint,{token,method:'POST',body:payload});

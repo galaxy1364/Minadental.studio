@@ -43,10 +43,11 @@ export class SqlDeleteLockedError extends Error {
   }
 }
 
-async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
+async function sqlFetch<T>(url: string, init?: RequestInit, isCurrent?: () => boolean): Promise<T> {
+  if (isCurrent && !isCurrent()) throw Error('CLINIC_SESSION_CHANGED');
   const actor = getCurrentClinicActorUid();
   const token = await getFirebaseIdToken();
-  if (!actor || !token || getCurrentClinicActorUid() !== actor) {
+  if (!actor || !token || getCurrentClinicActorUid() !== actor || (isCurrent && !isCurrent())) {
     throw new Error('NO_ID_TOKEN');
   }
   const res = await fetch(url, {
@@ -57,7 +58,7 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  if (getCurrentClinicActorUid() !== actor) throw new Error('CLINIC_SESSION_CHANGED');
+  if (getCurrentClinicActorUid() !== actor || (isCurrent && !isCurrent())) throw new Error('CLINIC_SESSION_CHANGED');
   if (res.status === 401) throw new SqlUnauthorizedError('نشست کاربری دیگر معتبر نیست.');
   if (res.status === 403) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -76,7 +77,7 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
     throw new SqlRequestRejectedError(data.error || `Request failed (${res.status})`, res.status, data.code);
   }
   const data = (await res.json()) as T;
-  if (getCurrentClinicActorUid() !== actor) throw new Error('CLINIC_SESSION_CHANGED');
+  if (getCurrentClinicActorUid() !== actor || (isCurrent && !isCurrent())) throw new Error('CLINIC_SESSION_CHANGED');
   return data;
 }
 
@@ -240,6 +241,18 @@ export async function upsertSqlEntity(
     method: 'POST',
     body: JSON.stringify({ entityType, record, ...(operationId ? {operationId} : {}) }),
   });
+}
+export interface StandaloneSettlementAck {
+  ok: boolean; revision: string; serverTime: string; source: FinancialItem; payment: FinancialItem;
+}
+export interface StandaloneSettlementReceipt {
+  status: 'committed'; receipt: {sourceId:string;paymentId:string;amount:number;settledDateKey:string;committedAt:string};
+}
+export async function submitStandaloneSettlement(sourceId:string, request:{expectedPatientId:string;expectedAmount:number;expectedDueDateKey:string;confirm:boolean}, isCurrent:()=>boolean): Promise<StandaloneSettlementAck> {
+  return sqlFetch('/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settle-standalone',{method:'POST',cache:'no-store',body:JSON.stringify(request)},isCurrent);
+}
+export async function lookupStandaloneSettlement(sourceId:string, isCurrent:()=>boolean): Promise<StandaloneSettlementReceipt> {
+  return sqlFetch('/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settlement-receipt',{cache:'no-store'},isCurrent);
 }
 export async function fetchFinancialOperationStatus(operationId: string): Promise<{status:'committed';operationId:string;entityId:string;committedAt:string;operationKind:'upsert'|'delete'}> {
   return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId), {cache:'no-store'});

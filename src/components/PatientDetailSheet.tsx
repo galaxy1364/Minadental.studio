@@ -245,6 +245,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     upsertTreatment,
     deleteTreatment,
     upsertFinancial,
+    settleStandaloneInstallment,
     deleteFinancial,
     upsertLabOrder,
     deleteLabOrder,
@@ -1048,66 +1049,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   };
 
   const handlePayInstallmentStep = async (item: typeof pInstallments[number]) => {
-    if (item.installmentPlanId) {
-      await upsertFinancial({
-        ...item,
-        installmentPaidCount: 1,
-        status: 'paid',
-      });
-      await upsertFinancial(
-        {
-          patientId: patient.id,
-          patientName: patient.fullName,
-          doctorName: item.doctorName || defaultDoctorNameForStaff,
-          toothPalmer: item.toothPalmer || '',
-          kind: 'payment',
-          title: `پرداخت ${item.title}`,
-          amount: item.amount,
-          issueDateKey: today,
-          dueDateKey: today,
-          status: 'paid',
-          paymentMethod: 'card',
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: 0,
-          notes: `سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
-        },
-        { skipConfirmation: true }
-      );
-      return;
-    }
-
-    const totalSteps = item.installmentTotalCount || 1;
-    const paidSteps = item.installmentPaidCount || 0;
-    const stepAmt =
-      item.installmentAmountEach ||
-      Math.round(item.amount / Math.max(1, totalSteps - paidSteps));
-    const nextPaid = Math.min(totalSteps, paidSteps + 1);
-    const nextRem = Math.max(0, item.amount - stepAmt);
-    await upsertFinancial({
-      ...item,
-      installmentPaidCount: nextPaid,
-      amount: nextRem,
-      status: nextPaid >= totalSteps || nextRem <= 0 ? 'paid' : 'pending',
-      dueDateKey: addDaysToJalaliKey(item.dueDateKey, 30),
-    });
-    await upsertFinancial({
-      patientId: patient.id,
-      patientName: patient.fullName,
-      doctorName: item.doctorName || defaultDoctorNameForStaff,
-      toothPalmer: item.toothPalmer || '',
-      kind: 'payment',
-      title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalSteps)}`,
-      amount: stepAmt,
-      issueDateKey: today,
-      dueDateKey: today,
-      status: 'paid',
-      paymentMethod: 'card',
-      bankName: '',
-      checkNumber: '',
-      reminderDaysBefore: 0,
-      notes: item.title,
-    });
+    if (item.patientId !== patient.id) return;
+    await settleStandaloneInstallment(item);
   };
 
   const completedApts = pAppointments.filter((a) => a.status === 'completed').length;

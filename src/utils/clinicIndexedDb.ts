@@ -55,6 +55,13 @@ function requireVault(scope: string | null) {
   if (!scope || scope !== getClinicCacheScope() || vaultGrant?.scope !== scope) throw new Error('VAULT_LOCKED');
   return vaultGrant;
 }
+// Capture the exact grant objects, not just the actor or scope string.
+// A lock/unlock or new login of the same actor invalidates the old operation.
+export function captureClinicVaultGuard(scope: string): () => boolean {
+  const capturedCache = cacheGrant;
+  const capturedVault = requireVault(scope);
+  return () => getClinicCacheScope() === scope && cacheGrant === capturedCache && vaultGrant === capturedVault;
+}
 export function isClinicVaultUnlocked(scope: string) {
   return Boolean(vaultGrant?.scope === scope && getClinicCacheScope() === scope);
 }
@@ -691,12 +698,12 @@ export async function listTreatmentCheckpoints(): Promise<Array<TreatmentCheckpo
 // No financial payload, amount, patient name or bearer token is stored here.
 export type FinancialIntent = {
   version: 1; operationId: string; entityId: string; createdAt: number; phase: 'pending' | 'closed';
-  operationKind?: 'upsert' | 'delete'; // older markers are upserts
+  operationKind?: 'upsert' | 'delete' | 'installment-settlement'; // older markers are upserts
 };
 const FINANCIAL_INTENT_SLOT = 'active';
 function validateFinancialIntent(record: FinancialIntent | undefined): FinancialIntent | undefined {
   if (record && (record.version !== 1 || !['pending','closed'].includes(record.phase) ||
-      (record.operationKind !== undefined && !['upsert','delete'].includes(record.operationKind)) ||
+      (record.operationKind !== undefined && !['upsert','delete','installment-settlement'].includes(record.operationKind)) ||
       typeof record.operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(record.operationId) ||
       typeof record.entityId !== 'string' || !record.entityId || !Number.isFinite(record.createdAt)))
     throw Error('FINANCIAL_INTENT_INVALID');
@@ -712,8 +719,8 @@ export async function readPendingFinancialIntent(): Promise<FinancialIntent | nu
     return intent?.phase === 'pending' ? intent : null;
   } finally { db.close(); }
 }
-export async function beginFinancialIntent(entityId: string, operationKind:'upsert'|'delete' = 'upsert'): Promise<FinancialIntent> {
-  if (!entityId || typeof entityId !== 'string' || !['upsert','delete'].includes(operationKind)) throw Error('FINANCIAL_INTENT_INVALID');
+export async function beginFinancialIntent(entityId: string, operationKind:'upsert'|'delete'|'installment-settlement' = 'upsert'): Promise<FinancialIntent> {
+  if (!entityId || typeof entityId !== 'string' || !['upsert','delete','installment-settlement'].includes(operationKind)) throw Error('FINANCIAL_INTENT_INVALID');
   const grant = requireVault(getClinicCacheScope());
   const db = await openClinicDb(grant.scope);
   try {

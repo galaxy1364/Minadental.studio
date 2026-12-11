@@ -1,6 +1,8 @@
 import { guaranteeChangeBlocked, GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from '../lib/guaranteeReleaseHold.mjs';
 import { canonicalPatientKey } from '../lib/patientIdentityPolicy.mjs';
 import { runConfirmedFinancialMutation } from '../lib/financialAcknowledgement.mjs';
+import { runStandaloneSettlement, assertGenericFinancialIntent } from '../lib/standaloneSettlementFlow.mjs';
+import { buildStandaloneSettlementRequest } from '../lib/standaloneSettlementPolicy.mjs';
 import React, {
   createContext,
   useCallback,
@@ -39,6 +41,7 @@ import {
   db,
   getDriveAccessToken,
   getCurrentClinicActorUid,
+  getStaffPasswordSessionUser,
   getFirebaseIdToken,
   handleFirestoreError,
   OperationType,
@@ -82,6 +85,8 @@ import {
 } from '../types/clinic';
 import {
   beginFinancialIntent,
+  getClinicCacheScope,
+  captureClinicVaultGuard,
   closeFinancialIntent,
   readPendingFinancialIntent,
   idbEnqueueOutbox,
@@ -119,6 +124,9 @@ import {
   fetchArchivedPatientsSql,
   fetchFinancialsPageSql,
   fetchFinancialOperationStatus,
+  submitStandaloneSettlement,
+  lookupStandaloneSettlement,
+  type StandaloneSettlementAck,
   fetchFinancialOperationReview,
   type FinancialOperationReview,
   type FinancialCancellationCandidate,
@@ -349,6 +357,8 @@ interface ClinicContextValue {
     options?: { skipConfirmation?: boolean }
   ) => Promise<FinancialItem>;
   deleteFinancial: (id: string) => Promise<void>;
+  settleStandaloneInstallment: (item: FinancialItem) => Promise<void>;
+  reviewPendingStandaloneSettlement: () => Promise<void>;
   previewFinancialReview: () => Promise<FinancialOperationReview | null>;
   confirmFinancialReview: (preview: FinancialOperationReview) => Promise<void>;
   previewFinancialCancellation: () => Promise<FinancialCancellationCandidate | null>;
@@ -780,6 +790,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       requiresDeletePassword?: boolean;
       isPatientDelete?: boolean;
       deferCommittedNotice?: boolean;
+      resolveOnCancel?: boolean;
     }): Promise<boolean> => {
       // Deletions can NEVER bypass confirmation; only chained create/update sub-actions within 850ms may proceed
       if (!opts.deferCommittedNotice && opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
@@ -808,7 +819,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           },
           onCancel: () => {
             setPendingPreview(null);
-            // Intentionally keep promise pending on cancel so callers after `await upsert...` do not clear form state
+            if (opts.resolveOnCancel) resolve(false);
+            // Legacy callers still keep promise pending to preserve form state.
           },
         });
       });
@@ -3303,6 +3315,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           if (pending) {
             // Even a committed receipt is historical; do not silently apply the old payload
             // or send a new payment. Explicit authoritative reconciliation is still required.
+            assertGenericFinancialIntent(pending);
             const receipt = await fetchFinancialOperationStatus(pending.operationId).catch(() => null);
             if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
             if (receipt?.status === 'committed' && receipt.operationId === pending.operationId && receipt.entityId === pending.entityId)
@@ -3320,7 +3333,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             const rejected = error instanceof SqlForbiddenError || error instanceof SqlUnauthorizedError || error instanceof SqlDeleteLockedError ||
               (error instanceof SqlRequestRejectedError &&
                 ((error.status === 400 && ['INVALID_FINANCIAL_PATIENT','INVALID_GUARANTEE_PATIENT','INVALID_FINANCIAL_REFERENCE','INVALID_FINANCIAL_METADATA','INVALID_FINANCIAL_OPERATION_ID'].includes(error.code || '')) ||
-                 (error.status === 409 && ['CONFLICT_FINANCIAL_OWNER','CONFLICT_FINANCIAL_METADATA_REVIEW',GUARANTEE_HOLD_CODE].includes(error.code || ''))));
+                 (error.status === 409 && ['CONFLICT_FINANCIAL_OWNER','CONFLICT_FINANCIAL_METADATA_REVIEW','CONFLICT_INSTALLMENT_ATOMIC_REQUIRED',GUARANTEE_HOLD_CODE].includes(error.code || ''))));
             if (rejected && getCurrentClinicActorUid() === actorUid) await closeFinancialIntent(intent.operationId);
             throw error;
           }
@@ -3352,6 +3365,80 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     }
   }, [actorUid, showSecurityAlert]);
 
+  // One shared, bounded settlement path for both finance and patient entrypoints.
+  const settleStandaloneInstallment = useCallback(async (item: FinancialItem) => {
+    // Freeze the exact details shown during the two-step confirmation.
+    item = Object.freeze({...item});
+    let vaultCurrent: (()=>boolean) | undefined;
+    try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch {
+      if (getCurrentClinicActorUid() === actorUid) showSecurityAlert('نشست امن فعال نیست؛ برای عملیات مالی دوباره وارد شوید.');
+      return;
+    }
+    const capturedStaff = getStaffPasswordSessionUser();
+    const capturedGoogle = auth.currentUser;
+    const isCurrent = () => getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
+      getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle && vaultCurrent?.() === true;
+    if (financialMutationInProgressRef.current || pendingPreview) {
+      if (isCurrent()) showSecurityAlert('یک عملیات در حال بررسی است؛ دوباره ارسال نکنید.');
+      return;
+    }
+    financialMutationInProgressRef.current = true;
+    try {
+      const flags = {isAdmin:isAdminUser,online:navigator.onLine,hasImplant:implants.some(x=>x.patientId===item.patientId),confirmed:true};
+      // Preflight before displaying confirmation. Server independently verifies eligibility.
+      buildStandaloneSettlementRequest(item, flags);
+      if (!isCurrent()) throw Error('FINANCIAL_SESSION_CHANGED');
+      if (await readPendingFinancialIntent()) throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');
+      if (!isCurrent()) throw Error('FINANCIAL_SESSION_CHANGED');
+      const confirmed = await requestTwoStepConfirmation({kind:'update',deferCommittedNotice:true,resolveOnCancel:true,
+        moduleLabel:'مالی، چک و اقساط',actionTitle:'ثبت وصول قسط مستقل',
+        summaryText:'ثبت مبلغ دریافت‌شده با کارت؛ این عملیات از کارت وجه برداشت نمی‌کند.',
+        fields:[{label:'نام بیمار',afterValue:item.patientName},{label:'مبلغ دریافت‌شده',afterValue:formatToman(item.amount)},{label:'سررسید',afterValue:formatJalaliDisplay(item.dueDateKey)}]});
+      if (!confirmed) return;
+      await runStandaloneSettlement({item,flags:{...flags,online:navigator.onLine,confirmed},isCurrent,
+        readPending:readPendingFinancialIntent,reserve:beginFinancialIntent,submit:(id:string,request:Parameters<typeof submitStandaloneSettlement>[1])=>submitStandaloneSettlement(id,request,isCurrent),
+        lookup:(id:string)=>lookupStandaloneSettlement(id,isCurrent),close:closeFinancialIntent,
+        onVerified:(ack:StandaloneSettlementAck)=>{
+          setFinancials(prev=>[ack.source,ack.payment,...prev.filter(x=>x.id!==ack.source.id&&x.id!==ack.payment.id)]);
+          showCommittedNotice('ثبت وصول قسط مستقل','ثبت سرور و رسید مستقل تطبیق داده شد. مانده کل نیازمند همگام‌سازی است.','update');
+        }});
+    } catch (error) {
+      if (isCurrent()) {
+        const code = error instanceof Error ? error.message : '';
+        showSecurityAlert(code === 'SETTLEMENT_DEPENDENCIES' || code === 'SETTLEMENT_PREFLIGHT_BLOCKED'
+          ? 'این قسط برای تسویه مستقل مجاز نیست. اقساط وابسته، کاربر غیرمدیر یا حالت آفلاین مسدود است.'
+          : 'موفقیت تسویه تأیید نشد. ارسال مجدد ممنوع است؛ رسید قسط را از بخش مالی بررسی کنید.');
+      }
+    } finally { financialMutationInProgressRef.current = false; }
+  }, [actorUid,cacheScope,isAdminUser,implants,pendingPreview,requestTwoStepConfirmation,showCommittedNotice,showSecurityAlert]);
+
+  // Historical lookup only. Do not clear the hold without a future audited canonical reconciliation.
+  const reviewPendingStandaloneSettlement = useCallback(async () => {
+    let vaultCurrent: (()=>boolean) | undefined;
+    try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch {
+      if (getCurrentClinicActorUid() === actorUid) showSecurityAlert('نشست امن فعال نیست؛ برای عملیات مالی دوباره وارد شوید.');
+      return;
+    }
+    const capturedStaff = getStaffPasswordSessionUser();
+    const capturedGoogle = auth.currentUser;
+    const isCurrent = () => getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
+      getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle && vaultCurrent?.() === true;
+    if (!isAdminUser || !isCurrent() || financialMutationInProgressRef.current) return;
+    financialMutationInProgressRef.current = true;
+    try {
+      const pending = await readPendingFinancialIntent();
+      if (!isCurrent()) return;
+      if (pending?.operationKind !== 'installment-settlement') { showSecurityAlert('تسویه مستقل معلقی برای بررسی وجود ندارد.'); return; }
+      const found = await lookupStandaloneSettlement(pending.entityId,isCurrent);
+      if (!isCurrent()) return;
+      const receipt = found?.receipt;
+      if (found.status !== 'committed' || receipt?.sourceId !== pending.entityId || !/^settlement-[a-f0-9]{64}$/.test(receipt.paymentId) || !Number.isSafeInteger(receipt.amount) || receipt.amount <= 0 || !Number.isFinite(Date.parse(receipt.committedAt))) throw Error('SETTLEMENT_EVIDENCE_UNVERIFIED');
+      showSecurityAlert('رسید تاریخی وصول به مبلغ '+formatToman(receipt.amount)+' یافت شد. قفل مالی تا تطبیق رسمی مانده و اسناد باقی می‌ماند؛ پرداخت جدید انجام ندهید.');
+    } catch {
+      if (isCurrent()) showSecurityAlert('وضعیت تسویه نامشخص است. نبود رسید اثبات عدم ثبت نیست؛ قفل مالی محفوظ ماند.');
+    } finally { financialMutationInProgressRef.current = false; }
+  }, [actorUid,cacheScope,isAdminUser,showSecurityAlert]);
+
   // Administrative cancellation never interprets a missing receipt as proof of non-commit.
   const previewFinancialCancellation = useCallback(async () => {
     if (!isAdminUser || getCurrentClinicActorUid() !== actorUid) throw Error('FORBIDDEN_PERMISSION');
@@ -3359,6 +3446,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     const pending = await readPendingFinancialIntent();
     if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
     if (!pending) return null;
+    assertGenericFinancialIntent(pending);
     // A successful status lookup means committed: use the existing record-review path.
     try {
       await fetchFinancialOperationStatus(pending.operationId);
@@ -3379,6 +3467,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (getCurrentClinicActorUid() !== actorUid || !pending ||
           candidate.operationId !== pending.operationId || candidate.entityId !== pending.entityId)
         throw Error('FINANCIAL_CANCELLATION_UNVERIFIED');
+      assertGenericFinancialIntent(pending);
       const barrier = await cancelUncommittedFinancialOperation(candidate);
       if (getCurrentClinicActorUid() !== actorUid || barrier.status !== 'cancelled' ||
           barrier.operationId !== pending.operationId || barrier.entityId !== pending.entityId ||
@@ -3396,6 +3485,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     const pending = await readPendingFinancialIntent();
     if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
     if (!pending) return null;
+    assertGenericFinancialIntent(pending);
     const review = await fetchFinancialOperationReview(pending.operationId);
     if (getCurrentClinicActorUid() !== actorUid || review.status !== 'committed' || review.reviewed !== false ||
         review.operationId !== pending.operationId || review.entityId !== pending.entityId ||
@@ -3413,6 +3503,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           preview.entityId !== pending.entityId || preview.operationKind !== (pending.operationKind ?? 'upsert') ||
           (preview.operationKind === 'delete' ? preview.record !== null : preview.record?.id !== pending.entityId) || preview.reviewed !== false)
         throw Error('FINANCIAL_REVIEW_UNVERIFIED');
+      assertGenericFinancialIntent(pending);
       const confirmed = await fetchFinancialOperationReview(pending.operationId, preview.reviewToken);
       if (getCurrentClinicActorUid() !== actorUid || confirmed.status !== 'committed' || confirmed.reviewed !== true ||
           confirmed.operationId !== pending.operationId || confirmed.entityId !== pending.entityId ||
@@ -6670,6 +6761,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     deleteImplant,
     upsertFinancial,
     deleteFinancial,
+    settleStandaloneInstallment,
+    reviewPendingStandaloneSettlement,
     previewFinancialReview,
     confirmFinancialReview,
     previewFinancialCancellation,
