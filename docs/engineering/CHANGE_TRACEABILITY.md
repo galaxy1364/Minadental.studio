@@ -72,3 +72,8 @@ See [candidate, acceptance limits and evidence](candidates/017B-C01/README.md). 
 ## MD-CHG-017B-C02 — Continuity 004: isolated keyed settlement candidate
 
 [Candidate manifest and evidence boundary](candidates/017B-C02/README.md). Exact prior CI 48767875457 277/277 raw summaries verified. New candidate correlates settlement operation key via common financial receipt registry, migration 019, scoped lookup, client wiring and synthetic SQL assertions. Runtime branch source unchanged; archived manifest + read-only isolated CI workflow only. Static anchor checks PASS, candidate CI pending; no full local checkout due DNS. Reconciliation/cancellation/reversal and all OPEN-001..020 remain open. No merge/release/deploy. Repeat cumulative handoff.
+
+
+## MD-CHG-017B-C03 — Continuity 005: C02 verified; server review candidate
+
+C02 [CI 48768750239](https://github.com/galaxy1364/Minadental.studio/actions/runs/48768750239) independently verified 287/287 (209 Node, 24 SQL incl parent, 27+27 engines), zero fail/skip/cancel; all 10 blobs and tree f58dab1b63bc8ebefef9007ae39ae31f7befe3f8 match across four jobs; typecheck/build/smoke success. Candidate only. [C03 scope](candidates/017B-C03/README.md): exact live pair review preview/confirm, idempotent audit, new SQL test; still no client marker release and no global balance claim. Static edit anchors checked, C03 runtime pending. All 20 OPEN entries retained; no app push, no release. Repeat cumulative handoff.
