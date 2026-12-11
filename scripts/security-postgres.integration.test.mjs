@@ -574,6 +574,10 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
         assert.deepEqual(await recover(false),{status:'no-pending'});
       }finally{proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
     });
+    if(process.env.MD_C07_BRIDGE==='1')await t.test('MD-TST-017B-C07-A-001 actual browser modal, encrypted storage, authenticated API and PostgreSQL recovery bridge',async()=>{
+      const {runC07Bridge}=await import('./c07-browser-api-db.candidate.mjs');
+      await runC07Bridge({base,pool,repo,clinic,ctx,adminId,adminEmail,adminPassword});
+    });
     await t.test('standalone installment rejects dependencies and locked period, rolls back both rows on audit failure',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('rollback-patient',$1,'rollback-fixture','Synthetic rollback patient')",[clinic]);
       const p={id:'settle-rollback',patientId:'rollback-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic rollback',amount:50,dueDateKey:'1405-09-18',status:'pending'};
