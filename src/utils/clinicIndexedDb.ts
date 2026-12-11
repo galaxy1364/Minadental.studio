@@ -39,6 +39,8 @@ const DB_VERSION = 6;
 const PRIVATE_FINANCIAL_INTENT = 'encrypted_financial_intent_v1';
 const PRIVATE_TREATMENT_DRAFTS = 'encrypted_treatment_drafts_v1';
 const PRIVATE_OUTBOX = 'encrypted_outbox_v1';
+// Opaque mutation marker, no clinical data. Written atomically with queue changes.
+const OUTBOX_GENERATION_KEY = '__outbox_generation_v1__';
 const PRIVATE_PATIENTS = 'encrypted_patients_v1';
 const PRIVATE_PHONES = 'encrypted_phone_directory_v1';
 const PRIVATE_CALLS = 'encrypted_call_log_v1';
@@ -329,7 +331,11 @@ type PrivateChange = { store: string; prior: PrivateRow | undefined; next: Priva
 async function commitPrivateChanges(db: IDBDatabase, grant: VaultGrant, changes: PrivateChange[]): Promise<boolean> {
   assertCurrentVault(grant);
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([...new Set(changes.map(c => c.store))], 'readwrite');
+    const touchesOutbox = changes.some(c => c.store === PRIVATE_OUTBOX);
+    const stores = [...new Set(changes.map(c => c.store))];
+    if (touchesOutbox) stores.push(SNAPSHOT_STORE);
+    const tx = db.transaction([...new Set(stores)], 'readwrite');
+    if (touchesOutbox) tx.objectStore(SNAPSHOT_STORE).put(crypto.randomUUID(), OUTBOX_GENERATION_KEY);
     let conflict = false;
     tx.oncomplete = () => resolve(true);
     tx.onabort = () => conflict ? resolve(false) : reject(tx.error ?? new Error('PRIVATE_WRITE_ABORTED'));
@@ -572,10 +578,24 @@ async function readEncryptedOutbox() {
   if (!actor) throw new Error('OUTBOX_ACTOR_REQUIRED');
   const db = await openClinicDb(scope);
   try {
-    const rows = await listPrivateRows(db, PRIVATE_OUTBOX);
+    // Read the opaque marker and queue rows in the same transaction, not separate samples.
+    const { rows, generation } = await new Promise<{ rows: PrivateRow[]; generation: string | null }>((resolve, reject) => {
+      const tx = db.transaction([PRIVATE_OUTBOX, SNAPSHOT_STORE], 'readonly');
+      const rowsReq = tx.objectStore(PRIVATE_OUTBOX).getAll();
+      const markerReq = tx.objectStore(SNAPSHOT_STORE).get(OUTBOX_GENERATION_KEY);
+      tx.oncomplete = () => {
+        const marker = markerReq.result;
+        if (marker !== undefined && (typeof marker !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(marker))) {
+          reject(new Error('OUTBOX_GENERATION_INVALID')); return;
+        }
+        resolve({ rows: rowsReq.result || [], generation: marker ?? null });
+      };
+      tx.onabort = () => reject(tx.error ?? new Error('OUTBOX_SNAPSHOT_ABORTED'));
+      tx.onerror = () => reject(tx.error ?? new Error('OUTBOX_SNAPSHOT_FAILED'));
+    });
     const records = await Promise.all(rows.map(row => decodeQueuedRow(grant, actor, row)));
     assertCurrentVault(grant);
-    return { actor, grant, records };
+    return { actor, grant, records, generation };
   } finally { db.close(); }
 }
 
@@ -584,12 +604,17 @@ export async function idbReadOutbox(): Promise<QueuedOutboxMutation[]> {
   return replayableOutbox(records, actor).map((record: Omit<QueuedOutboxMutation, 'vaultScope'>) => ({ ...record, vaultScope: grant.scope })) as QueuedOutboxMutation[];
 }
 
-export async function idbReadOutboxStatus(): Promise<{ pending: number; blocked: number; unassigned: number }> {
-  const { actor, grant, records } = await readEncryptedOutbox();
+export async function idbReadOutboxSnapshot(): Promise<{ pending: number; blocked: number; unassigned: number; generation: string | null }> {
+  const { actor, grant, records, generation } = await readEncryptedOutbox();
   const legacy = await readLegacyOutbox();
   assertCurrentVault(grant);
   const status = outboxStatus(records, actor);
-  return { ...status, unassigned: status.unassigned + legacyRecoveryCount(legacy, actor) };
+  return { ...status, unassigned: status.unassigned + legacyRecoveryCount(legacy, actor), generation };
+}
+
+export async function idbReadOutboxStatus(): Promise<{ pending: number; blocked: number; unassigned: number }> {
+  const { pending, blocked, unassigned } = await idbReadOutboxSnapshot();
+  return { pending, blocked, unassigned };
 }
 
 async function updateOutboxRevision(item: QueuedOutboxMutation, blockedReason?: 'forbidden' | 'delete_locked' | 'invalid'): Promise<boolean> {
@@ -608,14 +633,16 @@ async function updateOutboxRevision(item: QueuedOutboxMutation, blockedReason?: 
     }
     assertCurrentVault(grant);
     return await new Promise<boolean>((resolve, reject) => {
-      const tx = db.transaction(PRIVATE_OUTBOX, 'readwrite');
+      const tx = db.transaction([PRIVATE_OUTBOX, SNAPSHOT_STORE], 'readwrite');
       const store = tx.objectStore(PRIVATE_OUTBOX);
       const read = store.get(id);
       let removed = false;
       read.onsuccess = () => {
         if (privateRowRevision(read.result) !== item.revision) return;
         try { assertCurrentVault(grant); } catch { tx.abort(); return; }
-        store.delete(id); removed = true;
+        store.delete(id);
+        tx.objectStore(SNAPSHOT_STORE).put(crypto.randomUUID(), OUTBOX_GENERATION_KEY);
+        removed = true;
       };
       tx.oncomplete = () => resolve(removed);
       tx.onabort = () => reject(tx.error ?? new Error('Outbox acknowledgement aborted'));

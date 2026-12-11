@@ -40,7 +40,18 @@ async function seedLegacyUnassigned(){
 async function createLocalPatient(){
   return ctx.upsertPatient({fileNumber:'fixture-local',fullName:'Unsynced local name',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:''},{skipConfirmation:true});
 }
-globalThis.fixture={relock,mount,unmount,start,queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+async function abortQueueTransaction(id){
+  const original=IDBObjectStore.prototype.put;let armed=false;
+  IDBObjectStore.prototype.put=function(...args){
+    const req=original.apply(this,args);
+    if(this.name==='encrypted_outbox_v1'&&!armed){armed=true;const tx=this.transaction;req.addEventListener('success',()=>tx.abort(),{once:true});}
+    return req;
+  };
+  try{await queuePatient(id);return {armed,rejected:false};}
+  catch(e){return {armed,rejected:true,error:String(e)};}
+  finally{IDBObjectStore.prototype.put=original;}
+}
+globalThis.fixture={relock,mount,unmount,start,queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -76,7 +87,8 @@ const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
 async function fixture(run){
  const context=await browser.newContext({serviceWorkers:'block'});
- const page=await context.newPage(),pending=[],errors=[];
+ const page=await context.newPage(),pending=[],errors=[],writes=[];
+ let holdWrites=false;
  page.setDefaultTimeout(8000);
  page.setDefaultNavigationTimeout(8000);
  page.on('pageerror',e=>{errors.push(String(e));console.log('MD-MOUNTED pageerror',String(e));});
@@ -93,6 +105,13 @@ async function fixture(run){
    if(url.pathname==='/'||url.pathname==='/fixture.js'){await route.continue();return;}
    const match=/^\/api\/sql\/patients\/([^/]+)\/dossier$/.exec(url.pathname);
    if(match){const id=decodeURIComponent(match[1]);const authorization=route.request().headers().authorization;await new Promise(resolve=>pending.push({id,authorization,release:resolve}));await route.fulfill({status:200,json:dossier(id)});return;}
+   if(holdWrites&&url.pathname==='/api/sql/entity'&&route.request().method()==='POST'){
+     const body=route.request().postDataJSON();
+     if(body.entityType==='patient'){
+       await new Promise(resolve=>writes.push({body,release:resolve}));
+       await route.fulfill({status:200,json:{ok:true,revision:'fixture-online-ack',serverTime:'2026-01-01T00:00:00.000Z'}});return;
+     }
+   }
    // All unrelated requests remain isolated; no production services or real identity.
    await route.fulfill({status:503,json:{error:'fixture unrelated endpoint unavailable'}});
  });
@@ -112,9 +131,9 @@ async function fixture(run){
    if(outcome.network){await wait(startCount+1);pending[startCount].release();return evaluate(k=>fixture.result(k),key);}
    return outcome.value;
  }
-  await run({page,pending,wait,evaluate,settleOrRespond});
+  await run({page,pending,wait,evaluate,settleOrRespond,context,writes,holdOnlineWrites:()=>{holdWrites=true;}});
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
- }finally{pending.forEach(x=>x.release());await step('context close',()=>context.close());}
+ }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
 test('MD-TST-017B-C07-C2A-013 response after provider unmount is invalid even with same grant',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
  await evaluate(()=>fixture.start('old','p-old'));await wait(1);
@@ -199,5 +218,78 @@ test('MD-TST-017B-C07-C2B-OUTBOX-005 legacy unassigned queue blocks fresh claims
  assert.equal(pending.length,0,'legacy unassigned row must prevent transport');
  assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
  assert.equal((await evaluate(()=>fixture.queueStatus())).unassigned,1);
+}));
+test('MD-TST-017B-C07-C2B-RACE-001 unresolved online patient upsert must not be overwritten by dossier response',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond,writes,holdOnlineWrites})=>{
+ holdOnlineWrites();
+ await evaluate(()=>fixture.startCreate('online'));
+ const deadline=Date.now()+8000;while(!writes.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(writes.length,1,'actual online patient mutation must reach held transport');
+ const id=writes[0].body.record.id;
+ await page.waitForFunction(id=>fixture.patientName(id)==='Unsynced local name',id);
+ assert.deepEqual(await evaluate(()=>fixture.queueStatus()),{pending:0,blocked:0,unassigned:0});
+ await evaluate(id=>fixture.start('during-write',id),id);
+ const result=await settleOrRespond('during-write');
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ const name=await evaluate(id=>fixture.patientName(id),id);
+ writes[0].release();await evaluate(()=>fixture.result('online'));
+ assert.deepEqual({result,name},{result:null,name:'Unsynced local name'});
+}));
+test('MD-TST-017B-C07-C2B-RACE-002 other tab enqueue and acknowledgement ABA invalidates delayed dossier',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate,context})=>{
+ const other=await context.newPage();
+ try{
+   await other.goto(origin,{waitUntil:'domcontentloaded'});
+   await other.waitForFunction(()=>!!globalThis.fixture);
+   await other.evaluate(()=>fixture.relock());
+   await evaluate(()=>fixture.start('old','p-cross-tab'));await wait(1);
+   await other.evaluate(()=>fixture.queuePatient('p-cross-tab'));
+   assert.equal((await evaluate(()=>fixture.queueStatus())).pending,1,'shared encrypted queue across distinct pages');
+   await other.evaluate(()=>fixture.ackFixtureRow('p-cross-tab'));
+   assert.deepEqual(await evaluate(()=>fixture.queueStatus()),{pending:0,blocked:0,unassigned:0});
+   pending[0].release();const result=await evaluate(()=>fixture.result('old'));
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert.deepEqual({result,ids:await evaluate(()=>fixture.patientIds())},{result:null,ids:[]});
+   // A fresh request after the acknowledged mutation must recover normally.
+   await evaluate(()=>fixture.start('fresh','p-cross-tab'));await wait(2);
+   pending[1].release();assert.deepEqual(await evaluate(()=>fixture.result('fresh')),counts);
+   await page.waitForFunction(()=>fixture.patientIds().includes('p-cross-tab'));
+ }finally{await other.close();}
+}));
+test('MD-TST-017B-C07-C2B-RACE-004 marker tracks committed queue revisions and stale CAS is inert',{timeout:60000},()=>fixture(async({evaluate})=>{
+ const empty=await evaluate(()=>fixture.queueSnapshot());
+ assert.deepEqual(empty,{pending:0,blocked:0,unassigned:0,generation:null});
+ await evaluate(()=>fixture.queuePatient('p-marker'));
+ const first=await evaluate(()=>fixture.queueSnapshot());
+ const old=(await evaluate(()=>fixture.queueRows()))[0];
+ assert.equal(first.pending,1);assert.equal(typeof first.generation,'string');
+ await evaluate(()=>fixture.queuePatient('p-marker'));
+ const second=await evaluate(()=>fixture.queueSnapshot());
+ const current=(await evaluate(()=>fixture.queueRows()))[0];
+ assert.equal(second.pending,1);assert.notEqual(second.generation,first.generation);assert.notEqual(current.revision,old.revision);
+ assert.equal(await evaluate(row=>fixture.removeExact(row),old),false);
+ assert.equal(await evaluate(row=>fixture.blockExact(row),old),false);
+ assert.deepEqual(await evaluate(()=>fixture.queueSnapshot()),second);
+ assert.deepEqual(await evaluate(()=>fixture.queueRows()),[current]);
+ assert.equal(await evaluate(row=>fixture.removeExact(row),current),true);
+ const removed=await evaluate(()=>fixture.queueSnapshot());
+ assert.equal(removed.pending,0);assert.notEqual(removed.generation,second.generation);
+ await evaluate(()=>fixture.queuePatient('p-marker-block','DELETE'));
+ const beforeBlock=await evaluate(()=>fixture.queueSnapshot());
+ await evaluate(()=>fixture.blockPatient('p-marker-block'));
+ const blocked=await evaluate(()=>fixture.queueSnapshot());
+ assert.equal(blocked.pending,0);assert.equal(blocked.blocked,1);assert.notEqual(blocked.generation,beforeBlock.generation);
+}));
+test('MD-TST-017B-C07-C2B-RACE-005 actual IndexedDB transaction abort rolls back queue and marker together',{timeout:60000},()=>fixture(async({evaluate})=>{
+ await evaluate(()=>fixture.queuePatient('p-existing'));
+ const before=await evaluate(()=>fixture.queueSnapshot());
+ const rows=await evaluate(()=>fixture.queueRows());
+ assert.equal(before.pending,1);assert.equal(typeof before.generation,'string');
+ const failure=await evaluate(()=>fixture.abortQueueTransaction('p-aborted'));
+ assert.equal(failure.armed,true,'actual encrypted outbox put reached');
+ assert.equal(failure.rejected,true,'transaction abort must reject write');
+ assert.deepEqual(await evaluate(()=>fixture.queueSnapshot()),before);
+ assert.deepEqual(await evaluate(()=>fixture.queueRows()),rows);
+ await evaluate(()=>fixture.queuePatient('p-recovered-write'));
+ const recovered=await evaluate(()=>fixture.queueSnapshot());
+ assert.equal(recovered.pending,2);assert.notEqual(recovered.generation,before.generation);
 }));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

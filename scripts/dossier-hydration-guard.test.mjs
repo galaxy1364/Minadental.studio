@@ -20,7 +20,7 @@ function fixture(){
   let readStatus=async()=>({pending:0,blocked:0,unassigned:0});
   const applied=[],queued=[];let deferUpdates=false;
   const setter=name=>fn=>{changes.push(name);const apply=()=>{const prev=[];if(typeof fn==='function'&&fn(prev)!==prev)applied.push(name);};if(deferUpdates)queued.push(apply);else apply();};
-  const deps={useCallback:fn=>fn,dossierRenderKey,dossierLifetimeRef,firebaseUser:google,actorUid:actor,cacheScope:scope,auth:{get currentUser(){return google;}},getCurrentClinicActorUid:()=>actor,getClinicCacheScope:()=>scope,getStaffPasswordSessionUser:()=>staff,captureClinicVaultGuard:()=>()=>vault,navigator:{get onLine(){return online;}},Date:{now:()=>clock},hydratedDossierAtRef:at,hydratedDossierCountsRef:counts,hydratedDossierGenerationRef:generation,lastSqlRevisionRef:revision,dossierQueueEpochRef,dossierQueueWritesRef,idbReadOutboxStatus:()=>readStatus(),fetchPatientDossierSql:async(...args)=>{calls++;return fetcher(...args);},mergeById:(a,b)=>[...a,...b],unpackPatientItem:x=>x,unpackFinancialItem:x=>x,setPatients:setter('patients'),setAppointments:setter('appointments'),setTreatments:setter('treatments'),setFinancials:setter('financials'),setLabOrders:setter('labOrders'),setImplants:setter('implants'),setMessages:setter('messages')};
+  const deps={useCallback:fn=>fn,dossierRenderKey,dossierLifetimeRef,firebaseUser:google,actorUid:actor,cacheScope:scope,auth:{get currentUser(){return google;}},getCurrentClinicActorUid:()=>actor,getClinicCacheScope:()=>scope,getStaffPasswordSessionUser:()=>staff,captureClinicVaultGuard:()=>()=>vault,navigator:{get onLine(){return online;}},Date:{now:()=>clock},hydratedDossierAtRef:at,hydratedDossierCountsRef:counts,hydratedDossierGenerationRef:generation,lastSqlRevisionRef:revision,dossierQueueEpochRef,dossierQueueWritesRef,idbReadOutboxSnapshot:async()=>({generation:null,...await readStatus()}),fetchPatientDossierSql:async(...args)=>{calls++;return fetcher(...args);},mergeById:(a,b)=>[...a,...b],unpackPatientItem:x=>x,unpackFinancialItem:x=>x,setPatients:setter('patients'),setAppointments:setter('appointments'),setTreatments:setter('treatments'),setFinancials:setter('financials'),setLabOrders:setter('labOrders'),setImplants:setter('implants'),setMessages:setter('messages')};
   const hydrate=new Function(...Object.keys(deps),body+'\nreturn build();')(...Object.values(deps));
   return {hydrate,response,changes,revision,get calls(){return calls;},offline:()=>{online=false;},advance:n=>{clock+=n;},fetch:fn=>{fetcher=fn;},changeScope:()=>{scope='other-scope';},changeActor:()=>{actor='other-actor';},loseVault:()=>{vault=false;},applied,defer:()=>{deferUpdates=true;},flush:()=>{queued.splice(0).forEach(fn=>fn());},generation,dossierLifetimeRef,dossierQueueEpochRef,dossierQueueWritesRef,readStatus:fn=>{readStatus=fn;}};
 }
@@ -108,4 +108,11 @@ test('MD-TST-017B-C07-C2B-OUTBOX-007 queue read failure must fail closed before 
  assert.equal(await f.hydrate('p1'),null);assert.equal(f.calls,0);assert.deepEqual(f.changes,[]);
  let reads=0;f.readStatus(async()=>{if(++reads===2)throw Error('synthetic post-fetch read failure');return {pending:0,blocked:0,unassigned:0};});
  assert.equal(await f.hydrate('p1'),null);assert.equal(f.calls,1);assert.deepEqual(f.changes,[]);
+});
+
+test('MD-TST-017B-C07-C2B-RACE-003 changed durable marker rejects clean post-fetch queue',async()=>{
+ const f=fixture();let reads=0;f.readStatus(async()=>({pending:0,blocked:0,unassigned:0,generation:++reads===1?null:'changed-marker'}));
+ assert.equal(await f.hydrate('p1'),null);assert.equal(f.calls,1);assert.deepEqual(f.changes,[]);
+ f.readStatus(async()=>({pending:0,blocked:0,unassigned:0,generation:'changed-marker'}));
+ assert.deepEqual(await f.hydrate('p1'),expected);assert.equal(f.calls,2);
 });
