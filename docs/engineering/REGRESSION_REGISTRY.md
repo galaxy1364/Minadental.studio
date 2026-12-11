@@ -386,3 +386,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 043 — RACE postpush accepted; DELETE RED candidate
 [Evidence](evidence/CONTINUITY-043.md) · [JSON](evidence/CONTINUITY-043.json). RACE G02 POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE: eight final-head raw jobs PASS, ordinary336/336, bridge each32/32, mounted each13/13, RACE-001..005 PASS. DELETE-001..003 isolated RED candidate 9e7189362df4ae5e6aa93df2cb6b59d97afeda45 CI48880324718 queued; actual NOT VERIFIED. Engineering runtime unchanged. All OPEN items retained.
+
+
+### Continuity 044 — DELETE RED verified; G01 candidate
+[Evidence](evidence/CONTINUITY-044.md) · [JSON](evidence/CONTINUITY-044.json). DELETE-001..003 RED VERIFIED, Node241/244, 3 expected assertion FAIL, PG31/31 and storage each32/32. G01 candidate 7800b79da1ee2a8a038d03900e03c790b358e455 implements guarded online deletion and patient archive only after server ack, adds DELETE-004..008. Three CI runs queued; not verified or integrated. Six infrastructure packages remain, B active A/C partial D/E/F open; all OPEN items retained.

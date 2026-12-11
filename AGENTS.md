@@ -59,3 +59,6 @@ Latest continuation: [042](docs/engineering/evidence/CONTINUITY-042.md). RACE G0
 
 
 Latest continuation: [043](docs/engineering/evidence/CONTINUITY-043.md). RACE G02 POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE: eight final-head raw jobs PASS, ordinary336/336, bridge each32/32, mounted each13/13, RACE-001..005 PASS. DELETE-001..003 isolated RED candidate 9e7189362df4ae5e6aa93df2cb6b59d97afeda45 CI48880324718 queued; actual NOT VERIFIED. Engineering runtime unchanged. All OPEN items retained.
+
+
+Latest continuation: [044](docs/engineering/evidence/CONTINUITY-044.md). DELETE-001..003 RED VERIFIED, Node241/244, 3 expected assertion FAIL, PG31/31 and storage each32/32. G01 candidate 7800b79da1ee2a8a038d03900e03c790b358e455 implements guarded online deletion and patient archive only after server ack, adds DELETE-004..008. Three CI runs queued; not verified or integrated. Six infrastructure packages remain, B active A/C partial D/E/F open; all OPEN items retained.
