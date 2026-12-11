@@ -1,0 +1,78 @@
+{
+  "continuity": 36,
+  "change_id": "MD-CHG-TRACE-036",
+  "engineering_parent": "3a55708c6dae39479cb2e159a592784a18e114b3",
+  "runtime": "ea41ce341b1352b0902b78e98b5c09165807e786",
+  "red": {
+    "status": "RED_VERIFIED",
+    "sha": "7512380ef3826e2da2fbf81bcddc2a9d64e620d0",
+    "tree": "9383dd968566f25ef1601ea7d763a6a6be0fedfa",
+    "test_blob": "7df9488e1a20ec1fdc8cd8c5369f3c30a378c70a",
+    "run_id": 48855377858,
+    "attempt": 1,
+    "command": "node --test scripts/dossier-mounted-provider.test.mjs",
+    "jobs": [
+      {
+        "id": 150231603990,
+        "browser": "chromium",
+        "pass": 4,
+        "fail": 3,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 1
+      },
+      {
+        "id": 150231604761,
+        "browser": "webkit",
+        "pass": 4,
+        "fail": 3,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 1
+      }
+    ],
+    "tests": [
+      "MD-TST-017B-C07-C2B-OUTBOX-001",
+      "MD-TST-017B-C07-C2B-OUTBOX-002",
+      "MD-TST-017B-C07-C2B-OUTBOX-003"
+    ]
+  },
+  "green": {
+    "status": "IMPLEMENTED_CANDIDATE_NOT_VERIFIED",
+    "branch": "qa/017b-c07-c2b-outbox-red",
+    "sha": "166b76eeb0bb0f90fc02dc9d4bf98a0e59c1d063",
+    "tree": "63701a5765be084aff01cb926cc669d2297d6c92",
+    "runtime_blob": "8b7b4f7c311d6fd7abce3e69ca45a80de7750deb",
+    "test_blob": "7efb4c4a900c5556208506741dbd01ad745fd427",
+    "runs": [
+      {
+        "id": 48856223848,
+        "status": "in_progress"
+      },
+      {
+        "id": 48856224083,
+        "status": "in_progress"
+      },
+      {
+        "id": 48856223844,
+        "status": "in_progress"
+      }
+    ],
+    "new_test": "MD-TST-017B-C07-C2B-OUTBOX-004",
+    "expected": "PASS",
+    "actual": "NOT_VERIFIED",
+    "integrated": false
+  },
+  "local": "NOT_RUN",
+  "release": "BLOCKED",
+  "limitations": [
+    "no full E2E",
+    "no atomic cross-tab guard",
+    "no dedicated unassigned test",
+    "no full local run",
+    "no strictmode or physical devices",
+    "no raw log digests"
+  ]
+}

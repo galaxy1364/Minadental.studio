@@ -330,3 +330,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 035 — C2A accepted within scope; outbox RED candidate
 [Evidence](evidence/CONTINUITY-035.md) · [JSON](evidence/CONTINUITY-035.json). Eight postpush raw logs verified, 333/333 ordinary plus both bridges and mounted; C2A-001..018 PASS. C2B-OUTBOX-001..003 isolated RED candidate, actual unverified. All OPEN items retained.
+
+
+### Continuity 036 — OUTBOX RED verified, GREEN candidate
+[Evidence](evidence/CONTINUITY-036.md) · [JSON](evidence/CONTINUITY-036.json). C2B-OUTBOX-001..003 expected RED verified from both raw browser logs (4 PASS / 3 expected FAIL each; exit 1; no skip/cancel/todo). Conservative queue guard and positive recovery test OUTBOX-004 applied only to isolated QA candidate 166b76eeb0bb0f90fc02dc9d4bf98a0e59c1d063; three GREEN workflows in progress at observation, NOT VERIFIED or integrated. All OPEN items retained.

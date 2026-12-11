@@ -35,3 +35,6 @@ Latest continuation: [034](docs/engineering/evidence/CONTINUITY-034.md). C2A ver
 
 
 Latest continuation: [035](docs/engineering/evidence/CONTINUITY-035.md). C2A postpush accepted within scope; outbox RED candidate pending.
+
+
+Latest continuation: [036](docs/engineering/evidence/CONTINUITY-036.md). C2B-OUTBOX-001..003 expected RED verified from both raw browser logs (4 PASS / 3 expected FAIL each; exit 1; no skip/cancel/todo). Conservative queue guard and positive recovery test OUTBOX-004 applied only to isolated QA candidate 166b76eeb0bb0f90fc02dc9d4bf98a0e59c1d063; three GREEN workflows in progress at observation, NOT VERIFIED or integrated. All OPEN items retained.
