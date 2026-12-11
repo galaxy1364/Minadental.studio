@@ -1,0 +1,143 @@
+{
+  "continuity": 44,
+  "change_id": "MD-CHG-TRACE-044",
+  "runtime": "07cb95ad6d3b3b7ce4c4eb37e2c3268041ffb84b",
+  "red": {
+    "status": "RED_VERIFIED",
+    "sha": "9e7189362df4ae5e6aa93df2cb6b59d97afeda45",
+    "run": 48880324718,
+    "jobs": [
+      {
+        "id": 150319855063,
+        "pass": 241,
+        "fail": 3,
+        "exit_code": 1,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0
+      },
+      {
+        "id": 150319854608,
+        "pass": 31,
+        "fail": 0,
+        "exit_code": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0
+      },
+      {
+        "id": 150319855115,
+        "pass": 32,
+        "fail": 0,
+        "exit_code": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0
+      },
+      {
+        "id": 150319855143,
+        "pass": 32,
+        "fail": 0,
+        "exit_code": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0
+      }
+    ],
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-001",
+        "status": "FAIL_EXPECTED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-002",
+        "status": "FAIL_EXPECTED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-003",
+        "status": "FAIL_EXPECTED"
+      }
+    ]
+  },
+  "g01": {
+    "sha": "7800b79da1ee2a8a038d03900e03c790b358e455",
+    "tree": "aaadafb87f77eb20fbbf72d8fda2312fe0efe429",
+    "blobs": {
+      "provider": "90314c08b34adfd1975697d992a04d8c19491f90",
+      "extracted": "adc364749f46436c317e2e4ad921e5e67c71f38b"
+    },
+    "runs": [
+      {
+        "id": 48882731458,
+        "status": "queued"
+      },
+      {
+        "id": 48882731806,
+        "status": "queued"
+      },
+      {
+        "id": 48882731805,
+        "status": "queued"
+      }
+    ],
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-001",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-002",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-003",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-004",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-005",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-006",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-007",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-008",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      }
+    ],
+    "integrated": false
+  },
+  "infrastructure": {
+    "accepted": 0,
+    "total": 6,
+    "order": [
+      "B",
+      "D",
+      "E",
+      "A",
+      "C",
+      "F"
+    ],
+    "remaining_product_gates": 6,
+    "estimate": "NOT_CERTIFIED"
+  },
+  "local": "NOT_RUN",
+  "release": "BLOCKED"
+}

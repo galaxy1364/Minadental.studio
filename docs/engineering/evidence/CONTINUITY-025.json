@@ -1,0 +1,44 @@
+{
+  "repo": "galaxy1364/Minadental.studio",
+  "change_id": "MD-CHG-017B-C07-C1",
+  "records": [
+    {
+      "test_id": "MD-TST-017B-C07-C1-002",
+      "status": "PASS",
+      "commit_sha": "eb4335371a54d2868a5ab812d7a9105cc3fb1678",
+      "job_id": 150030352291,
+      "actual": "WebKit bridge 30/30, target ok28"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C1-ISOLATION-RED",
+      "status": "FAIL",
+      "expected": "targeted failure on read committed",
+      "actual": "ERR_ASSERTION financials 2 vs 1, line 698:16",
+      "commit_sha": "e28f58a7f3d0fc7fcab4323c9097f26535c2cd08",
+      "run_id": 48799319129,
+      "job_id": 150032784123
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C1-PERF-001",
+      "category": [
+        "CAT11",
+        "CAT12",
+        "CAT37",
+        "CAT38",
+        "CAT41"
+      ],
+      "status": "RUNNING",
+      "commit_sha": "36c08c8895477a971762d82345a59d4a62af2d5b",
+      "tree_sha": "7045ab76f3a8af587b422fdfc9a610c68d620418",
+      "test_blob": "b83202b1754329422cc8a778cd5bc82ea6ba4311",
+      "run_ids": [
+        48800837739,
+        48800837738
+      ],
+      "expected": "24 requests concurrency 4, exact counts, p95<=2000ms max<=5000ms, zero idle transactions",
+      "actual": null,
+      "limits": "provisional fixture budget, no production SLA",
+      "evidence_sha256": null
+    }
+  ]
+}

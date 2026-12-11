@@ -1,0 +1,102 @@
+{
+  "continuity": 28,
+  "change_id": "MD-CHG-TRACE-028",
+  "date": "2026-12-11",
+  "engineering_base": "de5868d757485ff17d7dc7a21e902c7f459b2941",
+  "engineering_tree": "eb7b5b86279a7cf5b7243806c6bd08e0c264a158",
+  "runtime": "e41d47a1d269664fb4bc9fe5516b4142ada4c25c",
+  "candidate": {
+    "sha": "2b098c6644b13297a177854d041d4e87c1229d83",
+    "tree": "93dfcf58ac6924a692ca885ef9070cf72c713d13",
+    "test_blob": "f51a44bac0e6853b9213951838520aec22c32b13",
+    "status": "IMPLEMENTED_CANDIDATE_NOT_INTEGRATED",
+    "test_ids": "MD-TST-017B-C07-C2A-001..012",
+    "scope": "extracted actual callback with injected dependencies",
+    "mounted_provider": "NOT_RUN",
+    "jobs": [
+      {
+        "name": "Node",
+        "job_id": 150134671729,
+        "run_id": 48828072921,
+        "attempt": 1,
+        "pass": 236,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "status": "PASS",
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/48828072921/job/150134671729"
+      },
+      {
+        "name": "PG",
+        "job_id": 150134670730,
+        "run_id": 48828072921,
+        "attempt": 1,
+        "pass": 30,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "status": "PASS",
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/48828072921/job/150134670730"
+      },
+      {
+        "name": "Chromium Storage",
+        "job_id": 150134672058,
+        "run_id": 48828072921,
+        "attempt": 1,
+        "pass": 32,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "status": "PASS",
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/48828072921/job/150134672058"
+      },
+      {
+        "name": "WebKit Storage",
+        "job_id": 150134671343,
+        "run_id": 48828072921,
+        "attempt": 1,
+        "pass": 32,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "status": "PASS",
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/48828072921/job/150134671343"
+      },
+      {
+        "name": "Chromium Bridge",
+        "job_id": 150134668206,
+        "run_id": 48828072944,
+        "attempt": 1,
+        "pass": 31,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "status": "PASS",
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/48828072944/job/150134668206"
+      },
+      {
+        "name": "WebKit Bridge",
+        "job_id": 150134668926,
+        "run_id": 48828072944,
+        "attempt": 1,
+        "pass": 31,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "status": "PASS",
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/48828072944/job/150134668926"
+      }
+    ]
+  },
+  "audit_id": "MD-AUD-017B-C07-C2A-002",
+  "local_full": "NOT_RUN",
+  "release": "NOT_AUTHORIZED",
+  "raw_log_digest": "NOT_COMPUTED",
+  "open": "OPEN-001..020"
+}

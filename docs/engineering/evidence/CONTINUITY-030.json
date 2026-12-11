@@ -1,0 +1,42 @@
+{
+  "continuity": 30,
+  "change_id": "MD-CHG-TRACE-030",
+  "engineering_head": "b8b0cdaf2bc48277d0baa6d9b1b578c51874ff7b",
+  "engineering_tree": "e43eb218ff3bf736a2dd9c748ea2f03c0b1d56b7",
+  "evidence_branch": "qa/continuity-030-evidence",
+  "engineering_integration": "PENDING_TO_AVOID_CI_INTERRUPTION",
+  "mounted": {
+    "run_id": 48844755699,
+    "status": "RUNNING",
+    "jobs": [
+      150193985653,
+      150193986168
+    ],
+    "raw_logs": "HTTP404_BlobNotFound"
+  },
+  "docs": {
+    "run_id": 48844964599,
+    "status": "RUNNING",
+    "jobs": [
+      150194719569,
+      150194719970
+    ],
+    "raw_logs": "HTTP404_BlobNotFound"
+  },
+  "audit_id": "MD-AUD-017B-C07-C2B-001",
+  "candidate": {
+    "change_id": "MD-CHG-017B-C07-C2B-MSG",
+    "sha": "e7732b88de4c84b6dca3bda3993b6ebd3860a515",
+    "tree": "363b036ceadff30839e6878f5adc24596f681194",
+    "test_blob": "000a386e7f13003e6215e919ff574b5b7ae2d5e0",
+    "run_id": 48845548432,
+    "test_id": "MD-TST-017B-C07-C2B-MSG-001",
+    "command": "node --import tsx --test scripts/security-postgres.integration.test.mjs",
+    "expected": "No unlinked message in four patient dossiers; stored row unchanged",
+    "actual": null,
+    "status": "RUNNING_EXPECTED_RED"
+  },
+  "local": "NOT_RUN",
+  "open": "OPEN-001..020",
+  "release": "NOT_AUTHORIZED"
+}

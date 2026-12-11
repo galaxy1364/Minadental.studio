@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { guaranteeChangeBlocked, GUARANTEE_HOLD_MESSAGE } from '../lib/guaranteeReleaseHold.mjs';
+
+const CHECK_REPLACEMENT_HOLD_MESSAGE = 'جایگزینی چک تا فعال شدن ثبت یکپارچه و تأیید سرور موقتاً مسدود است.';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -56,6 +59,8 @@ import {
   ReminderFollowupLogModal,
 } from '../components/RemindersComplianceAndTestPanel';
 import { ClinicAutoPilotPanel } from '../components/ClinicAutoPilotPanel';
+import { FinancialOperationReviewPanel } from '../components/FinancialOperationReviewPanel';
+import { FinancialCancellationPanel } from '../components/FinancialCancellationPanel';
 import { compressImageFile } from '../utils/imageCompress';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
@@ -206,6 +211,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     searchFinancialsCloud,
     upsertFinancial,
     deleteFinancial,
+    settleStandaloneInstallment,
+    reviewPendingStandaloneSettlement,
+    previewFinancialReview,
+    confirmFinancialReview,
+    previewFinancialCancellation,
+    confirmFinancialCancellation,
     upsertImplant,
     upsertLabOrder,
     upsertStaff,
@@ -284,7 +295,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const bankAccounts = reminderPrefs.bankAccounts ?? [];
   const [finSayadiId, setFinSayadiId] = useState('');
   const [finSayadiStatus, setFinSayadiStatus] = useState<SayadiCheckStatus>('unregistered');
-  const [replacingCheckId, setReplacingCheckId] = useState<string | null>(null);
 
   // Split Payment & Receipt Photo Attachment State
   const [finSplitMode, setFinSplitMode] = useState<'single' | 'split'>('single');
@@ -1027,7 +1037,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setFinExpenseCategory('other');
     setFinSayadiId('');
     setFinSayadiStatus('unregistered');
-    setReplacingCheckId(null);
     const pat = patients.find((p) => p.id === resolvedPatientId) ?? patients[0];
     if (pat) {
       const cov = evaluatePatientGuaranteeCoverage({
@@ -1085,14 +1094,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         ? 'returned'
         : 'pending';
     const wasPaid = sayadiTargetCheck.status === 'paid';
-    await upsertFinancial({
+    const nextCheck: FinancialItem = {
       ...sayadiTargetCheck,
       status: nextStatus,
       sayadiId: cleanSayadi || undefined,
       sayadiStatus: sayadiEditStatus,
       depositedBank: sayadiEditStatus === 'deposited' ? sayadiEditBank.trim() || undefined : sayadiTargetCheck.depositedBank,
       bounceReason: sayadiEditStatus === 'bounced' ? sayadiEditBounceReason.trim() || undefined : undefined,
-    });
+    };
+    if (sayadiEditStatus === 'replaced') {
+      setFeedback(CHECK_REPLACEMENT_HOLD_MESSAGE);
+      return;
+    }
+    if (guaranteeChangeBlocked(sayadiTargetCheck, nextCheck)) {
+      setFeedback(GUARANTEE_HOLD_MESSAGE);
+      return;
+    }
+    await upsertFinancial(nextCheck);
     if (!wasPaid && nextStatus === 'paid') {
       await syncClearedFinancialToImplant(sayadiTargetCheck, sayadiTargetCheck.amount);
     }
@@ -1100,22 +1118,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setSayadiTargetCheck(null);
   };
 
-  const openReplaceCheckSheet = (oldCheck: FinancialItem) => {
-    setSayadiTargetCheck(null);
-    setFinPatientId(oldCheck.patientId || patients[0]?.id || '');
-    setFinDoctorName(oldCheck.doctorName || defaultDoctorNameForStaff);
-    setFinKind(oldCheck.kind === 'guarantee_check' ? 'guarantee_check' : 'check');
-    setFinTitle(`جایگزین ${oldCheck.title}`);
-    setFinAmount(oldCheck.amount);
-    setFinBank(oldCheck.bankName || 'ملت');
-    setFinCheckNo('');
-    setFinSayadiId('');
-    setFinSayadiStatus('registered');
-    setFinDueDate(addDaysToJalaliKey(today, 14));
-    setFinCheckStage(oldCheck.checkStage || 'during_work');
-    setFinFormError('');
-    setReplacingCheckId(oldCheck.id);
-    setFinModalOpen(true);
+  const openReplaceCheckSheet = () => {
+    setFeedback(CHECK_REPLACEMENT_HOLD_MESSAGE);
   };
 
   const handleSaveFinancial = async (e: React.FormEvent) => {
@@ -1336,7 +1340,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     }
 
     const cleanSayadi = finSayadiId.replace(/[^0-9]/g, '').slice(0, 16);
-    const saved = await upsertFinancial({
+    await upsertFinancial({
       patientId: finKind === 'expense' ? '' : pat?.id ?? '',
       patientName: finKind === 'expense' ? 'هزینه مطب' : pat?.fullName ?? '',
       doctorName: finKind === 'expense' ? defaultDoctorNameForStaff : (finDoctorName || defaultDoctorNameForStaff),
@@ -1381,29 +1385,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       guarantorPhone: finKind === 'promissory_note' ? finGuarantorPhone.trim() : undefined,
       receiptPhotoDataUrl: finReceiptPhoto || undefined,
       reminderDaysBefore: finRemDays,
-      notes: replacingCheckId ? 'چک جایگزین' : '',
+      notes: '',
     });
 
-    if (replacingCheckId) {
-      const oldCheck = financials.find((x) => x.id === replacingCheckId);
-      if (oldCheck) {
-        await upsertFinancial(
-          {
-            ...oldCheck,
-            status: 'returned',
-            sayadiStatus: 'replaced',
-            replacedByCheckId: saved.id,
-          },
-          { skipConfirmation: true }
-        );
-      }
-      setReplacingCheckId(null);
-      setFinModalOpen(false);
-      setFeedback('چک جایگزین ثبت و چک قبلی جایگزین شد.');
-    } else {
-      setFinModalOpen(false);
-      setFeedback(`${FIN_KIND_LABELS[finKind]} ثبت شد.`);
-    }
+    setFinModalOpen(false);
+    setFeedback(`${FIN_KIND_LABELS[finKind]} ثبت شد.`);
     setFinGuarantorName('');
     setFinGuarantorPhone('');
     setFinSayadiId('');
@@ -1468,75 +1454,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   };
 
   const handlePayOneInstallment = async (f: FinancialItem) => {
-    if (f.installmentPlanId) {
-      await upsertFinancial({
-        ...f,
-        installmentPaidCount: 1,
-        status: 'paid',
-      });
-      const createdPay = await upsertFinancial(
-        {
-          patientId: f.patientId,
-          patientName: f.patientName,
-          doctorName: f.doctorName || defaultDoctorNameForStaff,
-          toothPalmer: f.toothPalmer || '',
-          kind: 'payment',
-          title: `پرداخت ${f.title}`,
-          amount: f.amount,
-          issueDateKey: today,
-          dueDateKey: today,
-          status: 'paid',
-          paymentMethod: 'card',
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: 0,
-          notes: `وصول قسط سررسید ${formatJalaliDisplay(f.dueDateKey)}`,
-        },
-        { skipConfirmation: true }
-      );
-      await syncClearedFinancialToImplant(f, f.amount, createdPay.id);
-      setFeedback(`${f.title} برای ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`);
-      return;
-    }
-
-    const totalCount = f.installmentTotalCount ?? 1;
-    const paidCount = f.installmentPaidCount ?? 0;
-    const nextPaid = Math.min(totalCount, paidCount + 1);
-    const isCompleted = nextPaid >= totalCount;
-    const stepAmount =
-      f.installmentAmountEach ?? Math.round(f.amount / Math.max(1, totalCount));
-    await upsertFinancial({
-      ...f,
-      installmentTotalCount: totalCount,
-      installmentPaidCount: nextPaid,
-      status: isCompleted ? 'paid' : 'pending',
-    });
-    const createdPay = await upsertFinancial(
-      {
-        patientId: f.patientId,
-        patientName: f.patientName,
-        doctorName: f.doctorName || defaultDoctorNameForStaff,
-        toothPalmer: f.toothPalmer || '',
-        kind: 'payment',
-        title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} (${f.title})`,
-        amount: stepAmount,
-        issueDateKey: today,
-        dueDateKey: today,
-        status: 'paid',
-        paymentMethod: 'card',
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: 0,
-        notes: `وصول قسط ${f.title}`,
-      },
-      { skipConfirmation: true }
-    );
-    await syncClearedFinancialToImplant(f, stepAmount, createdPay.id);
-    setFeedback(
-      isCompleted
-        ? `تمام اقساط ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`
-        : `قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} برای ${f.patientName} ثبت و با پرونده همگام‌سازی شد.`
-    );
+    await settleStandaloneInstallment(f);
   };
 
   const handleConfirmSpendCheck = async (e: React.FormEvent) => {
@@ -1747,22 +1665,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setSettleNote('');
   };
 
-  const handleReturnGuaranteeCheck = async (f: FinancialItem) => {
-    const cov = evaluatePatientGuaranteeCoverage({
-      patientId: f.patientId,
-      patientName: f.patientName,
-      financials,
-      treatments,
-      implants,
-    });
-    if (!cov.canReturnGuarantee) {
-      setFeedback(
-        `امکان عودت نیست: ${f.patientName} هنوز بدهی/قسط تسویه‌نشده دارد و چک ضمانت باید نزد مطب بماند.`
-      );
-      return;
-    }
-    await upsertFinancial({ ...f, status: 'returned' });
-    setFeedback(`چک ضمانت ${f.patientName} پس از تسویه کامل عودت داده شد.`);
+  const handleReturnGuaranteeCheck = () => {
+    setFeedback(GUARANTEE_HOLD_MESSAGE);
   };
 
   const handleSaveCustomReminder = async (e: React.FormEvent) => {
@@ -1843,6 +1747,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           </button>
         </div>
       )}
+
+      {mode === 'finance' && canManageFinance && <FinancialOperationReviewPanel preview={previewFinancialReview} confirm={confirmFinancialReview}/>}
+      {mode === 'finance' && isAdminUser && <FinancialCancellationPanel preview={previewFinancialCancellation} confirm={confirmFinancialCancellation}/>}
+      {mode === 'finance' && isAdminUser && <button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 px-3 text-xs font-bold" onClick={()=>void reviewPendingStandaloneSettlement()}>تطبیق وصول قسط معلق</button>}
 
       {/* ==================== EXTENDED FINANCE TABS ==================== */}
       {mode === 'finance' &&
@@ -2339,7 +2247,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                           <button
                                             type="button"
                                             onClick={() => {
-                                              triggerHaptic('success');
                                               void handlePayOneInstallment(step);
                                             }}
                                             className="px-2.5 py-1 rounded-lg bg-green-600 text-white font-black"
@@ -2363,7 +2270,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           <button
                             type="button"
                             onClick={() => {
-                              triggerHaptic('success');
                               void handlePayOneInstallment(nextInst);
                             }}
                             className="flex-1 py-2.5 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs"
@@ -2519,8 +2425,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             <span className="text-rose-600 font-black">
                               کسری: {shortToman(cov.shortfallGuarantee)}
                             </span>
-                          ) : f.status === 'pending' && cov.canReturnGuarantee ? (
-                            <span className="text-emerald-600 font-black">آماده عودت ✓</span>
+                          ) : f.status === 'pending' ? (
+                            <span className="text-slate-600 font-black">عودت موقتاً مسدود</span>
                           ) : null}
                         </div>
                       )}
@@ -2554,7 +2460,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           {canManageFinance && isCheck && f.status === 'bounced' && (
                             <button
                               type="button"
-                              onClick={() => openReplaceCheckSheet(f)}
+                              onClick={openReplaceCheckSheet}
                               className="h-8.5 px-2.5 rounded-xl bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-black whitespace-nowrap"
                             >
                               جایگزینی
@@ -2566,6 +2472,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  if (f.kind === 'installment') { await settleStandaloneInstallment(f); return; }
                                   await upsertFinancial({
                                     ...f,
                                     status: 'paid',
@@ -2611,12 +2518,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           {canManageFinance && f.status === 'pending' && isGuarantee && (
                             <button
                               type="button"
-                              onClick={() => void handleReturnGuaranteeCheck(f)}
-                              className={`h-8.5 px-3 rounded-xl border text-[11px] font-black flex items-center gap-1 whitespace-nowrap ${
-                                cov?.canReturnGuarantee
-                                  ? 'bg-emerald-600 text-white border-emerald-600'
-                                  : 'bg-slate-100 text-slate-600 border-slate-200'
-                              }`}
+                              onClick={handleReturnGuaranteeCheck}
+                              className="h-8.5 px-3 rounded-xl border text-[11px] font-black flex items-center gap-1 whitespace-nowrap bg-slate-100 text-slate-600 border-slate-200"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>عودت</span>
@@ -4135,19 +4038,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             )}
           </div>
 
-          {replacingCheckId && (
-            <div className="rounded-2xl bg-violet-50 border border-violet-200 px-3 py-2 text-[11px] font-black text-violet-700 flex items-center justify-between">
-              <span>حالت جایگزینی چک فعال است</span>
-              <button
-                type="button"
-                onClick={() => setReplacingCheckId(null)}
-                className="underline"
-              >
-                لغو
-              </button>
-            </div>
-          )}
-
           {/* Payment Method (Single or Split Payment) + POS/Bank Account Picker */}
           {finKind === 'payment' && (
             <div className="space-y-2.5">
@@ -4759,7 +4649,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 sayadiTargetCheck.status === 'bounced') && (
                 <button
                   type="button"
-                  onClick={() => openReplaceCheckSheet(sayadiTargetCheck)}
+                  onClick={openReplaceCheckSheet}
                   className="px-4 py-3 rounded-2xl bg-violet-50 text-violet-700 border border-violet-200 text-xs font-black whitespace-nowrap"
                 >
                   جایگزینی چک

@@ -455,7 +455,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 ارتقای خودکار به نسخه {buildInfo.version} (بیلد {buildInfo.versionCode}) انجام شد
               </p>
               <p className="text-[10.5px] text-emerald-200 font-bold">
-                امضای اختصاصی SHA-256 تایید شد · از بیلد {buildInfo.justUpdatedFrom} به {buildInfo.versionCode}
+                نسخه وب به‌روزرسانی شد · از بیلد {buildInfo.justUpdatedFrom} به {buildInfo.versionCode}
               </p>
             </div>
           </div>
@@ -490,7 +490,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-xs font-bold text-slate-500 mt-0.5">
-                    امضای اختصاصی SHA-256 · اتصال خودکار به نوتیفیکیشن گوشی
+                    نسخه وب · اعلان‌ها در دستگاه‌های پشتیبانی‌شده
                   </p>
                 </div>
               </div>
@@ -535,7 +535,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                     download="MinaDental-iOS-Signed.mobileconfig"
                     className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-[11px] font-extrabold hover:bg-violet-700"
                   >
-                    دانلود پروفایل امضاشده iOS
+                    دانلود پروفایل میانبر وب iOS
                   </a>
                 </div>
                 <p className="text-slate-700 font-bold leading-relaxed">

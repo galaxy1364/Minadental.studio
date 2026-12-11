@@ -1,0 +1,124 @@
+{
+  "continuity": 43,
+  "change_id": "MD-CHG-TRACE-043",
+  "runtime": "07cb95ad6d3b3b7ce4c4eb37e2c3268041ffb84b",
+  "race": {
+    "status": "ACCEPTED_WITHIN_SCOPE",
+    "verified_head": "7b8b51b3a8363a6a6708195c721ded951368132a",
+    "tree": "cac76ebbeb05d7467c9d78f30aad6903e6a50d43",
+    "jobs": [
+      {
+        "run": 48879081564,
+        "id": 150315693379,
+        "pass": 241,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48879081564,
+        "id": 150315692821,
+        "pass": 31,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48879081564,
+        "id": 150315693384,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48879081564,
+        "id": 150315693366,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48879081495,
+        "id": 150315526570,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48879081495,
+        "id": 150315527021,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48879081428,
+        "id": 150315526087,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48879081428,
+        "id": 150315526455,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      }
+    ],
+    "superseded_run": 48878942186,
+    "superseded_status": "cancelled"
+  },
+  "deletion": {
+    "change_id": "MD-CHG-017B-C07-C2B-DELETE",
+    "status": "RED_CANDIDATE_NOT_VERIFIED",
+    "branch": "qa/017b-c07-c2b-delete-red",
+    "sha": "9e7189362df4ae5e6aa93df2cb6b59d97afeda45",
+    "tree": "850194258e52c70503f7c7d83337ce72b6aba460",
+    "test_blob": "a87555b7e709155cae1e7b0ea19bcd82c5f44316",
+    "run": 48880324718,
+    "run_status": "queued",
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-001",
+        "expected": "RED",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-002",
+        "expected": "RED",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-003",
+        "expected": "RED",
+        "actual": "NOT_VERIFIED"
+      }
+    ],
+    "integrated": false
+  },
+  "local": "NOT_RUN",
+  "release": "BLOCKED"
+}

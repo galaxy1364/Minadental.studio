@@ -1,3 +1,4 @@
+import { belongsToPatient } from '../lib/patientIdentityPolicy.mjs';
 import { Appointment, Patient, PatientTagId, Treatment } from '../types/clinic';
 import { diffJalaliDays, getTodayJalaliKey } from './jalali';
 
@@ -70,12 +71,11 @@ export function getPatientLastVisitInfo(params: {
 }): { lastDateKey: string | null; daysSinceLastVisit: number | null; isInactive6Months: boolean } {
   const { patient, treatments, appointments } = params;
   const todayKey = params.todayKey || getTodayJalaliKey();
-  const cleanName = patient.fullName.trim();
 
   const dateKeys: string[] = [];
   for (const t of treatments) {
     if (
-      (t.patientId === patient.id || t.patientName.trim() === cleanName) &&
+      belongsToPatient(patient.id,t) &&
       t.dateKey &&
       t.dateKey <= todayKey
     ) {
@@ -84,7 +84,7 @@ export function getPatientLastVisitInfo(params: {
   }
   for (const a of appointments) {
     if (
-      (a.patientId === patient.id || a.patientName.trim() === cleanName) &&
+      belongsToPatient(patient.id,a) &&
       a.status !== 'cancelled' &&
       a.status !== 'no_show' &&
       a.dateKey &&
@@ -102,7 +102,7 @@ export function getPatientLastVisitInfo(params: {
   const lastDateKey = dateKeys[dateKeys.length - 1];
   const hasFutureApt = appointments.some(
     (a) =>
-      (a.patientId === patient.id || a.patientName.trim() === cleanName) &&
+      belongsToPatient(patient.id,a) &&
       a.status !== 'cancelled' &&
       a.status !== 'no_show' &&
       a.dateKey > todayKey

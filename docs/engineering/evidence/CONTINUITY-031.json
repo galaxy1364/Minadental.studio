@@ -1,0 +1,88 @@
+{
+  "continuity": 31,
+  "change_id": "MD-CHG-TRACE-031",
+  "engineering_base": "b8b0cdaf2bc48277d0baa6d9b1b578c51874ff7b",
+  "previous_evidence": "4400dc0287bc5c798c90cb8182a2de975d62a926",
+  "docs_ci": {
+    "runs": [
+      48844964599,
+      48844964620
+    ],
+    "jobs": [
+      {
+        "id": 150194719970,
+        "pass": 31
+      },
+      {
+        "id": 150194719569,
+        "pass": 31
+      },
+      {
+        "id": 150194720968,
+        "pass": 224
+      },
+      {
+        "id": 150194720368,
+        "pass": 30
+      },
+      {
+        "id": 150194720764,
+        "pass": 32
+      },
+      {
+        "id": 150194720858,
+        "pass": 32
+      }
+    ],
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "todo": 0
+  },
+  "message_red": {
+    "test_id": "MD-TST-017B-C07-C2B-MSG-001",
+    "run": 48845548432,
+    "job": 150196810651,
+    "sha": "e7732b88de4c84b6dca3bda3993b6ebd3860a515",
+    "status": "FAIL_EXPECTED",
+    "pass": 29,
+    "fail": 2,
+    "exit": 1,
+    "actual": "same legacy message in all four dossiers"
+  },
+  "message_green": {
+    "sha": "193089693b99143f65318051c6d7c3e89f8a338f",
+    "tree": "058b0c219ef4c3abb3d3fb737d1a1e1acbf21623",
+    "runtime_blob": "a7f0474d326be24a7402bca713e96eccbd0cf3c1",
+    "test_blob": "000a386e7f13003e6215e919ff574b5b7ae2d5e0",
+    "runs": [
+      48850706788,
+      48850706775
+    ],
+    "status": "RUNNING_NOT_INTEGRATED"
+  },
+  "mounted_original": {
+    "run": 48844755699,
+    "chromium": {
+      "job": 150193986168,
+      "pass": 0,
+      "fail": 0,
+      "cancelled": 4,
+      "exit": 1
+    },
+    "webkit": {
+      "job": 150193985653,
+      "status": "CANCELLED_AFTER_3_TIMEOUTS"
+    },
+    "behavior": "UNVERIFIED"
+  },
+  "mounted_harness": {
+    "sha": "32a24c9dcd5be9c5d2a7a331f2bed7472e5896cb",
+    "tree": "7703e146271b5286ead7ffa8441397b480b47991",
+    "test_blob": "827024baaba003fd5fe2dbfa1b61ef4e9f0d84fa",
+    "run": 48850864384,
+    "status": "RUNNING"
+  },
+  "release": "BLOCKED",
+  "local": "NOT_RUN"
+}

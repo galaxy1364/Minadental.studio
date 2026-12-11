@@ -1,0 +1,74 @@
+{
+  "continuity": 35,
+  "change_id": "MD-CHG-TRACE-035",
+  "runtime": "ea41ce341b1352b0902b78e98b5c09165807e786",
+  "tree": "08cdaeb4831664dd9d158cd6b3f80d9ab64a088b",
+  "c2a": {
+    "status": "ACCEPTED_WITHIN_SCOPE",
+    "runs": [
+      48854144293,
+      48854144262,
+      48854144642
+    ],
+    "jobs": [
+      {
+        "id": 150227233796,
+        "pass": 238
+      },
+      {
+        "id": 150227234320,
+        "pass": 31
+      },
+      {
+        "id": 150227234377,
+        "pass": 32
+      },
+      {
+        "id": 150227234313,
+        "pass": 32
+      },
+      {
+        "id": 150227232307,
+        "pass": 32
+      },
+      {
+        "id": 150227233034,
+        "pass": 32
+      },
+      {
+        "id": 150227233726,
+        "pass": 4
+      },
+      {
+        "id": 150227234279,
+        "pass": 4
+      }
+    ],
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "todo": 0
+  },
+  "outbox": {
+    "status": "RED_CANDIDATE_NOT_VERIFIED",
+    "initial_sha": "dbac8fcb078ba15a3df8045de186ed1d271d1334",
+    "initial_run": 48855328163,
+    "sha": "7512380ef3826e2da2fbf81bcddc2a9d64e620d0",
+    "tree": "9383dd968566f25ef1601ea7d763a6a6be0fedfa",
+    "test_blob": "7df9488e1a20ec1fdc8cd8c5369f3c30a378c70a",
+    "runs": [
+      {
+        "id": 48855377858,
+        "status": "in_progress",
+        "conclusion": null
+      }
+    ],
+    "tests": [
+      "MD-TST-017B-C07-C2B-OUTBOX-001",
+      "MD-TST-017B-C07-C2B-OUTBOX-002",
+      "MD-TST-017B-C07-C2B-OUTBOX-003"
+    ]
+  },
+  "release": "BLOCKED",
+  "local": "NOT_RUN"
+}

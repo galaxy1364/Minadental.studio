@@ -1,3 +1,4 @@
+import { belongsToPatient } from '../lib/patientIdentityPolicy.mjs';
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
 import { formatToman } from './jalali';
 
@@ -45,10 +46,7 @@ export function evaluatePatientGuaranteeCoverage(params: {
     implants = [],
     excludeTreatmentId,
   } = params;
-  const normName = patientName.trim();
-  const matchPatient = (pid?: string, pname?: string) =>
-    (Boolean(patientId) && pid === patientId) ||
-    (Boolean(normName) && typeof pname === 'string' && pname.trim() === normName);
+  const matchPatient = (pid?: string, _pname?: string) => belongsToPatient(patientId,{patientId:pid});
 
   const pFinancials = financials.filter((f) => matchPatient(f.patientId, f.patientName));
   const pAllTreatments = treatments.filter(
@@ -137,11 +135,8 @@ export function evaluatePatientGuaranteeCoverage(params: {
   const shortfallGuarantee =
     heldGuaranteeTotal > 0 ? Math.max(0, requiredGuaranteeForCurrent - heldGuaranteeTotal) : 0;
 
-  const canReturnGuarantee =
-    unpaidTreatmentDebt <= 0 &&
-    openInstallmentTotal <= 0 &&
-    pendingSpendableChecksTotal <= 0 &&
-    bouncedTotal <= 0;
+  // Local/paginated balances cannot authorize return. Keep held until server reconciliation is implemented.
+  const canReturnGuarantee = false;
 
   return {
     heldGuarantees,

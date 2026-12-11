@@ -1,0 +1,89 @@
+{
+  "continuity": 40,
+  "change_id": "MD-CHG-TRACE-040",
+  "runtime": "079908ba5d4dad4dadc47011ae9cde75a3b65501",
+  "race_red": {
+    "status": "RED_VERIFIED",
+    "sha": "4c8ad1be65ea8f3a67fadd8b60bca4b831a736a8",
+    "tree": "9ba377a1dbbcc7b915eadd9686c11d0138c43ee9",
+    "run": 48869005700,
+    "jobs": [
+      {
+        "id": 150280090091,
+        "pass": 9,
+        "fail": 2,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 1
+      },
+      {
+        "id": 150280090401,
+        "pass": 9,
+        "fail": 2,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 1
+      }
+    ],
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-001",
+        "expected": "null and preserved name",
+        "actual": "counts7/3 and replaced name",
+        "status": "FAIL_EXPECTED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-002",
+        "expected": "null and empty patient IDs",
+        "actual": "counts7/3 and p-cross-tab merged",
+        "status": "FAIL_EXPECTED"
+      }
+    ]
+  },
+  "g01": {
+    "sha": "e5de78fc0b4955a3a66fb7e2d85e1cb9072ec202",
+    "tree": "ecf3505b4fad6787993cc64c190202821574343d",
+    "blobs": {
+      "provider": "5ae8ad4a671fe10be03138e8b26d2cf2bdc2aeb4",
+      "storage": "f09d31bc989d01008fc79184baec214fcb1cdb72",
+      "extracted": "01da286baeaa0a909fa95ab42ffc14af19c3e529",
+      "mounted": "4db70ce47bb026307a964efe0a20653fbd48055e"
+    },
+    "runs": [
+      {
+        "id": 48877821698,
+        "status": "in_progress"
+      },
+      {
+        "id": 48877821687,
+        "status": "in_progress"
+      },
+      {
+        "id": 48877821800,
+        "status": "in_progress"
+      }
+    ],
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-001",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-002",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-003",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      }
+    ],
+    "integrated": false
+  },
+  "local": "NOT_RUN",
+  "release": "BLOCKED"
+}

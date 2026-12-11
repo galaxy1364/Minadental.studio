@@ -1,0 +1,134 @@
+{
+  "continuity": 45,
+  "change_id": "MD-CHG-TRACE-045",
+  "runtime": "07cb95ad6d3b3b7ce4c4eb37e2c3268041ffb84b",
+  "g01": {
+    "status": "GREEN_VERIFIED_EXECUTED_SCOPE",
+    "sha": "7800b79da1ee2a8a038d03900e03c790b358e455",
+    "tree": "aaadafb87f77eb20fbbf72d8fda2312fe0efe429",
+    "jobs": [
+      {
+        "run": 48882731458,
+        "id": 150328280121,
+        "pass": 249,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48882731458,
+        "id": 150328279336,
+        "pass": 31,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48882731458,
+        "id": 150328279876,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48882731458,
+        "id": 150328280169,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48882731806,
+        "id": 150328279693,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48882731806,
+        "id": 150328280274,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48882731805,
+        "id": 150328279722,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48882731805,
+        "id": 150328279153,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      }
+    ],
+    "typecheck": "PASS",
+    "build": "PASS",
+    "platform_validation": "PASS",
+    "integrated": false
+  },
+  "g02": {
+    "sha": "5665789d919864f7446a4ca6e56e68add84d9693",
+    "tree": "6f77db2ef0e0c7e247e611979a832e5131e846f7",
+    "blobs": {
+      "provider": "90314c08b34adfd1975697d992a04d8c19491f90",
+      "extracted": "adc364749f46436c317e2e4ad921e5e67c71f38b",
+      "mounted": "2ca80540d807a12cba6bd2dcac6bac5ba54863d8"
+    },
+    "runs": [
+      {
+        "id": 48888984606,
+        "status": "in_progress"
+      },
+      {
+        "id": 48888984668,
+        "status": "in_progress"
+      },
+      {
+        "id": 48888984610,
+        "status": "in_progress"
+      }
+    ],
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-009",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-010",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      }
+    ],
+    "integrated": false
+  },
+  "local": "NOT_RUN",
+  "release": "BLOCKED"
+}

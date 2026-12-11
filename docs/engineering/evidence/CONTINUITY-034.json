@@ -1,0 +1,70 @@
+{
+  "continuity": 34,
+  "change_id": "MD-CHG-TRACE-034",
+  "engineering_parent": "e61e7029b0c3967b0c4859c7378ab8638f770d81",
+  "message": {
+    "status": "ACCEPTED_WITHIN_SCOPE",
+    "final_job": 150218128911,
+    "run": 48851575037,
+    "pass": 32
+  },
+  "c2a": {
+    "status": "PREPUSH_VERIFIED",
+    "sha": "f6fe649c81a257d4a27ec1b225b8f80003c4dcb2",
+    "tree": "23a8e03521a329055ab9c7d8af0836542063bc33",
+    "runs": [
+      48852320347,
+      48852320312,
+      48852320197
+    ],
+    "jobs": [
+      {
+        "id": 150220773719,
+        "pass": 238
+      },
+      {
+        "id": 150220773841,
+        "pass": 31
+      },
+      {
+        "id": 150220773795,
+        "pass": 32
+      },
+      {
+        "id": 150220773061,
+        "pass": 32
+      },
+      {
+        "id": 150220772854,
+        "pass": 32
+      },
+      {
+        "id": 150220773545,
+        "pass": 32
+      },
+      {
+        "id": 150220772127,
+        "pass": 4
+      },
+      {
+        "id": 150220772887,
+        "pass": 4
+      }
+    ],
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "todo": 0,
+    "tests": "001..018 PASS",
+    "blobs": {
+      "context": "4f5eb8d30555d383b6e717b614ac5849843d9300",
+      "sql": "01c21badddf67b5d1466496b651ce6ce48a13c71",
+      "extracted": "d0063f81516fb3c8736bdb81c18171c9369cbbbc",
+      "mounted": "54c4b339d67de4ded2478edfc9fd2bb486087a89"
+    },
+    "postpush": "PENDING",
+    "strictmode": "NOT_RUN"
+  },
+  "release": "BLOCKED",
+  "local": "NOT_RUN"
+}

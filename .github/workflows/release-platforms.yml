@@ -1,131 +1,116 @@
-name: MinaDental Multi-Platform Signed Release & GitHub Pages Live PWA (PWA + Signed APK + Signed IPA)
+name: MinaDental validation only (release blocked)
 
 on:
   push:
+    branches: [main, master, security/gate-000-release-safety]
+  pull_request:
     branches: [main, master]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
+  contents: read
 
 concurrency:
-  group: 'minadental-release-${{ github.ref }}'
+  group: minadental-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-sign-and-verify:
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
-
+        with:
+          persist-credentials: false
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - name: Install dependencies reliably
+      - name: Public metadata regression tests
+        run: node --test scripts/public-release-metadata.test.mjs scripts/treatment-price-policy.test.mjs scripts/treatment-access-policy.test.mjs scripts/offline-outbox-policy.test.mjs scripts/clinic-cache-scope.test.mjs scripts/clinic-vault.test.mjs scripts/private-cache-policy.test.mjs scripts/encrypted-outbox.test.mjs scripts/legacy-recovery.test.mjs scripts/recovery-patient-plan.test.mjs scripts/clinic-session-lease.test.mjs scripts/staff-credential-policy.test.mjs scripts/clinic-prefs-policy.test.mjs scripts/staff-revocation-policy.test.mjs scripts/treatment-draft-policy.test.mjs scripts/treatment-draft-lifecycle.test.mjs scripts/patient-identity-policy.test.mjs scripts/guarantee-release-hold.test.mjs scripts/financial-acknowledgement.test.mjs scripts/standalone-settlement-policy.test.mjs scripts/standalone-settlement-flow.test.mjs scripts/settlement-correlation.test.mjs scripts/standalone-settlement-recovery.test.mjs scripts/dossier-hydration-guard.test.mjs
+      - name: Install existing dependencies
         run: npm install --no-audit --no-fund --legacy-peer-deps
-
-      - name: TypeScript strict typecheck
+      - name: TypeScript typecheck
         run: npm run lint
-
-      - name: Generate Dedicated iOS & Android X.509 Signing Certificate
-        run: |
-          mkdir -p ios-signing
-          openssl req -x509 -newkey rsa:2048 -nodes \
-            -keyout ios-signing/minadental-ios.key \
-            -out ios-signing/minadental-ios.crt \
-            -days 3650 \
-            -subj "/C=IR/L=Tehran/O=MinaDental/OU=Mobile Release Authority/CN=MinaDental Clinic (Dr. Mehdi Amiri)"
-
-      - name: Build & Cryptographically Sign PWA + APK + IPA manifests
-        env:
-          MINADENTAL_SIGNING_SECRET: ${{ secrets.MINADENTAL_SIGNING_SECRET }}
+      - name: Build PWA and unsigned platform metadata
         run: npm run build
-
-      - name: Sign iOS MobileConfig Profile with OpenSSL CMS/PKCS#7 Signature
-        run: |
-          if [ -f ios-signing/minadental-ios.crt ] && [ -f public/MinaDental-iOS-Signed.mobileconfig ]; then
-            openssl smime -sign \
-              -in public/MinaDental-iOS-Signed.mobileconfig \
-              -out dist/MinaDental-iOS-CMS-Signed.mobileconfig \
-              -signer ios-signing/minadental-ios.crt \
-              -inkey ios-signing/minadental-ios.key \
-              -outform DER -nodetach || cp public/MinaDental-iOS-Signed.mobileconfig dist/MinaDental-iOS-CMS-Signed.mobileconfig
-          fi
-
-      - name: Run 3-Stage Real-Data E2E, Triple-Platform Signature & GitHub CI Gate
+      - name: Existing fixture, static and HTTP smoke regression suite
         run: npm run verify:platforms
+      - name: Release status
+        run: echo "RELEASE BLOCKED - no deployment or native signing authorized"
 
-      - name: Prepare GitHub Pages SPA 404 fallback & .nojekyll
-        run: |
-          cp dist/index.html dist/404.html
-          touch dist/.nojekyll
-
-      - name: Publish Live Compiled PWA (dist/) to gh-pages Branch
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+  postgres-security-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          PUBLISH_DIR="$(mktemp -d)"
-          cp -a dist/. "$PUBLISH_DIR/"
-          cd "$PUBLISH_DIR"
-          git init -b gh-pages
-          git config user.name "MinaDental Release Bot"
-          git config user.email "actions@users.noreply.github.com"
-          git add -A
-          git commit -m "deploy: MinaDental live PWA (${GITHUB_SHA:0:7})"
-          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
-          rm -rf "$PUBLISH_DIR"
-
-      - name: Auto-Switch GitHub Pages Source Branch to gh-pages
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          curl -sS -X PUT \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages" \
-            -d '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}' || true
-
-      - name: Package synchronized & signed release artifacts
-        run: |
-          mkdir -p release-bundle
-          cp -r dist release-bundle/pwa-dist
-          cp twa-manifest.json release-bundle/
-          cp ios-ipa-manifest.json release-bundle/
-          cp capacitor.config.json release-bundle/
-          cp public/version.json release-bundle/
-          cp public/RELEASE_SIGNATURE.json release-bundle/
-          cp public/MinaDental-Master-Signing-Key.json release-bundle/
-          cp public/MinaDental-iOS-Signed.mobileconfig release-bundle/
-          if [ -f dist/MinaDental-iOS-CMS-Signed.mobileconfig ]; then
-            cp dist/MinaDental-iOS-CMS-Signed.mobileconfig release-bundle/
-          fi
-
-      - name: Upload signed release bundle artifact
-        uses: actions/upload-artifact@v4
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture_user -d minadental_test_security"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      SQL_HOST: '127.0.0.1'
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
-          name: minadental-signed-pwa-apk-ipa-bundle
-          path: release-bundle/
-          if-no-files-found: error
-
-      - name: Create Signed GitHub Release on tag push
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+          persist-credentials: false
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
-          files: |
-            twa-manifest.json
-            ios-ipa-manifest.json
-            capacitor.config.json
-            public/version.json
-            public/RELEASE_SIGNATURE.json
-            public/MinaDental-Master-Signing-Key.json
-            public/MinaDental-iOS-Signed.mobileconfig
-          generate_release_notes: true
+          node-version: '22'
+      - name: Install existing dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: Test real PostgreSQL and staff HTTP/SSE using only synthetic fixtures
+        shell: bash
+        run: |
+          export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
+          node --import tsx --test scripts/security-postgres.integration.test.mjs
+
+  browser-storage-integration:
+    # Playwright 1.56.1 does not support ubuntu-latest after its 26.04 transition.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      MINADENTAL_ISOLATED_BROWSER_TEST: '1'
+      MD_BROWSER: ${{ matrix.browser }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing dependencies and pinned browser harness
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Verify pinned browser environment
+        run: |
+          . /etc/os-release
+          test "$VERSION_ID" = '24.04'
+          printf 'Ubuntu %s\n' "$VERSION_ID"
+          node --version
+          test "$(node -p "require('playwright/package.json').version")" = '1.56.1'
+          npx --no-install playwright --version
+      - name: Install actual browser engine
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+      - name: Run real IndexedDB and Web Crypto integration
+        run: node --test scripts/security-browser.integration.test.mjs

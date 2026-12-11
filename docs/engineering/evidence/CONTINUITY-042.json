@@ -1,0 +1,150 @@
+{
+  "continuity": 42,
+  "change_id": "MD-CHG-TRACE-042",
+  "candidate": "b8c488afc9cef8dcb41155695e2db830ee775c09",
+  "candidate_tree": "949cb32c6502d9efa4ebe2bbf8a61633dd24aecb",
+  "status": "APPLIED_TO_ENGINEERING",
+  "prepush": {
+    "status": "PREPUSH_VERIFIED",
+    "jobs": [
+      {
+        "run": 48878410789,
+        "id": 150313175863,
+        "pass": 241,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48878410789,
+        "id": 150313175314,
+        "pass": 31,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48878410789,
+        "id": 150313175720,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48878410789,
+        "id": 150313175677,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48878410770,
+        "id": 150313174459,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48878410770,
+        "id": 150313174914,
+        "pass": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48878410844,
+        "id": 150313174806,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48878410844,
+        "id": 150313175291,
+        "pass": 13,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "exit_code": 0
+      }
+    ],
+    "typecheck": "PASS",
+    "build": "PASS",
+    "platform_validation": "PASS",
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-001",
+        "status": "PASS",
+        "environment": "mounted actual browser/IDB synthetic HTTP/auth"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-002",
+        "status": "PASS",
+        "environment": "mounted actual browser/IDB synthetic HTTP/auth"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-003",
+        "status": "PASS",
+        "environment": "extracted callback injected dependencies"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-004",
+        "status": "PASS",
+        "environment": "mounted actual browser/IDB synthetic HTTP/auth"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-RACE-005",
+        "status": "PASS",
+        "environment": "mounted actual browser/IDB synthetic HTTP/auth"
+      }
+    ]
+  },
+  "runtime": "07cb95ad6d3b3b7ce4c4eb37e2c3268041ffb84b",
+  "runtime_tree": "582c8a7c55a3d39c9d49ae976b70df671b00d132",
+  "blobs": {
+    "provider": "5ae8ad4a671fe10be03138e8b26d2cf2bdc2aeb4",
+    "storage": "f09d31bc989d01008fc79184baec214fcb1cdb72",
+    "extracted": "01da286baeaa0a909fa95ab42ffc14af19c3e529",
+    "mounted": "e2b6eee2c5d47ae2ac55f698f3c7786b0793ccaa"
+  },
+  "postpush": {
+    "status": "NOT_VERIFIED",
+    "runs": [
+      {
+        "id": 48878942186,
+        "status": "in_progress"
+      },
+      {
+        "id": 48878942126,
+        "status": "in_progress"
+      },
+      {
+        "id": 48878942320,
+        "status": "in_progress"
+      }
+    ],
+    "final_docs_head_requires_verification": true
+  },
+  "local": "NOT_RUN",
+  "release": "BLOCKED"
+}
