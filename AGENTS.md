@@ -86,3 +86,6 @@ Latest continuation: [051](docs/engineering/evidence/CONTINUITY-051.md). 050 fin
 
 
 Latest continuation: [052](docs/engineering/evidence/CONTINUITY-052.md). 051 docs-head eight raw jobs PASS 448/448. DELETE-DURABLE G01 eight raw jobs PASS 453/453, DELETE-019..021 PASS; G02 test-only candidate b57634002c6c2a0dfac0038ad25bcc77c0ff6cce adds mounted tests 022 abort, 023 ciphertext corruption/privacy, 024 actual second-tab transport. Runtime unchanged; three CI runs in progress, NOT VERIFIED or integrated. Same-browser/same-vault scope only; authoritative server reconciliation/cross-device/session/backup remain OPEN. All OPEN items retained.
+
+
+Latest continuation: [053](docs/engineering/evidence/CONTINUITY-053.md). DELETE-DURABLE G02 eight raw jobs PASS 459/459; DELETE-019..024 PASS within same browser/vault scope. Exact five tested blobs integrated at 7c5d5299d8ac80a9b1a843554d71886cbbdf11e0; postpush CI pending. 052 docs-head WebKit storage cancelled, other jobs successful by metadata, not full raw verification. DELETE-SERVER RED candidate b54e56158a815f93fc028d2fb8c521bbe2ca52e8 adds PostgreSQL 025/026 duplicate archive and missing target; NOT VERIFIED or integrated. Server receipt/reconciliation and cross-device/session/backup remain OPEN. All OPEN items retained.

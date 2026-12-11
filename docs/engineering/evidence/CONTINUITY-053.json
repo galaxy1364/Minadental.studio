@@ -1,0 +1,141 @@
+{
+  "continuity": 53,
+  "change_id": "MD-CHG-TRACE-053",
+  "parent": "7c5d5299d8ac80a9b1a843554d71886cbbdf11e0",
+  "parent_tree": "8a488fe872f5383b765563397987c0a266863e0c",
+  "main": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+  "baseline": {
+    "sha": "87697f83e614c3ecd38c0b3338da6c91eb87893b",
+    "cancelled_job": 150390810138,
+    "status": "NOT_FULLY_VERIFIED"
+  },
+  "g02": {
+    "sha": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+    "jobs": [
+      {
+        "run_id": 48900555509,
+        "job_id": 150390189511,
+        "pass": 256,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48900555509,
+        "job_id": 150390189559,
+        "pass": 31,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48900555509,
+        "job_id": 150390189127,
+        "pass": 32,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48900555509,
+        "job_id": 150390189555,
+        "pass": 32,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48900555527,
+        "job_id": 150390190051,
+        "pass": 32,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48900555527,
+        "job_id": 150390189579,
+        "pass": 32,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48900555520,
+        "job_id": 150390189916,
+        "pass": 22,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48900555520,
+        "job_id": 150390189463,
+        "pass": 22,
+        "checkout": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      }
+    ],
+    "executions": 459,
+    "status": "PREPUSH_VERIFIED"
+  },
+  "integration": {
+    "sha": "7c5d5299d8ac80a9b1a843554d71886cbbdf11e0",
+    "tree": "8a488fe872f5383b765563397987c0a266863e0c",
+    "blobs": {
+      "src/context/ClinicContext.tsx": "255a6ca01c251f5e988954d94483d1b712b8dbc8",
+      "src/utils/clinicIndexedDb.ts": "fd90137fec3dc34234cac10af64c37352ddff8aa",
+      "src/utils/sqlSyncClient.ts": "57dd07863d1f565a79e992ddd66b864771730dda",
+      "scripts/dossier-hydration-guard.test.mjs": "739300de0aecd11d66e23495ccc68d98fe5b261a",
+      "scripts/dossier-mounted-provider.test.mjs": "a0d44ade0abb322856478f18117d88dde4378dae"
+    },
+    "runs": [
+      48901003234,
+      48901003294,
+      48901003248
+    ],
+    "status": "APPLIED_TO_ENGINEERING_POSTPUSH_PENDING"
+  },
+  "server_red": {
+    "sha": "b54e56158a815f93fc028d2fb8c521bbe2ca52e8",
+    "tree": "39e5c6270956e1180a6fc98457d9e337f2cf92e2",
+    "blob": "8b8a03ee2d729eec13626f59894452aabf7d24df",
+    "tests": [
+      "DELETE-025",
+      "DELETE-026"
+    ],
+    "runs": [
+      48901076156,
+      48901076227,
+      48901076186
+    ],
+    "status": "NOT_VERIFIED_NOT_INTEGRATED"
+  },
+  "open_items": "OPEN-001..020 retained",
+  "release": "BLOCKED"
+}
