@@ -50,3 +50,6 @@ Latest continuation: [039](docs/engineering/evidence/CONTINUITY-039.md). C2B-OUT
 
 
 Latest continuation: [040](docs/engineering/evidence/CONTINUITY-040.md). C2B-RACE-001/002 RED VERIFIED both raw browser logs: each9 prior PASS,2 expected assertion FAIL,0 skip/cancel/todo. G01 candidate e5de78fc0b4955a3a66fb7e2d85e1cb9072ec202 adds provider online write lifetime guard and atomic durable encrypted queue marker, RACE-003 and fresh recovery; three isolated CI runs in progress, NOT VERIFIED or integrated. All OPEN items retained.
+
+
+Latest continuation: [041](docs/engineering/evidence/CONTINUITY-041.md). RACE G01 eight raw jobs verified all PASS (ordinary336/336, bridges each32/32, mounted each11/11, RACE-001..003 PASS). G02 test-only candidate b8c488afc9cef8dcb41155695e2db830ee775c09 adds RACE-004 stale CAS/marker and RACE-005 actual transaction abort/rollback/recovery, exact runtime unchanged from G01. Three new CI runs queued/running; integration held until atomicity coverage verified. All OPEN items retained.
