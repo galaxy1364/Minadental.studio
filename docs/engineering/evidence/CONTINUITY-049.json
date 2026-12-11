@@ -1,0 +1,291 @@
+{
+  "continuity": 49,
+  "change_id": "MD-CHG-TRACE-049",
+  "parent": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+  "parent_tree": "c36e1d78dbab50b9f39fd49b787194daeeaa8287",
+  "runtime": "1d5082149e78a97ec14ad0eb55918d8f12983a88",
+  "baseline": [
+    {
+      "run_id": 48891669478,
+      "job_id": 150359522539,
+      "pass": 249,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48891669478,
+      "job_id": 150359522304,
+      "pass": 31,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48891669478,
+      "job_id": 150359522499,
+      "pass": 32,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48891669478,
+      "job_id": 150359522714,
+      "pass": 32,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48891669461,
+      "job_id": 150359522130,
+      "pass": 32,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48891669461,
+      "job_id": 150359522603,
+      "pass": 32,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48891669479,
+      "job_id": 150359521921,
+      "pass": 15,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48891669479,
+      "job_id": 150359522245,
+      "pass": 15,
+      "checkout": "9a9d17fa028e7b0ccfbc851462f8500d0896ff04",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    }
+  ],
+  "g01": {
+    "sha": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+    "status": "VERIFIED_BOUNDED_NOT_INTEGRATED",
+    "jobs": [
+      {
+        "run_id": 48891480977,
+        "job_id": 150359013100,
+        "pass": 255,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48891480977,
+        "job_id": 150359012985,
+        "pass": 31,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48891480977,
+        "job_id": 150359012531,
+        "pass": 32,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48891480977,
+        "job_id": 150359012960,
+        "pass": 32,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48891480843,
+        "job_id": 150358872566,
+        "pass": 32,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48891480843,
+        "job_id": 150358872814,
+        "pass": 32,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48891480870,
+        "job_id": 150358872617,
+        "pass": 15,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48891480870,
+        "job_id": 150358872999,
+        "pass": 15,
+        "checkout": "8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      }
+    ],
+    "executions": 444
+  },
+  "g02": {
+    "sha": "96fd297099273a89f48b576ad5f570923989a417",
+    "tree": "aa810422b34e6e43926fe57f733da6e021e2e16a",
+    "mounted_blob": "7eba6d46ea57a58acb63f5b9da604a54b56d035f",
+    "provider_blob": "e4b32f488218e9b4024d8557e6aa308fca29206d",
+    "tests": [
+      "DELETE-017",
+      "DELETE-018"
+    ],
+    "runs": [
+      48897212794,
+      48897212697,
+      48897212737
+    ],
+    "status": "NOT_VERIFIED_NOT_INTEGRATED"
+  },
+  "incident": {
+    "id": "MD-INC-049-MAIN-001",
+    "status": "OPEN",
+    "main": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+    "pr": 3,
+    "merged_by_login": "galaxy1364",
+    "merged_at": "2026-12-11T22:52:45Z",
+    "authorization": "NOT_ESTABLISHED",
+    "protected": false,
+    "rulesets": [],
+    "detail_http": 403,
+    "main_jobs": [
+      {
+        "run_id": 48892999197,
+        "job_id": 150364155155,
+        "pass": 249,
+        "checkout": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48892999197,
+        "job_id": 150364154537,
+        "pass": 31,
+        "checkout": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48892999197,
+        "job_id": 150364154882,
+        "pass": 32,
+        "checkout": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48892999197,
+        "job_id": 150364154809,
+        "pass": 32,
+        "checkout": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48892999171,
+        "job_id": 150364154900,
+        "pass": 15,
+        "checkout": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48892999171,
+        "job_id": 150364154415,
+        "pass": 15,
+        "checkout": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      }
+    ],
+    "deployment": "NOT_VERIFIED"
+  },
+  "release": "BLOCKED",
+  "open_items": "OPEN-001..020 retained"
+}

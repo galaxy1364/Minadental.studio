@@ -74,3 +74,6 @@ Latest continuation: [047](docs/engineering/evidence/CONTINUITY-047.md). DELETE 
 
 
 Latest continuation: [048](docs/engineering/evidence/CONTINUITY-048.md). 047 docs-head eight raw jobs PASS, ordinary344/344, bridges each32/32, mounted each15/15. DELETE-RETRY RED 011..013 independently reproduced exact duplicate requests (249/252, expected three failures). G01 isolated candidate 8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1 adds provider-lifetime target reservation and 014..016, three CI runs pending; NOT VERIFIED or integrated. Durable reload/cross-tab/server reconciliation still OPEN. All OPEN items retained.
+
+
+Latest continuation: [049](docs/engineering/evidence/CONTINUITY-049.md). 048 docs-head eight raw jobs PASS 438/438. DELETE-RETRY G01 eight raw jobs PASS 444/444, DELETE-011..016 PASS; G02 mounted tests 017/018 candidate 96fd297099273a89f48b576ad5f570923989a417 pending, runtime unchanged, NOT INTEGRATED. MD-INC-049-MAIN-001: external PR3 merge changed main to 22b50451afa71dc56cc0ab1eeefd640846b781d7; protection false, rulesets empty, detailed protection GET403, release authorization/deployment unverified. No main mutation by this session; owner review and release hold. All OPEN items retained.
