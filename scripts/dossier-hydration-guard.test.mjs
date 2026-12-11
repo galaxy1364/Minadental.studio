@@ -184,3 +184,32 @@ test('MD-TST-017B-C07-C2B-DELETE-008 old vault response cannot archive into chan
  x.invalidate();d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});await action;
  assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});assert.deepEqual(x.notices,[]);assert.equal(x.locks,0);
 });
+
+ 
+// Follow-up RED: no retry after ambiguous or malformed acknowledgement, and no concurrent duplicate.
+// Extracted callbacks with synthetic transport only; durable reload and server receipts require separate coverage.
+test('MD-TST-017B-C07-C2B-DELETE-011 unknown outcome blocks another request for the same patient',async()=>{
+ const x=deletionFixture();x.fail();
+ assert.equal(await x.deleteDocCloud('patients','p1'),false);
+ x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ const retried=await x.deleteDocCloud('patients','p1');
+ assert.equal(x.calls,1,'ambiguous first request must not be sent again');
+ assert.equal(retried,false);
+});
+test('MD-TST-017B-C07-C2B-DELETE-012 malformed acknowledgement blocks retry for the same patient',async()=>{
+ const x=deletionFixture();x.transport(async()=>({ok:false,revision:'r2',serverTime:'2026-01-01'}));
+ assert.equal(await x.deleteDocCloud('patients','p1'),false);
+ x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ const retried=await x.deleteDocCloud('patients','p1');
+ assert.equal(x.calls,1,'malformed acknowledgement must leave an unresolved deletion');
+ assert.equal(retried,false);
+});
+test('MD-TST-017B-C07-C2B-DELETE-013 concurrent requests for same patient must send once',async()=>{
+ const x=deletionFixture(),d=deferred();x.transport(()=>d.promise);
+ const first=x.deleteDocCloud('patients','p1');
+ const second=x.deleteDocCloud('patients','p1');
+ d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});
+ const results=await Promise.all([first,second]);
+ assert.equal(x.calls,1,'parallel same-target deletion must not duplicate transport');
+ assert.deepEqual(results,[true,false]);
+});
