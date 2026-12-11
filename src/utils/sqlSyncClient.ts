@@ -339,7 +339,8 @@ export async function deleteSqlEntity(
   entityType: string,
   id: string,
   unlockTokenOverride?: string,
-  operationId?: string
+  operationId?: string,
+  isCurrent?: () => boolean
 ): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?:string; operationKind?:'upsert'|'delete'; replayed?:boolean }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
   return sqlFetch(`/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`, {
@@ -348,7 +349,7 @@ export async function deleteSqlEntity(
       ...(unlockToken ? {'X-MinaDental-Delete-Unlock':unlockToken} : {}),
       ...(operationId ? {'X-MinaDental-Operation-Id':operationId} : {}),
     },
-  });
+  }, isCurrent);
 }
 
 export async function updateSqlCatalogs(patch: {

@@ -87,6 +87,8 @@ import {
 } from '../types/clinic';
 import {
   beginFinancialIntent,
+  reservePatientDelete,
+  rejectPatientDelete,
   getClinicCacheScope,
   captureClinicVaultGuard,
   closeFinancialIntent,
@@ -540,6 +542,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const hydratedDossierGenerationRef = useRef<Map<string, object>>(new Map());
   const dossierQueueEpochRef = useRef(0);
   const dossierQueueWritesRef = useRef(0);
+  // Provider-lifetime only; durable recovery and cross-tab coordination are separate gates.
+  const patientDeleteBarrierRef = useRef<Set<string>>(new Set());
   // Only committed provider lifetimes can issue or apply a dossier request.
   // A new identity/scope render has its own key; effect replay gets a fresh epoch.
   const dossierRenderKey = useMemo(() => ({}), [firebaseUser, actorUid, cacheScope]);
@@ -2608,8 +2612,41 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         showSecurityAlert('بایگانی پرونده فقط با ارتباط فعال و تأیید سرور امکان‌پذیر است.');
         return false;
       }
+      // Reserve before the first await. Retain ambiguous and acknowledged targets
+      // for this provider lifetime; do not treat a warning as a retry barrier.
+      const patientDeleteKey = colName === 'patients' ? JSON.stringify([actorUid, cacheScope, id]) : null;
+      let patientIntent: string | null = null;
+      let patientCurrent: (() => boolean) | undefined;
+      if (patientDeleteKey !== null) {
+        const lifetime = dossierLifetimeRef.current;
+        const staff = getStaffPasswordSessionUser();
+        const google = auth.currentUser;
+        try {
+          const vaultCurrent = captureClinicVaultGuard(cacheScope);
+          patientCurrent = () => !!lifetime && dossierLifetimeRef.current === lifetime && vaultCurrent() &&
+            getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
+            getStaffPasswordSessionUser() === staff && auth.currentUser === google &&
+            (typeof navigator === 'undefined' || navigator.onLine);
+        } catch { return false; }
+        if (!patientCurrent() || !sqlType) return false;
+        if (patientDeleteBarrierRef.current.has(patientDeleteKey)) {
+          showSecurityAlert('عملیات بایگانی قبلی نیازمند بررسی است؛ درخواست دوباره ارسال نشد.');
+          return false;
+        }
+        patientDeleteBarrierRef.current.add(patientDeleteKey);
+      }
       if (sqlType) { dossierQueueEpochRef.current += 1; dossierQueueWritesRef.current += 1; }
       try {
+      if (patientDeleteKey !== null) {
+        try { patientIntent = await reservePatientDelete(id); }
+        catch {
+          // Storage failure, conflict or unresolved outcome: never send the mutation.
+          patientDeleteBarrierRef.current.delete(patientDeleteKey);
+          showSecurityAlert('ثبت ایمن درخواست بایگانی ممکن نیست یا عملیات قبلی نیازمند بررسی است.');
+          return false;
+        }
+        if (!patientCurrent?.()) return false;
+      }
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
           await enqueueActorOutbox({
@@ -2628,6 +2665,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       setHasPendingCloudWrites(true);
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          if (patientDeleteKey !== null) return false;
           await enqueueActorOutbox({
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
@@ -2639,7 +2677,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           void refreshOutboxCount();
         } else {
           try {
-            const rev = await deleteSqlEntity(sqlType, id);
+            if (patientCurrent && !patientCurrent()) return false;
+            const rev = patientCurrent ? await deleteSqlEntity(sqlType, id, undefined, undefined, patientCurrent) : await deleteSqlEntity(sqlType, id);
+            if (patientCurrent && !patientCurrent()) return false;
             if (rev?.ok !== true || typeof rev.revision !== 'string' || !rev.revision || typeof rev.serverTime !== 'string' || !rev.serverTime) {
               showSecurityAlert('نتیجه حذف تأیید نشد؛ وضعیت سرور را بررسی کنید و دوباره ارسال نکنید.');
               return false;
@@ -2648,6 +2688,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
             if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
+              if (patientDeleteKey !== null && patientIntent && patientCurrent?.()) {
+                try {
+                  await rejectPatientDelete(id, patientIntent);
+                  if (patientCurrent()) patientDeleteBarrierRef.current.delete(patientDeleteKey);
+                } catch { showSecurityAlert('وضعیت درخواست بایگانی نیازمند بررسی است.'); }
+              }
               showSecurityAlert(err.message);
               setHasPendingCloudWrites(false);
               return false;
@@ -2677,7 +2723,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         setHasPendingCloudWrites(false);
       }
     },
-    [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert, refreshOutboxCount]
+    [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert, refreshOutboxCount, actorUid, cacheScope]
   );
 
   const upsertPatient = useCallback(

@@ -1,7 +1,7 @@
 name: C2A mounted provider regression (no release)
 on:
   push:
-    branches: [security/gate-000-release-safety, main, master]
+    branches: [qa/017b-c07-delete-retry-048]
   pull_request:
     branches: [main, master]
 permissions:
