@@ -1132,7 +1132,7 @@ export async function getPatientDossierSql(patientId: string) {
       attachmentsCount: attCountRows[0]?.count ?? 0,
       consentsCount: conCountRows[0]?.count ?? 0,
     };
-  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+  }, { isolationLevel: 'read committed', accessMode: 'read only' });
 }
 
 /**

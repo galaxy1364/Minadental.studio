@@ -3,3 +3,7 @@ Base 5ab7bcc228b056b5b97f88ef310d1fe6a7baa45a. Isolated fixture only. Requiremen
 
 ## GREEN candidate (not verified)
 Sequential reads on one read-only repeatable-read PostgreSQL transaction; exact counts checked against lookahead lengths; admin-only snapshot metadata, optional client type; no monetary authority. Added MD-TST-017B-C07-C1-002 with deterministic lock barrier (appointments access-exclusive), concurrent writer updates treatment and inserts financial row, in-flight response must equal old snapshot and subsequent response sees new state; checks 303 count beyond lookahead. No test weakened. Existing RED contract unchanged. Need raw CI, negative control for isolation and performance evaluation; no runtime integration before gates.
+
+
+## MD-TST-017B-C07-C1-ISOLATION-RED (negative control)
+Isolated branch only. Change one transaction isolation setting from REPEATABLE READ to READ COMMITTED, preserve exact GREEN test and all other runtime source. Intentionally retain claimed snapshot scope to test whether C1-002 detects the weakened isolation, never integrate this intentionally invalid candidate. Expected C1-001 PASS and C1-002 fail at in-flight old snapshot comparison; ordinary isolated SQL job sufficient for this negative control. Workflow branch trigger only. Not for production.

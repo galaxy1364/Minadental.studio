@@ -2,7 +2,7 @@ name: MinaDental validation only (release blocked)
 
 on:
   push:
-    branches: [main, master, security/gate-000-release-safety, qa/017b-c07-c1-snapshot-red, qa/017b-c07-c1-snapshot-green]
+    branches: [main, master, security/gate-000-release-safety, qa/017b-c07-c1-snapshot-red, qa/017b-c07-c1-snapshot-green, qa/017b-c07-c1-isolation-red]
   pull_request:
     branches: [main, master]
   workflow_dispatch:
