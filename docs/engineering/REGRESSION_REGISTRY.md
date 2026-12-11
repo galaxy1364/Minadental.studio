@@ -270,3 +270,8 @@ C05 exact prepush CI [48772114856](https://github.com/galaxy1364/Minadental.stud
 | guarantee-release-hold.test.mjs | YES | YES |
 
 All 25 current .test.mjs scripts included in ordinary CI. Test-level historical comparison remains incomplete. No claim that legacy heavy/master suites have passed.
+
+
+## MD-CHG-017B-006 / MD-CHG-017B-C06 — Continuity 010 (2026-12-11)
+
+Exact post-push [CI 48772597898](https://github.com/galaxy1364/Minadental.studio/actions/runs/48772597898) on d4691e0e3ce52b15f39d3599049373194ea3224f: 313/313 PASS (224 Node job 149940283479, 25 PostgreSQL/HTTP/SSE incl parent 149940283149, 32 Chromium 149940283425, 32 WebKit 149940283603), zero fail/skip/cancel, raw four logs checked. TypeScript/PWA/build/smoke success. C05-001..005 pass in both browsers; test integration commit 29fc874ae932103060329ef77e9bc7a9ea2c3941 now APPLIED / POSTPUSH_CI_VERIFIED within scope. C06 [candidate](candidates/017B-C06/README.md) adds real loopback HTTP connection drop after upstream successful settlement AND review; production helpers, real authenticated Express and disposable PG16, local marker/confirmation callbacks in memory (not browser). Tests verify retained exact marker, one payment, one audit, blocked resubmit, repeated review, no local projection. Expected 314 results, actual C06 NOT VERIFIED. No application change; all OPEN-001..020, 0/6 accepted, release blocked. Historical inventory 56 ancestor commits and 25/25 .test.mjs scripts in CI; historical assertion/feature audit still incomplete. Repeat cumulative handoff.
