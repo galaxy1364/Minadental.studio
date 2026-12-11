@@ -319,3 +319,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 023 — MD-CHG-TRACE-023 / MD-CHG-017B-C07-C1
 
 [Latest evidence](evidence/CONTINUITY-023.md) · [test records](evidence/CONTINUITY-023.json). Continuity 022 pending evidence integrated unchanged; 021 CI complete 315/315 plus both 28/28 bridges. C07-C1-001 targeted RED verified; GREEN candidate and concurrent writer test C1-002 pushed only to isolated QA; CI pending, not applied. Preserve all OPEN-001..020 and historical evidence. No whole-balance authority or release.
+
+
+## Continuity 024 — MD-CHG-TRACE-024
+
+[Latest verified results, negative control and remaining work](evidence/CONTINUITY-024.md) · [test records](evidence/CONTINUITY-024.json). C07-C1 ordinary 317/317; bridge Chromium 30/30; bridge WebKit pending. Isolation RED candidate running; no runtime integration. Preserve OPEN-001..020 and all history. Pending docs branch avoids cancelling current engineering WebKit.
