@@ -15,10 +15,11 @@ function fixture(){
   const changes=[],revision={current:'r1'},at={current:new Map()},counts={current:new Map()},generation={current:new Map()};
   const response=()=>({patient:{id:'p1'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],attachmentsCount:7,consentsCount:3});
   let fetcher=async()=>response();
-  const setter=name=>fn=>{changes.push(name); if(typeof fn==='function')fn([]);};
+  const applied=[],queued=[];let deferUpdates=false;
+  const setter=name=>fn=>{changes.push(name);const apply=()=>{const prev=[];if(typeof fn==='function'&&fn(prev)!==prev)applied.push(name);};if(deferUpdates)queued.push(apply);else apply();};
   const deps={useCallback:fn=>fn,firebaseUser:google,actorUid:actor,cacheScope:scope,auth:{get currentUser(){return google;}},getCurrentClinicActorUid:()=>actor,getClinicCacheScope:()=>scope,getStaffPasswordSessionUser:()=>staff,captureClinicVaultGuard:()=>()=>vault,navigator:{get onLine(){return online;}},Date:{now:()=>clock},hydratedDossierAtRef:at,hydratedDossierCountsRef:counts,hydratedDossierGenerationRef:generation,lastSqlRevisionRef:revision,fetchPatientDossierSql:async(...args)=>{calls++;return fetcher(...args);},mergeById:(a,b)=>[...a,...b],unpackPatientItem:x=>x,unpackFinancialItem:x=>x,setPatients:setter('patients'),setAppointments:setter('appointments'),setTreatments:setter('treatments'),setFinancials:setter('financials'),setLabOrders:setter('labOrders'),setImplants:setter('implants'),setMessages:setter('messages')};
   const hydrate=new Function(...Object.keys(deps),body+'\nreturn build();')(...Object.values(deps));
-  return {hydrate,response,changes,revision,get calls(){return calls;},offline:()=>{online=false;},advance:n=>{clock+=n;},fetch:fn=>{fetcher=fn;},changeScope:()=>{scope='other-scope';},changeActor:()=>{actor='other-actor';}};
+  return {hydrate,response,changes,revision,get calls(){return calls;},offline:()=>{online=false;},advance:n=>{clock+=n;},fetch:fn=>{fetcher=fn;},changeScope:()=>{scope='other-scope';},changeActor:()=>{actor='other-actor';},loseVault:()=>{vault=false;},applied,defer:()=>{deferUpdates=true;},flush:()=>{queued.splice(0).forEach(fn=>fn());},generation};
 }
 const expected={attachmentsCount:7,consentsCount:3};
 function deferred(){let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};}
@@ -49,4 +50,31 @@ test('MD-TST-017B-C07-C2A-006 failed refresh must not return formerly successful
   const f=fixture();assert.deepEqual(await f.hydrate('p1'),expected);f.advance(13000);
   f.fetch(async()=>{throw Error('synthetic transport loss');});
   assert.equal(await f.hydrate('p1'),null);assert.equal(f.calls,2);
+});
+
+test('MD-TST-017B-C07-C2A-007 newest request wins for the same patient',async()=>{
+  const f=fixture(),d=deferred();f.fetch(()=>d.promise);const old=f.hydrate('p1');
+  f.fetch(async()=>({...f.response(),attachmentsCount:8}));assert.deepEqual(await f.hydrate('p1'),{attachmentsCount:8,consentsCount:3});
+  d.resolve(f.response());assert.equal(await old,null);assert.deepEqual(f.applied,['patients']);assert.equal(f.calls,2);
+});
+test('MD-TST-017B-C07-C2A-008 foreign scoped row rejects whole response',async()=>{
+  const f=fixture();f.fetch(async()=>({...f.response(),financials:[{id:'f1',patientId:'p2'}]}));
+  assert.equal(await f.hydrate('p1'),null);assert.deepEqual(f.changes,[]);
+});
+test('MD-TST-017B-C07-C2A-009 deferred state updater rechecks revision',async()=>{
+  const f=fixture();f.defer();assert.deepEqual(await f.hydrate('p1'),expected);
+  f.revision.current='r2';f.flush();assert.deepEqual(f.applied,[]);
+});
+test('MD-TST-017B-C07-C2A-010 zero counts remain valid and new request fetches again',async()=>{
+  const f=fixture();f.fetch(async()=>({...f.response(),attachmentsCount:0,consentsCount:0}));
+  assert.deepEqual(await f.hydrate('p1'),{attachmentsCount:0,consentsCount:0});
+  assert.deepEqual(await f.hydrate('p1'),{attachmentsCount:0,consentsCount:0});assert.equal(f.calls,2);
+});
+test('MD-TST-017B-C07-C2A-011 lost vault blocks response',async()=>{
+  const f=fixture(),d=deferred();f.fetch(()=>d.promise);const pending=f.hydrate('p1');
+  f.loseVault();d.resolve(f.response());assert.equal(await pending,null);assert.deepEqual(f.changes,[]);
+});
+test('MD-TST-017B-C07-C2A-012 request generations stay bounded',async()=>{
+  const f=fixture();f.offline();for(let i=0;i<300;i++)assert.equal(await f.hydrate('patient-'+i),null);
+  assert.ok(f.generation.current.size<=128);assert.equal(f.calls,0);
 });

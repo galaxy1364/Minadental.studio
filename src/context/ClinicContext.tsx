@@ -535,10 +535,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const sqlPatientsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlTreatmentsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlFinancialsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
-  const hydratedDossierAtRef = useRef<Map<string, number>>(new Map());
-  const hydratedDossierCountsRef = useRef<
-    Map<string, { attachmentsCount?: number; consentsCount?: number }>
-  >(new Map());
+  const hydratedDossierGenerationRef = useRef<Map<string, object>>(new Map());
   const lastSqlRevisionRef = useRef<string>('');
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
@@ -2215,61 +2212,73 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     [patients, firebaseUser]
   );
 
-  // On-demand full patient dossier hydration for 5M+ patient scale (loads all checks/installments/treatments/labs/implants for an opened patient)
+  // On-demand bounded dossier hydration; never present cached counts as current.
   const hydratePatientDossier = useCallback(
     async (
       patientId: string
     ): Promise<{ attachmentsCount?: number; consentsCount?: number } | null> => {
       const cleanId = patientId.trim();
-      if (!cleanId || !firebaseUser || !firebaseUser.emailVerified) return null;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
+      if (!cleanId) return null;
+      const generation = {};
+      const generations = hydratedDossierGenerationRef.current;
+      generations.delete(cleanId);
+      generations.set(cleanId, generation);
+      // Bound retained request tokens; an evicted request must not mutate state.
+      while (generations.size > 128) {
+        const oldest = generations.keys().next().value;
+        if (oldest === undefined) break;
+        generations.delete(oldest);
       }
-      const lastFetched = hydratedDossierAtRef.current.get(cleanId) || 0;
-      if (Date.now() - lastFetched < 12000) {
-        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
-      }
-      hydratedDossierAtRef.current.set(cleanId, Date.now());
+      if (!firebaseUser || !firebaseUser.emailVerified) return null;
+      const capturedStaff = getStaffPasswordSessionUser();
+      const capturedGoogle = auth.currentUser;
+      const revision = lastSqlRevisionRef.current;
       try {
-        const dossier = await fetchPatientDossierSql(cleanId);
-        if (dossier.patient) {
-          setPatients((prev) => mergeById(prev, [unpackPatientItem(dossier.patient)]));
-        }
+        const vaultCurrent = captureClinicVaultGuard(cacheScope);
+        const isCurrent = () =>
+          (typeof navigator === 'undefined' || navigator.onLine) &&
+          getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
+          getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle &&
+          vaultCurrent() && lastSqlRevisionRef.current === revision &&
+          generations.get(cleanId) === generation;
+        if (!isCurrent()) return null;
+        const dossier = await fetchPatientDossierSql(cleanId, isCurrent);
+        if (!isCurrent() || dossier.patient?.id !== cleanId) return null;
+        // The endpoint's patient-scoped collections must not contain a different patient.
+        if (![dossier.appointments, dossier.treatments, dossier.financials, dossier.labOrders, dossier.implants]
+          .every(rows => Array.isArray(rows) && rows.every(row => row.patientId === cleanId))) return null;
+        if (!Array.isArray(dossier.messages)) return null;
+        if (![dossier.attachmentsCount, dossier.consentsCount]
+          .every(n => n === undefined || (Number.isSafeInteger(n) && n >= 0))) return null;
+        // Guard again in functional updates: React can apply them after the request resolves.
+        setPatients((prev) => isCurrent() ? mergeById(prev, [unpackPatientItem(dossier.patient)]) : prev);
         if (dossier.appointments.length) {
-          setAppointments((prev) => mergeById(prev, dossier.appointments));
+          setAppointments((prev) => isCurrent() ? mergeById(prev, dossier.appointments) : prev);
         }
         if (dossier.treatments.length) {
-          setTreatments((prev) => mergeById(prev, dossier.treatments));
+          setTreatments((prev) => isCurrent() ? mergeById(prev, dossier.treatments) : prev);
         }
         if (dossier.financials.length) {
-          setFinancials((prev) =>
-            mergeById(
-              prev,
-              dossier.financials.map((f) => unpackFinancialItem(f))
-            )
-          );
+          setFinancials((prev) => isCurrent() ? mergeById(prev, dossier.financials.map((f) => unpackFinancialItem(f))) : prev);
         }
         if (dossier.labOrders.length) {
-          setLabOrders((prev) => mergeById(prev, dossier.labOrders));
+          setLabOrders((prev) => isCurrent() ? mergeById(prev, dossier.labOrders) : prev);
         }
         if (dossier.implants.length) {
-          setImplants((prev) => mergeById(prev, dossier.implants));
+          setImplants((prev) => isCurrent() ? mergeById(prev, dossier.implants) : prev);
         }
         if (dossier.messages.length) {
-          setMessages((prev) => mergeById(prev, dossier.messages));
+          setMessages((prev) => isCurrent() ? mergeById(prev, dossier.messages) : prev);
         }
-        const counts = {
+        return isCurrent() ? {
           attachmentsCount: dossier.attachmentsCount,
           consentsCount: dossier.consentsCount,
-        };
-        hydratedDossierCountsRef.current.set(cleanId, counts);
-        return counts;
+        } : null;
       } catch {
-        // silently ignore offline/unavailable dossier hydration
-        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
+        return null;
       }
     },
-    [firebaseUser]
+    [firebaseUser, actorUid, cacheScope]
   );
 
   const hasPermission = useCallback(

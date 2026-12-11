@@ -186,10 +186,10 @@ export interface PatientDossierResponse {
   consentsCount?: number;
 }
 
-export async function fetchPatientDossierSql(patientId: string): Promise<PatientDossierResponse> {
+export async function fetchPatientDossierSql(patientId: string, isCurrent?: () => boolean): Promise<PatientDossierResponse> {
   return sqlFetch(`/api/sql/patients/${encodeURIComponent(patientId)}/dossier`, {
     cache: 'no-store',
-  });
+  }, isCurrent);
 }
 
 export async function fetchArchivedPatientsSql(): Promise<Patient[]> {
