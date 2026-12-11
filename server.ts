@@ -42,6 +42,7 @@ import {
   getOrCreateUser,
   getPatientAuditLogsSql,
   getPatientDossierSql,
+  getPatientBalanceSnapshotSql,
   getPublicAvailableSlotsSql,
   getPublicBookingPortalDataSql,
   getPublicConsentByTokenSql,
@@ -618,6 +619,21 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Dossier error' });
     }
+  });
+
+  app.get('/api/sql/patients/:id/balance-snapshot', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) { res.status(403).json({ error: 'FORBIDDEN_PERMISSION' }); return; }
+    const patientId = String(req.params.id || '').trim();
+    if (!patientId || patientId.length > 100) { res.status(400).json({ error: 'BAD_REQUEST_MISSING_ID' }); return; }
+    try {
+      const snapshot = await getPatientBalanceSnapshotSql(patientId);
+      if (!snapshot) { res.status(404).json({ error: 'PATIENT_NOT_FOUND' }); return; }
+      if (snapshot.status === 'unavailable') { res.status(409).json(snapshot); return; }
+      res.json(snapshot);
+    } catch { res.status(503).json({ status: 'unavailable', reason: 'SNAPSHOT_FAILED' }); }
   });
 
   app.post('/api/sql/seed', requireAuth, async (req: AuthRequest, res) => {

@@ -170,6 +170,16 @@ export async function fetchPatientsPageSql(opts?: {
   return sqlFetch(`/api/sql/patients/page${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
 }
 
+/** Consistent bounded server read under existing accounting policy; not a live balance guarantee. */
+export interface PatientBalanceSnapshot {
+  status: 'snapshot'; patientId: string; capturedAt: string; policy: 'existing-caller-v1';
+  counts: { treatments: number; implants: number; financials: number };
+  treatmentDebt: number; financialDebt: number; totalDebt: number;
+}
+export async function fetchPatientBalanceSnapshotSql(patientId: string): Promise<PatientBalanceSnapshot> {
+  return sqlFetch('/api/sql/patients/'+encodeURIComponent(patientId)+'/balance-snapshot', {cache:'no-store'});
+}
+
 export interface PatientDossierResponse {
   /** Only limit coverage, not a verified balance; null/absent is unknown or restricted. */
   balanceInputTruncation?: { treatments: boolean; financials: boolean; implants: boolean } | null;

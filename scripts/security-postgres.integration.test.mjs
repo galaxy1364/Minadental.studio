@@ -643,6 +643,26 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const denied=await fetchDossier(current);assert.equal(denied.balanceInputTruncation,null);assert.deepEqual(denied.financials,[]);
       const unknown=await request('/api/sql/patients/no-such-coverage-patient/dossier',{token:admin});assert.equal(unknown.status,404);await unknown.text();
     });
+    await t.test('MD-TST-017B-C07-C-001 bounded repeatable-read patient balance snapshot uses full rows and fails closed',async()=>{
+      const id='synthetic-balance-snapshot',other='synthetic-balance-other';
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$3,'balance-a','Synthetic A'),($2,$3,'balance-b','Synthetic B')",[id,other,clinic]);
+      const path='/api/sql/patients/'+id+'/balance-snapshot';
+      const read=async()=>{const res=await request(path,{token:admin});assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');const v=await res.json();assert.equal(v.status,'snapshot');assert.equal(v.patientId,id);assert.equal(v.policy,'existing-caller-v1');assert.ok(Number.isFinite(Date.parse(v.capturedAt)));return v;};
+      const empty=await read();assert.deepEqual([empty.treatmentDebt,empty.financialDebt,empty.totalDebt],[0,0,0]);assert.deepEqual(empty.counts,{treatments:0,implants:0,financials:0});
+      await pool.query("INSERT INTO treatments(id,clinic_id,patient_id,patient_name,doctor_name,title,date_key,final_price,paid_amount,status) SELECT 'snapshot-t-'||n,$1,$2,'Synthetic','Synthetic','Synthetic','1405-09-18',1000,100,'completed' FROM generate_series(1,301) n",[clinic,id]);
+      await pool.query("INSERT INTO treatments(id,clinic_id,patient_id,patient_name,doctor_name,title,date_key,final_price,paid_amount,status) VALUES('snapshot-planned',$1,$2,'Synthetic','Synthetic','Synthetic','1405-09-18',99999,0,'planned'),('snapshot-other',$1,$3,'Other','Synthetic','Other','1405-09-18',99999,0,'completed')",[clinic,id,other]);
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status) SELECT 'snapshot-f-'||n,$1,$2,'Synthetic','payment','Synthetic',100,'1405-09-18','paid' FROM generate_series(1,301) n",[clinic,id]);
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status) VALUES('snapshot-pending',$1,$2,'Synthetic','installment','Synthetic',250000,'1405-09-18','pending')",[clinic,id]);
+      const full=await read();assert.deepEqual(full.counts,{treatments:302,implants:0,financials:302});assert.deepEqual([full.treatmentDebt,full.financialDebt,full.totalDebt],[240800,250000,250000]);
+      await pool.query("UPDATE financial_items SET status='paid' WHERE id='snapshot-pending'");const refreshed=await read();assert.deepEqual([refreshed.treatmentDebt,refreshed.financialDebt,refreshed.totalDebt],[240800,0,240800]);
+      const denied=await request(path,{token:current});assert.equal(denied.status,403);assert.equal((await denied.json()).error,'FORBIDDEN_PERMISSION');
+      const absent=await request('/api/sql/patients/snapshot-absent/balance-snapshot',{token:admin});assert.equal(absent.status,404);await absent.text();
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status) SELECT 'snapshot-limit-'||n,$1,$2,'Synthetic','payment','Synthetic',0,'1405-09-18','paid' FROM generate_series(1,4698) n",[clinic,id]);
+      const exact=await read();assert.equal(exact.counts.financials,5000);assert.equal(exact.totalDebt,240800);
+      await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key,status) VALUES('snapshot-overflow',$1,$2,'Synthetic','payment','Synthetic',0,'1405-09-18','paid')",[clinic,id]);
+      const overflow=await request(path,{token:admin});assert.equal(overflow.status,409);assert.deepEqual(await overflow.json(),{status:'unavailable',reason:'ROW_LIMIT'});
+      await pool.query("UPDATE patients SET archived_at=now() WHERE id=$1",[id]);const archived=await request(path,{token:admin});assert.equal(archived.status,404);await archived.text();
+    });
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{

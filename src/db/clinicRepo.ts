@@ -1140,75 +1140,8 @@ export async function getPatientDossierSql(patientId: string) {
   };
 }
 
-/**
- * Sub-15ms Caller ID phone lookup across 5,000,000+ patients using GIN trigram phone indexes
- * (`patients_phone_trgm_idx` & `patients_sec_phone_trgm_idx`) plus exact active debt & next-appointment summary.
- */
-export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
-  patients: Patient[];
-  debtByPatientId: Record<string, { treatmentDebt: number; financialDebt: number; totalDebt: number }>;
-  nextAppointmentByPatientId: Record<string, { dateKey: string; time: string; doctorName: string; reason: string }>;
-}> {
-  const digits = toAsciiDigits(rawPhone.trim()).replace(/\D/g, '');
-  if (digits.length < 4) {
-    return { patients: [], debtByPatientId: {}, nextAppointmentByPatientId: {} };
-  }
-  const suffix = digits.length >= 10 ? digits.slice(-10) : digits;
-  const pattern = `%${suffix}%`;
-  const rows = await db
-    .select()
-    .from(patients)
-    .where(
-      and(
-        eq(patients.clinicId, CLINIC_ID),
-        isNull(patients.archivedAt),
-        or(ilike(patients.phone, pattern), ilike(patients.secondaryPhone, pattern))
-      )
-    )
-    .orderBy(desc(patients.updatedAt))
-    .limit(10);
-
-  const matched = rows.map(unpackPatientSqlRow);
-
-  if (matched.length === 0) {
-    return { patients: [], debtByPatientId: {}, nextAppointmentByPatientId: {} };
-  }
-
-  const ids = matched.map((p) => p.id);
-  const [trtRows, impRows, finRows, aptRows] = await Promise.all([
-    db
-      .select()
-      .from(treatments)
-      .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.patientId, ids)))
-      .limit(300),
-    db
-      .select()
-      .from(implantCases)
-      .where(and(eq(implantCases.clinicId, CLINIC_ID), inArray(implantCases.patientId, ids)))
-      .limit(150),
-    db
-      .select()
-      .from(financialItems)
-      .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.patientId, ids)))
-      .limit(400),
-    db
-      .select()
-      .from(appointments)
-      .where(and(eq(appointments.clinicId, CLINIC_ID), inArray(appointments.patientId, ids)))
-      .orderBy(desc(appointments.dateKey), desc(appointments.time))
-      .limit(30),
-  ]);
-
-  const unpackedTrts = trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
-  const unpackedImps = impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase));
-  const unpackedFins = finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
-
-  const debtByPatientId: Record<
-    string,
-    { treatmentDebt: number; financialDebt: number; totalDebt: number }
-  > = {};
-
-  for (const id of ids) {
+// Shared existing caller calculation; no accounting policy change in this slice.
+function calculateExistingPatientDebt(id: string, unpackedTrts: Treatment[], unpackedImps: ImplantCase[], unpackedFins: FinancialItem[]) {
     const pTrts = unpackedTrts.filter((t) => t.patientId === id && t.status !== 'planned');
     const pImpsRaw = unpackedImps.filter((im) => im.patientId === id && im.stage !== 'planned');
     const pImps = pImpsRaw.filter(
@@ -1286,11 +1219,97 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
       )
       .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
 
-    debtByPatientId[id] = {
-      treatmentDebt,
-      financialDebt,
-      totalDebt: Math.max(treatmentDebt, financialDebt),
-    };
+    return { treatmentDebt, financialDebt, totalDebt: Math.max(treatmentDebt, financialDebt) };
+}
+
+export async function getPatientBalanceSnapshotSql(patientId: string) {
+  // A bounded consistent read, never a partial amount presented as complete.
+  const limit = 5000;
+  return db.transaction(async tx => {
+    const [patient] = await tx.select({ id: patients.id }).from(patients)
+      .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, patientId), isNull(patients.archivedAt))).limit(1);
+    if (!patient) return null;
+    const [stamp] = await tx.select({ capturedAt: sql<string>`transaction_timestamp()::text` });
+    const trt = await tx.select().from(treatments).where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, patientId))).limit(limit + 1);
+    const imp = await tx.select().from(implantCases).where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, patientId))).limit(limit + 1);
+    const fin = await tx.select().from(financialItems).where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, patientId))).limit(limit + 1);
+    if (trt.length > limit || imp.length > limit || fin.length > limit) return { status: 'unavailable' as const, reason: 'ROW_LIMIT' as const };
+    const balance = calculateExistingPatientDebt(patientId, trt.map(r => unpackTreatmentItem(r as unknown as Treatment)), imp.map(r => unpackImplantCaseItem(r as unknown as ImplantCase)), fin.map(r => unpackFinancialItem(r as unknown as FinancialItem)));
+    if (Object.values(balance).some(n => !Number.isSafeInteger(n) || n < 0)) return { status: 'unavailable' as const, reason: 'INVALID_TOTAL' as const };
+    return { status: 'snapshot' as const, patientId, capturedAt: new Date(stamp.capturedAt).toISOString(), policy: 'existing-caller-v1' as const, counts: { treatments: trt.length, implants: imp.length, financials: fin.length }, ...balance };
+  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+}
+
+/**
+ * Sub-15ms Caller ID phone lookup across 5,000,000+ patients using GIN trigram phone indexes
+ * (`patients_phone_trgm_idx` & `patients_sec_phone_trgm_idx`) plus exact active debt & next-appointment summary.
+ */
+export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
+  patients: Patient[];
+  debtByPatientId: Record<string, { treatmentDebt: number; financialDebt: number; totalDebt: number }>;
+  nextAppointmentByPatientId: Record<string, { dateKey: string; time: string; doctorName: string; reason: string }>;
+}> {
+  const digits = toAsciiDigits(rawPhone.trim()).replace(/\D/g, '');
+  if (digits.length < 4) {
+    return { patients: [], debtByPatientId: {}, nextAppointmentByPatientId: {} };
+  }
+  const suffix = digits.length >= 10 ? digits.slice(-10) : digits;
+  const pattern = `%${suffix}%`;
+  const rows = await db
+    .select()
+    .from(patients)
+    .where(
+      and(
+        eq(patients.clinicId, CLINIC_ID),
+        isNull(patients.archivedAt),
+        or(ilike(patients.phone, pattern), ilike(patients.secondaryPhone, pattern))
+      )
+    )
+    .orderBy(desc(patients.updatedAt))
+    .limit(10);
+
+  const matched = rows.map(unpackPatientSqlRow);
+
+  if (matched.length === 0) {
+    return { patients: [], debtByPatientId: {}, nextAppointmentByPatientId: {} };
+  }
+
+  const ids = matched.map((p) => p.id);
+  const [trtRows, impRows, finRows, aptRows] = await Promise.all([
+    db
+      .select()
+      .from(treatments)
+      .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.patientId, ids)))
+      .limit(300),
+    db
+      .select()
+      .from(implantCases)
+      .where(and(eq(implantCases.clinicId, CLINIC_ID), inArray(implantCases.patientId, ids)))
+      .limit(150),
+    db
+      .select()
+      .from(financialItems)
+      .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.patientId, ids)))
+      .limit(400),
+    db
+      .select()
+      .from(appointments)
+      .where(and(eq(appointments.clinicId, CLINIC_ID), inArray(appointments.patientId, ids)))
+      .orderBy(desc(appointments.dateKey), desc(appointments.time))
+      .limit(30),
+  ]);
+
+  const unpackedTrts = trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
+  const unpackedImps = impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase));
+  const unpackedFins = finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
+
+  const debtByPatientId: Record<
+    string,
+    { treatmentDebt: number; financialDebt: number; totalDebt: number }
+  > = {};
+
+  for (const id of ids) {
+    debtByPatientId[id] = calculateExistingPatientDebt(id, unpackedTrts, unpackedImps, unpackedFins);
   }
 
   const nextAppointmentByPatientId: Record<
