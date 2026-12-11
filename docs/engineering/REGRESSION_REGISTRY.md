@@ -226,3 +226,7 @@ All 20 register entries retained. B ACTIVE: server-only route not wired to UI; l
 ## Continuation 016Y — standalone settlement receipt lookup
 
 Keep separate synthetic patients for concurrency and rollback, valid Jalali dates for successful requests, an explicitly rejected slash date, and a month lock derived from the due date. A missing durable settlement receipt returns unknown; repeated receipt reads must report the original payment and commit time.
+
+## MD-CHG-016Z-004 — preserved all prior candidate work (2026-12-11)
+
+[Candidate archive and evidence](candidates/README.md): 016Z, 016Z-B and 016Z-C all archived in this repository; latest C supersedes the earlier versions. Independent extracted-source reruns 38/38, 54/54, 58/58 (overlapping suites, not additive); 9/9 original input source hashes match. Archive SHA-256 133875b70b30b74f47cea24f9248fa507264ebcd19ff510780341bd7dd3ab861. Evidence IDs MD-TST-016Z-004-001 through -006. Status: ARCHIVED / CANDIDATE_NOT_APPLIED / INTEGRATION_BLOCKED. Full checkout failed DNS; actual integrated app, local build/DB/browser/device E2E NOT RUN. All 20 OPEN items remain tracked. Previous docs-only CI 48676542997 success. Resume latest C only from exact current HEAD after updating its pinned baseline guard through reviewed rebase, full local checks, then verified application push. Do not claim archive as an installed fix or release.

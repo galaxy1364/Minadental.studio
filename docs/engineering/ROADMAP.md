@@ -217,3 +217,7 @@ All 20 register entries retained. B ACTIVE: server-only route not wired to UI; l
 ## Continuation 016Y — standalone settlement receipt lookup
 
 After verifying the receipt lookup on exact-head CI, connect the independent installment path from the finance module and patient detail sheet, with explicit confirmation and recovery of ambiguous results. Keep dependent settlement design and the six package exit records on the existing roadmap.
+
+## MD-CHG-016Z-004 — current continuation (2026-12-11)
+
+[Candidate archive and evidence](candidates/README.md) preserves all three prior revisions; latest C supersedes the older candidates. Integration remains BLOCKED by unavailable full checkout, no application changes or release. Rerun latest C after reviewed rebase, full local checks and exact source verification. All 20 OPEN items retained; do not mark package B complete. See CHANGE_TRACEABILITY.md and evidence IDs MD-TST-016Z-004-001 through -006.

@@ -33,3 +33,7 @@ Next executable feature step: recover and inspect 016Z candidate, obtain full ch
 Change ID / linked OPEN, REG, INC / severity; actor/reviewer; exact base SHA; paths, scope, acceptance and rollback; test IDs/commands/environment/time/evidence; PASS/FAIL/SKIP/NOT_RUN; commit SHA/CI jobs; preview URL/version/deployed SHA/device evidence; status/blockers/next task; owner validation and gate acceptance.
 
 ZERO CONTEXT LOSS — NO FORCE PUSH — NO UNVERIFIED APPLICATION PUSH — NO UNAUTHORIZED MERGE / RELEASE / DEPLOY.
+
+## MD-CHG-016Z-004 — preserved all prior candidate work (2026-12-11)
+
+[Candidate archive and evidence](candidates/README.md): 016Z, 016Z-B and 016Z-C all archived in this repository; latest C supersedes the earlier versions. Independent extracted-source reruns 38/38, 54/54, 58/58 (overlapping suites, not additive); 9/9 original input source hashes match. Archive SHA-256 133875b70b30b74f47cea24f9248fa507264ebcd19ff510780341bd7dd3ab861. Evidence IDs MD-TST-016Z-004-001 through -006. Status: ARCHIVED / CANDIDATE_NOT_APPLIED / INTEGRATION_BLOCKED. Full checkout failed DNS; actual integrated app, local build/DB/browser/device E2E NOT RUN. All 20 OPEN items remain tracked. Previous docs-only CI 48676542997 success. Resume latest C only from exact current HEAD after updating its pinned baseline guard through reviewed rebase, full local checks, then verified application push. Do not claim archive as an installed fix or release.
