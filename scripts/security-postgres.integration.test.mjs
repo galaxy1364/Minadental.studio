@@ -707,6 +707,26 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
         if(pending)await pending;
       }
     });
+    await t.test('MD-TST-017B-C07-C2B-MSG-001 shared phone is not canonical dossier message ownership',async()=>{
+      // Legacy clinic_messages has no patient_id. No patient dossier may expose
+      // these rows solely through a matching phone, even for the admin.
+      const a='c2b-msg-patient-a',b='c2b-msg-patient-b',phone='00000000001',message='c2b-legacy-message';
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name,phone) VALUES($1,$3,'msg-a','Synthetic A',$4),($2,$3,'msg-b','Synthetic B',$4)",[a,b,clinic,phone]);
+      await pool.query("INSERT INTO clinic_messages(id,clinic_id,target_name,target_phone,category,title,body,sent_date_key,status) VALUES($1,$2,'Synthetic B',$3,'sms','Synthetic fixture','Synthetic content','1405-09-18','sent')",[message,clinic,phone]);
+      const observed=[];
+      for(const [role,token] of [['admin',admin],['staff',current]])for(const id of [a,b]){
+        const response=await request('/api/sql/patients/'+id+'/dossier',{token});
+        assert.equal(response.status,200);
+        assert.equal(response.headers.get('cache-control'),'no-store');
+        const result=await response.json();
+        assert.equal(result.patient.id,id);
+        assert.ok(Array.isArray(result.messages));
+        observed.push({role,id,ids:result.messages.map(m=>m.id)});
+      }
+      const stillStored=await pool.query("SELECT id FROM clinic_messages WHERE clinic_id=$1 AND id=$2",[clinic,message]);
+      assert.deepEqual(stillStored.rows,[{id:message}],'legacy record must remain preserved');
+      assert.deepEqual(observed,[{role:'admin',id:a,ids:[]},{role:'admin',id:b,ids:[]},{role:'staff',id:a,ids:[]},{role:'staff',id:b,ids:[]}]);
+    });
     await t.test('MD-TST-017B-C07-C1-PERF-001 bounded indexed dossier workload and transaction cleanup',async()=>{
       assert.equal(clinic,'minadental_main');
       await pool.query(await readFile(new URL('./fixtures/dossier-performance-fixture.sql',import.meta.url),'utf8'));

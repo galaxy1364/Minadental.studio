@@ -1,0 +1,51 @@
+name: C2B message identity isolated RED (no release)
+on:
+  push:
+    branches: [qa/017b-c07-c2b-message-red]
+permissions:
+  contents: read
+jobs:
+  postgres-security-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture_user -d minadental_test_security"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      SQL_HOST: '127.0.0.1'
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: Verify exact candidate
+        run: |
+          git rev-parse HEAD HEAD^{tree} HEAD:scripts/security-postgres.integration.test.mjs
+          node --check scripts/security-postgres.integration.test.mjs
+      - name: Test real PostgreSQL and staff HTTP/SSE using only synthetic fixtures
+        shell: bash
+        run: |
+          export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
+          node --import tsx --test scripts/security-postgres.integration.test.mjs
+
