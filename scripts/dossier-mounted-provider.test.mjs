@@ -51,7 +51,7 @@ async function abortQueueTransaction(id){
   catch(e){return {armed,rejected:true,error:String(e)};}
   finally{IDBObjectStore.prototype.put=original;}
 }
-globalThis.fixture={relock,mount,unmount,start,isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={relock,mount,unmount,start,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -404,4 +404,19 @@ test('MD-TST-017B-C07-C2B-DELETE-019 ambiguous delete must remain blocked after 
  assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
  },{admin:true,deleteStatus:503}));
 
+
+test('MD-TST-017B-C07-C2B-DELETE-021 actual encrypted reservation CAS across tabs and exact rejection release',{timeout:60000},()=>fixture(async({context,page,evaluate})=>{
+ const other=await context.newPage();
+ try {
+  await other.goto(origin,{waitUntil:'domcontentloaded'});await other.waitForFunction(()=>!!globalThis.fixture);await other.evaluate(()=>fixture.relock());
+  const id='p-durable-cross-tab';
+  const results=await Promise.all([evaluate(id=>fixture.reserveDelete(id).then(op=>({ok:true,op}),()=>({ok:false})),id),other.evaluate(id=>fixture.reserveDelete(id).then(op=>({ok:true,op}),()=>({ok:false})),id)]);
+  assert.equal(results.filter(x=>x.ok).length,1,'exactly one durable reservation wins');
+  const op=results.find(x=>x.ok).op;
+  assert.equal(await evaluate(({id,op})=>fixture.rejectDelete(id,op+'wrong').then(()=>true,()=>false),{id,op}),false);
+  assert.equal(await other.evaluate(id=>fixture.reserveDelete(id).then(()=>true,()=>false),id),false);
+  await evaluate(({id,op})=>fixture.rejectDelete(id,op),{id,op});
+  const next=await other.evaluate(id=>fixture.reserveDelete(id),id);assert.notEqual(next,op);
+ }finally{await other.close();}
+}));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

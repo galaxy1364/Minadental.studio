@@ -35,7 +35,8 @@ export function renewClinicCacheScope(actorUid: string, scope: string): boolean 
   current.verifiedAt = Date.now();
   return true;
 }
-const DB_VERSION = 6;
+const DB_VERSION = 7;
+const PRIVATE_PATIENT_DELETE = 'encrypted_patient_delete_v1';
 const PRIVATE_FINANCIAL_INTENT = 'encrypted_financial_intent_v1';
 const PRIVATE_TREATMENT_DRAFTS = 'encrypted_treatment_drafts_v1';
 const PRIVATE_OUTBOX = 'encrypted_outbox_v1';
@@ -283,7 +284,7 @@ function openNamedDb(dbName: string): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
         db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' });
       }
-      for (const name of [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS, PRIVATE_OUTBOX, PRIVATE_TREATMENT_DRAFTS, PRIVATE_FINANCIAL_INTENT]) {
+      for (const name of [PRIVATE_PATIENTS, PRIVATE_PHONES, PRIVATE_CALLS, PRIVATE_OUTBOX, PRIVATE_TREATMENT_DRAFTS, PRIVATE_FINANCIAL_INTENT, PRIVATE_PATIENT_DELETE]) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };
@@ -773,4 +774,45 @@ export async function closeFinancialIntent(operationId: string): Promise<void> {
     if (!await commitPrivateChanges(db, grant, [{store:PRIVATE_FINANCIAL_INTENT,prior,next}])) throw Error('FINANCIAL_INTENT_CONFLICT');
     assertCurrentVault(grant);
   } finally { db.close(); }
+}
+
+// Patient deletion reservations are not an outbox: never replay or expire them automatically.
+// Scope-local encrypted HMAC target index, transactional compare-and-swap across tabs.
+type PatientDeleteIntent = {version:1; patientId:string; operationId:string; phase:'held'|'rejected'; createdAt:number};
+function validatePatientDeleteIntent(value:PatientDeleteIntent|undefined, patientId:string):PatientDeleteIntent|undefined {
+  if (value && (value.version!==1 || value.patientId!==patientId || !['held','rejected'].includes(value.phase) ||
+      typeof value.operationId!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.operationId) ||
+      !Number.isFinite(value.createdAt))) throw Error('PATIENT_DELETE_INTENT_INVALID');
+  return value;
+}
+export async function reservePatientDelete(patientId:string):Promise<string> {
+  if(typeof patientId!=='string'||!patientId.trim()) throw Error('PATIENT_DELETE_INTENT_INVALID');
+  const grant=requireVault(getClinicCacheScope());
+  const db=await openClinicDb(grant.scope);
+  try {
+    const token=await privateIndexToken(grant.indexKey,grant.scope,'patient-delete',patientId);
+    const prior=await getPrivateRow(db,PRIVATE_PATIENT_DELETE,token);
+    const existing=validatePatientDeleteIntent(await decodePrivate<PatientDeleteIntent>(grant,PRIVATE_PATIENT_DELETE,prior),patientId);
+    if(existing?.phase==='held') throw Error('PATIENT_DELETE_REVIEW_REQUIRED');
+    const intent:PatientDeleteIntent={version:1,patientId,operationId:crypto.randomUUID(),phase:'held',createdAt:Date.now()};
+    const next=await encodePrivate(grant,PRIVATE_PATIENT_DELETE,token,intent);
+    if(!await commitPrivateChanges(db,grant,[{store:PRIVATE_PATIENT_DELETE,prior,next}])) throw Error('PATIENT_DELETE_REVIEW_REQUIRED');
+    assertCurrentVault(grant);
+    return intent.operationId;
+  }finally{db.close();}
+}
+// Only a definitive current-session server refusal may release this exact reservation.
+// Acknowledged, malformed and unknown outcomes remain held pending authoritative reconciliation.
+export async function rejectPatientDelete(patientId:string,operationId:string):Promise<void>{
+  const grant=requireVault(getClinicCacheScope());
+  const db=await openClinicDb(grant.scope);
+  try {
+    const token=await privateIndexToken(grant.indexKey,grant.scope,'patient-delete',patientId);
+    const prior=await getPrivateRow(db,PRIVATE_PATIENT_DELETE,token);
+    const intent=validatePatientDeleteIntent(await decodePrivate<PatientDeleteIntent>(grant,PRIVATE_PATIENT_DELETE,prior),patientId);
+    if(intent?.phase!=='held'||intent.operationId!==operationId) throw Error('PATIENT_DELETE_INTENT_CONFLICT');
+    const next=await encodePrivate(grant,PRIVATE_PATIENT_DELETE,token,{...intent,phase:'rejected'});
+    if(!await commitPrivateChanges(db,grant,[{store:PRIVATE_PATIENT_DELETE,prior,next}])) throw Error('PATIENT_DELETE_INTENT_CONFLICT');
+    assertCurrentVault(grant);
+  }finally{db.close();}
 }
