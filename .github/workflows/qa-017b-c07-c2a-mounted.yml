@@ -1,9 +1,7 @@
-name: C2A mounted provider regression (no release)
+name: C2B mutation race isolated RED (no release)
 on:
   push:
-    branches: [security/gate-000-release-safety, main, master]
-  pull_request:
-    branches: [main, master]
+    branches: [qa/017b-c07-c2b-race-red]
 permissions:
   contents: read
 jobs:
