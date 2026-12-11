@@ -426,6 +426,24 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const done=await remove(operationId);assert.equal(done.operationKind,'delete');assert.equal(done.replayed,false);
     });
 
+
+    await t.test('MD-TST-017B-C07-C2B-DELETE-025 concurrent independent patient archive requests must commit only once',async()=>{
+      const id='archive-duplicate-fixture';
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic archive patient']);
+      const remove=()=>repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const results=await Promise.allSettled([remove(),remove()]);
+      assert.equal(results.filter(x=>x.status==='fulfilled').length,1,'only one independent archive may commit');
+      const rejected=results.find(x=>x.status==='rejected');assert.match(String(rejected.reason),/CONFLICT_PATIENT_ALREADY_ARCHIVED/);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,1);
+      assert.ok((await pool.query('SELECT archived_at FROM patients WHERE id=$1',[id])).rows[0].archived_at);
+    });
+    await t.test('MD-TST-017B-C07-C2B-DELETE-026 missing patient must not emit a successful archive or audit',async()=>{
+      const id='archive-nonexistent-fixture';
+      assert.equal((await pool.query('SELECT count(*)::int n FROM patients WHERE id=$1',[id])).rows[0].n,0);
+      await assert.rejects(repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_PATIENT_DELETE_MISSING/);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,0);
+    });
+
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('settle-patient',$1,'settle-fixture','Synthetic settlement patient')",[clinic]);
       const p={id:'settle-source',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405-09-18',status:'pending'};
