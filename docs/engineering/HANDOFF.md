@@ -409,3 +409,7 @@ Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md
 
 ### Continuity 041 — RACE G01 GREEN; G02 atomicity tests pending
 [Evidence](evidence/CONTINUITY-041.md) · [JSON](evidence/CONTINUITY-041.json). RACE G01 eight raw jobs verified all PASS (ordinary336/336, bridges each32/32, mounted each11/11, RACE-001..003 PASS). G02 test-only candidate b8c488afc9cef8dcb41155695e2db830ee775c09 adds RACE-004 stale CAS/marker and RACE-005 actual transaction abort/rollback/recovery, exact runtime unchanged from G01. Three new CI runs queued/running; integration held until atomicity coverage verified. All OPEN items retained.
+
+
+### Continuity 042 — RACE verified integration; postpush pending
+[Evidence](evidence/CONTINUITY-042.md) · [JSON](evidence/CONTINUITY-042.json). RACE G02 PREPUSH_VERIFIED / APPLIED_TO_ENGINEERING at 07cb95ad6d3b3b7ce4c4eb37e2c3268041ffb84b. Eight raw jobs PASS: ordinary336/336, bridges each32/32, mounted each13/13, RACE-001..005 PASS. Exact four code/test blobs integrated; permanent CI retained. Postpush 48878942186, 48878942126, 48878942320 running; not verified. All OPEN items retained.
