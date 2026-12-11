@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newStaffSessionId,validStaffSessionId,sessionNotRevoked,streamGrantStamp,streamGrantUnchanged} from '../src/lib/staffRevocationPolicy.mjs';
+import {validStaffClaims} from '../src/lib/staffCredentialPolicy.mjs';
+const a=newStaffSessionId(),b=newStaffSessionId();
+const ctx={isOwner:false,staff:{id:'s1',email:'synthetic@example.invalid',active:true,role:'doctor',permissions:['finance_view','patients_write']}};
+test('separate logins generate different random session IDs',()=>{assert.notEqual(a,b);assert.ok(validStaffSessionId(a));assert.ok(validStaffSessionId(b));});
+test('malformed and legacy session identifiers fail closed',()=>{for(const id of [null,undefined,'s1','0'.repeat(36)])assert.equal(validStaffSessionId(id),false);});
+test('revocation blocks just the associated session',()=>{assert.equal(sessionNotRevoked({sessionId:a,exp:200},a,100),false);assert.equal(sessionNotRevoked({sessionId:b,exp:200},null,100),true);});
+test('expired session is not valid even without a revocation record',()=>{assert.equal(sessionNotRevoked({sessionId:a,exp:100},null,100),false);});
+test('signed claim policy rejects old tokens missing independent ID',()=>{const c={uid:'staff:s1',staffId:'s1',email:'synthetic@example.invalid',name:'Test',role:'doctor',credentialVersion:'a'.repeat(64),iat:10,exp:43210};assert.equal(validStaffClaims(c,10,43200),false);assert.equal(validStaffClaims({...c,sessionId:a},10,43200),true);});
+test('stream permission order does not trigger a false downgrade',()=>{const stamp=streamGrantStamp('staff:s1',ctx);assert.equal(streamGrantUnchanged(stamp,'staff:s1',{...ctx,staff:{...ctx.staff,permissions:['patients_write','finance_view','finance_view']}}),true);});
+test('stream identity, owner or permissions changes invalidate grant',()=>{const stamp=streamGrantStamp('staff:s1',ctx);assert.equal(streamGrantUnchanged(stamp,'staff:s2',ctx),false);assert.equal(streamGrantUnchanged(stamp,'staff:s1',{...ctx,isOwner:true}),false);assert.equal(streamGrantUnchanged(stamp,'staff:s1',{...ctx,staff:{...ctx.staff,permissions:[]}}),false);});
+test('disabled staff or missing authorization cannot keep a stream open',()=>{const stamp=streamGrantStamp('staff:s1',ctx);assert.equal(streamGrantUnchanged(stamp,'staff:s1',null),false);assert.equal(streamGrantUnchanged(stamp,'staff:s1',{...ctx,staff:{...ctx.staff,active:false}}),false);});

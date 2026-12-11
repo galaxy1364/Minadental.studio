@@ -1,0 +1,58 @@
+# Mandatory engineering entry point
+
+Before any project-engineering task, including a one-word continuation, read [the universal master protocol](docs/engineering/MASTER_EXECUTION_PROTOCOL.md) from the current repository HEAD, then follow its startup, evidence, quality and continuation rules. Project-specific stricter rules remain binding. Read actual current state and open work; do not trust stale conversation summaries. This file is an instruction pointer, not a claim that CI enforcement is installed. No production deployment, merge or release without explicit authorization.
+
+Mandatory compact handoff and latest evidence: [protocol](docs/engineering/COMPACT_HANDOFF_PROTOCOL.md) and [Continuity 021](docs/engineering/evidence/CONTINUITY-021.md). Preserve all historical records; subsequent evidence supersedes only verified status.
+
+Latest continuation: [022](docs/engineering/evidence/CONTINUITY-022.md) and [023](docs/engineering/evidence/CONTINUITY-023.md). Read both; latest verified status supersedes pending observations.
+
+Latest continuation: [024](docs/engineering/evidence/CONTINUITY-024.md) and [025](docs/engineering/evidence/CONTINUITY-025.md). Read both; preserve prior records.
+
+Latest continuation: [026](docs/engineering/evidence/CONTINUITY-026.md) and [027](docs/engineering/evidence/CONTINUITY-027.md). Read both, preserve prior records.
+
+Continuation 027 supplement: [C2A RED/GREEN](docs/engineering/evidence/CONTINUITY-027-C2A.md).
+
+
+Latest continuation: [028](docs/engineering/evidence/CONTINUITY-028.md). C2A raw CI verified; mounted provider evidence pending; NOT INTEGRATED.
+
+
+Latest continuation: [029](docs/engineering/evidence/CONTINUITY-029.md). Mounted provider RED candidate running; NOT INTEGRATED.
+
+
+Latest continuation: [030](docs/engineering/evidence/CONTINUITY-030.md). Independent message RED and mounted CI pending.
+
+
+Latest continuation: [031](docs/engineering/evidence/CONTINUITY-031.md). 030 transferred; message RED verified, GREEN pending; mounted harness H01 pending.
+
+
+Latest continuation: [032](docs/engineering/evidence/CONTINUITY-032.md). Verified message fix exact integration; postpush CI pending. C2A mounted H02 pending.
+
+
+Latest continuation: [033](docs/engineering/evidence/CONTINUITY-033.md). Mounted RED verified; combined GREEN candidate pending. Message final postpush bridge pending.
+
+
+Latest continuation: [034](docs/engineering/evidence/CONTINUITY-034.md). C2A verified integration, postpush pending; C2B-MSG accepted within scope.
+
+
+Latest continuation: [035](docs/engineering/evidence/CONTINUITY-035.md). C2A postpush accepted within scope; outbox RED candidate pending.
+
+
+Latest continuation: [036](docs/engineering/evidence/CONTINUITY-036.md). C2B-OUTBOX-001..003 expected RED verified from both raw browser logs (4 PASS / 3 expected FAIL each; exit 1; no skip/cancel/todo). Conservative queue guard and positive recovery test OUTBOX-004 applied only to isolated QA candidate 166b76eeb0bb0f90fc02dc9d4bf98a0e59c1d063; three GREEN workflows in progress at observation, NOT VERIFIED or integrated. All OPEN items retained.
+
+
+Latest continuation: [037](docs/engineering/evidence/CONTINUITY-037.md). G01 all eight raw logs inspected: five jobs passed, Node 225/238 (13 injected-dependency errors), mounted each 7/8 (C2A-016 failure; OUTBOX-001..004 each PASS). G02 isolated candidate 87e74a4caa2c72b11991e6c77fde3689072372f5 distinguishes empty scan from real replay, updates harness dependencies/timing and adds OUTBOX-005..007; three new workflows queued/running, NOT VERIFIED or integrated. No old assertion removed; all OPEN items retained.
+
+
+Latest continuation: [038](docs/engineering/evidence/CONTINUITY-038.md). C2B-OUTBOX G02 PREPUSH_VERIFIED / APPLIED_TO_ENGINEERING exact runtime and two permanent test blobs at 079908ba5d4dad4dadc47011ae9cde75a3b65501. Eight raw logs all successful: ordinary 335/335, bridges each32/32, mounted each9/9; OUTBOX-001..007 PASS, prior C2A regressions PASS. Postpush runs 48865427046, 48865427079, 48865427008 in progress at observation; final docs-head CI also required. Scope remains conservative queue guard, not full reconciliation. All OPEN items retained.
+
+
+Latest continuation: [039](docs/engineering/evidence/CONTINUITY-039.md). C2B-OUTBOX POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE: eight final-head raw logs, ordinary335/335, bridges each32/32, mounted each9/9; OUTBOX-001..007 PASS. C2B-RACE isolated RED candidate 4c8ad1be65ea8f3a67fadd8b60bca4b831a736a8 CI48869005700 running, actual NOT VERIFIED. Runtime unchanged; all OPEN items retained.
+
+
+Latest continuation: [040](docs/engineering/evidence/CONTINUITY-040.md). C2B-RACE-001/002 RED VERIFIED both raw browser logs: each9 prior PASS,2 expected assertion FAIL,0 skip/cancel/todo. G01 candidate e5de78fc0b4955a3a66fb7e2d85e1cb9072ec202 adds provider online write lifetime guard and atomic durable encrypted queue marker, RACE-003 and fresh recovery; three isolated CI runs in progress, NOT VERIFIED or integrated. All OPEN items retained.
+
+
+Latest continuation: [041](docs/engineering/evidence/CONTINUITY-041.md). RACE G01 eight raw jobs verified all PASS (ordinary336/336, bridges each32/32, mounted each11/11, RACE-001..003 PASS). G02 test-only candidate b8c488afc9cef8dcb41155695e2db830ee775c09 adds RACE-004 stale CAS/marker and RACE-005 actual transaction abort/rollback/recovery, exact runtime unchanged from G01. Three new CI runs queued/running; integration held until atomicity coverage verified. All OPEN items retained.
+
+
+Latest continuation: [042](docs/engineering/evidence/CONTINUITY-042.md). RACE G02 PREPUSH_VERIFIED / APPLIED_TO_ENGINEERING at 07cb95ad6d3b3b7ce4c4eb37e2c3268041ffb84b. Eight raw jobs PASS: ordinary336/336, bridges each32/32, mounted each13/13, RACE-001..005 PASS. Exact four code/test blobs integrated; permanent CI retained. Postpush 48878942186, 48878942126, 48878942320 running; not verified. All OPEN items retained.

@@ -53,6 +53,46 @@ export const staffMembers = pgTable(
   (table) => [uniqueIndex('staff_clinic_email_idx').on(table.clinicId, table.email)]
 );
 
+// Independent staff session revocations; never store the bearer token.
+export const revokedStaffSessions = pgTable('revoked_staff_sessions', {
+  sessionId: text('session_id').primaryKey(),
+  staffId: text('staff_id').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }).defaultNow().notNull(),
+}, table => [index('revoked_staff_sessions_expiry_idx').on(table.expiresAt)]);
+
+// Durable receipt for an explicitly keyed financial upsert; no raw request stored.
+export const financialOperationReceipts = pgTable('financial_operation_receipts', {
+  operationId: text('operation_id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  entityId: text('entity_id').notNull(),
+  requestHash: text('request_hash').notNull(),
+  operationKind: text('operation_kind').notNull().default('upsert'),
+  committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// Durable cancellation barrier for an explicitly keyed uncommitted operation.
+export const financialOperationCancellations = pgTable('financial_operation_cancellations', {
+  operationId: text('operation_id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  entityId: text('entity_id').notNull(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// Durable one-time settlement link for a simple independent installment.
+export const financialInstallmentSettlements = pgTable('financial_installment_settlements', {
+  sourceId: text('source_id').primaryKey(),
+  paymentId: text('payment_id').notNull().unique(),
+  operationId: text('operation_id').unique().references(() => financialOperationReceipts.operationId), // null only for historical settlements
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  amount: integer('amount').notNull(),
+  settledDateKey: text('settled_date_key').notNull(),
+  createdAt: timestamp('created_at', {withTimezone:true}).defaultNow().notNull(),
+});
+
 // Patients table indexed for millions of records (cursor & search)
 export const patients = pgTable(
   'patients',

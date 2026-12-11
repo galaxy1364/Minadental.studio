@@ -687,11 +687,9 @@ function runGitHubActionsWorkflowAudit() {
     !wf.includes('actions/deploy-pages'),
     'Workflow must not conflict with branch-based pages-build-deployment'
   );
-  // Must publish compiled dist/ to gh-pages branch so GitHub Pages never serves raw root /index.html
-  assert.ok(
-    wf.includes('gh-pages:gh-pages') && wf.includes('.nojekyll'),
-    'Workflow must publish compiled dist/ with .nojekyll to gh-pages branch'
-  );
+  // Gate 000: validation must not deploy or mutate remote branches.
+  assert.ok(!wf.includes('gh-pages:gh-pages') && !wf.includes('git push'), 'Validation workflow must not push or deploy');
+  assert.ok(!wf.includes('contents: write'), 'Validation workflow must use read-only repository permissions');
 
   // 3. Verify all required release files exist on disk
   const requiredFiles = [
@@ -884,7 +882,11 @@ async function run() {
     twaManifest.signingKey.sha256Fingerprint,
     'Digital Asset Links SHA-256 fingerprint matches APK signing key'
   );
-  assert.ok(releaseSig.signatureHmacSha256 && releaseSig.signatureHmacSha256.length === 64, 'RELEASE_SIGNATURE HMAC-SHA256 valid');
+  assert.equal(releaseSig.metadataOnly, true, 'Release JSON is metadata only');
+  assert.equal(releaseSig.nativeBinaryVerified, false, 'Native binaries are not certified');
+  assert.equal(masterKey.nativeBinaryVerified, false, 'Public bundle must not certify native signing');
+  assert.ok(!Object.hasOwn(masterKey, 'masterSigningCredentials'), 'Public bundle must not contain credentials');
+  assert.ok(releaseSig.signatureHmacSha256 === null || /^[a-f0-9]{64}$/i.test(releaseSig.signatureHmacSha256), 'Optional metadata HMAC shape');
 
   // Execute Stage 3: Strict GitHub Actions Workflow Pre-Push Gate
   runGitHubActionsWorkflowAudit();
@@ -938,6 +940,13 @@ async function run() {
       assert.ok(buf.length > 10, `${ep.path} body non-empty (${buf.length} bytes)`);
     }
 
+    // Verify public release routes return only metadata, never credentials.
+    for (const endpoint of ['/api/platform/signing-bundle', '/MinaDental-Master-Signing-Key.json']) {
+      const metadata = await (await fetch(`http://127.0.0.1:${port}${endpoint}`)).json();
+      assert.equal(metadata.nativeBinaryVerified, false);
+      assert.ok(!Object.hasOwn(metadata, 'masterSigningCredentials'));
+    }
+
     // Validate Web App Manifest + APK/IPA/WebClip payloads
     const manifestRes = await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`);
     const manifest = await manifestRes.json();
@@ -972,7 +981,7 @@ async function run() {
     await runGitHubPagesSubpathLiveTest();
 
     console.log(
-      `PASS [100% Real-Data E2E + GitHub CI Gate + Live GitHub Pages Subpath + Triple-Platform Signed v${distVersion.versionCode}]: Multi-Doctor/4-Unit conflict engine, Global Reminders, SHA-256 Cert [${twaManifest.signingKey.sha256Fingerprint.slice(0, 14)}...], and all ${endpoints.length + 24} checks passed.`
+      `PASS [fixture/static assertions + HTTP smoke + manifest metadata v${distVersion.versionCode}]: native binary signing, browser E2E and physical devices NOT certified.`
     );
   } finally {
     child.kill('SIGTERM');

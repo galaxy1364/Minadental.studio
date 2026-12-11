@@ -1,0 +1,57 @@
+name: C07-A isolated browser API DB candidate (no release)
+on:
+  push:
+    branches: [qa/017b-c07-browser-api-db, security/gate-000-release-safety, qa/017b-c07-c2b-delete-red]
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture_user -d minadental_test_security"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      MD_C07_BRIDGE: '1'
+      MD_BROWSER: ${{ matrix.browser }}
+      SQL_HOST: '127.0.0.1'
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned browser harness
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Syntax and exact candidate identity
+        run: |
+          node --check scripts/c07-browser-api-db.candidate.mjs
+          node --check scripts/security-postgres.integration.test.mjs
+          git rev-parse HEAD HEAD^{tree} HEAD:scripts/c07-browser-api-db.candidate.mjs HEAD:scripts/security-postgres.integration.test.mjs
+      - name: Install browser
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+      - name: Execute isolated PostgreSQL suite plus actual browser bridge
+        shell: bash
+        run: |
+          export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
+          node --import tsx --test scripts/security-postgres.integration.test.mjs

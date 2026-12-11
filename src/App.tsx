@@ -6,6 +6,7 @@ import { CallerBookPrefill, IncomingCallModal } from './components/IncomingCallM
 import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
 import { TopAndBottomDock } from './components/TopAndBottomDock';
 import { ClinicProvider } from './context/ClinicContext';
+import { ClinicAccessBoundary } from './components/ClinicAccessBoundary';
 import { AppointmentsAndCalendarModule } from './modules/AppointmentsAndCalendarModule';
 import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
 import { FinanceAndRemindersModule } from './modules/FinanceAndRemindersModule';
@@ -271,9 +272,11 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
-        <ClinicProvider>
-          <MinaDentalShell />
-        </ClinicProvider>
+        <ClinicAccessBoundary>{(grant) => (
+          <ClinicProvider key={grant.scope} actorUid={grant.actorUid} cacheScope={grant.scope} authorizedStaff={grant.staff}>
+            <MinaDentalShell />
+          </ClinicProvider>
+        )}</ClinicAccessBoundary>
       </ErrorBoundary>
     </MotionConfig>
   );

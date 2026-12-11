@@ -2,8 +2,8 @@
  * MinaDental Enterprise Heavy Live End-to-End & High-Volume Stress Verification Suite
  * -----------------------------------------------------------------------------------
  * - Assigns a unique cryptographic Test Run ID (شناسه تست واقعی) to every run
- * - Captures exact BEFORE & AFTER PostgreSQL table counts + SHA-256 primary-key hashes
- *   to mathematically PROVE zero real clinic data deletion or corruption
+ * - Captures BEFORE & AFTER synthetic fixture table counts, primary-key and row-content SHA-256 hashes
+ *   to detect differences in the selected fixture tables at those snapshots (not a production safety proof)
  * - Exercises every clinical, financial, lab, implant, inventory, calendar, NLP, 3D tooth,
  *   drug-interaction, medico-legal consent, RBAC, zero-deletion lock, SSE, and PostgreSQL engine
  *   at high volume (10,000+ domain ops + 12,000-row transactional SQL stress + 50 concurrent HTTP calls)
@@ -144,6 +144,7 @@ interface TableSnapshot {
   table: string;
   count: number;
   idDigestSha256: string;
+  contentDigestSha256: string;
 }
 
 interface SuiteResult {
@@ -182,10 +183,12 @@ async function captureDatabaseSnapshot(): Promise<Record<string, TableSnapshot>>
   const out: Record<string, TableSnapshot> = {};
   for (const table of PROTECTED_CLINIC_TABLES) {
     const idCol = table === 'clinics' ? 'clinic_id' : 'id';
-    const res = await pool.query(`SELECT "${idCol}"::text AS rid FROM "${table}" ORDER BY "${idCol}" ASC`);
+    const res = await pool.query(`SELECT "${idCol}"::text AS rid, to_jsonb(t)::text AS row_json FROM "${table}" t ORDER BY "${idCol}" ASC`);
     const ids = res.rows.map((r: { rid: string }) => r.rid);
-    const hash = crypto.createHash('sha256').update(ids.join('|')).digest('hex').slice(0, 16);
-    out[table] = { table, count: ids.length, idDigestSha256: hash };
+    const hash = crypto.createHash("sha256").update(JSON.stringify(ids)).digest("hex");
+    const content = crypto.createHash("sha256");
+    for (const row of res.rows) content.update(JSON.stringify([row.rid, row.row_json]) + "\n");
+    out[table] = { table, count: ids.length, idDigestSha256: hash, contentDigestSha256: content.digest("hex") };
   }
   return out;
 }
@@ -310,12 +313,21 @@ async function main() {
   const serverLogs: string[] = [];
 
   try {
+    // Safety interlock: require a separately provisioned synthetic fixture database.
+    // Loopback/name checks are defense in depth, not proof of isolation; never use a production tunnel.
+    const testDb = process.env.SQL_DB_NAME || '';
+    if (process.env.MINADENTAL_ALLOW_ISOLATED_E2E !== '1' || !['127.0.0.1','localhost','::1'].includes(process.env.SQL_HOST || '') || !/^minadental_test_[a-z0-9_]+$/.test(testDb)) {
+      throw new Error('ISOLATED_SYNTHETIC_DATABASE_REQUIRED');
+    }
+    for (const role of ['ADMIN','DOCTOR','SECRETARY']) {
+      if (!process.env[`E2E_${role}_IDENTIFIER`] || !process.env[`E2E_${role}_PASSWORD`]) throw new Error('E2E_FIXTURE_CREDENTIALS_REQUIRED');
+    }
     // ------------------------------------------------------------------------
     // SUITE 0: Pre-Test Live PostgreSQL Snapshot (Zero-Deletion Baseline)
     // ------------------------------------------------------------------------
     await runSuite('S0-PRE-SNAPSHOT', 'Live PostgreSQL Pre-Test Integrity Snapshot', async () => {
       const ping = await pool.query('SELECT current_database() AS db, NOW() AS now');
-      assert.ok(ping.rows[0]?.db, 'PostgreSQL database must be reachable');
+      assert.equal(ping.rows[0]?.db, testDb, 'Connected database must be the explicitly named synthetic test database');
       passCheck();
       beforeSnapshot = await captureDatabaseSnapshot();
       assert.equal(Object.keys(beforeSnapshot).length, PROTECTED_CLINIC_TABLES.length);
@@ -1405,55 +1417,30 @@ async function main() {
       await waitForServerReady(BASE_URL, 25000);
       passCheck();
 
-      // Mint real HMAC-SHA256 staff session tokens using the exact same secret
-      const mintToken = (params: { staffId: string; email: string; name: string; role: string }) => {
-        const secret = crypto.createHash('sha256').update(TEST_SESSION_SECRET).digest();
-        const nowSec = Math.floor(Date.now() / 1000);
-        const claims = {
-          uid: `staff:${params.staffId}`,
-          email: params.email.toLowerCase(),
-          staffId: params.staffId,
-          name: params.name,
-          role: params.role,
-          iat: nowSec,
-          exp: nowSec + 3600,
-        };
-        const b64 = (buf: Buffer | string) =>
-          Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        const payloadB64 = b64(JSON.stringify(claims));
-        const sigB64 = b64(crypto.createHmac('sha256', secret).update(payloadB64).digest());
-        return `mdstaff.${payloadB64}.${sigB64}`;
-      };
-
-      // Also verify exported signStaffSessionToken works natively
-      const localCheck = signStaffSessionToken({ staffId: 'st-1', email: 'test@minadental.ir', name: 'Test', role: 'admin' });
+      // Positive sessions must originate from the real login endpoint and seeded synthetic staff.
+      async function loginFixture(role: 'ADMIN'|'DOCTOR'|'SECRETARY') {
+        const response = await fetch(`${BASE_URL}/api/auth/staff-login`, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({identifier:process.env[`E2E_${role}_IDENTIFIER`],password:process.env[`E2E_${role}_PASSWORD`]}),
+        });
+        assert.equal(response.status,200,`Fixture login failed: ${role}`);
+        const result = await response.json() as {token?:string;staff?:{role?:string}};
+        assert.equal(result.staff?.role,role.toLowerCase());
+        assert.ok(result.token?.startsWith('mdstaff.'));
+        return result.token!;
+      }
+      const adminToken = await loginFixture('ADMIN');
+      const doctorToken = await loginFixture('DOCTOR');
+      const secretaryToken = await loginFixture('SECRETARY');
+      // Deliberately invalid current credential, but correctly signed in the test server's keyspace.
+      const nowSec = Math.floor(Date.now()/1000);
+      const intruderClaims={uid:'staff:e2e-unregistered',staffId:'e2e-unregistered',email:'intruder@example.invalid',name:'Synthetic intruder',role:'admin',credentialVersion:'0'.repeat(64),sessionId:crypto.randomUUID(),iat:nowSec,exp:nowSec+43200};
+      const payloadB64=Buffer.from(JSON.stringify(intruderClaims)).toString('base64url');
+      const intruderToken='mdstaff.'+payloadB64+'.'+crypto.createHmac('sha256',crypto.createHash('sha256').update(TEST_SESSION_SECRET).digest()).update(payloadB64).digest('base64url');
+      // This is only a local token-format check, not authorization evidence.
+      const localCheck=signStaffSessionToken({staffId:'e2e-format-only',email:'format@example.invalid',name:'Synthetic format check',role:'doctor',credentialVersion:'1'.repeat(64)});
       assert.ok(localCheck.token.startsWith('mdstaff.'));
       passCheck();
-
-      const adminToken = mintToken({
-        staffId: 'st-1',
-        email: 'mehdi.amiri19851364@gmail.com',
-        name: 'دکتر مهدی امیری',
-        role: 'admin',
-      });
-      const doctorToken = mintToken({
-        staffId: 'st-2',
-        email: 'dr.karimi.dental@gmail.com',
-        name: 'دکتر سارا کریمی',
-        role: 'doctor',
-      });
-      const secretaryToken = mintToken({
-        staffId: 'st-4',
-        email: 'reception.minadental@gmail.com',
-        name: 'منشی کلینیک',
-        role: 'secretary',
-      });
-      const intruderToken = mintToken({
-        staffId: 'st-evil',
-        email: 'intruder.unauthorized@evil.example',
-        name: 'Intruder',
-        role: 'admin',
-      });
 
       const authHeaders = (tok: string) => ({
         Authorization: `Bearer ${tok}`,
@@ -1491,7 +1478,7 @@ async function main() {
       const unauth3 = await fetch(`${BASE_URL}/api/sql/bootstrap`, {
         headers: authHeaders(intruderToken),
       });
-      assert.equal(unauth3.status, 403, 'Unauthorized email must return 403');
+      assert.equal(unauth3.status, 401, 'Unregistered signed password session must return 401');
       passCheck();
 
       // 7C) Zero-Deletion Lock Live HTTP Proof (403 for non-admin, 423 for locked admin)
@@ -1539,7 +1526,7 @@ async function main() {
 
       // Verify Secretary CANNOT mutate a locked treatment's price (403 FORBIDDEN_ADMIN_ONLY_EDIT)
       if (bootData.treatments.length > 0) {
-        const realTrt = bootData.treatments[0];
+        const realTrt = bootData.treatments[0]; // synthetic fixture only: isolation interlock above
         const secMutate = await fetch(`${BASE_URL}/api/sql/entity`, {
           method: 'POST',
           headers: authHeaders(secretaryToken),
@@ -1647,7 +1634,7 @@ async function main() {
       return {
         publicEndpointsVerified: publicPaths.length,
         authEndpointsVerified: authGetEndpoints.length,
-        rbacNegativeTests: '401 unauth, 401 tampered, 403 intruder, 403 secretary/doctor delete, 403 secretary price-edit, 423 locked admin delete',
+        rbacNegativeTests: '401 unauth, 401 tampered, 401 unregistered password session, 403 secretary/doctor delete, 403 secretary price-edit, 423 locked admin delete',
         sseLiveStreamConnected: true,
         official5000RowSqlInsertMs: benchJson.timingsMs.syntheticInsertBatch,
         official5000RowCallerLookupMs: benchJson.timingsMs.syntheticIndexedLookup,
@@ -1700,6 +1687,7 @@ async function main() {
           b.idDigestSha256,
           `CRITICAL INTEGRITY VIOLATION on table "${table}": primary key SHA-256 changed!`
         );
+        assert.equal(a.contentDigestSha256, b.contentDigestSha256, `Fixture table content changed: ${table}`);
       }
       passCheck();
 
@@ -1708,8 +1696,7 @@ async function main() {
         protectedTablesMatchedExactly: `${PROTECTED_CLINIC_TABLES.length}/${PROTECTED_CLINIC_TABLES.length}`,
         realRowsBefore: Object.values(beforeSnapshot).reduce((s, x) => s + x.count, 0),
         realRowsAfter: totalRealRowsAfter,
-        deletedRealRows: 0,
-        mutatedRealRows: 0,
+        protectedFixtureTableCountsAndContentMatch: true,
         patientsSha256Matched: beforeSnapshot.patients.idDigestSha256 === afterSnapshot.patients.idDigestSha256,
         financialsSha256Matched: beforeSnapshot.financial_items.idDigestSha256 === afterSnapshot.financial_items.idDigestSha256,
         treatmentsSha256Matched: beforeSnapshot.treatments.idDigestSha256 === afterSnapshot.treatments.idDigestSha256,
@@ -1717,10 +1704,10 @@ async function main() {
     });
 
     console.log('\n========================================================================');
-    console.log(`🎉 ALL 10 ENTERPRISE HEAVY LIVE SUITES PASSED 100%!`);
+    console.log(`ALL EXECUTED SYNTHETIC SUITES PASSED`);
     console.log(`🆔 TEST RUN ID: ${TEST_RUN_ID}`);
     console.log(`📊 TOTAL ASSERTION CHECKS PASSED: ${totalChecksPassed}`);
-    console.log(`🛡️ ZERO REAL CLINIC DATA DELETED OR ALTERED (MATHEMATICALLY VERIFIED)`);
+    console.log(`Protected synthetic fixture tables matched before/after; not a production safety certificate.`);
     console.log('========================================================================');
   } catch (err) {
     console.error('\n❌ HEAVY LIVE E2E SUITE FAILED:', err);

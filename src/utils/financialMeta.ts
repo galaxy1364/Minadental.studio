@@ -38,6 +38,9 @@ interface FinancialPackedMeta {
   payrollMonthKey?: string;
   refundReason?: string;
   linkedTreatmentId?: string;
+  linkedLabOrderId?: string;
+  linkedPurchaseOrderId?: string;
+  vendorName?: string;
   shiftName?: string;
   shiftHandoverTo?: string;
   shiftPosTotal?: number;
@@ -92,6 +95,9 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   if (f.payrollMonthKey) meta.payrollMonthKey = f.payrollMonthKey;
   if (f.refundReason) meta.refundReason = f.refundReason;
   if (f.linkedTreatmentId) meta.linkedTreatmentId = f.linkedTreatmentId;
+  if (f.linkedLabOrderId) meta.linkedLabOrderId = f.linkedLabOrderId;
+  if (f.linkedPurchaseOrderId) meta.linkedPurchaseOrderId = f.linkedPurchaseOrderId;
+  if (f.vendorName) meta.vendorName = f.vendorName;
   if (f.shiftName) meta.shiftName = f.shiftName;
   if (f.shiftHandoverTo) meta.shiftHandoverTo = f.shiftHandoverTo;
   if (typeof f.shiftPosTotal === 'number') meta.shiftPosTotal = f.shiftPosTotal;
@@ -115,6 +121,47 @@ export function stripMetaFromNotes(rawNotes: string): string {
   return rawNotes.slice(0, idx).trimEnd();
 }
 
+
+const protectedLinks = ['linkedTreatmentId', 'guaranteeCheckId', 'linkedLabOrderId', 'linkedPurchaseOrderId', 'replacedByCheckId'] as const;
+
+function parseFinancialPackedMeta(rawNotes: string): FinancialPackedMeta {
+  const idx = rawNotes.indexOf(META_MARKER);
+  if (idx === -1) return {};
+  try {
+    const value: unknown = JSON.parse(rawNotes.slice(idx + META_MARKER.length));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('shape');
+    const meta = value as Record<string, unknown>;
+    for (const key of [...protectedLinks, 'vendorName', 'sayadiId', 'sayadiStatus'] as const) {
+      const field = meta[key];
+      if (field !== undefined && (typeof field !== 'string' || (key !== 'vendorName' && field !== field.trim()))) throw Error('field');
+    }
+    return value as FinancialPackedMeta;
+  } catch {
+    throw Error('CONFLICT_FINANCIAL_METADATA_REVIEW');
+  }
+}
+
+/** Mutation-only hold: never silently erase a corrupt or previously linked financial record. */
+export function assertFinancialMetadataMutationAllowed(previous: Partial<FinancialItem> | null, next: Partial<FinancialItem> | null) {
+  if (next && String(next.notes ?? '').includes(META_MARKER)) throw Error('INVALID_FINANCIAL_METADATA');
+  if (next) {
+    // Preserve the established reference-validation API contract for malformed IDs.
+    for (const key of protectedLinks) {
+      const field = next[key];
+      if (field !== undefined && (typeof field !== 'string' || field !== field.trim())) throw Error('INVALID_FINANCIAL_REFERENCE');
+    }
+    if (next.vendorName !== undefined && typeof next.vendorName !== 'string') throw Error('INVALID_FINANCIAL_METADATA');
+  }
+  if (!previous) return;
+  const meta = parseFinancialPackedMeta(String(previous.notes ?? ''));
+  if (!next) return;
+  for (const key of protectedLinks) {
+    const stored = meta[key] ?? previous[key];
+    if (stored && next[key] !== stored) throw Error('CONFLICT_FINANCIAL_METADATA_REVIEW');
+  }
+  if ((meta.vendorName ?? previous.vendorName) && !next.vendorName) throw Error('CONFLICT_FINANCIAL_METADATA_REVIEW');
+}
+
 export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?: string }>(row: T): T {
   const rawNotes = String(row.notes ?? '');
   const idx = rawNotes.indexOf(META_MARKER);
@@ -123,7 +170,7 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
   const cleanNotes = rawNotes.slice(0, idx).trimEnd();
   let parsed: FinancialPackedMeta = {};
   try {
-    parsed = JSON.parse(rawNotes.slice(idx + META_MARKER.length)) as FinancialPackedMeta;
+    parsed = parseFinancialPackedMeta(rawNotes);
   } catch {
     return { ...row, notes: cleanNotes };
   }
@@ -159,6 +206,9 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     payrollMonthKey: row.payrollMonthKey ?? parsed.payrollMonthKey,
     refundReason: row.refundReason ?? parsed.refundReason,
     linkedTreatmentId: row.linkedTreatmentId ?? parsed.linkedTreatmentId,
+    linkedLabOrderId: row.linkedLabOrderId ?? parsed.linkedLabOrderId,
+    linkedPurchaseOrderId: row.linkedPurchaseOrderId ?? parsed.linkedPurchaseOrderId,
+    vendorName: row.vendorName ?? parsed.vendorName,
     shiftName: row.shiftName ?? parsed.shiftName,
     shiftHandoverTo: row.shiftHandoverTo ?? parsed.shiftHandoverTo,
     shiftPosTotal: row.shiftPosTotal ?? parsed.shiftPosTotal,

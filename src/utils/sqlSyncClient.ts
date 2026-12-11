@@ -1,4 +1,4 @@
-import { getFirebaseIdToken } from '../firebase';
+import { getCurrentClinicActorUid, getFirebaseIdToken } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
 import type {
   AiAgentResponse,
@@ -21,11 +21,19 @@ import type {
   Treatment,
 } from '../types/clinic';
 
+export class SqlUnauthorizedError extends Error {
+  constructor(message: string) { super(message); this.name = 'SqlUnauthorizedError'; }
+}
+
 export class SqlForbiddenError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'SqlForbiddenError';
   }
+}
+
+export class SqlRequestRejectedError extends Error {
+  constructor(message: string, public readonly status: number, public readonly code?: string) { super(message); this.name = 'SqlRequestRejectedError'; }
 }
 
 export class SqlDeleteLockedError extends Error {
@@ -35,9 +43,11 @@ export class SqlDeleteLockedError extends Error {
   }
 }
 
-async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
+async function sqlFetch<T>(url: string, init?: RequestInit, isCurrent?: () => boolean): Promise<T> {
+  if (isCurrent && !isCurrent()) throw Error('CLINIC_SESSION_CHANGED');
+  const actor = getCurrentClinicActorUid();
   const token = await getFirebaseIdToken();
-  if (!token) {
+  if (!actor || !token || getCurrentClinicActorUid() !== actor || (isCurrent && !isCurrent())) {
     throw new Error('NO_ID_TOKEN');
   }
   const res = await fetch(url, {
@@ -48,6 +58,8 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
+  if (getCurrentClinicActorUid() !== actor || (isCurrent && !isCurrent())) throw new Error('CLINIC_SESSION_CHANGED');
+  if (res.status === 401) throw new SqlUnauthorizedError('نشست کاربری دیگر معتبر نیست.');
   if (res.status === 403) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new SqlForbiddenError(
@@ -61,10 +73,12 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
     );
   }
   if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    throw new SqlRequestRejectedError(data.error || `Request failed (${res.status})`, res.status, data.code);
   }
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  if (getCurrentClinicActorUid() !== actor || (isCurrent && !isCurrent())) throw new Error('CLINIC_SESSION_CHANGED');
+  return data;
 }
 
 export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
@@ -82,10 +96,15 @@ export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
   isOwner?: boolean;
 }
 
+export async function previewRecoveryPatientIdentities(identities: Array<{id:string;fileNumber:string;nationalId:string}>) {
+  return sqlFetch<{comparisons:Array<{status:string;matches:number}>}>('/api/sql/recovery/patient-preview',{method:'POST',cache:'no-store',body:JSON.stringify({identities})});
+}
+
 export async function fetchSqlRevision(): Promise<{
   revision: string;
   serverTime: string;
   activeStaff?: StaffMember;
+  isOwner?: boolean;
 }> {
   return sqlFetch('/api/sql/revision', { cache: 'no-store' });
 }
@@ -152,6 +171,10 @@ export async function fetchPatientsPageSql(opts?: {
 }
 
 export interface PatientDossierResponse {
+  /** Only limit coverage, not a verified balance; null/absent is unknown or restricted. */
+  balanceInputTruncation?: { treatments: boolean; financials: boolean; implants: boolean } | null;
+  /** Same SQL read snapshot coverage only; never a certified monetary balance. */
+  balanceInputSnapshot?: { scope: 'sql-patient-inputs-repeatable-read-v1'; counts: { treatments: number; financials: number; implants: number }; monetaryAuthority: false } | null;
   patient: Patient;
   appointments: Appointment[];
   treatments: Treatment[];
@@ -163,10 +186,10 @@ export interface PatientDossierResponse {
   consentsCount?: number;
 }
 
-export async function fetchPatientDossierSql(patientId: string): Promise<PatientDossierResponse> {
+export async function fetchPatientDossierSql(patientId: string, isCurrent?: () => boolean): Promise<PatientDossierResponse> {
   return sqlFetch(`/api/sql/patients/${encodeURIComponent(patientId)}/dossier`, {
     cache: 'no-store',
-  });
+  }, isCurrent);
 }
 
 export async function fetchArchivedPatientsSql(): Promise<Patient[]> {
@@ -215,11 +238,59 @@ export async function upsertSqlEntity(
     | 'message'
     | 'reminder'
     | 'staff',
-  record: unknown
-): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  record: unknown,
+  operationId?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; operationKind?: 'upsert'|'delete'; replayed?: boolean }> {
   return sqlFetch('/api/sql/entity', {
     method: 'POST',
-    body: JSON.stringify({ entityType, record }),
+    body: JSON.stringify({ entityType, record, ...(operationId ? {operationId} : {}) }),
+  });
+}
+export interface StandaloneSettlementAck {
+  ok: boolean; operationId: string; revision: string; serverTime: string; source: FinancialItem; payment: FinancialItem;
+}
+export interface StandaloneSettlementReceipt {
+  status: 'committed'; receipt: {operationId:string;sourceId:string;paymentId:string;amount:number;settledDateKey:string;committedAt:string};
+}
+export async function submitStandaloneSettlement(sourceId:string, request:{operationId:string;expectedPatientId:string;expectedAmount:number;expectedDueDateKey:string;confirm:boolean}, isCurrent:()=>boolean): Promise<StandaloneSettlementAck> {
+  return sqlFetch('/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settle-standalone',{method:'POST',cache:'no-store',body:JSON.stringify(request)},isCurrent);
+}
+export async function lookupStandaloneSettlement(sourceId:string, operationId:string, isCurrent:()=>boolean): Promise<StandaloneSettlementReceipt> {
+  return sqlFetch('/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settlement-receipt?operationId='+encodeURIComponent(operationId),{cache:'no-store'},isCurrent);
+}
+export interface StandaloneSettlementReview extends StandaloneSettlementReceipt {
+  operationId:string; sourceId:string; reviewed:boolean; reviewToken:string;
+  source:FinancialItem; payment:FinancialItem;
+}
+export async function reviewStandaloneSettlement(sourceId:string,operationId:string,isCurrent:()=>boolean,reviewToken?:string):Promise<StandaloneSettlementReview>{
+  const url='/api/sql/financials/installments/'+encodeURIComponent(sourceId)+'/settlement-review';
+  return reviewToken===undefined
+    ? sqlFetch(url+'?operationId='+encodeURIComponent(operationId),{cache:'no-store'},isCurrent)
+    : sqlFetch(url,{method:'POST',cache:'no-store',body:JSON.stringify({operationId,reviewToken,confirm:true})},isCurrent);
+}
+export async function fetchFinancialOperationStatus(operationId: string): Promise<{status:'committed';operationId:string;entityId:string;committedAt:string;operationKind:'upsert'|'delete'}> {
+  return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId), {cache:'no-store'});
+}
+
+export interface FinancialOperationReview {
+  operationId: string; entityId: string; committedAt: string; reviewToken: string;
+  status: 'committed'; reviewed: boolean; operationKind:'upsert'|'delete'; record: FinancialItem | null;
+}
+export async function fetchFinancialOperationReview(operationId: string, reviewToken?: string): Promise<FinancialOperationReview> {
+  return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(operationId)+'/review', {
+    cache:'no-store', ...(reviewToken === undefined ? {} : {method:'POST',body:JSON.stringify({reviewToken})}),
+  });
+}
+
+export interface FinancialCancellationCandidate {
+  operationId: string; entityId: string;
+}
+export interface FinancialCancellationReceipt extends FinancialCancellationCandidate {
+  status: 'cancelled'; cancelledAt: string;
+}
+export async function cancelUncommittedFinancialOperation(candidate: FinancialCancellationCandidate): Promise<FinancialCancellationReceipt> {
+  return sqlFetch('/api/sql/financials/operations/'+encodeURIComponent(candidate.operationId)+'/cancel-uncommitted', {
+    method:'POST', cache:'no-store', body:JSON.stringify({entityId:candidate.entityId,confirm:true}),
   });
 }
 
@@ -267,16 +338,16 @@ export async function searchRemindersSqlApi(q: string): Promise<CustomReminder[]
 export async function deleteSqlEntity(
   entityType: string,
   id: string,
-  unlockTokenOverride?: string
-): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+  unlockTokenOverride?: string,
+  operationId?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?:string; operationKind?:'upsert'|'delete'; replayed?:boolean }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
   return sqlFetch(`/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`, {
     method: 'DELETE',
-    headers: unlockToken
-      ? {
-          'X-MinaDental-Delete-Unlock': unlockToken,
-        }
-      : undefined,
+    headers: {
+      ...(unlockToken ? {'X-MinaDental-Delete-Unlock':unlockToken} : {}),
+      ...(operationId ? {'X-MinaDental-Operation-Id':operationId} : {}),
+    },
   });
 }
 

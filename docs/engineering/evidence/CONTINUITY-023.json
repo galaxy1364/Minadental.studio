@@ -1,0 +1,55 @@
+{
+  "repo": "galaxy1364/Minadental.studio",
+  "change_id": "MD-CHG-017B-C07-C1",
+  "records": [
+    {
+      "test_id": "MD-TST-017B-C07-C1-001",
+      "status": "FAIL",
+      "expected": "targeted RED on old runtime",
+      "actual": "ERR_ASSERTION missing balanceInputSnapshot",
+      "commit_sha": "4f63c295d60361a6980bbc92948d59fadf3c7bff",
+      "run_ids": [
+        48795254370,
+        48795254298
+      ],
+      "job_ids": [
+        150018579074,
+        150018577846,
+        150018578603
+      ],
+      "evidence_sha256": null
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C1-001",
+      "status": "RUNNING",
+      "commit_sha": "eb4335371a54d2868a5ab812d7a9105cc3fb1678",
+      "run_ids": [
+        48798630561,
+        48798630515
+      ]
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C1-002",
+      "category": [
+        "CAT11",
+        "CAT12",
+        "CAT41",
+        "CAT42"
+      ],
+      "status": "RUNNING",
+      "expected": "303 exact count; concurrent old snapshot; next request new committed values",
+      "actual": null,
+      "commit_sha": "eb4335371a54d2868a5ab812d7a9105cc3fb1678",
+      "tree_sha": "a7cae8b730c21dca07f8e8871cf6af048b44c89a",
+      "test_blob": "375121a6a37be9eea8307c93e1d027e0dbbaf44c",
+      "run_ids": [
+        48798630561,
+        48798630515
+      ],
+      "job_id": null,
+      "exit_code": null,
+      "evidence_sha256": null,
+      "environment": "isolated PG16 + authenticated Express, synthetic fixture; bridge in both engines"
+    }
+  ]
+}

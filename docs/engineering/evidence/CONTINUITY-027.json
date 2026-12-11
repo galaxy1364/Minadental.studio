@@ -1,0 +1,120 @@
+{
+  "repo": "galaxy1364/Minadental.studio",
+  "change_id": "MD-CHG-017B-C07-C1",
+  "status": "POSTPUSH_CI_VERIFIED",
+  "commit_sha": "e41d47a1d269664fb4bc9fe5516b4142ada4c25c",
+  "records": [
+    {
+      "test_id": "MD-TST-TRACE-026-POSTPUSH",
+      "status": "PASS",
+      "run_ids": [
+        48802933169,
+        48802933302
+      ],
+      "job_ids": [
+        150045545122,
+        150045545005,
+        150045544477,
+        150045544745,
+        150045543203,
+        150045543612
+      ],
+      "ordinary": 318,
+      "bridge_each": 31
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C1-PERF-001",
+      "status": "PASS",
+      "measurements": [
+        {
+          "job_id": 150045545005,
+          "p95": 89.71,
+          "max": 93.97
+        },
+        {
+          "job_id": 150045543203,
+          "p95": 55.59,
+          "max": 60.94
+        },
+        {
+          "job_id": 150045543612,
+          "p95": 51.17,
+          "max": 53.24
+        }
+      ],
+      "idle_transactions": 0
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2A-001",
+      "status": "RUNNING",
+      "expected": "targeted RED: offline cached counts",
+      "actual": null,
+      "commit_sha": "f613191ac79b88ee58836481e07493091889bb3e",
+      "run_ids": [
+        48827417189
+      ],
+      "test_blob": "7985b787af428781104a3e1435b37a5f71c04cbd",
+      "evidence_sha256": null
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2A-002",
+      "status": "RUNNING",
+      "expected": "targeted RED: failed retry",
+      "actual": null,
+      "commit_sha": "f613191ac79b88ee58836481e07493091889bb3e",
+      "run_ids": [
+        48827417189
+      ],
+      "test_blob": "7985b787af428781104a3e1435b37a5f71c04cbd",
+      "evidence_sha256": null
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2A-003",
+      "status": "RUNNING",
+      "expected": "targeted RED: wrong patient",
+      "actual": null,
+      "commit_sha": "f613191ac79b88ee58836481e07493091889bb3e",
+      "run_ids": [
+        48827417189
+      ],
+      "test_blob": "7985b787af428781104a3e1435b37a5f71c04cbd",
+      "evidence_sha256": null
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2A-004",
+      "status": "RUNNING",
+      "expected": "targeted RED: revision change",
+      "actual": null,
+      "commit_sha": "f613191ac79b88ee58836481e07493091889bb3e",
+      "run_ids": [
+        48827417189
+      ],
+      "test_blob": "7985b787af428781104a3e1435b37a5f71c04cbd",
+      "evidence_sha256": null
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2A-005",
+      "status": "RUNNING",
+      "expected": "targeted RED: scope change",
+      "actual": null,
+      "commit_sha": "f613191ac79b88ee58836481e07493091889bb3e",
+      "run_ids": [
+        48827417189
+      ],
+      "test_blob": "7985b787af428781104a3e1435b37a5f71c04cbd",
+      "evidence_sha256": null
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2A-006",
+      "status": "RUNNING",
+      "expected": "targeted RED: failed refresh",
+      "actual": null,
+      "commit_sha": "f613191ac79b88ee58836481e07493091889bb3e",
+      "run_ids": [
+        48827417189
+      ],
+      "test_blob": "7985b787af428781104a3e1435b37a5f71c04cbd",
+      "evidence_sha256": null
+    }
+  ]
+}

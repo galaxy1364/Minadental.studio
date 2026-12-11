@@ -1,4 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { belongsToPatient, countUnlinkedPatientRecords } from '../lib/patientIdentityPolicy.mjs';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createTreatmentDraftWriter, type TreatmentDraftFields } from '../utils/clinicIndexedDb';
+import { draftOperationAllowed } from '../lib/treatmentDraftPolicy.mjs';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -242,6 +245,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     upsertTreatment,
     deleteTreatment,
     upsertFinancial,
+    settleStandaloneInstallment,
     deleteFinancial,
     upsertLabOrder,
     deleteLabOrder,
@@ -261,9 +265,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     defaultDoctorIdForStaff,
     defaultDoctorNameForStaff,
     strictAdminOnlyEdit,
+    hasPermission,
     firebaseUser,
   } = useClinic();
   const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
+  const canWriteTreatments = hasPermission('treatments_write');
 
   const [activeTab, setActiveTab] = useState<PatientHubTab>(initialTab);
   const [selectedTooth, setSelectedTooth] = useState('UR 6');
@@ -326,6 +332,75 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [trtConsumables, setTrtConsumables] = useState<
     Array<{ inventoryItemId: string; itemName: string; quantityPieces: number; unitName?: string }>
   >([]);
+
+  type InlineDraftAction = 'idle' | 'closing' | 'preparing' | 'sending' | 'review';
+  type InlineWriter = ReturnType<typeof createTreatmentDraftWriter>;
+  const inlineWriter=useRef<InlineWriter|null>(null);
+  const inlineOperation=useRef<InlineDraftAction>('idle');
+  const [inlineAction,setInlineAction]=useState<InlineDraftAction>('idle');
+  const [inlineDraftState,setInlineDraftState]=useState<'idle'|'pending'|'stored'|'failed'|'submitted'>('idle');
+  const [inlinePatientId,setInlinePatientId]=useState<string|null>(null);
+  const inlineMounted=useRef(true);
+  useEffect(()=>{inlineMounted.current=true;return()=>{inlineMounted.current=false;inlineWriter.current=null;};},[]);
+  const latestPatientId=useRef(patient?.id);
+  latestPatientId.current=patient?.id;
+  const latestInlinePermission=useRef(canWriteTreatments);
+  latestInlinePermission.current=canWriteTreatments;
+  const setInlineOperation=(next:InlineDraftAction)=>{inlineOperation.current=next;if(inlineMounted.current)setInlineAction(next);};
+  const inlineFields=useMemo<TreatmentDraftFields>(()=>({
+    source:'patient-detail',patientId:inlinePatientId||'',doctorId:trtDoctorId,editingTreatmentId:editingTrtId,linkedAppointmentId:null,
+    tooth:trtTooth,serviceId:trtServiceId,title:trtTitle,procedure:'',diagnosis:'',plan:'',dateKey:trtDateKey,
+    basePrice:trtPrice,labCost:trtLabCost,materialCost:0,otherCost:0,discount:trtDiscount,insuranceShare:trtInsuranceShare,
+    insuranceClaimStatus:trtInsuranceClaimStatus,paidAmount:trtPaid,status:trtStatus,notes:trtNotes,consumables:trtConsumables,auto24hReminder:trtAuto24hReminder
+  }),[inlinePatientId,trtDoctorId,editingTrtId,trtTooth,trtServiceId,trtTitle,trtDateKey,trtPrice,trtLabCost,trtDiscount,trtInsuranceShare,trtInsuranceClaimStatus,trtPaid,trtStatus,trtNotes,trtConsumables,trtAuto24hReminder]);
+  const latestInlineFields=useRef(inlineFields);
+  latestInlineFields.current=inlineFields;
+  const currentInlineWriter=(writer:InlineWriter, owner:string)=>{
+    if(!inlineMounted.current||inlineWriter.current!==writer||latestPatientId.current!==owner||!latestInlinePermission.current)return false;
+    try{writer.assertActive();return true;}catch{return false;}
+  };
+  useEffect(()=>{
+    if(!showAddTrt||!inlinePatientId||inlinePatientId!==patient?.id||!canWriteTreatments)return;
+    if(inlineOperation.current!=='idle')return;
+    try{inlineWriter.current??=createTreatmentDraftWriter();}catch{setInlineDraftState('failed');return;}
+    const writer=inlineWriter.current;const owner=inlinePatientId;
+    let cancelled=false;
+    setInlineDraftState('pending');
+    const timer=window.setTimeout(()=>{
+      void writer.checkpoint(inlineFields).then(()=>{
+        if(!cancelled&&currentInlineWriter(writer,owner)&&inlineOperation.current==='idle')setInlineDraftState('stored');
+      },()=>{
+        if(!cancelled&&currentInlineWriter(writer,owner)&&inlineOperation.current==='idle')setInlineDraftState('failed');
+      });
+    },200);
+    return()=>{cancelled=true;window.clearTimeout(timer);};
+  },[showAddTrt,inlinePatientId,patient?.id,canWriteTreatments,inlineFields,inlineAction]);
+  const inlineFormGeneration=useRef(0);
+  const finishInlineForm=()=>{
+    inlineFormGeneration.current++;
+    inlineWriter.current=null;setInlinePatientId(null);setShowAddTrt(false);
+    setServiceWheelOpen(false);setDoctorWheelOpen(false);
+    setInlineOperation('idle');setInlineDraftState('idle');
+  };
+  const closeInlineTreatment=async():Promise<boolean>=>{
+    if(!showAddTrt)return true;
+    if(!draftOperationAllowed(inlineOperation.current,'close'))return false;
+    if(inlineOperation.current==='review'){finishInlineForm();return true;}
+    if(!inlinePatientId||inlinePatientId!==latestPatientId.current||!latestInlinePermission.current)return false;
+    setInlineOperation('closing');setServiceWheelOpen(false);setDoctorWheelOpen(false);
+    const captured=inlineFields,owner=inlinePatientId;
+    try{
+      const writer=inlineWriter.current??(inlineWriter.current=createTreatmentDraftWriter());
+      await writer.checkpoint(captured);
+      if(!currentInlineWriter(writer,owner))return false;
+      if(latestInlineFields.current!==captured)throw Error('DRAFT_FORM_CHANGED');
+      finishInlineForm();return true;
+    }catch{
+      if(inlineMounted.current&&latestPatientId.current===owner){setInlineOperation('idle');setInlineDraftState('failed');setTrtError('پیش‌نویس ذخیره نشد؛ فرم را باز نگه دارید و دوباره تلاش کنید.');}
+      return false;
+    }
+  };
+  const closePatientWithDraft=async()=>{if(await closeInlineTreatment())onClose();};
 
   useEffect(() => {
     setIntakeUrl('');
@@ -426,7 +501,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       });
     });
     setActiveTab(initialTab);
-    setShowAddTrt(false);
+    // Never attribute an old form to a newly selected patient.
+    finishInlineForm();
     setEditingTrtId(undefined);
     setShowAddPay(false);
     setShowAddInst(false);
@@ -442,7 +518,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setMedicalAlertDismissed(false);
     setHistoryFilter('ledger');
     const latestTrt = treatments.find(
-      (t) => t.patientId === patient.id || t.patientName.trim() === patient.fullName.trim()
+      (t) => belongsToPatient(patient.id,t)
     );
     const defaultTooth = latestTrt?.toothPalmer || 'UR 6';
     setSelectedTooth(defaultTooth);
@@ -495,13 +571,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const normName = patient?.fullName.trim() || '';
   const normPhone = cleanPhone(patient?.phone);
 
-  const matchesRecord = (rec: { patientId?: string; patientName?: string; patientPhone?: string }) => {
-    if (!patient) return false;
-    if (rec.patientId && rec.patientId === patient.id) return true;
-    if (normName && rec.patientName && rec.patientName.trim() === normName) return true;
-    if (normPhone && rec.patientPhone && cleanPhone(rec.patientPhone) === normPhone) return true;
-    return false;
-  };
+  const matchesRecord = (rec: {patientId?:string}) => belongsToPatient(patient?.id,rec);
+  const unlinkedPatientRecords=countUnlinkedPatientRecords(treatments,appointments,financials,labOrders,implants,customReminders);
 
   const pTreatments = patient ? treatments.filter((t) => matchesRecord(t)) : [];
   const pAppointments = patient
@@ -516,13 +587,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const pPromissory = pFinancials.filter((f) => f.kind === 'promissory_note');
   const pLabs = patient ? labOrders.filter((l) => matchesRecord(l)) : [];
   const pImplants = patient ? implants.filter((i) => matchesRecord(i)) : [];
-  const pMessages = patient
-    ? messages.filter(
-        (m) =>
-          (normPhone && cleanPhone(m.targetPhone) === normPhone) ||
-          (normName && m.targetName.trim() === normName)
-      )
-    : [];
+  // Legacy messages do not currently have a canonical patient link in the schema.
+  // Never display content on a dossier using a shared phone or name as proof of identity.
+  const pMessages = patient ? messages.filter(m=>belongsToPatient(patient.id,m)) : [];
+  const unlinkedMessageCount=countUnlinkedPatientRecords(messages);
+
   const pCustomRems = patient ? customReminders.filter((r) => matchesRecord(r)) : [];
   const pAutoRems = patient ? notifications.filter((n) => matchesRecord(n) && !n.isCustom) : [];
 
@@ -680,6 +749,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       fallbackDateKey: today,
     });
   }, [patient, pTreatments, pFinancials, pImplants, today]);
+
+  const systemicRiskEval = useMemo(
+    () => evaluateDentalDrugInteractions(patient, [], showAddTrt ? trtTitle : 'جراحی ایمپلنت'),
+    [patient, showAddTrt, trtTitle]
+  );
 
   if (!patient) return null;
 
@@ -929,6 +1003,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   ];
 
   const openInlineNewTrt = (prefillTooth?: string) => {
+    if(!canWriteTreatments||showAddTrt||!draftOperationAllowed(inlineOperation.current,'open'))return;
+    inlineFormGeneration.current++;
+    inlineWriter.current=null;setInlinePatientId(patient.id);setInlineDraftState('idle');
+    setTrtConsumables([]);setTrtShowConsumables(false);
     setEditingTrtId(undefined);
     setTrtServiceId(services[0]?.id || '');
     setTrtTitle(services[0]?.title || 'عصب‌کشی');
@@ -948,6 +1026,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   };
 
   const openInlineEditTrt = (t: Treatment) => {
+    if(!canWriteTreatments||!canEditExistingRecords||t.patientId!==patient.id||showAddTrt||!draftOperationAllowed(inlineOperation.current,'open'))return;
+    inlineFormGeneration.current++;
+    inlineWriter.current=null;setInlinePatientId(patient.id);setInlineDraftState('idle');
+    setTrtConsumables([]);setTrtShowConsumables(false);setTrtAuto24hReminder(false);
     setEditingTrtId(t.id);
     setTrtServiceId(t.serviceId || '');
     setTrtTitle(t.title);
@@ -967,66 +1049,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   };
 
   const handlePayInstallmentStep = async (item: typeof pInstallments[number]) => {
-    if (item.installmentPlanId) {
-      await upsertFinancial({
-        ...item,
-        installmentPaidCount: 1,
-        status: 'paid',
-      });
-      await upsertFinancial(
-        {
-          patientId: patient.id,
-          patientName: patient.fullName,
-          doctorName: item.doctorName || defaultDoctorNameForStaff,
-          toothPalmer: item.toothPalmer || '',
-          kind: 'payment',
-          title: `پرداخت ${item.title}`,
-          amount: item.amount,
-          issueDateKey: today,
-          dueDateKey: today,
-          status: 'paid',
-          paymentMethod: 'card',
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: 0,
-          notes: `سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
-        },
-        { skipConfirmation: true }
-      );
-      return;
-    }
-
-    const totalSteps = item.installmentTotalCount || 1;
-    const paidSteps = item.installmentPaidCount || 0;
-    const stepAmt =
-      item.installmentAmountEach ||
-      Math.round(item.amount / Math.max(1, totalSteps - paidSteps));
-    const nextPaid = Math.min(totalSteps, paidSteps + 1);
-    const nextRem = Math.max(0, item.amount - stepAmt);
-    await upsertFinancial({
-      ...item,
-      installmentPaidCount: nextPaid,
-      amount: nextRem,
-      status: nextPaid >= totalSteps || nextRem <= 0 ? 'paid' : 'pending',
-      dueDateKey: addDaysToJalaliKey(item.dueDateKey, 30),
-    });
-    await upsertFinancial({
-      patientId: patient.id,
-      patientName: patient.fullName,
-      doctorName: item.doctorName || defaultDoctorNameForStaff,
-      toothPalmer: item.toothPalmer || '',
-      kind: 'payment',
-      title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalSteps)}`,
-      amount: stepAmt,
-      issueDateKey: today,
-      dueDateKey: today,
-      status: 'paid',
-      paymentMethod: 'card',
-      bankName: '',
-      checkNumber: '',
-      reminderDaysBefore: 0,
-      notes: item.title,
-    });
+    if (item.patientId !== patient.id) return;
+    await settleStandaloneInstallment(item);
   };
 
   const completedApts = pAppointments.filter((a) => a.status === 'completed').length;
@@ -1041,10 +1065,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     implants,
   });
 
-  const systemicRiskEval = useMemo(
-    () => evaluateDentalDrugInteractions(patient, [], showAddTrt ? trtTitle : 'جراحی ایمپلنت'),
-    [patient, showAddTrt, trtTitle]
-  );
 
   const hasClinicalMedicalAlert =
     medicalRedFlags.length > 0 ||
@@ -1052,11 +1072,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     systemicRiskEval.anesthesiaAlerts.length > 0 ||
     Boolean(patient.medicalAlerts && patient.medicalAlerts !== 'ندارد');
 
+  const renderedInlineGeneration=inlineFormGeneration.current;
+  const acceptsInlineInput=()=>inlineMounted.current&&latestPatientId.current===patient.id&&inlinePatientId===patient.id&&inlineFormGeneration.current===renderedInlineGeneration&&inlineOperation.current==='idle'&&latestInlinePermission.current;
+
   return (
     <>
       <GlassBottomSheet
         open={Boolean(patient)}
-        onClose={onClose}
+        onClose={()=>{void closePatientWithDraft();}}
         title={patient.fullName}
         subtitle={`پرونده ${toPersianDigits(patient.fileNumber)} · ${toPersianDigits(patient.phone)}`}
         accentHex="#10B981"
@@ -1084,6 +1107,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید و از ذخیره پیش‌نویس مطمئن شوید.');return;}
                   onClose();
                   onEditPatient(patient);
                 }}
@@ -1138,6 +1162,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={async () => {
+                  if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                   await deletePatient(patient.id);
                   onClose();
                 }}
@@ -1242,6 +1267,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         chip: 'wallets_refunds',
                       })
                     );
+                    if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                     onClose();
                     onNavigate('finance');
                   }}
@@ -1301,6 +1327,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       chip: 'insurance',
                     })
                   );
+                  if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                   onClose();
                   onNavigate('finance');
                 } else {
@@ -2036,6 +2063,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         targetModule: 'appointments',
                       })
                     );
+                    if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                     onClose();
                     onNavigate('appointments');
                   }}
@@ -2258,6 +2286,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         )}
 
         {/* TAB 5: درمان */}
+        {unlinkedPatientRecords>0&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">سوابق بدون شناسه معتبر از این پرونده جدا شده‌اند. تا تطبیق امن، سوابق و مانده‌های مالی ممکن است ناقص باشند.</p>}
         {activeTab === 'treatments' && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
@@ -2270,7 +2299,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => (showAddTrt ? setShowAddTrt(false) : openInlineNewTrt())}
+                disabled={!canWriteTreatments || (inlineAction!=='idle'&&inlineAction!=='review')}
+                onClick={() => (showAddTrt ? void closeInlineTreatment() : openInlineNewTrt())}
                 className="w-9 h-9 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-sm"
                 aria-label="درمان جدید"
               >
@@ -2278,8 +2308,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </button>
             </div>
 
-            {showAddTrt && (
+            {showAddTrt && inlinePatientId===patient.id && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
+                <p role="status" className={`text-xs font-bold ${inlineDraftState==='failed'?'text-rose-700':'text-slate-600'}`}>{inlineDraftState==='stored'?'پیش‌نویس رمزگذاری‌شده در دستگاه محفوظ است.':inlineDraftState==='pending'?'در حال ثبت پیش‌نویس…':inlineDraftState==='submitted'?'وضعیت ثبت درمان نیازمند بررسی است.':inlineDraftState==='failed'?'ثبت امن تأیید نشد؛ قبل از خروج بررسی کنید.':'پیش‌نویس هنوز تأیید نشده است.'}</p>
+                {inlineAction==='review'&&<button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 text-xs font-bold" onClick={()=>void closeInlineTreatment()}>بستن و بررسی وضعیت ثبت</button>}
+                <fieldset disabled={inlineAction!=='idle'||!canWriteTreatments} className="min-w-0 space-y-2.5">
                 <h4 className="text-xs font-black text-violet-700">
                   {editingTrtId ? 'ویرایش درمان' : 'ثبت درمان جدید'}
                 </h4>
@@ -2433,9 +2466,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   />
                   <VoiceDictationButton
                     compact
-                    onTranscript={(txt) =>
-                      setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
-                    }
+                    onTranscript={(txt) => {
+                      if(acceptsInlineInput())setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt));
+                    }}
                   />
                 </div>
                 {!editingTrtId && inventory.length > 0 && (
@@ -2554,8 +2587,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
+                    if(!canWriteTreatments||!draftOperationAllowed(inlineOperation.current,'submit')||inlinePatientId!==patient.id)return;
+                    if(editingTrtId&&!canEditExistingRecords)return;
                     setTrtError('');
-                    const doc = doctors.find((d) => d.id === trtDoctorId) || doctors[0];
+                    const doc = doctors.find((d) => d.id === trtDoctorId && d.active);
                     if (!trtTitle.trim() || !doc) return;
                     const existingTrt = editingTrtId
                       ? treatments.find((x) => x.id === editingTrtId)
@@ -2593,6 +2628,21 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       }
                     }
                     const savedDateKey = trtDateKey || existingTrt?.dateKey || today;
+                    const owner=patient.id,captured=inlineFields;
+                    setInlineOperation('preparing');setServiceWheelOpen(false);setDoctorWheelOpen(false);setInlineDraftState('pending');
+                    let writer: InlineWriter;
+                    try{
+                      writer=inlineWriter.current??(inlineWriter.current=createTreatmentDraftWriter());
+                      await writer.checkpoint(captured,'submission_started');
+                    }catch{
+                      if(inlineMounted.current&&latestPatientId.current===owner){setInlineOperation('idle');setInlineDraftState('failed');setTrtError('ثبت امن پیش‌نویس تأیید نشد؛ درمان ارسال نشد. دوباره تلاش کنید.');}
+                      return;
+                    }
+                    if(!currentInlineWriter(writer,owner))return;
+                    if(latestInlineFields.current!==captured){setInlineOperation('review');setInlineDraftState('submitted');setTrtError('فرم تغییر کرده؛ درمان ارسال نشد. پیش‌نویس نیازمند بررسی است.');return;}
+                    setInlineOperation('sending');setInlineDraftState('submitted');
+                    try{
+                    writer.assertActive();
                     const savedTrt = await upsertTreatment({
                       id: editingTrtId,
                       patientId: patient.id,
@@ -2624,6 +2674,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       priceLocked: true,
                       notes: trtNotes.trim(),
                     });
+                    if(!currentInlineWriter(writer,owner))return;
                     if (!editingTrtId && trtConsumables.length > 0) {
                       await consumeInventoryForTreatment({
                         patientId: patient.id,
@@ -2632,6 +2683,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         consumables: trtConsumables,
                       });
                     }
+                    if(!currentInlineWriter(writer,owner))return;
                     if (!editingTrtId && trtStatus !== 'planned' && trtAuto24hReminder) {
                       await upsertCustomReminder({
                         title: `تماس حال‌پرسی ۲۴ ساعته: ${trtTitle.trim()}`,
@@ -2645,16 +2697,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         done: false,
                       });
                     }
-                    setShowAddTrt(false);
-                    setEditingTrtId(undefined);
-                    setTrtNotes('');
-                    setTrtConsumables([]);
-                    setTrtShowConsumables(false);
+                    if(!currentInlineWriter(writer,owner))return;
+                    setInlineOperation('review');
+                    setTrtError('درخواست ثبت انجام شد؛ قبل از ثبت مجدد، وضعیت پرونده و همگام‌سازی را بررسی کنید.');
+                    }catch{if(currentInlineWriter(writer,owner)){setInlineOperation('review');setTrtError('نتیجه ثبت قطعی نیست؛ پیش‌نویس محفوظ است و باید بررسی شود.');}}
                   }}
                   className="w-full py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-black"
                 >
                   {editingTrtId ? 'بروزرسانی درمان' : 'ذخیره درمان'}
                 </button>
+                </fieldset>
               </div>
             )}
 
@@ -3832,7 +3884,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         setChkError('');
                         if (!patientCoverage.canReturnGuarantee) {
                           setChkError(
-                            'تا زمان تسویه کامل بدهی درمان و اقساط بیمار، امکان عودت چک ضمانت وجود ندارد.'
+                            'عودت چک ضمانت تا تأیید کامل سوابق مالی در سرور مسدود است.'
                           );
                           return;
                         }
@@ -3841,7 +3893,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       className="w-full py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-black flex items-center justify-center gap-1"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      عودت چک ضمانت پس از تسویه
+                      عودت چک ضمانت — نیازمند بررسی سرور
                     </button>
                   )}
                 </div>
@@ -4744,9 +4796,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </button>
             </div>
 
+            {unlinkedMessageCount>0&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">پیام‌های بدون پیوند معتبر پرونده در این بخش نمایش داده نمی‌شوند؛ اصل پیام‌ها حذف نشده است.</p>}
             {pMessages.length === 0 ? (
               <p className="text-center text-xs font-bold text-slate-500 py-8">
-                پیامکی برای این بیمار ثبت نشده است
+                پیام دارای پیوند تأییدشده برای این پرونده موجود نیست
               </p>
             ) : (
               pMessages.map((m) => (
@@ -4941,7 +4994,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       </GlassBottomSheet>
 
       <IOSWheelPickerModal
-        open={serviceWheelOpen}
+        open={serviceWheelOpen && inlineAction==='idle' && canWriteTreatments}
         onClose={() => setServiceWheelOpen(false)}
         title="انتخاب خدمت درمانی"
         accentHex="#8B5CF6"
@@ -4955,6 +5008,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         }))}
         value={trtServiceId}
         onChange={(id) => {
+          if(!acceptsInlineInput())return;
           setTrtServiceId(id);
           const srv = services.find((s) => s.id === id);
           if (srv) {
@@ -4968,7 +5022,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       />
 
       <IOSWheelPickerModal
-        open={doctorWheelOpen}
+        open={doctorWheelOpen && inlineAction==='idle' && canWriteTreatments}
         onClose={() => setDoctorWheelOpen(false)}
         title="انتخاب پزشک معالج"
         accentHex="#8B5CF6"
@@ -4977,7 +5031,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           label: d.name,
         }))}
         value={trtDoctorId}
-        onChange={setTrtDoctorId}
+        onChange={id=>{if(acceptsInlineInput())setTrtDoctorId(id);}}
       />
 
       <ClockTimePickerModal

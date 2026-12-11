@@ -1,4 +1,8 @@
+import { GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from './src/lib/guaranteeReleaseHold.mjs';
 import 'dotenv/config';
+import { publicReleaseMetadata } from './src/lib/publicReleaseMetadata.mjs';
+import { validateRecoveryBatch, classifyRecoveryBatch } from './src/lib/recoveryPatientPlan.mjs';
+import { canViewClinicFinance, projectTreatmentFinance } from './src/lib/treatmentAccessPolicy.mjs';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
@@ -9,7 +13,9 @@ import { GoogleGenAI } from '@google/genai';
 import { toGregorian, toJalaali } from 'jalaali-js';
 import * as webpush from 'web-push';
 import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
-import { signStaffSessionToken } from './src/lib/staffSession.ts';
+import { signStaffSessionToken, verifyStaffSessionToken, isStaffSessionToken } from './src/lib/staffSession.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
+import { streamGrantStamp, streamGrantUnchanged } from './src/lib/staffRevocationPolicy.mjs';
 import {
   assertClinicStaffAccess,
   type ClinicEntityType,
@@ -25,6 +31,14 @@ import {
   getClinicRevision,
   getClinicSecurityConfigSql,
   getGlobalAuditLogsSql,
+  getFinancialIntegrityAuditSql,
+  getFinancialOperationStatusSql,
+  reviewFinancialOperationSql,
+  getStandaloneInstallmentReceiptSql,
+  reviewStandaloneSettlementSql,
+  settleStandaloneInstallmentSql,
+  cancelUncommittedFinancialOperationSql,
+  validFinancialOperationId,
   getOrCreateUser,
   getPatientAuditLogsSql,
   getPatientDossierSql,
@@ -42,6 +56,7 @@ import {
   listPatientAttachmentsSql,
   listPatientConsentsSql,
   listPatientsPageSql,
+  listRecoveryIdentityMatchesSql,
   listRemindersPageSql,
   listTreatmentsPageSql,
   lookupCallerByPhoneSql,
@@ -67,6 +82,8 @@ import {
   verifyClinicDeletePasswordSql,
   verifyConsentByTrackingCodeSql,
   verifyStaffCredentialsSql,
+  isStaffSessionCurrentSql,
+  revokeStaffSessionSql,
 } from './src/db/clinicRepo.ts';
 import {
   runAiAgent,
@@ -165,6 +182,9 @@ function verifyDeleteUnlockToken(token: string, expectedUid: string): boolean {
 interface ClinicSseClient {
   res: express.Response;
   uid: string;
+  sessionId?: string;
+  send: (frame: string) => Promise<void>;
+  close: () => void;
 }
 
 const sseClients = new Set<ClinicSseClient>();
@@ -172,21 +192,11 @@ const sseClients = new Set<ClinicSseClient>();
 function broadcastClinicRevision(
   revision: string,
   serverTime = new Date().toISOString(),
-  actorEmail?: string
+  _actorEmail?: string
 ) {
-  const frame = `data: ${JSON.stringify({
-    type: 'revision',
-    revision,
-    serverTime,
-    actorEmail,
-  })}\n\n`;
-  for (const client of sseClients) {
-    try {
-      client.res.write(frame);
-    } catch {
-      sseClients.delete(client);
-    }
-  }
+  // Revision notifications contain no staff email or clinical payload.
+  const frame = `data: ${JSON.stringify({ type: 'revision', revision, serverTime })}\n\n`;
+  for (const client of sseClients) void client.send(frame);
 }
 
 async function startServer() {
@@ -204,8 +214,13 @@ async function startServer() {
       return null;
     }
     try {
+      const ctx = await assertClinicStaffAccess(email);
+      if (req.user.authMethod === 'staff_password' && (req.user.staffId !== ctx.staff.id || req.user.uid !== `staff:${ctx.staff.id}`)) {
+        res.status(403).json({ error: 'نشست پرسنلی دیگر معتبر نیست.' });
+        return null;
+      }
       await getOrCreateUser(req.user.uid, email, String(req.user.name || ''));
-      return await assertClinicStaffAccess(email);
+      return ctx;
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'ACCESS_DENIED';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -234,33 +249,55 @@ async function startServer() {
   app.get('/api/sql/events', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.uid) return;
+    const uid = req.user.uid;
+    const email = req.user.email!.trim().toLowerCase();
+    const token = req.headers.authorization!.slice('Bearer '.length).trim();
+    const staffClaims = isStaffSessionToken(token) ? verifyStaffSessionToken(token) : null;
+    const stamp = streamGrantStamp(uid, ctx);
+    if (!stamp || (isStaffSessionToken(token) && !staffClaims)) { res.status(401).end(); return; }
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Cache-Control', 'no-store, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    const client: ClinicSseClient = { res, uid: req.user.uid };
+    let closed = false, checking = false;
+    let pendingFrame: string | null = null;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    const close = () => {
+      if (closed) return;
+      closed = true; pendingFrame = null;
+      if (heartbeat) clearInterval(heartbeat);
+      sseClients.delete(client);
+      if (!res.writableEnded) res.end();
+    };
+    const send = async (frame: string) => {
+      if (closed) return;
+      if (checking) { if (!frame.startsWith(':')) pendingFrame = frame; return; }
+      checking = true;
+      try {
+        if (staffClaims) {
+          if (!await isStaffSessionCurrentSql(staffClaims)) { close(); return; }
+        } else {
+          const decoded = await adminAuth.verifyIdToken(token, true);
+          if (decoded.uid !== uid || decoded.email?.trim().toLowerCase() !== email || decoded.email_verified !== true) { close(); return; }
+        }
+        const current = await assertClinicStaffAccess(email);
+        if (!streamGrantUnchanged(stamp, uid, current)) { close(); return; }
+        if (!closed && !res.writableEnded) res.write(frame);
+      } catch { close(); }
+      finally {
+        checking = false;
+        if (!closed && pendingFrame) { const next = pendingFrame; pendingFrame = null; void send(next); }
+      }
+    };
+    const client: ClinicSseClient = { res, uid, sessionId: staffClaims?.sessionId, send, close };
     sseClients.add(client);
-
+    res.on('close', close);
+    heartbeat = setInterval(() => { void send(': keepalive\n\n'); }, 25000);
     try {
       const rev = await getClinicRevision();
-      res.write(`data: ${JSON.stringify({ type: 'connected', ...rev })}\n\n`);
-    } catch {
-      res.write('data: {"type":"connected"}\n\n');
-    }
-
-    const heartbeat = setInterval(() => {
-      try {
-        res.write(': keepalive\n\n');
-      } catch {
-        sseClients.delete(client);
-      }
-    }, 25000);
-
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      sseClients.delete(client);
-    });
+      await send(`data: ${JSON.stringify({type:'connected', ...rev})}\n\n`);
+    } catch { close(); }
   });
 
   app.get('/api/widget/live', requireAuth, async (req: AuthRequest, res) => {
@@ -311,6 +348,7 @@ async function startServer() {
   const staffLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 
   app.post('/api/auth/staff-login', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const body = (req.body || {}) as { identifier?: string; password?: string };
       const identifier = String(body.identifier || '').trim();
@@ -364,8 +402,11 @@ async function startServer() {
         email: staffMember.email,
         name: staffMember.name,
         role: staffMember.role,
+        credentialVersion: staffMember.credentialVersion,
       });
 
+      // Refuse to issue an unusable token if the reviewed revocation schema is not available.
+      if (!await isStaffSessionCurrentSql(signed.claims)) { res.status(401).json({ok:false,error:'نشست پرسنلی معتبر نیست.'}); return; }
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
@@ -386,6 +427,19 @@ async function startServer() {
         error: error instanceof Error ? error.message : 'خطا در ورود پرسنل',
       });
     }
+  });
+
+  app.post('/api/auth/staff-logout', async (req, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const header=req.headers.authorization;
+    const claims=header?.startsWith('Bearer ') ? verifyStaffSessionToken(header.slice(7).trim()) : null;
+    if (!claims) { res.status(401).json({ok:false}); return; }
+    try {
+      await revokeStaffSessionSql(claims);
+      revokedDeleteUnlockBeforeMs.set(claims.uid,Date.now());
+      for(const client of sseClients) if(client.sessionId===claims.sessionId) client.close();
+      res.json({ok:true});
+    } catch { res.status(503).json({ok:false,error:'ابطال نشست در سرور تأیید نشد.'}); }
   });
 
   app.post('/api/auth/staff-password', requireAuth, async (req: AuthRequest, res) => {
@@ -448,7 +502,7 @@ async function startServer() {
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
       const canShares = admin || perms.has('doctor_shares_view');
-      const canStaffOrBackup = admin || perms.has('settings_manage') || perms.has('backup_manage');
+      const canStaffOrBackup = admin || perms.has('backup_manage');
 
       const redactedFinancials = canFinance ? rawData.financials : [];
       const redactedTotalOpenFinancials = canFinance ? rawData.totalOpenFinancials : 0;
@@ -464,23 +518,7 @@ async function startServer() {
                   monthlySalary: 0,
                 }
           );
-      const redactedTreatments =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? rawData.treatments
-          : (rawData.treatments || []).map((t) => {
-              const isOwn =
-                (t.doctorId && t.doctorId === ctx.staff.id) ||
-                (t.doctorName && t.doctorName === ctx.staff.name);
-              if (isOwn) return t;
-              return {
-                ...t,
-                basePrice: 0,
-                discount: 0,
-                finalPrice: 0,
-                paidAmount: 0,
-                labCost: 0,
-              };
-            });
+      const redactedTreatments = (rawData.treatments || []).map((t) => projectTreatmentFinance(ctx, t));
       const redactedBackups = canStaffOrBackup
         ? rawData.backups
         : (rawData.backups || []).map((b) => ({ ...b, payloadJson: '' }));
@@ -499,6 +537,19 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Bootstrap error' });
     }
+  });
+
+  app.post('/api/sql/recovery/patient-preview', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const ctx=await resolveAuthorizedStaff(req,res);
+    if(!ctx)return;
+    if(ctx.isOwner!==true){res.status(403).json({error:'فقط مالک کلینیک مجاز است.'});return;}
+    const batch=req.body?.identities;
+    if(!validateRecoveryBatch(batch)){res.status(400).json({error:'شناسه‌های پیش‌نمایش نامعتبر هستند.'});return;}
+    try {
+      const rows=await listRecoveryIdentityMatchesSql(batch);
+      res.json({comparisons:classifyRecoveryBatch(batch,rows)});
+    } catch {res.status(409).json({error:'پیش‌نمایش کامل نشد؛ هیچ داده‌ای تغییر نکرد.'});}
   });
 
   app.get('/api/sql/patients/search', requireAuth, async (req: AuthRequest, res) => {
@@ -561,7 +612,7 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeDossier = canFinance ? dossier : { ...dossier, financials: [] };
+      const safeDossier = { ...dossier, financials: canFinance ? dossier.financials : [], treatments: dossier.treatments.map((t) => projectTreatmentFinance(ctx, t)), balanceInputTruncation: admin ? dossier.balanceInputTruncation : null, balanceInputSnapshot: admin ? dossier.balanceInputSnapshot : null };
       res.setHeader('Cache-Control', 'no-store');
       res.json(safeDossier);
     } catch (error) {
@@ -572,6 +623,10 @@ async function startServer() {
   app.post('/api/sql/seed', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
+    if (!ctx.isOwner) {
+      res.status(403).json({ error: 'راه‌اندازی اولیه پایگاه داده فقط برای مالک کلینیک مجاز است.' });
+      return;
+    }
     try {
       const payload = req.body as ClinicSnapshotPayload;
       const out = await seedClinicIfEmpty(payload, req.user.uid, req.user.email.toLowerCase());
@@ -588,9 +643,10 @@ async function startServer() {
   app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
-    const { entityType, record } = req.body as {
+    const { entityType, record, operationId } = req.body as {
       entityType?: ClinicEntityType;
       record?: Record<string, unknown>;
+      operationId?: unknown;
     };
     if (!entityType || !VALID_ENTITY_TYPES.has(entityType) || !record || typeof record !== 'object') {
       res.status(400).json({ error: 'نوع رکورد یا داده نامعتبر است.' });
@@ -600,6 +656,7 @@ async function startServer() {
       const rev = await upsertEntitySql({
         entityType,
         record,
+        operationId,
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
@@ -616,6 +673,21 @@ async function startServer() {
       }
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
+        return;
+      }
+      if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
+      if(msg==='INVALID_GUARANTEE_PATIENT'||msg==='INVALID_FINANCIAL_PATIENT'){res.status(400).json({error:'شناسه پرونده فعال و معتبر برای سند مالی الزامی است.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_REFERENCE'){res.status(400).json({error:'ارتباط سند مالی با پرونده یا سند وابسته معتبر نیست.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_OWNER'){res.status(409).json({error:'تغییر مالک سند مالی مجاز نیست؛ نیاز به بررسی مستقل دارد.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ تغییر ذخیره نشد.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_METADATA'){res.status(400).json({error:'اطلاعات وابسته سند مالی نامعتبر است.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({error:'شناسه عملیات مالی نامعتبر است.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_OPERATION_REUSE'){res.status(409).json({error:'شناسه عملیات مالی با درخواست دیگری استفاده شده است.',code:msg});return;}
+      if(msg==='CONFLICT_FINANCIAL_OPERATION_CANCELLED'){res.status(409).json({error:'این شناسه عملیات مالی مسدود شده است.',code:msg});return;}
+      if(msg==='CONFLICT_INSTALLMENT_ATOMIC_REQUIRED'){res.status(409).json({code:msg,error:'ثبت وصول قسط فقط از مسیر تسویه اتمیک مجاز است.'});return;}
+      if(msg==='CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'){res.status(409).json({code:msg,error:'سند تسویه اتمیک فقط از مسیر اصلاح حسابداری قابل تغییر است.'});return;}
+      if (msg === 'INVALID_TREATMENT_RECORD') {
+        res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
         return;
       }
       if (msg.startsWith('INVALID_APPOINTMENT_DATETIME')) {
@@ -979,7 +1051,7 @@ async function startServer() {
     }
     try {
       const logs = await getPatientAuditLogsSql(patientId);
-      res.json({ logs });
+      res.json({ logs: canViewClinicFinance(ctx) ? logs : logs.filter((log) => log.entityType !== 'financial') });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Audit history error' });
     }
@@ -1601,6 +1673,7 @@ async function startServer() {
       const rev = await deleteEntitySql({
         entityType,
         id,
+        operationId: req.get('x-minadental-operation-id'),
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
@@ -1609,6 +1682,10 @@ async function startServer() {
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Delete error';
+      if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
+      if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ حذف انجام نشد.',code:msg});return;}
+      if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code:msg,error:'شناسه عملیات مالی نامعتبر است.'});return;}
+      if(['CONFLICT_FINANCIAL_OPERATION_CANCELLED','CONFLICT_FINANCIAL_OPERATION_REUSE','CONFLICT_FINANCIAL_DELETE_MISSING','CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'].includes(msg)){res.status(409).json({code:msg,error:'حذف سند نیازمند بررسی است.'});return;}
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
         return;
@@ -1695,14 +1772,7 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeTreatments =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? page.treatments
-          : page.treatments.map((t) =>
-              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
-                ? t
-                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
-            );
+      const safeTreatments = page.treatments.map((t) => projectTreatmentFinance(ctx, t));
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ...page, treatments: safeTreatments });
     } catch (error) {
@@ -1719,17 +1789,172 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeRows =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? rows
-          : rows.map((t) =>
-              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
-                ? t
-                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
-            );
+      const safeRows = rows.map((t) => projectTreatmentFinance(ctx, t));
       res.json({ treatments: safeRows });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Treatments search error' });
+    }
+  });
+
+
+  // Admin-only diagnostic. Never use these counts as a financial release decision.
+  app.get('/api/sql/financials/integrity-audit', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'ممیزی یکپارچگی مالی فقط برای مدیر مجاز است.' });
+      return;
+    }
+    try {
+      res.json(await getFinancialIntegrityAuditSql(ctx));
+    } catch {
+      res.status(503).json({ error: 'ممیزی مالی در دسترس نیست؛ مجوز تسویه صادر نشد.', releaseAuthorized: false });
+    }
+  });
+
+  // Historical commit receipt; not a current financial state or proof of non-commit on 404.
+  app.get('/api/sql/financials/operations/:operationId', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    if (!hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'});
+      return;
+    }
+    const key = req.params.operationId;
+    if (!validFinancialOperationId(key)) {
+      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'});
+      return;
+    }
+    try {
+      const receipt = await getFinancialOperationStatusSql(key, req.user.uid, ctx);
+      if (!receipt) { res.status(404).json({status: 'unknown'}); return; }
+      res.json(receipt);
+    } catch {
+      res.status(503).json({status: 'unknown'});
+    }
+  });
+
+  const handleFinancialOperationReview = async (req: AuthRequest, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid || !req.user.email) return;
+    if (!hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'}); return;
+    }
+    const key = req.params.operationId;
+    if (!validFinancialOperationId(key)) {
+      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'}); return;
+    }
+    const expectedReviewToken = req.method === 'POST' ? req.body?.reviewToken : undefined;
+    if (req.method === 'POST' && (typeof expectedReviewToken !== 'string' || !/^[0-9a-f]{64}$/.test(expectedReviewToken))) {
+      res.status(400).json({error: 'ابتدا سند فعلی را بررسی کنید.'}); return;
+    }
+    try {
+      const result = await reviewFinancialOperationSql({operationId:key, actorUid:req.user.uid,
+        actorEmail:req.user.email.toLowerCase(),ctx,expectedReviewToken});
+      if (!result) { res.status(404).json({status:'unknown'}); return; }
+      res.json(result);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (['CONFLICT_FINANCIAL_REVIEW_CHANGED','CONFLICT_FINANCIAL_REVIEW_MISSING','CONFLICT_FINANCIAL_METADATA_REVIEW'].includes(code)) {
+        res.status(409).json({code,error:'وضعیت سند نیازمند بازبینی مجدد است؛ قفل حفظ شد.'}); return;
+      }
+      res.status(503).json({status:'unknown'});
+    }
+  };
+  app.get('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
+  app.post('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
+
+  // Explicit admin-only barrier, not a reversal, refund or proof about a different key.
+  app.post('/api/sql/financials/operations/:operationId/cancel-uncommitted', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const ctx = await resolveAuthorizedStaff(req,res);
+    if (!ctx || !req.user?.uid || !req.user.email) return;
+    if (!isClinicAdmin(ctx)) {res.status(403).json({error:'فقط مدیر مجاز به مسدودکردن عملیات معلق است.'});return;}
+    if (req.body?.confirm !== true) {res.status(400).json({error:'تأیید صریح الزامی است.'});return;}
+    try {
+      const result = await cancelUncommittedFinancialOperationSql({operationId:req.params.operationId,
+        entityId:req.body?.entityId,actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});
+      res.json(result);
+    } catch (error) {
+      const code=error instanceof Error?error.message:'';
+      if(code==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code,error:'شناسه عملیات نامعتبر است.'});return;}
+      if(code==='CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE'){res.status(409).json({code,error:'مسدودکردن این عملیات ممکن نیست؛ نیاز به بررسی دارد.'});return;}
+      res.status(503).json({status:'unknown'});
+    }
+  });
+
+  // Explicit recording of a received card payment; never charges a card.
+  app.get('/api/sql/financials/installments/:id/settlement-receipt', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({error: 'مشاهدهٔ رسید تسویه فقط برای مدیر مجاز است.'});
+      return;
+    }
+    try {
+      const receipt = await getStandaloneInstallmentReceiptSql(req.params.id, req.query.operationId, req.user.uid, ctx);
+      if (!receipt) {
+        res.status(404).json({status: 'unknown'});
+        return;
+      }
+      res.json({status: 'committed', receipt});
+    } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_INSTALLMENT_SETTLEMENT') {
+        res.status(400).json({code: error.message});
+        return;
+      }
+      res.status(503).json({status: 'unknown'});
+    }
+  });
+
+  const settlementReviewHandler=async(req:AuthRequest,res:express.Response)=>{
+    res.setHeader('Cache-Control','no-store');
+    const ctx=await resolveAuthorizedStaff(req,res);
+    if(!ctx||!req.user?.uid||!req.user.email)return;
+    if(!isClinicAdmin(ctx)){res.status(403).json({error:'فقط مدیر مجاز به تطبیق تسویه است.'});return;}
+    const operationId=req.method==='POST'?req.body?.operationId:req.query.operationId;
+    const expectedReviewToken=req.method==='POST'?req.body?.reviewToken:undefined;
+    if(!validFinancialOperationId(operationId)||(req.method==='POST'&&
+      (req.body?.confirm!==true||typeof expectedReviewToken!=='string'||!/^[0-9a-f]{64}$/.test(expectedReviewToken)))){
+      res.status(400).json({error:'شناسه عملیات و تأیید صریح تطبیق الزامی است.'});return;
+    }
+    try{
+      const result=await reviewStandaloneSettlementSql({sourceId:req.params.id,operationId,actorUid:req.user.uid,
+        actorEmail:req.user.email.toLowerCase(),ctx,expectedReviewToken});
+      if(!result){res.status(404).json({status:'unknown'});return;}
+      res.json(result);
+    }catch(error){
+      const code=error instanceof Error?error.message:'';
+      if(code.startsWith('INVALID_')){res.status(400).json({code});return;}
+      if(code.startsWith('CONFLICT_')){res.status(409).json({code});return;}
+      res.status(503).json({status:'unknown'});
+    }
+  };
+  app.get('/api/sql/financials/installments/:id/settlement-review',requireAuth,settlementReviewHandler);
+  app.post('/api/sql/financials/installments/:id/settlement-review',requireAuth,settlementReviewHandler);
+
+  app.post('/api/sql/financials/installments/:id/settle-standalone', requireAuth, async (req: AuthRequest,res) => {
+    res.setHeader('Cache-Control','no-store');
+    const ctx=await resolveAuthorizedStaff(req,res);
+    if(!ctx||!req.user?.uid||!req.user.email)return;
+    if(!isClinicAdmin(ctx)){res.status(403).json({error:'فقط مدیر مجاز به این تسویه است.'});return;}
+    if(req.body?.confirm !== true){res.status(400).json({error:'تأیید صریح وصول الزامی است.'});return;}
+    try{
+      const out=await settleStandaloneInstallmentSql({sourceId:req.params.id,operationId:req.body?.operationId,
+        expectedPatientId:req.body?.expectedPatientId,expectedAmount:req.body?.expectedAmount,
+        expectedDueDateKey:req.body?.expectedDueDateKey,dateKey:getIranNowParts().jalaliKey,
+        actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});
+      broadcastClinicRevision(out.revision,out.serverTime,req.user.email.toLowerCase());
+      res.json({ok:true,...out});
+    }catch(error){
+      const code=error instanceof Error?error.message:'';
+      if(code==='INVALID_INSTALLMENT_SETTLEMENT'||code==='INVALID_FINANCIAL_PATIENT'){res.status(400).json({code,error:'اطلاعات قسط معتبر نیست.'});return;}
+      if(code.startsWith('CONFLICT_')){res.status(409).json({code,error:'تسویه انجام نشد یا قبلاً انجام شده است؛ وضعیت قطعی سند را بررسی کنید.'});return;}
+      res.status(503).json({status:'unknown',error:'نتیجه تسویه نیازمند بررسی است.'});
     }
   });
 
@@ -2187,9 +2412,11 @@ async function startServer() {
     const apk = readJsonSafe('twa-manifest.json');
     const ipa = readJsonSafe('ios-ipa-manifest.json');
     const capacitor = readJsonSafe('capacitor.config.json');
-    const masterSigning =
+    const masterSigning = publicReleaseMetadata(
       readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('dist/MinaDental-Master-Signing-Key.json');
+      readJsonSafe('dist/MinaDental-Master-Signing-Key.json')
+    );
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       version,
@@ -2200,11 +2427,13 @@ async function startServer() {
     });
   });
 
-  app.get('/api/platform/signing-bundle', (_req, res) => {
-    const bundle =
+  app.get(['/api/platform/signing-bundle', '/MinaDental-Master-Signing-Key.json'], (_req, res) => {
+    const bundle = publicReleaseMetadata(
       readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
       readJsonSafe('dist/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('public/RELEASE_SIGNATURE.json');
+      readJsonSafe('public/RELEASE_SIGNATURE.json')
+    );
+    res.setHeader('Cache-Control', 'no-store');
     if (!bundle) {
       res.status(404).json({ error: 'Signing bundle not found' });
       return;
