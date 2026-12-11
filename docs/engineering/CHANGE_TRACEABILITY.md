@@ -77,3 +77,8 @@ See [candidate, acceptance limits and evidence](candidates/017B-C01/README.md). 
 ## MD-CHG-017B-C03 — Continuity 005: C02 verified; server review candidate
 
 C02 [CI 48768750239](https://github.com/galaxy1364/Minadental.studio/actions/runs/48768750239) independently verified 287/287 (209 Node, 24 SQL incl parent, 27+27 engines), zero fail/skip/cancel; all 10 blobs and tree f58dab1b63bc8ebefef9007ae39ae31f7befe3f8 match across four jobs; typecheck/build/smoke success. Candidate only. [C03 scope](candidates/017B-C03/README.md): exact live pair review preview/confirm, idempotent audit, new SQL test; still no client marker release and no global balance claim. Static edit anchors checked, C03 runtime pending. All 20 OPEN entries retained; no app push, no release. Repeat cumulative handoff.
+
+
+## MD-CHG-017B-C04 — Continuity 006
+
+C03 verified 288/288 from exact [CI 48769856913](https://github.com/galaxy1364/Minadental.studio/actions/runs/48769856913), identical ten blob hashes and candidate tree 7db999d4840d6988b2b47d4152ab8c23a0df9f7e in four raw logs. C04 [scope and evidence](candidates/017B-C04/README.md) adds explicit UI review and exact marker recovery helper, 15 tests defined, candidate archived only; C04 CI pending. No app push or release, all OPEN entries retained, 0/6 packages accepted. Repeat cumulative handoff.
