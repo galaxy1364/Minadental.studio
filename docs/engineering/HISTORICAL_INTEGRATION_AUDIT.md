@@ -62,3 +62,34 @@ Read-only inspection 2026-12-11, branch HEAD ad69a81a9a111844bc00fa5283884404eac
 | H056 | [ecb6d3ff5756652c0480759143454e912b2f98bc](https://github.com/galaxy1364/Minadental.studio/commit/ecb6d3ff5756652c0480759143454e912b2f98bc) | security: contain public signing credentials and disable automatic release (Gate 000) | ANCESTRY_VERIFIED; per-feature current acceptance still open |
 
 Next compare old test names and changed paths with current runner/source, verify old failed/cancelled runs and remaining requirements. No reapplication solely on ancestry. All OPEN-001..020 retained.
+
+
+## MD-CHG-017B-006 / MD-AUD-REG-009 — Continuity 009 (2026-12-11)
+
+C05 exact prepush CI [48772114856](https://github.com/galaxy1364/Minadental.studio/actions/runs/48772114856) 313/313 PASS: 224 Node (149938634104), 25 PostgreSQL/HTTP/SSE incl parent (149938633712), 32 Chromium (149938634267), 32 WebKit (149938634073), 0 fail/skip/cancel. All four raw logs checked, same tree 7f93861fb5fe2e358aa602d49e1b2fb9b178e090 and browser test blob a5c9e09a5965c15ba7a3ffbf7b6292ddc570274e. Each C05-001..005 passed in both real browser engines. Production recovery helper and real encrypted IndexedDB exercised with synthetic review callbacks, NOT full real UI/API/DB E2E. Exact candidate tree reproduced and test file integrated as 29fc874ae932103060329ef77e9bc7a9ea2c3941; no runtime source change, ordinary CI already runs the file. Postpush CI pending. MD-TST-017B-006-TREE and BLOB PASS. Historical regression file inventory: all 18 named scripts found, 17 referenced in ordinary CI, 25/25 .test.mjs scripts in ordinary CI. Heavy live E2E not in ordinary CI, remains NOT RUN; master certification suite not automatically executed. Presence and suite invocation do not prove preservation of each historical assertion or requirement. All OPEN-001..020 retained, 0/6 packages accepted; no production migration/release/deploy/merge. Next exact postpush evidence, historical test-level diff and end-to-end recovery with real API. Repeat cumulative handoff.
+
+
+### MD-AUD-REG-009 — current script inventory
+
+| Historical registry script | Exists at 29fc874ae932103060329ef77e9bc7a9ea2c3941 | Ordinary CI reference |
+|---|---|---|
+| public-release-metadata.test.mjs | YES | YES |
+| treatment-price-policy.test.mjs | YES | YES |
+| treatment-access-policy.test.mjs | YES | YES |
+| offline-outbox-policy.test.mjs | YES | YES |
+| clinic-cache-scope.test.mjs | YES | YES |
+| clinic-vault.test.mjs | YES | YES |
+| private-cache-policy.test.mjs | YES | YES |
+| encrypted-outbox.test.mjs | YES | YES |
+| legacy-recovery.test.mjs | YES | YES |
+| recovery-patient-plan.test.mjs | YES | YES |
+| clinic-session-lease.test.mjs | YES | YES |
+| staff-credential-policy.test.mjs | YES | YES |
+| heavy-live-e2e-suite.ts | YES | NO — NOT RUN in ordinary CI |
+| staff-revocation-policy.test.mjs | YES | YES |
+| treatment-draft-policy.test.mjs | YES | YES |
+| treatment-draft-lifecycle.test.mjs | YES | YES |
+| security-browser.integration.test.mjs | YES | YES |
+| guarantee-release-hold.test.mjs | YES | YES |
+
+All 25 current .test.mjs scripts included in ordinary CI. Test-level historical comparison remains incomplete. No claim that legacy heavy/master suites have passed.

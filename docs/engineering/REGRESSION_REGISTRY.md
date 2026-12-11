@@ -239,3 +239,34 @@ Keep separate synthetic patients for concurrency and rollback, valid Jalali date
 ## MD-CHG-TRACE-002 — post-push CI verification and permanent conversation handoff (2026-12-11)
 
 Independent QA read GitHub's exact branch ref and commit f3c57e341f14bdd3723c6c77cdc6106a040b1b83 (MD-CHG-016Z-007, author galaxy1364), tree 22ac2b69aefddbb4f95c862a24f6212c11879438. [Post-push CI 48765043054](https://github.com/galaxy1364/Minadental.studio/actions/runs/48765043054) completed SUCCESS; all four job conclusions and raw TAP summaries independently read. MD-TST-TRACE-002-001: [199/199 Node](https://github.com/galaxy1364/Minadental.studio/actions/runs/48765043054/job/149914480200), TypeScript, PWA/unsigned platform metadata build and fixture/static/HTTP smoke PASS. -002: [24/24 isolated PostgreSQL/HTTP/SSE incl parent](https://github.com/galaxy1364/Minadental.studio/actions/runs/48765043054/job/149914480402). -003: [27/27 Chromium](https://github.com/galaxy1364/Minadental.studio/actions/runs/48765043054/job/149914479465). -004: [27/27 WebKit](https://github.com/galaxy1364/Minadental.studio/actions/runs/48765043054/job/149914479951). Total 277/277, 0 failed/skipped/cancelled in counted suites; GitHub Actions disposable Node 22/browser/PG fixture environments, not full UI E2E, actual physical devices, production or owner-local tests. This is verified existing execution, not a new test execution. Exact application status CI_VERIFIED within scope, not feature closure. Main ref 11cc426394bc0fdaf14b4601d63cede8e89b3126, GitHub reports protected=false; repo public. No main change, production data, deployment, or native signing authorized. GATE 000 active; all OPEN-001..020 and six package acceptance conditions retained; 0/6 package exits. Next: audited standalone unknown-outcome receipt reconciliation/reversal and remaining package B; preserve pending dependent installment flows, restore/seed/Firestore bypass, and all other open items. No application change in this evidence-only task.
+
+
+## MD-CHG-017B-006 / MD-AUD-REG-009 — Continuity 009 (2026-12-11)
+
+C05 exact prepush CI [48772114856](https://github.com/galaxy1364/Minadental.studio/actions/runs/48772114856) 313/313 PASS: 224 Node (149938634104), 25 PostgreSQL/HTTP/SSE incl parent (149938633712), 32 Chromium (149938634267), 32 WebKit (149938634073), 0 fail/skip/cancel. All four raw logs checked, same tree 7f93861fb5fe2e358aa602d49e1b2fb9b178e090 and browser test blob a5c9e09a5965c15ba7a3ffbf7b6292ddc570274e. Each C05-001..005 passed in both real browser engines. Production recovery helper and real encrypted IndexedDB exercised with synthetic review callbacks, NOT full real UI/API/DB E2E. Exact candidate tree reproduced and test file integrated as 29fc874ae932103060329ef77e9bc7a9ea2c3941; no runtime source change, ordinary CI already runs the file. Postpush CI pending. MD-TST-017B-006-TREE and BLOB PASS. Historical regression file inventory: all 18 named scripts found, 17 referenced in ordinary CI, 25/25 .test.mjs scripts in ordinary CI. Heavy live E2E not in ordinary CI, remains NOT RUN; master certification suite not automatically executed. Presence and suite invocation do not prove preservation of each historical assertion or requirement. All OPEN-001..020 retained, 0/6 packages accepted; no production migration/release/deploy/merge. Next exact postpush evidence, historical test-level diff and end-to-end recovery with real API. Repeat cumulative handoff.
+
+
+### MD-AUD-REG-009 — current script inventory
+
+| Historical registry script | Exists at 29fc874ae932103060329ef77e9bc7a9ea2c3941 | Ordinary CI reference |
+|---|---|---|
+| public-release-metadata.test.mjs | YES | YES |
+| treatment-price-policy.test.mjs | YES | YES |
+| treatment-access-policy.test.mjs | YES | YES |
+| offline-outbox-policy.test.mjs | YES | YES |
+| clinic-cache-scope.test.mjs | YES | YES |
+| clinic-vault.test.mjs | YES | YES |
+| private-cache-policy.test.mjs | YES | YES |
+| encrypted-outbox.test.mjs | YES | YES |
+| legacy-recovery.test.mjs | YES | YES |
+| recovery-patient-plan.test.mjs | YES | YES |
+| clinic-session-lease.test.mjs | YES | YES |
+| staff-credential-policy.test.mjs | YES | YES |
+| heavy-live-e2e-suite.ts | YES | NO — NOT RUN in ordinary CI |
+| staff-revocation-policy.test.mjs | YES | YES |
+| treatment-draft-policy.test.mjs | YES | YES |
+| treatment-draft-lifecycle.test.mjs | YES | YES |
+| security-browser.integration.test.mjs | YES | YES |
+| guarantee-release-hold.test.mjs | YES | YES |
+
+All 25 current .test.mjs scripts included in ordinary CI. Test-level historical comparison remains incomplete. No claim that legacy heavy/master suites have passed.
