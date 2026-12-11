@@ -42,7 +42,7 @@ export const handleFirestoreError=e=>{throw e;};
 export const signInWithGoogleClinic=async()=>{throw Error('FIXTURE_ONLY');};
 export const signInWithStaffCredentials=signInWithGoogleClinic,signOutClinic=signInWithGoogleClinic;
 `;
-const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'js'},bundle:true,write:false,platform:'browser',format:'iife',target:'es2022',jsx:'automatic',define:{'process.env.NODE_ENV':'"development"','import.meta.env':'{}'},plugins:[{name:'isolated-identity',setup(b){
+const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'js'},bundle:true,write:false,platform:'browser',format:'esm',target:'es2022',jsx:'automatic',define:{'process.env.NODE_ENV':'"development"','import.meta.env':'{}'},plugins:[{name:'isolated-identity',setup(b){
   b.onResolve({filter:/^\.\.\/firebase$/},()=>({path:'identity',namespace:'fixture-id'}));
   b.onResolve({filter:/^firebase\/auth$/},args=>args.importer.endsWith('ClinicContext.tsx')?{path:'auth',namespace:'fixture-id'}:undefined);
   b.onLoad({filter:/.*/,namespace:'fixture-id'},args=>({loader:'js',contents:args.path==='identity'?identity:'export const onAuthStateChanged=(auth,cb)=>{cb(auth.currentUser);return()=>{};};'}));
@@ -50,7 +50,7 @@ const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader
 const js=bundled.outputFiles[0].text;
 const server=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
-  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><div id="app"></div><script src="/fixture.js"></script>');}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><div id="app"></div><script type="module" src="/fixture.js"></script>');}
   else if(req.url==='/fixture.js'){res.setHeader('Content-Type','application/javascript');res.end(js);}
   else res.writeHead(404).end();
 });
@@ -62,7 +62,16 @@ const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone
 async function fixture(run){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[];
- page.on('pageerror',e=>errors.push(String(e)));
+ page.setDefaultTimeout(8000);
+ page.setDefaultNavigationTimeout(8000);
+ page.on('pageerror',e=>{errors.push(String(e));console.log('MD-MOUNTED pageerror',String(e));});
+ page.on('console',msg=>{if(msg.type()==='error')console.log('MD-MOUNTED console-error',msg.text().slice(0,500));});
+ const step=async(label,fn,ms=8000)=>{
+   console.log('MD-MOUNTED start',label);let timer;
+   try{const value=await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('FIXTURE_STEP_TIMEOUT '+label+'; page errors: '+errors.join('; '))),ms);})]);console.log('MD-MOUNTED done',label);return value;}
+   finally{clearTimeout(timer);}
+ };
+ const evaluate=(fn,arg)=>step('evaluate',()=>page.evaluate(fn,arg));
  await context.route('**/*',async route=>{
    const url=new URL(route.request().url());
    if(url.origin!==origin){await route.abort();return;}
@@ -74,40 +83,42 @@ async function fixture(run){
  });
  const wait=async n=>{const deadline=Date.now()+10000;while(pending.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(pending.length,n,'expected actual dossier fetch count');assert.equal(pending[n-1].authorization,'Bearer fixture-only-token');};
  try{
-  await page.goto(origin);await page.waitForFunction(()=>!!globalThis.fixture);
-  await page.evaluate(async()=>{await fixture.relock();fixture.mount();});
-  await page.locator('#probe[data-ready="true"]').waitFor();
-  await run({page,pending,wait});
+  await step('navigation',()=>page.goto(origin,{waitUntil:'domcontentloaded'}));
+  await step('bundle ready',()=>page.waitForFunction(()=>!!globalThis.fixture));
+  await step('vault unlock',()=>page.evaluate(()=>globalThis.fixture.relock()),12000);
+  await step('provider mount',()=>page.evaluate(()=>globalThis.fixture.mount()));
+  await step('provider auth ready',()=>page.locator('#probe[data-ready="true"]').waitFor());
+  await run({page,pending,wait,evaluate});
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
- }finally{pending.forEach(x=>x.release());await context.close();}
+ }finally{pending.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
-test('MD-TST-017B-C07-C2A-013 response after provider unmount is invalid even with same grant',{timeout:30000},()=>fixture(async({page,pending,wait})=>{
- await page.evaluate(()=>fixture.start('old','p-old'));await wait(1);
- await page.evaluate(()=>fixture.unmount());pending[0].release();
- assert.equal(await page.evaluate(()=>fixture.result('old')),null);
+test('MD-TST-017B-C07-C2A-013 response after provider unmount is invalid even with same grant',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
+ await evaluate(()=>fixture.start('old','p-old'));await wait(1);
+ await evaluate(()=>fixture.unmount());pending[0].release();
+ assert.equal(await evaluate(()=>fixture.result('old')),null);
 }));
-test('MD-TST-017B-C07-C2A-014 retained callback after remount cannot start request',{timeout:30000},()=>fixture(async({page,pending,wait})=>{
- await page.evaluate(()=>{fixture.capture();fixture.unmount();fixture.mount();});
+test('MD-TST-017B-C07-C2A-014 retained callback after remount cannot start request',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
+ await evaluate(()=>{fixture.capture();fixture.unmount();fixture.mount();});
  await page.locator('#probe[data-ready="true"]').waitFor();
- await page.evaluate(()=>fixture.start('stale','p-stale',true));
+ await evaluate(()=>fixture.start('stale','p-stale',true));
  // A valid negative control must settle without a request; respond if the old callback did fetch.
- const outcome=await Promise.race([page.evaluate(()=>fixture.result('stale')).then(value=>({value})),(async()=>{const deadline=Date.now()+5000;while(!pending.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));return {network:pending.length};})()]);
- if(outcome.network){await wait(1);pending[0].release();assert.equal(await page.evaluate(()=>fixture.result('stale')),null);}
+ const outcome=await Promise.race([evaluate(()=>fixture.result('stale')).then(value=>({value})),(async()=>{const deadline=Date.now()+5000;while(!pending.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));return {network:pending.length};})()]);
+ if(outcome.network){await wait(1);pending[0].release();assert.equal(await evaluate(()=>fixture.result('stale')),null);}
  else assert.deepEqual(outcome,{value:null});
  assert.equal(pending.length,0,'unmounted callback must not start transport');
 }));
-test('MD-TST-017B-C07-C2A-015 actual vault ABA rejects delayed response',{timeout:30000},()=>fixture(async({page,pending,wait})=>{
- await page.evaluate(()=>fixture.start('old','p-aba'));await wait(1);
- await page.evaluate(()=>fixture.relock());pending[0].release();
- assert.equal(await page.evaluate(()=>fixture.result('old')),null);
- assert.deepEqual(await page.evaluate(()=>fixture.patientIds()),[]);
+test('MD-TST-017B-C07-C2A-015 actual vault ABA rejects delayed response',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
+ await evaluate(()=>fixture.start('old','p-aba'));await wait(1);
+ await evaluate(()=>fixture.relock());pending[0].release();
+ assert.equal(await evaluate(()=>fixture.result('old')),null);
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
 }));
-test('MD-TST-017B-C07-C2A-016 latest response commits actual provider state',{timeout:30000},()=>fixture(async({page,pending,wait})=>{
- await page.evaluate(()=>fixture.start('old','p-latest'));await wait(1);
- await page.evaluate(()=>fixture.start('new','p-latest'));await wait(2);
- pending[1].release();assert.deepEqual(await page.evaluate(()=>fixture.result('new')),counts);
+test('MD-TST-017B-C07-C2A-016 latest response commits actual provider state',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
+ await evaluate(()=>fixture.start('old','p-latest'));await wait(1);
+ await evaluate(()=>fixture.start('new','p-latest'));await wait(2);
+ pending[1].release();assert.deepEqual(await evaluate(()=>fixture.result('new')),counts);
  await page.waitForFunction(()=>fixture.patientIds().includes('p-latest'));
- pending[0].release();assert.equal(await page.evaluate(()=>fixture.result('old')),null);
- assert.deepEqual(await page.evaluate(()=>fixture.patientIds()),['p-latest']);
+ pending[0].release();assert.equal(await evaluate(()=>fixture.result('old')),null);
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),['p-latest']);
 }));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
