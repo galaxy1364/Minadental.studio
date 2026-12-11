@@ -299,3 +299,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 018 — MD-CHG-TRACE-018
 
 [Verified C07-A permanent integration, six postpush job logs, RED/GREEN history and C07-B runtime candidate evidence](evidence/CONTINUITY-018.md). MD-CHG-017B-008 APPLIED / POSTPUSH_CI_VERIFIED. C07-B isolated candidate pending CI; no runtime integration yet. Read this record before continuing. Preserve all prior evidence and OPEN items.
+
+
+## MD-ENG-MASTER-019 — universal supplemental execution protocol
+
+Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md](MASTER_EXECUTION_PROTOCOL.md) from actual current HEAD; root AGENTS.md points to it. Universal 55-category matrix, real evidence IDs, RED/GREEN, pre/postpush integration, historical reconciliation, automated gate requirements and recursive handoff. Project-specific stricter rules remain. This is documentation only, not implementation of automated enforcement or new runtime testing. Preserve CONTINUITY-018 and all OPEN items.
