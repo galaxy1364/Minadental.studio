@@ -5,6 +5,9 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
+import {createServer} from 'node:http';
+import {runStandaloneSettlement} from '../src/lib/standaloneSettlementFlow.mjs';
+import {recoverStandaloneSettlement} from '../src/lib/standaloneSettlementRecovery.mjs';
 
 // No production credentials, no remote hosts, no reused databases.
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'CI-only fixture suite');
@@ -515,6 +518,61 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       for(const r of results){assert.equal(r.status,200);const v=await r.json();assert.equal(v.reviewed,true);assert.equal(v.reviewToken,fresh.reviewToken);}
       assert.equal(await countAudit(),1);
       assert.deepEqual((await pool.query('SELECT id,status,amount,title,updated_at FROM financial_items WHERE id=ANY($1::text[]) ORDER BY id',[[sourceId,paymentId]])).rows,before);
+    });
+    await t.test('MD-TST-017B-C06-001 real HTTP response loss after commit and review; exact recovery without duplicate payment',async()=>{
+      const sourceId='settle-lost-http',patientId='lost-http-patient',key=randomUUID();
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,'lost-http-fixture','Synthetic lost HTTP patient')",[patientId,clinic]);
+      const item={id:sourceId,patientId,patientName:'Synthetic',kind:'installment',title:'Synthetic lost response',amount:137,dueDateKey:'1405-09-18',status:'pending'};
+      await repo.upsertEntitySql({entityType:'financial',record:item,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const settlePath='/api/sql/financials/installments/'+sourceId+'/settle-standalone';
+      const reviewPath='/api/sql/financials/installments/'+sourceId+'/settlement-review';
+      const accepted=[],errors=[];
+      // Strict loopback fixture. Only the two exact POST paths are forwarded.
+      // Fully read real upstream response before dropping the downstream connection.
+      const proxy=createServer(async(req,res)=>{
+        try{
+          if(req.method!=='POST'||![settlePath,reviewPath].includes(req.url)){res.writeHead(404).end();return;}
+          const chunks=[];for await(const chunk of req)chunks.push(chunk);
+          const upstream=await fetch(base+req.url,{method:'POST',headers:headers(admin),body:Buffer.concat(chunks),signal:AbortSignal.timeout(10000)});
+          await upstream.arrayBuffer();accepted.push({path:req.url,status:upstream.status});
+          res.destroy();
+        }catch(e){errors.push(String(e));res.destroy();}
+      });
+      await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(0,'127.0.0.1',resolve);});
+      const proxyBase='http://127.0.0.1:'+proxy.address().port;
+      const drop=(path,body)=>fetch(proxyBase+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+      let marker=null,projected=0,closed=0,submits=0;
+      const close=async id=>{assert.equal(marker?.operationId,id);marker=null;closed++;};
+      const run=()=>runStandaloneSettlement({item,flags:{isAdmin:true,online:true,hasImplant:false,confirmed:true},isCurrent:()=>true,
+        readPending:async()=>marker,reserve:async(id,kind)=>marker={phase:'pending',entityId:id,operationKind:kind,operationId:key},
+        submit:async(id,body)=>{assert.equal(id,sourceId);submits++;return drop(settlePath,body);},
+        lookup:async()=>{throw Error('unexpected receipt lookup after lost response');},close,onVerified:()=>{projected++;}});
+      const countPayments=async()=>Number((await pool.query("SELECT count(*)::int n FROM financial_items WHERE patient_id=$1 AND kind='payment'",[patientId])).rows[0].n);
+      const countReview=async()=>Number((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='REVIEW_STANDALONE_SETTLEMENT' AND entity_id LIKE $1",[key+':%'])).rows[0].n);
+      const recover=lost=>recoverStandaloneSettlement({isCurrent:()=>true,readPending:async()=>marker,close,
+        ask:async shown=>{assert.equal(shown.patientId,patientId);assert.equal(shown.amount,137);return true;},
+        review:async(id,op,reviewToken)=>{
+          assert.equal(id,sourceId);assert.equal(op,key);
+          if(reviewToken!==undefined&&lost)return drop(reviewPath,{operationId:op,reviewToken,confirm:true});
+          const response=reviewToken===undefined?await request(reviewPath+'?operationId='+op,{token:admin}):await request(reviewPath,{token:admin,method:'POST',body:{operationId:op,reviewToken,confirm:true}});
+          assert.equal(response.status,200);return response.json();
+        }});
+      try{
+        await assert.rejects(run(),/fetch failed|socket|terminated/i);
+        assert.deepEqual(accepted,[{path:settlePath,status:200}]);assert.deepEqual(errors,[]);
+        assert.equal(marker.operationId,key);assert.equal(closed,0);assert.equal(projected,0);
+        assert.equal(await countPayments(),1);
+        assert.equal((await pool.query('SELECT status FROM financial_items WHERE id=$1',[sourceId])).rows[0].status,'paid');
+        assert.equal((await pool.query('SELECT operation_id FROM financial_installment_settlements WHERE source_id=$1',[sourceId])).rows[0].operation_id,key);
+        await assert.rejects(run(),/FINANCIAL_INTENT_REVIEW_REQUIRED/);assert.equal(submits,1);
+        await assert.rejects(recover(true),/fetch failed|socket|terminated/i);
+        assert.deepEqual(accepted,[{path:settlePath,status:200},{path:reviewPath,status:200}]);assert.deepEqual(errors,[]);
+        assert.equal(marker.operationId,key);assert.equal(closed,0);assert.equal(await countReview(),1);
+        assert.deepEqual(await recover(false),{status:'reviewed'});
+        assert.equal(marker,null);assert.equal(closed,1);assert.equal(projected,0);assert.equal(submits,1);
+        assert.equal(await countPayments(),1);assert.equal(await countReview(),1);
+        assert.deepEqual(await recover(false),{status:'no-pending'});
+      }finally{proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
     });
     await t.test('standalone installment rejects dependencies and locked period, rolls back both rows on audit failure',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('rollback-patient',$1,'rollback-fixture','Synthetic rollback patient')",[clinic]);
