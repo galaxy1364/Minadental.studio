@@ -40,3 +40,8 @@ MD-ENG-HANDOFF-014 — permanent owner mandate reiterated in Continuity 013/014:
 ## MD-ENG-MASTER-019 — universal supplemental execution protocol
 
 Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md](MASTER_EXECUTION_PROTOCOL.md) from actual current HEAD; root AGENTS.md points to it. Universal 55-category matrix, real evidence IDs, RED/GREEN, pre/postpush integration, historical reconciliation, automated gate requirements and recursive handoff. Project-specific stricter rules remain. This is documentation only, not implementation of automated enforcement or new runtime testing. Preserve CONTINUITY-018 and all OPEN items.
+
+
+## MD-ENG-HANDOFF-COMPACT-001 / MD-CHG-TRACE-021
+
+Read [COMPACT_HANDOFF_PROTOCOL.md](COMPACT_HANDOFF_PROTOCOL.md) and [CONTINUITY-021.md](evidence/CONTINUITY-021.md) before continuing. Owner-authorized compact presentation only; full evidence and all prior rules retained. C07-B postpush CI verified within scope; full balance/UI still open.

@@ -101,3 +101,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 020B — MD-CHG-017B-009
 
 [RED verified and exact C07-B runtime integration](evidence/CONTINUITY-020-INTEGRATION.md) · [RED test evidence JSON](evidence/CONTINUITY-020-RED.json). APPLIED_TO_ENGINEERING / POSTPUSH_CI_PENDING; runtime commit 40a88f44b24772efe7411e39f99d48b6794fe9da. Full balance/UI still OPEN. Preserve all earlier records.
+
+
+## MD-ENG-HANDOFF-COMPACT-001 / MD-CHG-TRACE-021
+
+Read [COMPACT_HANDOFF_PROTOCOL.md](COMPACT_HANDOFF_PROTOCOL.md) and [CONTINUITY-021.md](evidence/CONTINUITY-021.md) before continuing. Owner-authorized compact presentation only; full evidence and all prior rules retained. C07-B postpush CI verified within scope; full balance/UI still open.

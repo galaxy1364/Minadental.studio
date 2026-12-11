@@ -314,3 +314,8 @@ Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md
 ## Continuity 020B — MD-CHG-017B-009
 
 [RED verified and exact C07-B runtime integration](evidence/CONTINUITY-020-INTEGRATION.md) · [RED test evidence JSON](evidence/CONTINUITY-020-RED.json). APPLIED_TO_ENGINEERING / POSTPUSH_CI_PENDING; runtime commit 40a88f44b24772efe7411e39f99d48b6794fe9da. Full balance/UI still OPEN. Preserve all earlier records.
+
+
+## Continuity 021 — MD-ENG-HANDOFF-COMPACT-001 / MD-CHG-TRACE-021
+
+[Mandatory compact handoff protocol](COMPACT_HANDOFF_PROTOCOL.md) · [Independent postpush evidence](evidence/CONTINUITY-021.md). Owner-authorized compact presentation only; all previous records, gates, IDs and OPEN items preserved. MD-CHG-017B-009 POSTPUSH_CI_VERIFIED within scope, 315/315 ordinary plus both 28/28 bridges on exact runtime-equivalent HEAD. Full balance/UI still OPEN. Read latest actual HEAD before continuing.
