@@ -537,6 +537,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const sqlTreatmentsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlFinancialsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const hydratedDossierGenerationRef = useRef<Map<string, object>>(new Map());
+  const dossierQueueEpochRef = useRef(0);
+  const dossierQueueWritesRef = useRef(0);
   // Only committed provider lifetimes can issue or apply a dossier request.
   // A new identity/scope render has its own key; effect replay gets a fresh epoch.
   const dossierRenderKey = useMemo(() => ({}), [firebaseUser, actorUid, cacheScope]);
@@ -588,12 +590,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const enqueueActorOutbox = useCallback(async (item: OutboxMutation) => {
     const owner = actorUid;
     if (item.entityType === 'financial') throw Error('FINANCIAL_ONLINE_REQUIRED');
+    dossierQueueEpochRef.current += 1;
+    dossierQueueWritesRef.current += 1;
     try {
       await idbEnqueueOutbox(item, owner, cacheScope);
       if (!owner) showSecurityAlert('تغییر آفلاین بدون حساب معتبر محفوظ ماند؛ ارسال خودکار تا بررسی مدیر متوقف است.');
     } catch (error) {
       showSecurityAlert('ثبت تغییر در حافظه آفلاین ناموفق بود؛ قبل از خروج دوباره تلاش کنید.');
       throw error;
+    } finally {
+      dossierQueueWritesRef.current -= 1;
+      dossierQueueEpochRef.current += 1;
     }
   }, [actorUid, cacheScope, showSecurityAlert]);
 
@@ -2250,6 +2257,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       const capturedStaff = getStaffPasswordSessionUser();
       const capturedGoogle = auth.currentUser;
       const revision = lastSqlRevisionRef.current;
+      const queueEpoch = dossierQueueEpochRef.current;
       try {
         const vaultCurrent = captureClinicVaultGuard(cacheScope);
         const isCurrent = () =>
@@ -2258,10 +2266,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
           getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle &&
           vaultCurrent() && lastSqlRevisionRef.current === revision &&
-          generations.get(cleanId) === generation;
-        if (!isCurrent()) return null;
+          generations.get(cleanId) === generation &&
+          dossierQueueEpochRef.current === queueEpoch && dossierQueueWritesRef.current === 0;
+        // Conservatively reject fresh dossier claims while any unresolved local queue
+        // exists in this actor's vault, including blocked and legacy recovery items.
+        // Read errors fail closed. This is not per-record reconciliation or a cross-tab lock.
+        const queueClear = async () => {
+          if (!isCurrent() || outboxFlushInProgressRef.current) return false;
+          const status = await idbReadOutboxStatus();
+          return isCurrent() && !outboxFlushInProgressRef.current &&
+            status.pending === 0 && status.blocked === 0 && status.unassigned === 0;
+        };
+        if (!await queueClear()) return null;
         const dossier = await fetchPatientDossierSql(cleanId, isCurrent);
         if (!isCurrent() || dossier.patient?.id !== cleanId) return null;
+        if (!await queueClear()) return null;
         // The endpoint's patient-scoped collections must not contain a different patient.
         if (![dossier.appointments, dossier.treatments, dossier.financials, dossier.labOrders, dossier.implants]
           .every(rows => Array.isArray(rows) && rows.every(row => row.patientId === cleanId))) return null;

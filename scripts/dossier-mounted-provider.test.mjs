@@ -35,7 +35,7 @@ async function blockPatient(id){
 async function createLocalPatient(){
   return ctx.upsertPatient({fileNumber:'fixture-local',fullName:'Unsynced local name',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:''},{skipConfirmation:true});
 }
-globalThis.fixture={relock,mount,unmount,start,queuePatient,blockPatient,createLocalPatient,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={relock,mount,unmount,start,queuePatient,blockPatient,createLocalPatient,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -172,5 +172,17 @@ test('MD-TST-017B-C07-C2B-OUTBOX-003 blocked deletion cannot be hidden by replay
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  assert.equal((await evaluate(()=>fixture.queueStatus())).blocked,1);
  assert.deepEqual({result,ids:await evaluate(()=>fixture.patientIds())},{result:null,ids:[]});
+}));
+test('MD-TST-017B-C07-C2B-OUTBOX-004 clean queue permits fresh hydration after simulated acknowledgement',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate,settleOrRespond})=>{
+ await evaluate(()=>fixture.queuePatient('p-recovered'));
+ await evaluate(()=>fixture.start('blocked','p-recovered'));
+ assert.equal(await settleOrRespond('blocked'),null);
+ assert.equal(pending.length,0,'unresolved queue must prevent request');
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
+ await evaluate(()=>fixture.ackFixtureRow('p-recovered'));
+ assert.deepEqual(await evaluate(()=>fixture.queueStatus()),{pending:0,blocked:0,unassigned:0});
+ await evaluate(()=>fixture.start('fresh','p-recovered'));await wait(1);
+ pending[0].release();assert.deepEqual(await evaluate(()=>fixture.result('fresh')),counts);
+ await page.waitForFunction(()=>fixture.patientIds().includes('p-recovered'));
 }));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

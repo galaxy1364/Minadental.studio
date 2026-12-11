@@ -1,4 +1,4 @@
-name: C2A and C2B mounted isolated RED (no release)
+name: C2A and C2B mounted isolated validation (no release)
 on:
   push:
     branches: [qa/017b-c07-c2b-outbox-red]
