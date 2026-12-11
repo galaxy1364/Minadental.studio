@@ -13,13 +13,14 @@ const body=stripTypeScriptTypes('function build(){\n'+source.slice(start,end)+'\
 function fixture(){
   let online=true,actor='fixture-actor',scope='fixture-scope',calls=0,clock=100000,google={emailVerified:true},staff={id:'fixture-staff'},vault=true;
   const changes=[],revision={current:'r1'},at={current:new Map()},counts={current:new Map()},generation={current:new Map()};
+  const dossierRenderKey={},dossierLifetimeRef={current:{key:dossierRenderKey}};
   const response=()=>({patient:{id:'p1'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],attachmentsCount:7,consentsCount:3});
   let fetcher=async()=>response();
   const applied=[],queued=[];let deferUpdates=false;
   const setter=name=>fn=>{changes.push(name);const apply=()=>{const prev=[];if(typeof fn==='function'&&fn(prev)!==prev)applied.push(name);};if(deferUpdates)queued.push(apply);else apply();};
-  const deps={useCallback:fn=>fn,firebaseUser:google,actorUid:actor,cacheScope:scope,auth:{get currentUser(){return google;}},getCurrentClinicActorUid:()=>actor,getClinicCacheScope:()=>scope,getStaffPasswordSessionUser:()=>staff,captureClinicVaultGuard:()=>()=>vault,navigator:{get onLine(){return online;}},Date:{now:()=>clock},hydratedDossierAtRef:at,hydratedDossierCountsRef:counts,hydratedDossierGenerationRef:generation,lastSqlRevisionRef:revision,fetchPatientDossierSql:async(...args)=>{calls++;return fetcher(...args);},mergeById:(a,b)=>[...a,...b],unpackPatientItem:x=>x,unpackFinancialItem:x=>x,setPatients:setter('patients'),setAppointments:setter('appointments'),setTreatments:setter('treatments'),setFinancials:setter('financials'),setLabOrders:setter('labOrders'),setImplants:setter('implants'),setMessages:setter('messages')};
+  const deps={useCallback:fn=>fn,dossierRenderKey,dossierLifetimeRef,firebaseUser:google,actorUid:actor,cacheScope:scope,auth:{get currentUser(){return google;}},getCurrentClinicActorUid:()=>actor,getClinicCacheScope:()=>scope,getStaffPasswordSessionUser:()=>staff,captureClinicVaultGuard:()=>()=>vault,navigator:{get onLine(){return online;}},Date:{now:()=>clock},hydratedDossierAtRef:at,hydratedDossierCountsRef:counts,hydratedDossierGenerationRef:generation,lastSqlRevisionRef:revision,fetchPatientDossierSql:async(...args)=>{calls++;return fetcher(...args);},mergeById:(a,b)=>[...a,...b],unpackPatientItem:x=>x,unpackFinancialItem:x=>x,setPatients:setter('patients'),setAppointments:setter('appointments'),setTreatments:setter('treatments'),setFinancials:setter('financials'),setLabOrders:setter('labOrders'),setImplants:setter('implants'),setMessages:setter('messages')};
   const hydrate=new Function(...Object.keys(deps),body+'\nreturn build();')(...Object.values(deps));
-  return {hydrate,response,changes,revision,get calls(){return calls;},offline:()=>{online=false;},advance:n=>{clock+=n;},fetch:fn=>{fetcher=fn;},changeScope:()=>{scope='other-scope';},changeActor:()=>{actor='other-actor';},loseVault:()=>{vault=false;},applied,defer:()=>{deferUpdates=true;},flush:()=>{queued.splice(0).forEach(fn=>fn());},generation};
+  return {hydrate,response,changes,revision,get calls(){return calls;},offline:()=>{online=false;},advance:n=>{clock+=n;},fetch:fn=>{fetcher=fn;},changeScope:()=>{scope='other-scope';},changeActor:()=>{actor='other-actor';},loseVault:()=>{vault=false;},applied,defer:()=>{deferUpdates=true;},flush:()=>{queued.splice(0).forEach(fn=>fn());},generation,dossierLifetimeRef};
 }
 const expected={attachmentsCount:7,consentsCount:3};
 function deferred(){let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};}
@@ -77,4 +78,15 @@ test('MD-TST-017B-C07-C2A-011 lost vault blocks response',async()=>{
 test('MD-TST-017B-C07-C2A-012 request generations stay bounded',async()=>{
   const f=fixture();f.offline();for(let i=0;i<300;i++)assert.equal(await f.hydrate('patient-'+i),null);
   assert.ok(f.generation.current.size<=128);assert.equal(f.calls,0);
+});
+
+// Supplemental extracted-callback controls for the committed lifetime dependency.
+test('MD-TST-017B-C07-C2A-017 invalidated lifetime blocks deferred state application',async()=>{
+  const f=fixture();f.defer();assert.deepEqual(await f.hydrate('p1'),expected);
+  f.dossierLifetimeRef.current=null;f.flush();assert.deepEqual(f.applied,[]);
+  assert.equal(await f.hydrate('p1'),null);assert.equal(f.calls,1);
+});
+test('MD-TST-017B-C07-C2A-018 changed committed render key blocks retained callback before transport',async()=>{
+  const f=fixture();f.dossierLifetimeRef.current={key:{}};
+  assert.equal(await f.hydrate('p1'),null);assert.equal(f.calls,0);assert.deepEqual(f.changes,[]);
 });

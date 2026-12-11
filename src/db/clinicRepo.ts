@@ -1091,11 +1091,10 @@ export async function getPatientDossierSql(patientId: string) {
     const impRows = await tx.select().from(implantCases)
       .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)))
       .orderBy(desc(implantCases.updatedAt), desc(implantCases.id)).limit(101);
-    const msgRows = patRow.phone
-      ? await tx.select().from(clinicMessages)
-          .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone)))
-          .orderBy(desc(clinicMessages.updatedAt)).limit(100)
-      : [];
+    // Legacy clinic_messages has no canonical patient ID. A phone match is
+    // not proof of ownership (shared/reassigned numbers). Never project these
+    // records into a patient dossier. Preserve the global message store intact.
+    const msgRows: (typeof clinicMessages.$inferSelect)[] = [];
     const attCountRows = await tx.select({ count: sql<number>`count(*)::int` }).from(patientAttachments)
       .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, cleanId)));
     const conCountRows = await tx.select({ count: sql<number>`count(*)::int` }).from(patientConsents)

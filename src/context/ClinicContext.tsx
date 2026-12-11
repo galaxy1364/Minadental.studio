@@ -9,6 +9,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -536,6 +537,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const sqlTreatmentsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlFinancialsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const hydratedDossierGenerationRef = useRef<Map<string, object>>(new Map());
+  // Only committed provider lifetimes can issue or apply a dossier request.
+  // A new identity/scope render has its own key; effect replay gets a fresh epoch.
+  const dossierRenderKey = useMemo(() => ({}), [firebaseUser, actorUid, cacheScope]);
+  const dossierLifetimeRef = useRef<{ key: object } | null>(null);
+  useLayoutEffect(() => {
+    const lifetime = { key: dossierRenderKey };
+    dossierLifetimeRef.current = lifetime;
+    const generations = hydratedDossierGenerationRef.current;
+    return () => {
+      if (dossierLifetimeRef.current === lifetime) {
+        dossierLifetimeRef.current = null;
+        generations.clear();
+      }
+    };
+  }, [dossierRenderKey]);
   const lastSqlRevisionRef = useRef<string>('');
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
@@ -2218,7 +2234,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       patientId: string
     ): Promise<{ attachmentsCount?: number; consentsCount?: number } | null> => {
       const cleanId = patientId.trim();
-      if (!cleanId) return null;
+      const lifetime = dossierLifetimeRef.current;
+      if (!cleanId || !lifetime || lifetime.key !== dossierRenderKey) return null;
       const generation = {};
       const generations = hydratedDossierGenerationRef.current;
       generations.delete(cleanId);
@@ -2236,6 +2253,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       try {
         const vaultCurrent = captureClinicVaultGuard(cacheScope);
         const isCurrent = () =>
+          dossierLifetimeRef.current === lifetime &&
           (typeof navigator === 'undefined' || navigator.onLine) &&
           getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
           getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle &&
@@ -2278,7 +2296,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         return null;
       }
     },
-    [firebaseUser, actorUid, cacheScope]
+    [firebaseUser, actorUid, cacheScope, dossierRenderKey]
   );
 
   const hasPermission = useCallback(

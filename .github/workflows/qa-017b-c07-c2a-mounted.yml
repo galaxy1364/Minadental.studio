@@ -1,7 +1,7 @@
 name: C2A mounted provider isolated candidate (no release)
 on:
   push:
-    branches: [qa/017b-c07-c2a-mounted-red]
+    branches: [qa/017b-c07-c2a-mounted-red, qa/017b-c07-c2a-mounted-green]
 permissions:
   contents: read
 jobs:
