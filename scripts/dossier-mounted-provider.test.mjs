@@ -51,7 +51,26 @@ async function abortQueueTransaction(id){
   catch(e){return {armed,rejected:true,error:String(e)};}
   finally{IDBObjectStore.prototype.put=original;}
 }
-globalThis.fixture={relock,mount,unmount,start,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+let deleteAbortArmed=false, restoreDeletePut=null;
+function armDeleteAbort(){
+ const original=IDBObjectStore.prototype.put;
+ restoreDeletePut=()=>{IDBObjectStore.prototype.put=original;restoreDeletePut=null;};
+ IDBObjectStore.prototype.put=function(...args){
+  const req=original.apply(this,args);
+  if(this.name==='encrypted_patient_delete_v1'&&!deleteAbortArmed){
+   deleteAbortArmed=true;const tx=this.transaction;req.addEventListener('success',()=>tx.abort(),{once:true});
+  }return req;
+ };
+}
+async function rawDeleteRows(corrupt=false){
+ const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(scope);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+ try{
+  const rows=await new Promise((resolve,reject)=>{const tx=db.transaction('encrypted_patient_delete_v1','readonly');const req=tx.objectStore('encrypted_patient_delete_v1').getAll();tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});
+  if(corrupt){await new Promise((resolve,reject)=>{const tx=db.transaction('encrypted_patient_delete_v1','readwrite');const row=rows[0];row.encrypted.cipher[0]^=1;tx.objectStore('encrypted_patient_delete_v1').put(row);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
+  return rows.map(row=>({keys:Object.keys(row).sort(),id:row.id,format:row.encrypted.format,cipherLength:row.encrypted.cipher.length,serialized:JSON.stringify(row)}));
+ }finally{db.close();}
+}
+globalThis.fixture={relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -419,4 +438,69 @@ test('MD-TST-017B-C07-C2B-DELETE-021 actual encrypted reservation CAS across tab
   const next=await other.evaluate(id=>fixture.reserveDelete(id),id);assert.notEqual(next,op);
  }finally{await other.close();}
 }));
+
+async function confirmArchiveAgain(page,start,id){
+ await start(id=>fixture.startArchive('second-archive',id),id);
+ await page.getByRole('button',{name:'مرحله ۱: پیش‌نمایش صحیح است (ادامه)',exact:true}).click();
+ const final=page.getByRole('button',{name:'مرحله ۲: تأیید نهایی و انتقال به بایگانی',exact:true});
+ await page.getByPlaceholder('رمز قفل حذف مدیر...',{exact:true}).fill('fixture-only-pass');
+ await page.getByRole('button',{name:'باز کردن قفل',exact:true}).click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('مرحله ۲: تأیید نهایی و انتقال به بایگانی')&&!b.disabled));
+ await final.click();
+}
+async function expectNoDelete(f,key,base,read=f.evaluate){
+ const outcome=await Promise.race([read(k=>fixture.result(k),key).then(()=> 'settled'),(async()=>{const end=Date.now()+5000;while(f.deletes.length===base&&Date.now()<end)await new Promise(r=>setTimeout(r,20));return f.deletes.length>base?'unexpected-transport':'timeout';})()]);
+ if(outcome==='unexpected-transport'){f.deletes.slice(base).forEach(d=>d.release());await read(k=>fixture.result(k),key);}
+ assert.equal(outcome,'settled');assert.equal(f.deletes.length,base);
+}
+test('MD-TST-017B-C07-C2B-DELETE-022 actual reservation transaction abort blocks archive transport',{timeout:60000},()=>fixture(async f=>{
+ const {page,evaluate}=f,id='p-abort-reservation';
+ const final=await prepareArchive(f,id);
+ await evaluate(()=>fixture.armDeleteAbort());
+ await final.click();
+ await expectNoDelete(f,'archive',0);
+ assert.equal(await evaluate(()=>fixture.deleteAbortResult()),true,'actual reservation write reached and aborted');
+ assert.deepEqual(await evaluate(()=>fixture.rawDeleteRows()),[]);
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+ assert.equal(await page.getByText('ثبت شد — بایگانی پرونده بیمار',{exact:true}).count(),0);
+ // A new confirmation after a definitively aborted local write is allowed.
+ await confirmArchiveAgain(page,evaluate,id);
+ const end=Date.now()+8000;while(!f.deletes.length&&Date.now()<end)await new Promise(r=>setTimeout(r,20));
+ assert.equal(f.deletes.length,1);f.deletes[0].release();await evaluate(()=>fixture.result('second-archive'));
+ await page.waitForFunction(id=>fixture.archivedIds().includes(id),id);
+ },{admin:true}));
+test('MD-TST-017B-C07-C2B-DELETE-023 corrupt encrypted reservation fails closed without plaintext identity',{timeout:60000},()=>fixture(async f=>{
+ const {page,evaluate}=f,id='p-private-reservation-cipher';
+ const final=await prepareArchive(f,id);
+ const op=await evaluate(id=>fixture.reserveDelete(id),id);
+ const rows=await evaluate(()=>fixture.rawDeleteRows());
+ assert.equal(rows.length,1);assert.deepEqual(rows[0].keys,['encrypted','id','revision']);assert.match(rows[0].id,/^[0-9a-f]{64}$/);assert.equal(rows[0].format,'minadental-vault');assert.ok(rows[0].cipherLength>16);
+ assert.equal(rows[0].serialized.includes(id),false);assert.equal(rows[0].serialized.includes(op),false);
+ await evaluate(()=>fixture.rawDeleteRows(true));
+ assert.equal(await evaluate(id=>fixture.reserveDelete(id).then(()=>true,()=>false),id),false);
+ await final.click();await expectNoDelete(f,'archive',0);
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+ assert.equal((await evaluate(()=>fixture.rawDeleteRows())).length,1,'corrupt evidence retained');
+ assert.equal(await page.getByText('ثبت شد — بایگانی پرونده بیمار',{exact:true}).count(),0);
+ },{admin:true}));
+test('MD-TST-017B-C07-C2B-DELETE-024 actual second-tab archive cannot duplicate held network request',{timeout:90000},()=>fixture(async f=>{
+ const {page,evaluate,context,wait,pending}=f,id='p-two-tab-archive';
+ const first=await prepareArchive(f,id);await first.click();
+ const end=Date.now()+8000;while(!f.deletes.length&&Date.now()<end)await new Promise(r=>setTimeout(r,20));
+ assert.equal(f.deletes.length,1);
+ const other=await context.newPage();const read=(fn,arg)=>other.evaluate(fn,arg);
+ try {
+  await other.goto(origin+'/?admin=1',{waitUntil:'domcontentloaded'});await other.waitForFunction(()=>!!globalThis.fixture);
+  await read(()=>fixture.relock());await read(()=>fixture.mount());await other.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+  assert.equal(await read(()=>fixture.isAdmin()),true);assert.equal((await read(()=>fixture.setupDeletePassword())).ok,true);await other.waitForFunction(()=>fixture.passwordConfigured());
+  await read(id=>fixture.start('other-seed',id),id);await wait(2);pending[1].release();assert.deepEqual(await read(()=>fixture.result('other-seed')),counts);
+  await other.waitForFunction(id=>fixture.patientIds().includes(id),id);
+  await confirmArchiveAgain(other,read,id);await expectNoDelete(f,'second-archive',1,read);
+  assert.deepEqual(await read(()=>fixture.patientIds()),[id]);assert.deepEqual(await read(()=>fixture.archivedIds()),[]);
+  assert.equal(await other.getByText('ثبت شد — بایگانی پرونده بیمار',{exact:true}).count(),0);
+  f.deletes[0].release();await evaluate(()=>fixture.result('archive'));
+  assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+ }finally{await other.close();}
+ },{admin:true,deleteStatus:503}));
+
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
