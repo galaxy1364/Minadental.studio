@@ -103,8 +103,8 @@ async function fixture(run){
  // A conservative interim gate must refuse fresh dossier claims while local
  // mutations are unresolved; targeted per-record reconciliation is separate.
  async function settleOrRespond(key, startCount=0){
-   const outcome=await Promise.race([evaluate(()=>fixture.result(key)).then(value=>({value})),(async()=>{const deadline=Date.now()+5000;while(pending.length===startCount&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));return {network:pending.length>startCount};})()]);
-   if(outcome.network){await wait(startCount+1);pending[startCount].release();return evaluate(()=>fixture.result(key));}
+   const outcome=await Promise.race([evaluate(k=>fixture.result(k),key).then(value=>({value})),(async()=>{const deadline=Date.now()+5000;while(pending.length===startCount&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));return {network:pending.length>startCount};})()]);
+   if(outcome.network){await wait(startCount+1);pending[startCount].release();return evaluate(k=>fixture.result(k),key);}
    return outcome.value;
  }
   await run({page,pending,wait,evaluate,settleOrRespond});
