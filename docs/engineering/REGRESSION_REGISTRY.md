@@ -362,3 +362,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 037 — OUTBOX G01 failed gate; G02 candidate
 [Evidence](evidence/CONTINUITY-037.md) · [JSON](evidence/CONTINUITY-037.json). G01 all eight raw logs inspected: five jobs passed, Node 225/238 (13 injected-dependency errors), mounted each 7/8 (C2A-016 failure; OUTBOX-001..004 each PASS). G02 isolated candidate 87e74a4caa2c72b11991e6c77fde3689072372f5 distinguishes empty scan from real replay, updates harness dependencies/timing and adds OUTBOX-005..007; three new workflows queued/running, NOT VERIFIED or integrated. No old assertion removed; all OPEN items retained.
+
+
+### Continuity 038 — OUTBOX verified integration; postpush pending
+[Evidence](evidence/CONTINUITY-038.md) · [JSON](evidence/CONTINUITY-038.json). C2B-OUTBOX G02 PREPUSH_VERIFIED / APPLIED_TO_ENGINEERING exact runtime and two permanent test blobs at 079908ba5d4dad4dadc47011ae9cde75a3b65501. Eight raw logs all successful: ordinary 335/335, bridges each32/32, mounted each9/9; OUTBOX-001..007 PASS, prior C2A regressions PASS. Postpush runs 48865427046, 48865427079, 48865427008 in progress at observation; final docs-head CI also required. Scope remains conservative queue guard, not full reconciliation. All OPEN items retained.
