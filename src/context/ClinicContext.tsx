@@ -540,6 +540,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const hydratedDossierGenerationRef = useRef<Map<string, object>>(new Map());
   const dossierQueueEpochRef = useRef(0);
   const dossierQueueWritesRef = useRef(0);
+  // Provider-lifetime only; durable recovery and cross-tab coordination are separate gates.
+  const patientDeleteBarrierRef = useRef<Set<string>>(new Set());
   // Only committed provider lifetimes can issue or apply a dossier request.
   // A new identity/scope render has its own key; effect replay gets a fresh epoch.
   const dossierRenderKey = useMemo(() => ({}), [firebaseUser, actorUid, cacheScope]);
@@ -2608,6 +2610,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         showSecurityAlert('بایگانی پرونده فقط با ارتباط فعال و تأیید سرور امکان‌پذیر است.');
         return false;
       }
+      // Reserve before the first await. Retain ambiguous and acknowledged targets
+      // for this provider lifetime; do not treat a warning as a retry barrier.
+      const patientDeleteKey = colName === 'patients' ? JSON.stringify([actorUid, cacheScope, id]) : null;
+      if (patientDeleteKey !== null) {
+        if (patientDeleteBarrierRef.current.has(patientDeleteKey)) {
+          showSecurityAlert('عملیات بایگانی قبلی نیازمند بررسی است؛ درخواست دوباره ارسال نشد.');
+          return false;
+        }
+        patientDeleteBarrierRef.current.add(patientDeleteKey);
+      }
       if (sqlType) { dossierQueueEpochRef.current += 1; dossierQueueWritesRef.current += 1; }
       try {
       if (!firebaseUser || !firebaseUser.emailVerified) {
@@ -2648,6 +2660,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
             if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
+              if (patientDeleteKey !== null) patientDeleteBarrierRef.current.delete(patientDeleteKey);
               showSecurityAlert(err.message);
               setHasPendingCloudWrites(false);
               return false;
@@ -2677,7 +2690,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         setHasPendingCloudWrites(false);
       }
     },
-    [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert, refreshOutboxCount]
+    [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert, refreshOutboxCount, actorUid, cacheScope]
   );
 
   const upsertPatient = useCallback(
