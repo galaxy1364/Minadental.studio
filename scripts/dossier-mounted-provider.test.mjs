@@ -25,7 +25,7 @@ async function relock(){storage.activateClinicCacheScope(actor,scope);await stor
 function mount(){root=createRoot(document.getElementById('app'));flushSync(()=>root.render(React.createElement(ClinicProvider,{actorUid:actor,cacheScope:scope,authorizedStaff:staff},React.createElement(Probe))));}
 function unmount(){flushSync(()=>root.unmount());ctx=null;}
 function start(key,patient,old=false){const fn=old?captured:ctx.hydratePatientDossier;requests.set(key,fn(patient));}
-globalThis.fixture={relock,mount,unmount,start,capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={relock,mount,unmount,start,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -87,7 +87,8 @@ async function fixture(run){
   await step('bundle ready',()=>page.waitForFunction(()=>!!globalThis.fixture));
   await step('vault unlock',()=>page.evaluate(()=>globalThis.fixture.relock()),12000);
   await step('provider mount',()=>page.evaluate(()=>globalThis.fixture.mount()));
-  await step('provider auth ready',()=>page.locator('#probe[data-ready="true"]').waitFor());
+  await step('provider auth ready',()=>page.locator('#probe[data-ready="true"]').waitFor({state:'attached'}));
+  assert.equal(await evaluate(()=>globalThis.fixture.ready()),true,'actual provider auth context must be ready');
   await run({page,pending,wait,evaluate});
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{pending.forEach(x=>x.release());await step('context close',()=>context.close());}
@@ -99,7 +100,8 @@ test('MD-TST-017B-C07-C2A-013 response after provider unmount is invalid even wi
 }));
 test('MD-TST-017B-C07-C2A-014 retained callback after remount cannot start request',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
  await evaluate(()=>{fixture.capture();fixture.unmount();fixture.mount();});
- await page.locator('#probe[data-ready="true"]').waitFor();
+ await page.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+ assert.equal(await evaluate(()=>globalThis.fixture.ready()),true,'remounted provider auth context must be ready');
  await evaluate(()=>fixture.start('stale','p-stale',true));
  // A valid negative control must settle without a request; respond if the old callback did fetch.
  const outcome=await Promise.race([evaluate(()=>fixture.result('stale')).then(value=>({value})),(async()=>{const deadline=Date.now()+5000;while(!pending.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));return {network:pending.length};})()]);
