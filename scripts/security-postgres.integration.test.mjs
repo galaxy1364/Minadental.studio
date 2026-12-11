@@ -615,6 +615,34 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.deepEqual(await getPrefs(),before);
       await revision(current);
     });
+    await t.test('MD-TST-017B-C07-B-001 dossier reports exact row-limit truncation without exposing restricted financial coverage',async()=>{
+      await pool.query(await readFile(new URL('./fixtures/dossier-coverage-fixture.sql',import.meta.url),'utf8'));
+      const patientId='synthetic-dossier-coverage', otherId='synthetic-dossier-other';
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$3,'coverage-a','Synthetic A'),($2,$3,'coverage-b','Synthetic B')",[patientId,otherId,clinic]);
+      const path='/api/sql/patients/'+patientId+'/dossier';
+      const fetchDossier=async token=>{const res=await request(path,{token});assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');return res.json();};
+      const empty=await fetchDossier(admin);
+      assert.deepEqual(empty.balanceInputTruncation,{treatments:false,financials:false,implants:false});
+      assert.deepEqual([empty.treatments.length,empty.financials.length,empty.implants.length],[0,0,0]);
+      const seed=async (id,tag,t,f,i)=>{
+        await pool.query("INSERT INTO treatments(id,clinic_id,patient_id,patient_name,doctor_name,title,date_key) SELECT $3||'-t-'||n,$1,$2,'Synthetic','Synthetic','Coverage','1405-09-18' FROM generate_series(1,$4::int) n",[clinic,id,tag,t]);
+        await pool.query("INSERT INTO financial_items(id,clinic_id,patient_id,patient_name,kind,title,amount,due_date_key) SELECT $3||'-f-'||n,$1,$2,'Synthetic','installment','Coverage',1,'1405-09-18' FROM generate_series(1,$4::int) n",[clinic,id,tag,f]);
+        await pool.query("INSERT INTO implant_cases(id,clinic_id,patient_id,patient_name,doctor_name,brand,surgery_date_key,healing_date_key,impression_date_key,lab_order_date_key,delivery_date_key) SELECT $3||'-i-'||n,$1,$2,'Synthetic','Synthetic','Synthetic','1405-09-18','1405-09-18','1405-09-18','1405-09-18','1405-09-18' FROM generate_series(1,$4::int) n",[clinic,id,tag,i]);
+      };
+      await seed(patientId,'coverage-exact',300,300,100);await seed(otherId,'coverage-other',1,1,1);
+      const exact=await fetchDossier(admin);
+      assert.deepEqual(exact.balanceInputTruncation,{treatments:false,financials:false,implants:false});
+      assert.deepEqual([exact.treatments.length,exact.financials.length,exact.implants.length],[300,300,100]);
+      await seed(patientId,'coverage-extra',1,1,1);
+      const overflow=await fetchDossier(admin);
+      assert.deepEqual(overflow.balanceInputTruncation,{treatments:true,financials:true,implants:true});
+      assert.deepEqual([overflow.treatments.length,overflow.financials.length,overflow.implants.length],[300,300,100]);
+      for(const rows of [overflow.treatments,overflow.financials,overflow.implants])assert.ok(rows.every(row=>row.patientId===patientId));
+      const again=await fetchDossier(admin);
+      for(const k of ['treatments','financials','implants'])assert.deepEqual(again[k].map(x=>x.id),overflow[k].map(x=>x.id));
+      const denied=await fetchDossier(current);assert.equal(denied.balanceInputTruncation,null);assert.deepEqual(denied.financials,[]);
+      const unknown=await request('/api/sql/patients/no-such-coverage-patient/dossier',{token:admin});assert.equal(unknown.status,404);await unknown.text();
+    });
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{

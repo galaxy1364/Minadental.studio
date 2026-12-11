@@ -171,6 +171,8 @@ export async function fetchPatientsPageSql(opts?: {
 }
 
 export interface PatientDossierResponse {
+  /** Only limit coverage, not a verified balance; null/absent is unknown or restricted. */
+  balanceInputTruncation?: { treatments: boolean; financials: boolean; implants: boolean } | null;
   patient: Patient;
   appointments: Appointment[];
   treatments: Treatment[];
