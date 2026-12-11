@@ -386,3 +386,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 049 — G01 verified; G02 pending; main merge incident
 [Evidence](evidence/CONTINUITY-049.md) · [JSON](evidence/CONTINUITY-049.json). 048 docs-head eight raw jobs PASS 438/438. DELETE-RETRY G01 eight raw jobs PASS 444/444, DELETE-011..016 PASS; G02 mounted tests 017/018 candidate 96fd297099273a89f48b576ad5f570923989a417 pending, runtime unchanged, NOT INTEGRATED. MD-INC-049-MAIN-001: external PR3 merge changed main to 22b50451afa71dc56cc0ab1eeefd640846b781d7; protection false, rulesets empty, detailed protection GET403, release authorization/deployment unverified. No main mutation by this session; owner review and release hold. All OPEN items retained.
+
+
+### Continuity 050 — G02 verified and applied; durable reload RED candidate
+[Evidence](evidence/CONTINUITY-050.md) · [JSON](evidence/CONTINUITY-050.json). 049 docs-head eight raw jobs PASS 438/438. DELETE-RETRY G02 eight raw jobs PASS 448/448; DELETE-011..018 PASS. Exact three tested runtime/test blobs applied to engineering c07daabcef7cf0cfb2a980504eea46634b932339; postpush CI pending. Provider-lifetime scope only. DELETE-DURABLE RED 019 full document reload test candidate 19cacaa951bdae9ee04f5240725207b782cdd93a, queued, NOT VERIFIED. Owner explicitly confirmed PR3 was merged by himself; incident actor uncertainty resolved, protection/deployment/release risk remains OPEN, no rollback or main change. All OPEN items retained.
