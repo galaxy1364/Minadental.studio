@@ -1087,14 +1087,14 @@ export async function getPatientDossierSql(patientId: string) {
       .select()
       .from(treatments)
       .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId)))
-      .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt))
-      .limit(300),
+      .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt), desc(treatments.id))
+      .limit(301),
     db
       .select()
       .from(financialItems)
       .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId)))
-      .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt))
-      .limit(300),
+      .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt), desc(financialItems.id))
+      .limit(301),
     db
       .select()
       .from(labOrders)
@@ -1105,8 +1105,8 @@ export async function getPatientDossierSql(patientId: string) {
       .select()
       .from(implantCases)
       .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)))
-      .orderBy(desc(implantCases.updatedAt))
-      .limit(100),
+      .orderBy(desc(implantCases.updatedAt), desc(implantCases.id))
+      .limit(101),
     patRow.phone
       ? db
           .select()
@@ -1128,10 +1128,12 @@ export async function getPatientDossierSql(patientId: string) {
   return {
     patient: unpackPatientSqlRow(patRow),
     appointments: aptRows,
-    treatments: trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment)),
-    financials: finRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
+    treatments: trtRows.slice(0, 300).map((r) => unpackTreatmentItem(r as unknown as Treatment)),
+    financials: finRows.slice(0, 300).map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
     labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
-    implants: impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
+    implants: impRows.slice(0, 100).map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
+    // False means no row omitted by this query's limit, NOT an authoritative balance or a transactional snapshot.
+    balanceInputTruncation: { treatments: trtRows.length > 300, financials: finRows.length > 300, implants: impRows.length > 100 },
     messages: msgRows,
     attachmentsCount: attCountRows[0]?.count ?? 0,
     consentsCount: conCountRows[0]?.count ?? 0,
