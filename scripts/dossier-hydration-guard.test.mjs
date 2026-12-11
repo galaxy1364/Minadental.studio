@@ -134,7 +134,7 @@ function deletionFixture({online=true,confirmed=true}={}){
  let transport=async()=>({ok:true,revision:'r2',serverTime:'2026-01-01'});
  class SqlDeleteLockedError extends Error{}
  class SqlForbiddenError extends Error{}
- const deps={useCallback:fn=>fn,isAdminUser:true,showSecurityAlert:x=>alerts.push(x),ENTITY_TYPE_MAP:{patients:'patient'},firebaseUser:google,navigator:{onLine:online},enqueueActorOutbox:async()=>{throw Error('UNEXPECTED_QUEUE');},refreshOutboxCount:async()=>{},setHasPendingCloudWrites:()=>{},deleteSqlEntity:async(...args)=>{calls++;return transport(...args);},lastSqlRevisionRef:f.revision,lastSqlSyncTimeRef:{current:null},SqlDeleteLockedError,SqlForbiddenError,db:null,dossierQueueEpochRef:f.dossierQueueEpochRef,dossierQueueWritesRef:f.dossierQueueWritesRef};
+ const deps={useCallback:fn=>fn,isAdminUser:true,actorUid:'actor',cacheScope:'scope',patientDeleteBarrierRef:{current:new Set()},showSecurityAlert:x=>alerts.push(x),ENTITY_TYPE_MAP:{patients:'patient'},firebaseUser:google,navigator:{onLine:online},enqueueActorOutbox:async()=>{throw Error('UNEXPECTED_QUEUE');},refreshOutboxCount:async()=>{},setHasPendingCloudWrites:()=>{},deleteSqlEntity:async(...args)=>{calls++;return transport(...args);},lastSqlRevisionRef:f.revision,lastSqlSyncTimeRef:{current:null},SqlDeleteLockedError,SqlForbiddenError,db:null,dossierQueueEpochRef:f.dossierQueueEpochRef,dossierQueueWritesRef:f.dossierQueueWritesRef};
  const deleteDocCloud=extractDelete('deleteDocCloud','upsertPatient',deps);
  const deletePatient=extractDelete('deletePatient','upsertAppointment',{...deps,patients,deleteDocCloud,totalCloudPatients:total,requestTwoStepConfirmation:async opts=>{confirmOptions=opts;return confirmed;},assertCanDelete:()=>true,actorUid:'actor',cacheScope:'scope',dossierLifetimeRef:f.dossierLifetimeRef,captureClinicVaultGuard:()=>()=>valid,getCurrentClinicActorUid:()=> 'actor',getClinicCacheScope:()=> 'scope',getStaffPasswordSessionUser:()=>null,auth:{currentUser:google},showCommittedNotice:(...args)=>notices.push(args),lockDeleteNow:async()=>{locks++;},toPersianDigits:x=>x,createBackupRef:{current:async()=>{}},setArchivedPatients:fn=>{archived=fn(archived);},setPatients:fn=>{patients=fn(patients);},setTotalCloudPatients:fn=>{total=fn(total);}});
  return {f,original,deleteDocCloud,deletePatient,forbid:()=>{transport=async()=>{throw new SqlForbiddenError('fixture forbidden');};},fail:()=>{transport=async()=>{throw Error('fixture transport failure');};},transport:fn=>{transport=fn;},get calls(){return calls;},state:()=>({patients,archived,total}),get locks(){return locks;},alerts,notices,get confirmOptions(){return confirmOptions;},invalidate:()=>{valid=false;}};
@@ -212,4 +212,22 @@ test('MD-TST-017B-C07-C2B-DELETE-013 concurrent requests for same patient must s
  const results=await Promise.all([first,second]);
  assert.equal(x.calls,1,'parallel same-target deletion must not duplicate transport');
  assert.deepEqual(results,[true,false]);
+});
+
+test('MD-TST-017B-C07-C2B-DELETE-014 explicit forbidden rejection permits a fresh authorized request',async()=>{
+ const x=deletionFixture();x.forbid();
+ assert.equal(await x.deleteDocCloud('patients','p1'),false);
+ x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ assert.equal(await x.deleteDocCloud('patients','p1'),true);assert.equal(x.calls,2);
+});
+test('MD-TST-017B-C07-C2B-DELETE-015 ambiguous target does not block a different patient',async()=>{
+ const x=deletionFixture();x.fail();
+ assert.equal(await x.deleteDocCloud('patients','p1'),false);
+ x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ assert.equal(await x.deleteDocCloud('patients','p2'),true);assert.equal(x.calls,2);
+});
+test('MD-TST-017B-C07-C2B-DELETE-016 acknowledged target remains guarded against stale repeat',async()=>{
+ const x=deletionFixture();
+ assert.equal(await x.deleteDocCloud('patients','p1'),true);
+ assert.equal(await x.deleteDocCloud('patients','p1'),false);assert.equal(x.calls,1);
 });
