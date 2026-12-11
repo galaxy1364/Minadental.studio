@@ -1,0 +1,49 @@
+{
+  "repo": "galaxy1364/Minadental.studio",
+  "change_id": "MD-CHG-017B-C07-C1",
+  "status": "APPLIED_TO_ENGINEERING",
+  "candidate": "36c08c8895477a971762d82345a59d4a62af2d5b",
+  "applied_commit": "e41d47a1d269664fb4bc9fe5516b4142ada4c25c",
+  "tree_sha": "92c95d297a5f51abc7cd49945f259b639e8b5039",
+  "records": [
+    {
+      "test_id": "MD-TST-017B-C07-C1-PERF-001",
+      "status": "PASS",
+      "run_ids": [
+        48800837739,
+        48800837738
+      ],
+      "measurements": [
+        {
+          "job_id": 150038091102,
+          "p95": 156.11,
+          "max": 159.09
+        },
+        {
+          "job_id": 150038091382,
+          "p95": 52.84,
+          "max": 54
+        },
+        {
+          "job_id": 150038090951,
+          "p95": 67.13,
+          "max": 69.68
+        }
+      ],
+      "requests": 24,
+      "concurrency": 4,
+      "idle_transactions": 0,
+      "limits": "synthetic fixture only",
+      "evidence_sha256": null
+    },
+    {
+      "test_id": "MD-TST-TRACE-026-POSTPUSH",
+      "status": "RUNNING",
+      "commit_sha": "e41d47a1d269664fb4bc9fe5516b4142ada4c25c",
+      "run_ids": [
+        48802933169,
+        48802933302
+      ]
+    }
+  ]
+}

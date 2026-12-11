@@ -7,3 +7,5 @@ Mandatory compact handoff and latest evidence: [protocol](docs/engineering/COMPA
 Latest continuation: [022](docs/engineering/evidence/CONTINUITY-022.md) and [023](docs/engineering/evidence/CONTINUITY-023.md). Read both; latest verified status supersedes pending observations.
 
 Latest continuation: [024](docs/engineering/evidence/CONTINUITY-024.md) and [025](docs/engineering/evidence/CONTINUITY-025.md). Read both; preserve prior records.
+
+Latest continuation: [026](docs/engineering/evidence/CONTINUITY-026.md) and [027](docs/engineering/evidence/CONTINUITY-027.md). Read both, preserve prior records.

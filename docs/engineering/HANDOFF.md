@@ -339,3 +339,13 @@ Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md
 ## Continuity 025 — MD-CHG-TRACE-025
 
 [Latest evidence](evidence/CONTINUITY-025.md) · [test records](evidence/CONTINUITY-025.json). 024 evidence preserved exactly. C07-C1 all six GREEN logs verified (317/317 and both 30/30), isolation-only negative control detected the expected failure. Bounded indexed performance candidate running; not integrated. All prior rules and OPEN-001..020 remain.
+
+
+## Continuity 026 — MD-CHG-TRACE-026 / MD-CHG-017B-C07-C1
+
+[Integration and performance evidence](evidence/CONTINUITY-026.md) · [test records](evidence/CONTINUITY-026.json). Exact verified C07-C1 runtime/test/fixture applied; 318/318 ordinary and both 31/31 prepush, postpush pending. C07-C2/C3 and monetary authority remain OPEN. Pending evidence branch avoids cancellation of engineering CI. Preserve all history.
+
+
+## Continuity 027 — MD-CHG-TRACE-027
+
+[Postpush verification and C2A RED](evidence/CONTINUITY-027.md) · [test records](evidence/CONTINUITY-027.json). Exact applied C07-C1 verified 318/318 ordinary and 31/31 each bridge; bounded snapshot scope only. C2A six behavioral RED cases queued on isolated branch. Preserve OPEN-001..020, history and all gates.
