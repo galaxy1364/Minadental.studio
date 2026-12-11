@@ -309,3 +309,13 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 020B — MD-CHG-017B-009
 
 [RED verified and exact C07-B runtime integration](evidence/CONTINUITY-020-INTEGRATION.md) · [RED test evidence JSON](evidence/CONTINUITY-020-RED.json). APPLIED_TO_ENGINEERING / POSTPUSH_CI_PENDING; runtime commit 40a88f44b24772efe7411e39f99d48b6794fe9da. Full balance/UI still OPEN. Preserve all earlier records.
+
+
+## Continuity 022 — MD-CHG-TRACE-022 / MD-CHG-017B-C07-C1
+
+[Audit, baseline CI and isolated RED candidate](evidence/CONTINUITY-022.md) · [test evidence](evidence/CONTINUITY-022.json). C07-C1 RED contract test pushed on isolated QA branch; result pending, no runtime implementation. C07-C2 stale cache and C07-C3 caller debt window findings OPEN. Preserve all history and OPEN-001..020. This evidence is held in a documentation branch until the active engineering WebKit job completes, to avoid cancelling it; no bypass of runtime gates.
+
+
+## Continuity 023 — MD-CHG-TRACE-023 / MD-CHG-017B-C07-C1
+
+[Latest evidence](evidence/CONTINUITY-023.md) · [test records](evidence/CONTINUITY-023.json). Continuity 022 pending evidence integrated unchanged; 021 CI complete 315/315 plus both 28/28 bridges. C07-C1-001 targeted RED verified; GREEN candidate and concurrent writer test C1-002 pushed only to isolated QA; CI pending, not applied. Preserve all OPEN-001..020 and historical evidence. No whole-balance authority or release.

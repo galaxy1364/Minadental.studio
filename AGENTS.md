@@ -3,3 +3,5 @@
 Before any project-engineering task, including a one-word continuation, read [the universal master protocol](docs/engineering/MASTER_EXECUTION_PROTOCOL.md) from the current repository HEAD, then follow its startup, evidence, quality and continuation rules. Project-specific stricter rules remain binding. Read actual current state and open work; do not trust stale conversation summaries. This file is an instruction pointer, not a claim that CI enforcement is installed. No production deployment, merge or release without explicit authorization.
 
 Mandatory compact handoff and latest evidence: [protocol](docs/engineering/COMPACT_HANDOFF_PROTOCOL.md) and [Continuity 021](docs/engineering/evidence/CONTINUITY-021.md). Preserve all historical records; subsequent evidence supersedes only verified status.
+
+Latest continuation: [022](docs/engineering/evidence/CONTINUITY-022.md) and [023](docs/engineering/evidence/CONTINUITY-023.md). Read both; latest verified status supersedes pending observations.

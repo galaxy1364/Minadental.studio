@@ -303,3 +303,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 020B — MD-CHG-017B-009
 
 [RED verified and exact C07-B runtime integration](evidence/CONTINUITY-020-INTEGRATION.md) · [RED test evidence JSON](evidence/CONTINUITY-020-RED.json). APPLIED_TO_ENGINEERING / POSTPUSH_CI_PENDING; runtime commit 40a88f44b24772efe7411e39f99d48b6794fe9da. Full balance/UI still OPEN. Preserve all earlier records.
+
+
+## Continuity 023 — MD-CHG-TRACE-023 / MD-CHG-017B-C07-C1
+
+[Latest evidence](evidence/CONTINUITY-023.md) · [test records](evidence/CONTINUITY-023.json). Continuity 022 pending evidence integrated unchanged; 021 CI complete 315/315 plus both 28/28 bridges. C07-C1-001 targeted RED verified; GREEN candidate and concurrent writer test C1-002 pushed only to isolated QA; CI pending, not applied. Preserve all OPEN-001..020 and historical evidence. No whole-balance authority or release.

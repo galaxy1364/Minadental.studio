@@ -319,3 +319,13 @@ Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md
 ## Continuity 021 — MD-ENG-HANDOFF-COMPACT-001 / MD-CHG-TRACE-021
 
 [Mandatory compact handoff protocol](COMPACT_HANDOFF_PROTOCOL.md) · [Independent postpush evidence](evidence/CONTINUITY-021.md). Owner-authorized compact presentation only; all previous records, gates, IDs and OPEN items preserved. MD-CHG-017B-009 POSTPUSH_CI_VERIFIED within scope, 315/315 ordinary plus both 28/28 bridges on exact runtime-equivalent HEAD. Full balance/UI still OPEN. Read latest actual HEAD before continuing.
+
+
+## Continuity 022 — MD-CHG-TRACE-022 / MD-CHG-017B-C07-C1
+
+[Audit, baseline CI and isolated RED candidate](evidence/CONTINUITY-022.md) · [test evidence](evidence/CONTINUITY-022.json). C07-C1 RED contract test pushed on isolated QA branch; result pending, no runtime implementation. C07-C2 stale cache and C07-C3 caller debt window findings OPEN. Preserve all history and OPEN-001..020. This evidence is held in a documentation branch until the active engineering WebKit job completes, to avoid cancelling it; no bypass of runtime gates.
+
+
+## Continuity 023 — MD-CHG-TRACE-023 / MD-CHG-017B-C07-C1
+
+[Latest evidence](evidence/CONTINUITY-023.md) · [test records](evidence/CONTINUITY-023.json). Continuity 022 pending evidence integrated unchanged; 021 CI complete 315/315 plus both 28/28 bridges. C07-C1-001 targeted RED verified; GREEN candidate and concurrent writer test C1-002 pushed only to isolated QA; CI pending, not applied. Preserve all OPEN-001..020 and historical evidence. No whole-balance authority or release.
