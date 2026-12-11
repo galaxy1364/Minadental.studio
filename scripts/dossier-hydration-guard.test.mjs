@@ -116,3 +116,42 @@ test('MD-TST-017B-C07-C2B-RACE-003 changed durable marker rejects clean post-fet
  f.readStatus(async()=>({pending:0,blocked:0,unassigned:0,generation:'changed-marker'}));
  assert.deepEqual(await f.hydrate('p1'),expected);assert.equal(f.calls,2);
 });
+
+ // Execute exact deletion callbacks with injected confirmation, state and transport.
+ // This is an extracted-callback test, not a real admin login or UI confirmation E2E.
+function extractDelete(name,next,deps){
+ const a=source.indexOf('  const '+name+' = useCallback(');
+ const b=source.indexOf('  const '+next+' = useCallback(',a);
+ assert.ok(a>=0&&b>a);
+ const code=stripTypeScriptTypes('function build(){\n'+source.slice(a,b)+'\nreturn '+name+';\n}',{mode:'strip'});
+ return new Function(...Object.keys(deps),code+'\nreturn build();')(...Object.values(deps));
+}
+function deletionFixture(){
+ const f=fixture();
+ const original={id:'p1',fullName:'Synthetic patient',fileNumber:'p1',phone:''};
+ let patients=[original],archived=[],total=1,locks=0,alerts=[],calls=0;
+ let transport=async()=>({ok:true,revision:'r2',serverTime:'2026-01-01'});
+ class SqlDeleteLockedError extends Error{}
+ class SqlForbiddenError extends Error{}
+ const deps={useCallback:fn=>fn,isAdminUser:true,showSecurityAlert:x=>alerts.push(x),ENTITY_TYPE_MAP:{patients:'patient'},firebaseUser:{emailVerified:true},navigator:{onLine:true},enqueueActorOutbox:async()=>{throw Error('UNEXPECTED_QUEUE');},refreshOutboxCount:async()=>{},setHasPendingCloudWrites:()=>{},deleteSqlEntity:async(...args)=>{calls++;return transport(...args);},lastSqlRevisionRef:f.revision,lastSqlSyncTimeRef:{current:null},SqlDeleteLockedError,SqlForbiddenError,db:null,dossierQueueEpochRef:f.dossierQueueEpochRef,dossierQueueWritesRef:f.dossierQueueWritesRef};
+ const deleteDocCloud=extractDelete('deleteDocCloud','upsertPatient',deps);
+ const deletePatient=extractDelete('deletePatient','upsertAppointment',{...deps,patients,deleteDocCloud,totalCloudPatients:total,requestTwoStepConfirmation:async()=>true,assertCanDelete:()=>true,lockDeleteNow:async()=>{locks++;},toPersianDigits:x=>x,createBackupRef:{current:async()=>{}},setArchivedPatients:fn=>{archived=fn(archived);},setPatients:fn=>{patients=fn(patients);},setTotalCloudPatients:fn=>{total=fn(total);}});
+ return {f,original,deleteDocCloud,deletePatient,forbid:()=>{transport=async()=>{throw new SqlForbiddenError('fixture forbidden');};},fail:()=>{transport=async()=>{throw Error('fixture transport failure');};},transport:fn=>{transport=fn;},get calls(){return calls;},state:()=>({patients,archived,total}),get locks(){return locks;},alerts};
+}
+test('MD-TST-017B-C07-C2B-DELETE-001 rejected patient deletion must preserve active dossier and count',async()=>{
+ const x=deletionFixture();x.forbid();await x.deletePatient('p1');
+ assert.equal(x.calls,1);assert.equal(x.locks,1);
+ assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});
+});
+test('MD-TST-017B-C07-C2B-DELETE-002 unknown online deletion outcome must not report success',async()=>{
+ const x=deletionFixture();x.fail();
+ assert.equal(await x.deleteDocCloud('patients','p1'),false);assert.equal(x.calls,1);
+});
+test('MD-TST-017B-C07-C2B-DELETE-003 in-flight online delete invalidates stale dossier response',async()=>{
+ const x=deletionFixture(),d=deferred();x.transport(()=>d.promise);
+ const deletion=x.deleteDocCloud('patients','p1');assert.equal(x.calls,1);
+ const result=await x.f.hydrate('p1');
+ d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});
+ assert.equal(await deletion,true);
+ assert.equal(result,null);assert.deepEqual(x.f.changes,[]);
+});
