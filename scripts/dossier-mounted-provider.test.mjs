@@ -40,7 +40,18 @@ async function seedLegacyUnassigned(){
 async function createLocalPatient(){
   return ctx.upsertPatient({fileNumber:'fixture-local',fullName:'Unsynced local name',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:''},{skipConfirmation:true});
 }
-globalThis.fixture={relock,mount,unmount,start,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+async function abortQueueTransaction(id){
+  const original=IDBObjectStore.prototype.put;let armed=false;
+  IDBObjectStore.prototype.put=function(...args){
+    const req=original.apply(this,args);
+    if(this.name==='encrypted_outbox_v1'&&!armed){armed=true;const tx=this.transaction;req.addEventListener('success',()=>tx.abort(),{once:true});}
+    return req;
+  };
+  try{await queuePatient(id);return {armed,rejected:false};}
+  catch(e){return {armed,rejected:true,error:String(e)};}
+  finally{IDBObjectStore.prototype.put=original;}
+}
+globalThis.fixture={relock,mount,unmount,start,queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -242,5 +253,43 @@ test('MD-TST-017B-C07-C2B-RACE-002 other tab enqueue and acknowledgement ABA inv
    pending[1].release();assert.deepEqual(await evaluate(()=>fixture.result('fresh')),counts);
    await page.waitForFunction(()=>fixture.patientIds().includes('p-cross-tab'));
  }finally{await other.close();}
+}));
+test('MD-TST-017B-C07-C2B-RACE-004 marker tracks committed queue revisions and stale CAS is inert',{timeout:60000},()=>fixture(async({evaluate})=>{
+ const empty=await evaluate(()=>fixture.queueSnapshot());
+ assert.deepEqual(empty,{pending:0,blocked:0,unassigned:0,generation:null});
+ await evaluate(()=>fixture.queuePatient('p-marker'));
+ const first=await evaluate(()=>fixture.queueSnapshot());
+ const old=(await evaluate(()=>fixture.queueRows()))[0];
+ assert.equal(first.pending,1);assert.equal(typeof first.generation,'string');
+ await evaluate(()=>fixture.queuePatient('p-marker'));
+ const second=await evaluate(()=>fixture.queueSnapshot());
+ const current=(await evaluate(()=>fixture.queueRows()))[0];
+ assert.equal(second.pending,1);assert.notEqual(second.generation,first.generation);assert.notEqual(current.revision,old.revision);
+ assert.equal(await evaluate(row=>fixture.removeExact(row),old),false);
+ assert.equal(await evaluate(row=>fixture.blockExact(row),old),false);
+ assert.deepEqual(await evaluate(()=>fixture.queueSnapshot()),second);
+ assert.deepEqual(await evaluate(()=>fixture.queueRows()),[current]);
+ assert.equal(await evaluate(row=>fixture.removeExact(row),current),true);
+ const removed=await evaluate(()=>fixture.queueSnapshot());
+ assert.equal(removed.pending,0);assert.notEqual(removed.generation,second.generation);
+ await evaluate(()=>fixture.queuePatient('p-marker-block','DELETE'));
+ const beforeBlock=await evaluate(()=>fixture.queueSnapshot());
+ await evaluate(()=>fixture.blockPatient('p-marker-block'));
+ const blocked=await evaluate(()=>fixture.queueSnapshot());
+ assert.equal(blocked.pending,0);assert.equal(blocked.blocked,1);assert.notEqual(blocked.generation,beforeBlock.generation);
+}));
+test('MD-TST-017B-C07-C2B-RACE-005 actual IndexedDB transaction abort rolls back queue and marker together',{timeout:60000},()=>fixture(async({evaluate})=>{
+ await evaluate(()=>fixture.queuePatient('p-existing'));
+ const before=await evaluate(()=>fixture.queueSnapshot());
+ const rows=await evaluate(()=>fixture.queueRows());
+ assert.equal(before.pending,1);assert.equal(typeof before.generation,'string');
+ const failure=await evaluate(()=>fixture.abortQueueTransaction('p-aborted'));
+ assert.equal(failure.armed,true,'actual encrypted outbox put reached');
+ assert.equal(failure.rejected,true,'transaction abort must reject write');
+ assert.deepEqual(await evaluate(()=>fixture.queueSnapshot()),before);
+ assert.deepEqual(await evaluate(()=>fixture.queueRows()),rows);
+ await evaluate(()=>fixture.queuePatient('p-recovered-write'));
+ const recovered=await evaluate(()=>fixture.queueSnapshot());
+ assert.equal(recovered.pending,2);assert.notEqual(recovered.generation,before.generation);
 }));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
