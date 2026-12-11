@@ -47,3 +47,6 @@ Latest continuation: [038](docs/engineering/evidence/CONTINUITY-038.md). C2B-OUT
 
 
 Latest continuation: [039](docs/engineering/evidence/CONTINUITY-039.md). C2B-OUTBOX POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE: eight final-head raw logs, ordinary335/335, bridges each32/32, mounted each9/9; OUTBOX-001..007 PASS. C2B-RACE isolated RED candidate 4c8ad1be65ea8f3a67fadd8b60bca4b831a736a8 CI48869005700 running, actual NOT VERIFIED. Runtime unchanged; all OPEN items retained.
+
+
+Latest continuation: [040](docs/engineering/evidence/CONTINUITY-040.md). C2B-RACE-001/002 RED VERIFIED both raw browser logs: each9 prior PASS,2 expected assertion FAIL,0 skip/cancel/todo. G01 candidate e5de78fc0b4955a3a66fb7e2d85e1cb9072ec202 adds provider online write lifetime guard and atomic durable encrypted queue marker, RACE-003 and fresh recovery; three isolated CI runs in progress, NOT VERIFIED or integrated. All OPEN items retained.

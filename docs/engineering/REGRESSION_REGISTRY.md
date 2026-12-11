@@ -370,3 +370,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 039 — OUTBOX postpush accepted; RACE RED candidate
 [Evidence](evidence/CONTINUITY-039.md) · [JSON](evidence/CONTINUITY-039.json). C2B-OUTBOX POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE: eight final-head raw logs, ordinary335/335, bridges each32/32, mounted each9/9; OUTBOX-001..007 PASS. C2B-RACE isolated RED candidate 4c8ad1be65ea8f3a67fadd8b60bca4b831a736a8 CI48869005700 running, actual NOT VERIFIED. Runtime unchanged; all OPEN items retained.
+
+
+### Continuity 040 — RACE RED verified; G01 candidate
+[Evidence](evidence/CONTINUITY-040.md) · [JSON](evidence/CONTINUITY-040.json). C2B-RACE-001/002 RED VERIFIED both raw browser logs: each9 prior PASS,2 expected assertion FAIL,0 skip/cancel/todo. G01 candidate e5de78fc0b4955a3a66fb7e2d85e1cb9072ec202 adds provider online write lifetime guard and atomic durable encrypted queue marker, RACE-003 and fresh recovery; three isolated CI runs in progress, NOT VERIFIED or integrated. All OPEN items retained.
