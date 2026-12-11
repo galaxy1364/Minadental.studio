@@ -1703,11 +1703,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     if (!actor || outboxFlushInProgressRef.current) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     outboxFlushInProgressRef.current = true;
+    let dossierFlushMutation = false;
     try {
       const queued = await idbReadOutbox();
       if (getCurrentClinicActorUid() !== actor) return;
       await refreshOutboxCount();
       if (!queued.length) return;
+      // An empty background scan must not invalidate a clean dossier read.
+      // A real replay invalidates even if its queue is empty by the response time.
+      dossierFlushMutation = true;
+      dossierQueueEpochRef.current += 1;
+      dossierQueueWritesRef.current += 1;
       // Preserve existing ordering; deletion is never automatically retried after a permission/lock rejection.
       const ordered = [...queued].sort((a, b) => {
         const aDel = a.method === 'DELETE' ? 1 : 0;
@@ -1757,6 +1763,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     } catch {
       showSecurityAlert('همگام‌سازی صف آفلاین کامل نشد؛ تغییرات حذف نشده‌اند.');
     } finally {
+      if (dossierFlushMutation) {
+        dossierQueueWritesRef.current -= 1;
+        dossierQueueEpochRef.current += 1;
+      }
       outboxFlushInProgressRef.current = false;
     }
   }, [refreshOutboxCount, showSecurityAlert]);
@@ -2272,9 +2282,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         // exists in this actor's vault, including blocked and legacy recovery items.
         // Read errors fail closed. This is not per-record reconciliation or a cross-tab lock.
         const queueClear = async () => {
-          if (!isCurrent() || outboxFlushInProgressRef.current) return false;
+          if (!isCurrent()) return false;
           const status = await idbReadOutboxStatus();
-          return isCurrent() && !outboxFlushInProgressRef.current &&
+          return isCurrent() &&
             status.pending === 0 && status.blocked === 0 && status.unassigned === 0;
         };
         if (!await queueClear()) return null;

@@ -32,10 +32,15 @@ async function blockPatient(id){
   const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);
   if(!row||!await storage.idbBlockOutboxItem(row,'forbidden'))throw Error('FIXTURE_BLOCK_FAILED');
 }
+async function seedLegacyUnassigned(){
+  await storage.idbReadOutboxStatus();
+  const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('minadental_idb_v3');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+  try{await new Promise((resolve,reject)=>{const tx=db.transaction('sync_outbox','readwrite');tx.objectStore('sync_outbox').put({id:'fixture-unassigned',method:'DELETE',entityType:'patient',entityId:'p-unassigned',createdAt:1});tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}finally{db.close();}
+}
 async function createLocalPatient(){
   return ctx.upsertPatient({fileNumber:'fixture-local',fullName:'Unsynced local name',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:''},{skipConfirmation:true});
 }
-globalThis.fixture={relock,mount,unmount,start,queuePatient,blockPatient,createLocalPatient,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={relock,mount,unmount,start,queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -184,5 +189,15 @@ test('MD-TST-017B-C07-C2B-OUTBOX-004 clean queue permits fresh hydration after s
  await evaluate(()=>fixture.start('fresh','p-recovered'));await wait(1);
  pending[0].release();assert.deepEqual(await evaluate(()=>fixture.result('fresh')),counts);
  await page.waitForFunction(()=>fixture.patientIds().includes('p-recovered'));
+}));
+test('MD-TST-017B-C07-C2B-OUTBOX-005 legacy unassigned queue blocks fresh claims without deleting legacy record',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond})=>{
+ await evaluate(()=>fixture.seedLegacyUnassigned());
+ assert.deepEqual(await evaluate(()=>fixture.queueRows()),[]);
+ assert.deepEqual(await evaluate(()=>fixture.queueStatus()),{pending:0,blocked:0,unassigned:1});
+ await evaluate(()=>fixture.start('unassigned','p-unassigned'));
+ assert.equal(await settleOrRespond('unassigned'),null);
+ assert.equal(pending.length,0,'legacy unassigned row must prevent transport');
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
+ assert.equal((await evaluate(()=>fixture.queueStatus())).unassigned,1);
 }));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
