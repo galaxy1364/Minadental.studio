@@ -1,0 +1,28 @@
+{
+  "change_id": "MD-CHG-017B-C07-C1",
+  "test_id": "MD-TST-017B-C07-C1-001",
+  "category": [
+    "CAT10",
+    "CAT11",
+    "CAT12",
+    "CAT22"
+  ],
+  "priority": "P0",
+  "status": "RUNNING",
+  "expected": "RED: missing balanceInputSnapshot; admin counts 301/301/101 and 1/1/1; restricted null; no-store",
+  "actual": null,
+  "repo": "galaxy1364/Minadental.studio",
+  "branch": "qa/017b-c07-c1-snapshot-red",
+  "commit_sha": "4f63c295d60361a6980bbc92948d59fadf3c7bff",
+  "tree_sha": "a96dfe4a16e36d3505331e0d9af5276c52463bfa",
+  "test_blob": "a4cc55ab545bf9b665c2bc43a72e360fe409e4ae",
+  "environment": "isolated PG16 synthetic fixture + authenticated Express API",
+  "run_ids": [
+    48795254370,
+    48795254298
+  ],
+  "job_id": null,
+  "exit_code": null,
+  "evidence_sha256": null,
+  "limitations": "Contract only; no concurrent-writer proof, balance formula or UI. Not integrated."
+}
