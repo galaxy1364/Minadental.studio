@@ -1,0 +1,71 @@
+{
+  "continuity": 32,
+  "change_id": "MD-CHG-TRACE-032",
+  "engineering_parent": "426c5927c1679b5889e868e20f838b12b2fcef7d",
+  "message": {
+    "change_id": "MD-CHG-017B-C07-C2B-MSG",
+    "test_id": "MD-TST-017B-C07-C2B-MSG-001",
+    "candidate_sha": "193089693b99143f65318051c6d7c3e89f8a338f",
+    "tree": "058b0c219ef4c3abb3d3fb737d1a1e1acbf21623",
+    "runtime_blob": "a7f0474d326be24a7402bca713e96eccbd0cf3c1",
+    "test_blob": "000a386e7f13003e6215e919ff574b5b7ae2d5e0",
+    "status": "PREPUSH_VERIFIED",
+    "runs": [
+      48850706788,
+      48850706775
+    ],
+    "jobs": [
+      {
+        "id": 150215063012,
+        "pass": 224
+      },
+      {
+        "id": 150215062916,
+        "pass": 31
+      },
+      {
+        "id": 150215063136,
+        "pass": 32
+      },
+      {
+        "id": 150215062458,
+        "pass": 32
+      },
+      {
+        "id": 150215060229,
+        "pass": 32
+      },
+      {
+        "id": 150215060128,
+        "pass": 32
+      }
+    ],
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "todo": 0,
+    "expected": "no unlinked message in four dossiers, stored row intact",
+    "actual": "PASS",
+    "postpush": "PENDING"
+  },
+  "mounted_h01": {
+    "run": 48850864384,
+    "jobs": [
+      150215603190,
+      150215588451
+    ],
+    "pass_each": 0,
+    "fail_each": 4,
+    "stage": "fixture readiness",
+    "behavior": "UNVERIFIED"
+  },
+  "mounted_h02": {
+    "sha": "bf355f94782465b354b79a702244f3970b281103",
+    "tree": "3a06b99eaf10f44dcc743f6e4e521855161a8b61",
+    "test_blob": "54c4b339d67de4ded2478edfc9fd2bb486087a89",
+    "run": 48851395385,
+    "status": "QUEUED"
+  },
+  "local": "NOT_RUN",
+  "release": "BLOCKED"
+}

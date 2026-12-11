@@ -359,3 +359,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 031 — message RED confirmed; GREEN and harness H01 running
 [Evidence](evidence/CONTINUITY-031.md) · [JSON](evidence/CONTINUITY-031.json). 030 evidence transferred; C2B-MSG actual RED, candidate fix unverified; C2A mounted timeout, harness-only retry. No runtime integration; preserve OPEN items.
+
+
+### Continuity 032 — verified message fix integration
+[Evidence](evidence/CONTINUITY-032.md) · [JSON](evidence/CONTINUITY-032.json). C2B-MSG-001 GREEN 319/319 ordinary, 32/32 each bridge; exact source/test transferred in this commit; postpush verification pending. C2A H01 fixture failure, H02 pending. Preserve all OPEN items.

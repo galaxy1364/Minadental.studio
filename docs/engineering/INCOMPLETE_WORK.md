@@ -314,3 +314,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 027 — MD-CHG-TRACE-027
 
 [Postpush verification and C2A RED](evidence/CONTINUITY-027.md) · [test records](evidence/CONTINUITY-027.json). Exact applied C07-C1 verified 318/318 ordinary and 31/31 each bridge; bounded snapshot scope only. C2A six behavioral RED cases queued on isolated branch. Preserve OPEN-001..020, history and all gates.
+
+
+### Continuity 032 — verified message fix integration
+[Evidence](evidence/CONTINUITY-032.md) · [JSON](evidence/CONTINUITY-032.json). C2B-MSG-001 GREEN 319/319 ordinary, 32/32 each bridge; exact source/test transferred in this commit; postpush verification pending. C2A H01 fixture failure, H02 pending. Preserve all OPEN items.
