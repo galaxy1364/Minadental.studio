@@ -126,17 +126,18 @@ function extractDelete(name,next,deps){
  const code=stripTypeScriptTypes('function build(){\n'+source.slice(a,b)+'\nreturn '+name+';\n}',{mode:'strip'});
  return new Function(...Object.keys(deps),code+'\nreturn build();')(...Object.values(deps));
 }
-function deletionFixture(){
+function deletionFixture({online=true,confirmed=true}={}){
  const f=fixture();
  const original={id:'p1',fullName:'Synthetic patient',fileNumber:'p1',phone:''};
- let patients=[original],archived=[],total=1,locks=0,alerts=[],calls=0;
+ let patients=[original],archived=[],total=1,locks=0,alerts=[],calls=0,notices=[],confirmOptions,valid=true;
+ const google={emailVerified:true};
  let transport=async()=>({ok:true,revision:'r2',serverTime:'2026-01-01'});
  class SqlDeleteLockedError extends Error{}
  class SqlForbiddenError extends Error{}
- const deps={useCallback:fn=>fn,isAdminUser:true,showSecurityAlert:x=>alerts.push(x),ENTITY_TYPE_MAP:{patients:'patient'},firebaseUser:{emailVerified:true},navigator:{onLine:true},enqueueActorOutbox:async()=>{throw Error('UNEXPECTED_QUEUE');},refreshOutboxCount:async()=>{},setHasPendingCloudWrites:()=>{},deleteSqlEntity:async(...args)=>{calls++;return transport(...args);},lastSqlRevisionRef:f.revision,lastSqlSyncTimeRef:{current:null},SqlDeleteLockedError,SqlForbiddenError,db:null,dossierQueueEpochRef:f.dossierQueueEpochRef,dossierQueueWritesRef:f.dossierQueueWritesRef};
+ const deps={useCallback:fn=>fn,isAdminUser:true,showSecurityAlert:x=>alerts.push(x),ENTITY_TYPE_MAP:{patients:'patient'},firebaseUser:google,navigator:{onLine:online},enqueueActorOutbox:async()=>{throw Error('UNEXPECTED_QUEUE');},refreshOutboxCount:async()=>{},setHasPendingCloudWrites:()=>{},deleteSqlEntity:async(...args)=>{calls++;return transport(...args);},lastSqlRevisionRef:f.revision,lastSqlSyncTimeRef:{current:null},SqlDeleteLockedError,SqlForbiddenError,db:null,dossierQueueEpochRef:f.dossierQueueEpochRef,dossierQueueWritesRef:f.dossierQueueWritesRef};
  const deleteDocCloud=extractDelete('deleteDocCloud','upsertPatient',deps);
- const deletePatient=extractDelete('deletePatient','upsertAppointment',{...deps,patients,deleteDocCloud,totalCloudPatients:total,requestTwoStepConfirmation:async()=>true,assertCanDelete:()=>true,lockDeleteNow:async()=>{locks++;},toPersianDigits:x=>x,createBackupRef:{current:async()=>{}},setArchivedPatients:fn=>{archived=fn(archived);},setPatients:fn=>{patients=fn(patients);},setTotalCloudPatients:fn=>{total=fn(total);}});
- return {f,original,deleteDocCloud,deletePatient,forbid:()=>{transport=async()=>{throw new SqlForbiddenError('fixture forbidden');};},fail:()=>{transport=async()=>{throw Error('fixture transport failure');};},transport:fn=>{transport=fn;},get calls(){return calls;},state:()=>({patients,archived,total}),get locks(){return locks;},alerts};
+ const deletePatient=extractDelete('deletePatient','upsertAppointment',{...deps,patients,deleteDocCloud,totalCloudPatients:total,requestTwoStepConfirmation:async opts=>{confirmOptions=opts;return confirmed;},assertCanDelete:()=>true,actorUid:'actor',cacheScope:'scope',dossierLifetimeRef:f.dossierLifetimeRef,captureClinicVaultGuard:()=>()=>valid,getCurrentClinicActorUid:()=> 'actor',getClinicCacheScope:()=> 'scope',getStaffPasswordSessionUser:()=>null,auth:{currentUser:google},showCommittedNotice:(...args)=>notices.push(args),lockDeleteNow:async()=>{locks++;},toPersianDigits:x=>x,createBackupRef:{current:async()=>{}},setArchivedPatients:fn=>{archived=fn(archived);},setPatients:fn=>{patients=fn(patients);},setTotalCloudPatients:fn=>{total=fn(total);}});
+ return {f,original,deleteDocCloud,deletePatient,forbid:()=>{transport=async()=>{throw new SqlForbiddenError('fixture forbidden');};},fail:()=>{transport=async()=>{throw Error('fixture transport failure');};},transport:fn=>{transport=fn;},get calls(){return calls;},state:()=>({patients,archived,total}),get locks(){return locks;},alerts,notices,get confirmOptions(){return confirmOptions;},invalidate:()=>{valid=false;}};
 }
 test('MD-TST-017B-C07-C2B-DELETE-001 rejected patient deletion must preserve active dossier and count',async()=>{
  const x=deletionFixture();x.forbid();await x.deletePatient('p1');
@@ -154,4 +155,32 @@ test('MD-TST-017B-C07-C2B-DELETE-003 in-flight online delete invalidates stale d
  d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});
  assert.equal(await deletion,true);
  assert.equal(result,null);assert.deepEqual(x.f.changes,[]);
+});
+
+test('MD-TST-017B-C07-C2B-DELETE-004 archive only after valid acknowledgement and deferred notice',async()=>{
+ const x=deletionFixture(),d=deferred();x.transport(()=>d.promise);
+ const action=x.deletePatient('p1');for(let i=0;i<20&&!x.calls;i++)await Promise.resolve();
+ assert.equal(x.calls,1);assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});
+ assert.equal(x.confirmOptions.deferCommittedNotice,true);assert.equal(x.confirmOptions.resolveOnCancel,true);assert.deepEqual(x.notices,[]);
+ d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});await action;
+ const state=x.state();assert.deepEqual(state.patients,[]);assert.equal(state.total,0);assert.equal(state.archived.length,1);assert.equal(state.archived[0].id,'p1');assert.equal(x.notices.length,1);assert.equal(x.locks,1);
+});
+test('MD-TST-017B-C07-C2B-DELETE-005 malformed acknowledgement preserves patient and emits no success',async()=>{
+ const x=deletionFixture();x.transport(async()=>({ok:false,revision:'r2',serverTime:'2026-01-01'}));await x.deletePatient('p1');
+ assert.equal(x.calls,1);assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});assert.deepEqual(x.notices,[]);assert.ok(x.alerts.length);assert.equal(x.locks,1);
+});
+test('MD-TST-017B-C07-C2B-DELETE-006 offline patient archive refused without queue or state change',async()=>{
+ const x=deletionFixture({online:false});await x.deletePatient('p1');
+ assert.equal(await x.deleteDocCloud('patients','p1'),false);
+ assert.equal(x.calls,0);assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});assert.deepEqual(x.notices,[]);
+});
+test('MD-TST-017B-C07-C2B-DELETE-007 cancelled confirmation never sends delete or shows success',async()=>{
+ const x=deletionFixture({confirmed:false});await x.deletePatient('p1');
+ assert.equal(x.calls,0);assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});assert.deepEqual(x.notices,[]);assert.equal(x.locks,1);
+});
+test('MD-TST-017B-C07-C2B-DELETE-008 old vault response cannot archive into changed session',async()=>{
+ const x=deletionFixture(),d=deferred();x.transport(()=>d.promise);
+ const action=x.deletePatient('p1');for(let i=0;i<20&&!x.calls;i++)await Promise.resolve();assert.equal(x.calls,1);
+ x.invalidate();d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});await action;
+ assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});assert.deepEqual(x.notices,[]);assert.equal(x.locks,0);
 });
