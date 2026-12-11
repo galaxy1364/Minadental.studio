@@ -334,3 +334,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 036 — OUTBOX RED verified, GREEN candidate
 [Evidence](evidence/CONTINUITY-036.md) · [JSON](evidence/CONTINUITY-036.json). C2B-OUTBOX-001..003 expected RED verified from both raw browser logs (4 PASS / 3 expected FAIL each; exit 1; no skip/cancel/todo). Conservative queue guard and positive recovery test OUTBOX-004 applied only to isolated QA candidate 166b76eeb0bb0f90fc02dc9d4bf98a0e59c1d063; three GREEN workflows in progress at observation, NOT VERIFIED or integrated. All OPEN items retained.
+
+
+### Continuity 037 — OUTBOX G01 failed gate; G02 candidate
+[Evidence](evidence/CONTINUITY-037.md) · [JSON](evidence/CONTINUITY-037.json). G01 all eight raw logs inspected: five jobs passed, Node 225/238 (13 injected-dependency errors), mounted each 7/8 (C2A-016 failure; OUTBOX-001..004 each PASS). G02 isolated candidate 87e74a4caa2c72b11991e6c77fde3689072372f5 distinguishes empty scan from real replay, updates harness dependencies/timing and adds OUTBOX-005..007; three new workflows queued/running, NOT VERIFIED or integrated. No old assertion removed; all OPEN items retained.

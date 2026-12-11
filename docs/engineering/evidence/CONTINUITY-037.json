@@ -1,0 +1,116 @@
+{
+  "continuity": 37,
+  "change_id": "MD-CHG-TRACE-037",
+  "engineering_parent": "9b6c1a2af661c1b49a5c05b449e5b8d4f21cb05a",
+  "runtime": "ea41ce341b1352b0902b78e98b5c09165807e786",
+  "g01": {
+    "sha": "166b76eeb0bb0f90fc02dc9d4bf98a0e59c1d063",
+    "status": "FAILED_GATE",
+    "raw_logs_checked": 8,
+    "skip": 0,
+    "cancel": 0,
+    "todo": 0,
+    "jobs": [
+      {
+        "run": 48856223848,
+        "id": 150234590639,
+        "pass": 31,
+        "fail": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48856223848,
+        "id": 150234591209,
+        "pass": 32,
+        "fail": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48856223848,
+        "id": 150234591280,
+        "pass": 32,
+        "fail": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48856223848,
+        "id": 150234591594,
+        "pass": 225,
+        "fail": 13,
+        "error": "ReferenceError dossierQueueEpochRef is not defined",
+        "exit_code": 1
+      },
+      {
+        "run": 48856224083,
+        "id": 150234590548,
+        "pass": 32,
+        "fail": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48856224083,
+        "id": 150234591178,
+        "pass": 32,
+        "fail": 0,
+        "exit_code": 0
+      },
+      {
+        "run": 48856223844,
+        "id": 150234590199,
+        "pass": 7,
+        "fail": 1,
+        "exit_code": 1
+      },
+      {
+        "run": 48856223844,
+        "id": 150234590878,
+        "pass": 7,
+        "fail": 1,
+        "exit_code": 1
+      }
+    ],
+    "mounted_outbox_001_004": "PASS_BOTH",
+    "mounted_c2a_016": "FAIL_BOTH"
+  },
+  "g02": {
+    "sha": "87e74a4caa2c72b11991e6c77fde3689072372f5",
+    "tree": "e144edcb3bf467bdb4082a64b4b26c48950ba6b0",
+    "runtime_blob": "5e0f3f5ba812e5e57c5da866c650244fc9a96f19",
+    "mounted_blob": "930d9a713d8f86622d29377478fdd8bc31b8e31f",
+    "extracted_blob": "9067bb75c5a6e7615cf6b87bc369e5f60082c34b",
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-OUTBOX-005",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-OUTBOX-006",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-OUTBOX-007",
+        "expected": "PASS",
+        "actual": "NOT_VERIFIED"
+      }
+    ],
+    "runs": [
+      {
+        "id": 48864715497,
+        "status": "queued"
+      },
+      {
+        "id": 48864715698,
+        "status": "in_progress"
+      },
+      {
+        "id": 48864715696,
+        "status": "in_progress"
+      }
+    ],
+    "integrated": false
+  },
+  "local": "BLOCKED_DNS_FULL_SUITE_NOT_RUN",
+  "release": "BLOCKED"
+}
