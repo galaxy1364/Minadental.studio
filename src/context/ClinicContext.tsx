@@ -94,6 +94,7 @@ import {
   idbEnqueueOutbox,
   idbBlockOutboxItem,
   idbReadOutboxStatus,
+  idbReadOutboxSnapshot,
   idbLookupCallerByPhone,
   idbReadBackups,
   idbReadOutbox,
@@ -2281,11 +2282,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         // Conservatively reject fresh dossier claims while any unresolved local queue
         // exists in this actor's vault, including blocked and legacy recovery items.
         // Read errors fail closed. This is not per-record reconciliation or a cross-tab lock.
+        let durableQueueGeneration: string | null | undefined;
         const queueClear = async () => {
           if (!isCurrent()) return false;
-          const status = await idbReadOutboxStatus();
-          return isCurrent() &&
-            status.pending === 0 && status.blocked === 0 && status.unassigned === 0;
+          const status = await idbReadOutboxSnapshot();
+          if (!isCurrent() || status.pending !== 0 || status.blocked !== 0 || status.unassigned !== 0) return false;
+          if (durableQueueGeneration === undefined) durableQueueGeneration = status.generation;
+          return status.generation === durableQueueGeneration;
         };
         if (!await queueClear()) return null;
         const dossier = await fetchPatientDossierSql(cleanId, isCurrent);
@@ -2501,6 +2504,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const writeDocCloud = useCallback(
     async (colName: string, id: string, data: Record<string, unknown>, isNew: boolean) => {
       const sqlType = ENTITY_TYPE_MAP[colName];
+      // Guard optimistic local records until the online or offline write settles.
+      if (sqlType) { dossierQueueEpochRef.current += 1; dossierQueueWritesRef.current += 1; }
+      try {
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
           await enqueueActorOutbox({
@@ -2583,6 +2589,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         }
       }
       setHasPendingCloudWrites(false);
+      } finally {
+        if (sqlType) { dossierQueueWritesRef.current -= 1; dossierQueueEpochRef.current += 1; }
+      }
     },
     [firebaseUser, getStaffEmails, ENTITY_TYPE_MAP, refreshOutboxCount]
   );

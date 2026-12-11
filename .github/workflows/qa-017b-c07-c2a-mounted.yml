@@ -1,4 +1,4 @@
-name: C2B mutation race isolated RED (no release)
+name: C2B mutation race isolated validation (no release)
 on:
   push:
     branches: [qa/017b-c07-c2b-race-red]

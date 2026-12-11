@@ -237,6 +237,10 @@ test('MD-TST-017B-C07-C2B-RACE-002 other tab enqueue and acknowledgement ABA inv
    pending[0].release();const result=await evaluate(()=>fixture.result('old'));
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert.deepEqual({result,ids:await evaluate(()=>fixture.patientIds())},{result:null,ids:[]});
+   // A fresh request after the acknowledged mutation must recover normally.
+   await evaluate(()=>fixture.start('fresh','p-cross-tab'));await wait(2);
+   pending[1].release();assert.deepEqual(await evaluate(()=>fixture.result('fresh')),counts);
+   await page.waitForFunction(()=>fixture.patientIds().includes('p-cross-tab'));
  }finally{await other.close();}
 }));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
