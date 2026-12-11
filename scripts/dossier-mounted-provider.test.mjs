@@ -25,7 +25,17 @@ async function relock(){storage.activateClinicCacheScope(actor,scope);await stor
 function mount(){root=createRoot(document.getElementById('app'));flushSync(()=>root.render(React.createElement(ClinicProvider,{actorUid:actor,cacheScope:scope,authorizedStaff:staff},React.createElement(Probe))));}
 function unmount(){flushSync(()=>root.unmount());ctx=null;}
 function start(key,patient,old=false){const fn=old?captured:ctx.hydratePatientDossier;requests.set(key,fn(patient));}
-globalThis.fixture={relock,mount,unmount,start,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+async function queuePatient(id,method='UPSERT'){
+  await storage.idbEnqueueOutbox({id:'patient:'+id,method,entityType:'patient',entityId:id,payload:method==='DELETE'?null:{id,fullName:'Unsynced local name'},createdAt:Date.now()},actor,scope);
+}
+async function blockPatient(id){
+  const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);
+  if(!row||!await storage.idbBlockOutboxItem(row,'forbidden'))throw Error('FIXTURE_BLOCK_FAILED');
+}
+async function createLocalPatient(){
+  return ctx.upsertPatient({fileNumber:'fixture-local',fullName:'Unsynced local name',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:''},{skipConfirmation:true});
+}
+globalThis.fixture={relock,mount,unmount,start,queuePatient,blockPatient,createLocalPatient,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -89,7 +99,15 @@ async function fixture(run){
   await step('provider mount',()=>page.evaluate(()=>globalThis.fixture.mount()));
   await step('provider auth ready',()=>page.locator('#probe[data-ready="true"]').waitFor({state:'attached'}));
   assert.equal(await evaluate(()=>globalThis.fixture.ready()),true,'actual provider auth context must be ready');
-  await run({page,pending,wait,evaluate});
+
+ // A conservative interim gate must refuse fresh dossier claims while local
+ // mutations are unresolved; targeted per-record reconciliation is separate.
+ async function settleOrRespond(key, startCount=0){
+   const outcome=await Promise.race([evaluate(()=>fixture.result(key)).then(value=>({value})),(async()=>{const deadline=Date.now()+5000;while(pending.length===startCount&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));return {network:pending.length>startCount};})()]);
+   if(outcome.network){await wait(startCount+1);pending[startCount].release();return evaluate(()=>fixture.result(key));}
+   return outcome.value;
+ }
+  await run({page,pending,wait,evaluate,settleOrRespond});
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{pending.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
@@ -122,5 +140,37 @@ test('MD-TST-017B-C07-C2A-016 latest response commits actual provider state',{ti
  await page.waitForFunction(()=>fixture.patientIds().includes('p-latest'));
  pending[0].release();assert.equal(await evaluate(()=>fixture.result('old')),null);
  assert.deepEqual(await evaluate(()=>fixture.patientIds()),['p-latest']);
+}));
+test('MD-TST-017B-C07-C2B-OUTBOX-001 local patient edit remains intact while queued write is unresolved',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond})=>{
+ const patient=await evaluate(()=>fixture.createLocalPatient());
+ await page.waitForFunction(id=>fixture.patientName(id)==='Unsynced local name',patient.id);
+ const before=await evaluate(()=>fixture.queueRows());
+ assert.ok(before.some(row=>row.id==='patient:'+patient.id&&row.payload.fullName==='Unsynced local name'),'real encrypted pending patient write required');
+ await evaluate(id=>fixture.start('pending',id),patient.id);
+ const result=await settleOrRespond('pending');
+ // Force a React commit before checking the local row.
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ const name=await evaluate(id=>fixture.patientName(id),patient.id);
+ const remaining=await evaluate(()=>fixture.queueRows());
+ assert.ok(remaining.some(row=>row.id==='patient:'+patient.id&&row.revision===before.find(b=>b.id===row.id)?.revision),'queue row must not be erased or changed');
+ assert.deepEqual({result,name},{result:null,name:'Unsynced local name'});
+}));
+test('MD-TST-017B-C07-C2B-OUTBOX-002 queued mutation during dossier fetch invalidates response',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
+ await evaluate(()=>fixture.start('old','p-race'));await wait(1);
+ await evaluate(()=>fixture.queuePatient('p-race'));pending[0].release();
+ const result=await evaluate(()=>fixture.result('old'));
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ const rows=await evaluate(()=>fixture.queueRows());assert.ok(rows.some(row=>row.id==='patient:p-race'));
+ assert.deepEqual({result,ids:await evaluate(()=>fixture.patientIds())},{result:null,ids:[]});
+}));
+test('MD-TST-017B-C07-C2B-OUTBOX-003 blocked deletion cannot be hidden by replayable-only queue scan',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond})=>{
+ await evaluate(async()=>{await fixture.queuePatient('p-blocked','DELETE');await fixture.blockPatient('p-blocked');});
+ assert.deepEqual(await evaluate(()=>fixture.queueRows()),[]);
+ assert.equal((await evaluate(()=>fixture.queueStatus())).blocked,1);
+ await evaluate(()=>fixture.start('blocked','p-blocked'));
+ const result=await settleOrRespond('blocked');
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.equal((await evaluate(()=>fixture.queueStatus())).blocked,1);
+ assert.deepEqual({result,ids:await evaluate(()=>fixture.patientIds())},{result:null,ids:[]});
 }));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
