@@ -9,3 +9,5 @@ Latest continuation: [022](docs/engineering/evidence/CONTINUITY-022.md) and [023
 Latest continuation: [024](docs/engineering/evidence/CONTINUITY-024.md) and [025](docs/engineering/evidence/CONTINUITY-025.md). Read both; preserve prior records.
 
 Latest continuation: [026](docs/engineering/evidence/CONTINUITY-026.md) and [027](docs/engineering/evidence/CONTINUITY-027.md). Read both, preserve prior records.
+
+Continuation 027 supplement: [C2A RED/GREEN](docs/engineering/evidence/CONTINUITY-027-C2A.md).

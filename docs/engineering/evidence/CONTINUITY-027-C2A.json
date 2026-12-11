@@ -1,0 +1,39 @@
+{
+  "repo": "galaxy1364/Minadental.studio",
+  "change_id": "MD-CHG-017B-C07-C2A",
+  "red": {
+    "commit_sha": "f613191ac79b88ee58836481e07493091889bb3e",
+    "run_id": 48827417189,
+    "job_id": 150132337889,
+    "status": "FAIL",
+    "expected": "six targeted RED assertions",
+    "actual": "224 pass 6 fail; all six ERR_ASSERTION; no skipped/cancelled/todo"
+  },
+  "green": {
+    "commit_sha": "2b098c6644b13297a177854d041d4e87c1229d83",
+    "tree_sha": "93dfcf58ac6924a692ca885ef9070cf72c713d13",
+    "test_blob": "f51a44bac0e6853b9213951838520aec22c32b13",
+    "status": "RUNNING",
+    "run_ids": [
+      48828072944,
+      48828072921
+    ],
+    "test_ids": [
+      "MD-TST-017B-C07-C2A-001",
+      "MD-TST-017B-C07-C2A-002",
+      "MD-TST-017B-C07-C2A-003",
+      "MD-TST-017B-C07-C2A-004",
+      "MD-TST-017B-C07-C2A-005",
+      "MD-TST-017B-C07-C2A-006",
+      "MD-TST-017B-C07-C2A-007",
+      "MD-TST-017B-C07-C2A-008",
+      "MD-TST-017B-C07-C2A-009",
+      "MD-TST-017B-C07-C2A-010",
+      "MD-TST-017B-C07-C2A-011",
+      "MD-TST-017B-C07-C2A-012"
+    ],
+    "actual": null,
+    "evidence_sha256": null,
+    "environment": "source callback with injected dependencies, not mounted provider"
+  }
+}
