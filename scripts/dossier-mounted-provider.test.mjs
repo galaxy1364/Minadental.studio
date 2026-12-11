@@ -369,4 +369,39 @@ for(const scenario of [{id:'017',status:503,malformed:false,label:'ambiguous HTT
  },{admin:true,deleteStatus:scenario.status,malformedDeleteAck:scenario.malformed}));
 }
 
+
+test('MD-TST-017B-C07-C2B-DELETE-019 ambiguous delete must remain blocked after full page reload',{timeout:90000},()=>fixture(async f=>{
+ const {page,evaluate,deletes,pending,wait}=f,id='p-reload-retry';
+ const first=await prepareArchive(f,id);
+ await first.click();
+ const deadline=Date.now()+8000;while(!deletes.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(deletes.length,1);deletes[0].release();await evaluate(()=>fixture.result('archive'));
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);
+ // New document and JS heap, same browser context and real encrypted IndexedDB.
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>!!globalThis.fixture);
+ await evaluate(()=>fixture.relock());await evaluate(()=>fixture.mount());
+ await page.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+ assert.equal(await evaluate(()=>fixture.isAdmin()),true);
+ assert.equal((await evaluate(()=>fixture.setupDeletePassword())).ok,true);
+ await page.waitForFunction(()=>fixture.passwordConfigured());
+ // Rehydrate the still-active fixture patient as it appears from the server.
+ await evaluate(id=>fixture.start('seed-after-reload',id),id);
+ await wait(2);pending[1].release();assert.deepEqual(await evaluate(()=>fixture.result('seed-after-reload')),counts);
+ await page.waitForFunction(id=>fixture.patientIds().includes(id),id);
+ await evaluate(id=>fixture.startArchive('retry-after-reload',id),id);
+ await page.getByRole('button',{name:'مرحله ۱: پیش‌نمایش صحیح است (ادامه)',exact:true}).click();
+ const final=page.getByRole('button',{name:'مرحله ۲: تأیید نهایی و انتقال به بایگانی',exact:true});
+ await page.getByPlaceholder('رمز قفل حذف مدیر...',{exact:true}).fill('fixture-only-pass');
+ await page.getByRole('button',{name:'باز کردن قفل',exact:true}).click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('مرحله ۲: تأیید نهایی و انتقال به بایگانی')&&!b.disabled));
+ await final.click();
+ const outcome=await Promise.race([evaluate(()=>fixture.result('retry-after-reload')).then(()=> 'settled'),(async()=>{const end=Date.now()+5000;while(deletes.length===1&&Date.now()<end)await new Promise(r=>setTimeout(r,20));return deletes.length>1?'duplicate':'timeout';})()]);
+ if(outcome==='duplicate'){deletes[1].release();await evaluate(()=>fixture.result('retry-after-reload'));}
+ assert.equal(deletes.length,1,'ambiguous patient deletion must not resend after document reload');
+ assert.equal(outcome,'settled');
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+ },{admin:true,deleteStatus:503}));
+
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
