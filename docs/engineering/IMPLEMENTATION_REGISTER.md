@@ -220,3 +220,7 @@ Read [COMPACT_HANDOFF_PROTOCOL.md](COMPACT_HANDOFF_PROTOCOL.md) and [CONTINUITY-
 
 ### Continuity 047 — DELETE final-head postpush verified; bounded acceptance
 [Evidence](evidence/CONTINUITY-047.md) · [JSON](evidence/CONTINUITY-047.json). DELETE G02 POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE at observed HEAD 50927d339d0adc9a3c11d222063c2018d30805fe. Eight final-head raw jobs PASS: ordinary344/344, bridges each32/32, mounted each15/15; DELETE-001..010 PASS, exact three source/test blobs verified. Runtime-head ordinary run cancelled, retained; final-head run success. All OPEN items retained; durable unknown-outcome/retry guard next. No runtime change; new docs-head CI not verified.
+
+
+### Continuity 048 — DELETE retry RED verified; G01 candidate pending
+[Evidence](evidence/CONTINUITY-048.md) · [JSON](evidence/CONTINUITY-048.json). 047 docs-head eight raw jobs PASS, ordinary344/344, bridges each32/32, mounted each15/15. DELETE-RETRY RED 011..013 independently reproduced exact duplicate requests (249/252, expected three failures). G01 isolated candidate 8b6f0314e98a9a959b80d7d3f9572cd1b223c5e1 adds provider-lifetime target reservation and 014..016, three CI runs pending; NOT VERIFIED or integrated. Durable reload/cross-tab/server reconciliation still OPEN. All OPEN items retained.
