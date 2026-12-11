@@ -643,6 +643,27 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const denied=await fetchDossier(current);assert.equal(denied.balanceInputTruncation,null);assert.deepEqual(denied.financials,[]);
       const unknown=await request('/api/sql/patients/no-such-coverage-patient/dossier',{token:admin});assert.equal(unknown.status,404);await unknown.text();
     });
+    await t.test('MD-TST-017B-C07-C1-001 admin dossier exposes exact snapshot coverage without claiming monetary authority',async()=>{
+      // C07-B has already created the synthetic tables and seeded overflow + isolated patient.
+      const patientId='synthetic-dossier-coverage', otherId='synthetic-dossier-other';
+      const get=async (id,token)=>{const response=await request('/api/sql/patients/'+id+'/dossier',{token});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');return response.json();};
+      const before=await get(patientId,admin);
+      assert.deepEqual(before.balanceInputSnapshot,{
+        scope:'sql-patient-inputs-repeatable-read-v1',
+        counts:{treatments:301,financials:301,implants:101},
+        monetaryAuthority:false
+      });
+      assert.deepEqual([before.treatments.length,before.financials.length,before.implants.length],[300,300,100]);
+      const other=await get(otherId,admin);
+      assert.deepEqual(other.balanceInputSnapshot,{
+        scope:'sql-patient-inputs-repeatable-read-v1',
+        counts:{treatments:1,financials:1,implants:1},
+        monetaryAuthority:false
+      });
+      const restricted=await get(patientId,current);
+      assert.equal(restricted.balanceInputSnapshot,null);
+      assert.deepEqual(restricted.financials,[]);
+    });
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{
