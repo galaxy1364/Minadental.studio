@@ -85,7 +85,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[];
  let holdWrites=false;
@@ -121,7 +121,7 @@ async function fixture(run,{admin=false,deleteStatus=200}={}){
    if(admin&&url.pathname.startsWith('/api/sql/entity/patient/')&&route.request().method()==='DELETE'){
      const id=decodeURIComponent(url.pathname.split('/').pop());const headers=route.request().headers();
      await new Promise(resolve=>deletes.push({id,headers,release:resolve}));
-     await route.fulfill({status:deleteStatus,json:deleteStatus===200?{ok:true,revision:'fixture-archive-ack',serverTime:'2026-01-01T00:00:00.000Z'}:{error:'fixture forbidden'}});return;
+     await route.fulfill({status:deleteStatus,json:deleteStatus===200?{ok:!malformedDeleteAck,revision:'fixture-archive-ack',serverTime:'2026-01-01T00:00:00.000Z'}:{error:'fixture refusal'}});return;
    }
    // All unrelated requests remain isolated; no production services or real identity.
    await route.fulfill({status:503,json:{error:'fixture unrelated endpoint unavailable'}});
@@ -343,4 +343,30 @@ for(const status of [200,403]){
  }
  },{admin:true,deleteStatus:status}));
 }
+
+for(const scenario of [{id:'017',status:503,malformed:false,label:'ambiguous HTTP outcome'},{id:'018',status:200,malformed:true,label:'malformed acknowledgement'}]){
+ test('MD-TST-017B-C07-C2B-DELETE-'+scenario.id+' mounted repeated confirmation after '+scenario.label+' does not resend',{timeout:60000},()=>fixture(async f=>{
+ const {page,evaluate,deletes}=f,id='p-retry';
+ const first=await prepareArchive(f,id);
+ await first.click();
+ const deadline=Date.now()+8000;while(!deletes.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(deletes.length,1);deletes[0].release();await evaluate(()=>fixture.result('archive'));
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+ await evaluate(id=>fixture.startArchive('retry',id),id);
+ await page.getByRole('button',{name:'مرحله ۱: پیش‌نمایش صحیح است (ادامه)',exact:true}).click();
+ const final=page.getByRole('button',{name:'مرحله ۲: تأیید نهایی و انتقال به بایگانی',exact:true});
+ await page.getByPlaceholder('رمز قفل حذف مدیر...',{exact:true}).fill('fixture-only-pass');
+ await page.getByRole('button',{name:'باز کردن قفل',exact:true}).click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('مرحله ۲: تأیید نهایی و انتقال به بایگانی')&&!b.disabled));
+ await final.click();
+ const outcome=await Promise.race([evaluate(()=>fixture.result('retry')).then(()=> 'settled'),(async()=>{const end=Date.now()+5000;while(deletes.length===1&&Date.now()<end)await new Promise(r=>setTimeout(r,20));return deletes.length>1?'duplicate':'timeout';})()]);
+ if(outcome==='duplicate'){deletes[1].release();await evaluate(()=>fixture.result('retry'));}
+ assert.equal(outcome,'settled','retry must settle without another request');assert.equal(deletes.length,1);
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+ assert.equal(await page.getByText('ثبت شد — بایگانی پرونده بیمار',{exact:true}).count(),0);
+ },{admin:true,deleteStatus:scenario.status,malformedDeleteAck:scenario.malformed}));
+}
+
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
