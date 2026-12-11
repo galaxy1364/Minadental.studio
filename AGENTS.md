@@ -83,3 +83,6 @@ Latest continuation: [050](docs/engineering/evidence/CONTINUITY-050.md). 049 doc
 
 
 Latest continuation: [051](docs/engineering/evidence/CONTINUITY-051.md). 050 final-head eight raw jobs PASS 448/448; DELETE-RETRY G02 POSTPUSH_CI_VERIFIED / ACCEPTED_WITHIN_SCOPE. Runtime-head Chromium storage cancelled, retained. DELETE-DURABLE RED 019 verified both mounted engines, actual two requests vs expected one after reload. G01 isolated candidate 1956c57bb86d490068c342d347385f9fff96791a implements encrypted scope-local target reservation, CAS, session guard, tests 020/021, CI in progress; NOT VERIFIED or integrated. Server reconciliation/cross-device/backup remain OPEN. All OPEN items retained.
+
+
+Latest continuation: [052](docs/engineering/evidence/CONTINUITY-052.md). 051 docs-head eight raw jobs PASS 448/448. DELETE-DURABLE G01 eight raw jobs PASS 453/453, DELETE-019..021 PASS; G02 test-only candidate b57634002c6c2a0dfac0038ad25bcc77c0ff6cce adds mounted tests 022 abort, 023 ciphertext corruption/privacy, 024 actual second-tab transport. Runtime unchanged; three CI runs in progress, NOT VERIFIED or integrated. Same-browser/same-vault scope only; authoritative server reconciliation/cross-device/session/backup remain OPEN. All OPEN items retained.

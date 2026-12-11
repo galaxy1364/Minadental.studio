@@ -1,0 +1,219 @@
+{
+  "continuity": 52,
+  "change_id": "MD-CHG-TRACE-052",
+  "parent": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+  "parent_tree": "c9fd8e2a34b4301ea982b216f1840c464369512a",
+  "runtime": "c07daabcef7cf0cfb2a980504eea46634b932339",
+  "main": "22b50451afa71dc56cc0ab1eeefd640846b781d7",
+  "baseline_jobs": [
+    {
+      "run_id": 48900071126,
+      "job_id": 150388534513,
+      "pass": 255,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48900071126,
+      "job_id": 150388534592,
+      "pass": 31,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48900071126,
+      "job_id": 150388534612,
+      "pass": 32,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48900071126,
+      "job_id": 150388534023,
+      "pass": 32,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48900071198,
+      "job_id": 150388534946,
+      "pass": 32,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48900071198,
+      "job_id": 150388534396,
+      "pass": 32,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48900071120,
+      "job_id": 150388534387,
+      "pass": 17,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    },
+    {
+      "run_id": 48900071120,
+      "job_id": 150388533899,
+      "pass": 17,
+      "checkout": "37cb3ce7023f5e84f0a28e7f8bb9841d15baf542",
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "todo": 0,
+      "evidence_sha256": null
+    }
+  ],
+  "g01": {
+    "sha": "1956c57bb86d490068c342d347385f9fff96791a",
+    "tree": "a56724d501e154dbb9ad50104831ce58b6980067",
+    "jobs": [
+      {
+        "run_id": 48899861822,
+        "job_id": 150387810952,
+        "pass": 256,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899861822,
+        "job_id": 150387811430,
+        "pass": 31,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899861822,
+        "job_id": 150387811238,
+        "pass": 32,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899861822,
+        "job_id": 150387811378,
+        "pass": 32,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899861785,
+        "job_id": 150387811200,
+        "pass": 32,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899861785,
+        "job_id": 150387810777,
+        "pass": 32,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899861828,
+        "job_id": 150387811363,
+        "pass": 19,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      },
+      {
+        "run_id": 48899861828,
+        "job_id": 150387810976,
+        "pass": 19,
+        "checkout": "1956c57bb86d490068c342d347385f9fff96791a",
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "evidence_sha256": null
+      }
+    ],
+    "executions": 453,
+    "status": "VERIFIED_BOUNDED_NOT_INTEGRATED"
+  },
+  "g02": {
+    "sha": "b57634002c6c2a0dfac0038ad25bcc77c0ff6cce",
+    "tree": "b0cd6fcf219a9eede763c6e484e521684af22e0c",
+    "blobs": {
+      "src/utils/clinicIndexedDb.ts": "fd90137fec3dc34234cac10af64c37352ddff8aa",
+      "src/context/ClinicContext.tsx": "255a6ca01c251f5e988954d94483d1b712b8dbc8",
+      "src/utils/sqlSyncClient.ts": "57dd07863d1f565a79e992ddd66b864771730dda",
+      "scripts/dossier-hydration-guard.test.mjs": "739300de0aecd11d66e23495ccc68d98fe5b261a",
+      "scripts/dossier-mounted-provider.test.mjs": "a0d44ade0abb322856478f18117d88dde4378dae"
+    },
+    "tests": [
+      "DELETE-022",
+      "DELETE-023",
+      "DELETE-024"
+    ],
+    "runs": [
+      48900555509,
+      48900555527,
+      48900555520
+    ],
+    "status": "NOT_VERIFIED_NOT_INTEGRATED",
+    "expected_executions": 459
+  },
+  "open_items": "OPEN-001..020 retained",
+  "release": "BLOCKED"
+}
