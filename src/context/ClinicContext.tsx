@@ -2603,6 +2603,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         return false;
       }
       const sqlType = ENTITY_TYPE_MAP[colName];
+      // Patient archive requires a live authoritative acknowledgement, never a queued success.
+      if (colName === 'patients' && (!firebaseUser?.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine))) {
+        showSecurityAlert('بایگانی پرونده فقط با ارتباط فعال و تأیید سرور امکان‌پذیر است.');
+        return false;
+      }
+      if (sqlType) { dossierQueueEpochRef.current += 1; dossierQueueWritesRef.current += 1; }
+      try {
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
           await enqueueActorOutbox({
@@ -2633,6 +2640,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         } else {
           try {
             const rev = await deleteSqlEntity(sqlType, id);
+            if (rev?.ok !== true || typeof rev.revision !== 'string' || !rev.revision || typeof rev.serverTime !== 'string' || !rev.serverTime) {
+              showSecurityAlert('نتیجه حذف تأیید نشد؛ وضعیت سرور را بررسی کنید و دوباره ارسال نکنید.');
+              return false;
+            }
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
@@ -2641,6 +2652,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
               setHasPendingCloudWrites(false);
               return false;
             }
+            showSecurityAlert('نتیجه حذف نامشخص است؛ وضعیت سرور را بررسی کنید و دوباره ارسال نکنید.');
+            return false;
           }
         }
       }
@@ -2658,8 +2671,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           ]);
         }
       }
-      setHasPendingCloudWrites(false);
       return true;
+      } finally {
+        if (sqlType) { dossierQueueWritesRef.current -= 1; dossierQueueEpochRef.current += 1; }
+        setHasPendingCloudWrites(false);
+      }
     },
     [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert, refreshOutboxCount]
   );
@@ -2733,8 +2749,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     async (id: string) => {
       if (!assertCanDelete('بایگانی پرونده بیمار')) return;
       const target = patients.find((p) => p.id === id);
-      await requestTwoStepConfirmation({
+      const lifetime = dossierLifetimeRef.current;
+      if (!target || !lifetime || !firebaseUser?.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        showSecurityAlert('پرونده فعال و ارتباط معتبر برای بایگانی لازم است.'); return;
+      }
+      let vaultCurrent: () => boolean;
+      try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch { return; }
+      const capturedStaff = getStaffPasswordSessionUser();
+      const capturedGoogle = auth.currentUser;
+      const isCurrent = () => dossierLifetimeRef.current === lifetime && vaultCurrent() &&
+        getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
+        getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle;
+      if (!isCurrent()) return;
+      try {
+      const confirmed = await requestTwoStepConfirmation({
         kind: 'delete',
+        deferCommittedNotice: true,
+        resolveOnCancel: true,
         moduleLabel: 'بیماران',
         actionTitle: `انتقال پرونده بیمار به بایگانی (${target?.fullName || id})`,
         summaryText: `شماره پرونده: ${target?.fileNumber || '—'} · موبایل: ${toPersianDigits(target?.phone || '—')}`,
@@ -2746,21 +2777,27 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           { label: 'شماره تماس', afterValue: toPersianDigits(target?.phone || '—') },
         ],
       });
+      if (!confirmed || !isCurrent()) return;
       if (createBackupRef.current) {
         await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`).catch(() => {});
       }
+      if (!isCurrent()) return;
+      const committed = await deleteDocCloud('patients', id);
+      if (!committed || !isCurrent()) return;
       if (target) {
         const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
-        setArchivedPatients((prev) => [archivedRecord, ...prev.filter((x) => x.id !== id)]);
+        setArchivedPatients((prev) => isCurrent() ? [archivedRecord, ...prev.filter((x) => x.id !== id)] : prev);
       }
-      setPatients((prev) => prev.filter((x) => x.id !== id));
+      setPatients((prev) => isCurrent() ? prev.filter((x) => x.id !== id) : prev);
       if (typeof totalCloudPatients === 'number') {
-        setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
+        setTotalCloudPatients((c) => (isCurrent() && typeof c === 'number' ? Math.max(0, c - 1) : c));
       }
-      await deleteDocCloud('patients', id);
-      await lockDeleteNow();
+      if (isCurrent()) showCommittedNotice('بایگانی پرونده بیمار', 'تأیید بایگانی از سرور دریافت شد.', 'delete');
+      } finally {
+        if (isCurrent()) await lockDeleteNow();
+      }
     },
-    [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
+    [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow, firebaseUser, actorUid, cacheScope, showSecurityAlert, showCommittedNotice]
   );
 
   const upsertAppointment = useCallback(
