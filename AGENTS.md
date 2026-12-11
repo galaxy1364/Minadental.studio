@@ -29,3 +29,6 @@ Latest continuation: [032](docs/engineering/evidence/CONTINUITY-032.md). Verifie
 
 
 Latest continuation: [033](docs/engineering/evidence/CONTINUITY-033.md). Mounted RED verified; combined GREEN candidate pending. Message final postpush bridge pending.
+
+
+Latest continuation: [034](docs/engineering/evidence/CONTINUITY-034.md). C2A verified integration, postpush pending; C2B-MSG accepted within scope.

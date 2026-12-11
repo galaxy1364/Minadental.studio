@@ -148,3 +148,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 033 — mounted RED verified, combined GREEN candidate
 [Evidence](evidence/CONTINUITY-033.md) · [JSON](evidence/CONTINUITY-033.json). Message postpush 319/319 and WebKit32/32 verified, Chromium bridge pending. Mounted 013/014 actual RED both engines, 015/016 PASS; lifetime fix candidate and supplemental 017/018 pending CI. All OPEN items retained.
+
+
+### Continuity 034 — C2A verified integration, C2B-MSG accepted within scope
+[Evidence](evidence/CONTINUITY-034.md) · [JSON](evidence/CONTINUITY-034.json). C2A 333/333 ordinary, 32/32 each bridge, 4/4 each mounted, 18 dedicated tests PASS. Exact code and tests transferred; permanent CI wiring; postpush pending. StrictMode/reconciliation/whole balance remain OPEN. Message privacy accepted within tested scope.
