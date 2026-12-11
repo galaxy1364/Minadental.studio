@@ -14,3 +14,6 @@ Continuation 027 supplement: [C2A RED/GREEN](docs/engineering/evidence/CONTINUIT
 
 
 Latest continuation: [028](docs/engineering/evidence/CONTINUITY-028.md). C2A raw CI verified; mounted provider evidence pending; NOT INTEGRATED.
+
+
+Latest continuation: [029](docs/engineering/evidence/CONTINUITY-029.md). Mounted provider RED candidate running; NOT INTEGRATED.

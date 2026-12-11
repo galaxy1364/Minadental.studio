@@ -326,3 +326,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 020B — MD-CHG-017B-009
 
 [RED verified and exact C07-B runtime integration](evidence/CONTINUITY-020-INTEGRATION.md) · [RED test evidence JSON](evidence/CONTINUITY-020-RED.json). APPLIED_TO_ENGINEERING / POSTPUSH_CI_PENDING; runtime commit 40a88f44b24772efe7411e39f99d48b6794fe9da. Full balance/UI still OPEN. Preserve all earlier records.
+
+
+### Continuity 029 — mounted provider RED candidate
+[Evidence](evidence/CONTINUITY-029.md) · [JSON](evidence/CONTINUITY-029.json). Docs CI 318/318 raw verified. C2A-013..016 isolated actual React tests queued; results unverified; no runtime integration. Preserve all OPEN items.

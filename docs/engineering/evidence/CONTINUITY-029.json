@@ -1,0 +1,84 @@
+{
+  "continuity": 29,
+  "change_id": "MD-CHG-TRACE-029",
+  "engineering_base": "c253ed2aac9914fce0c767445e0cba6673cffde7",
+  "engineering_tree": "36a18e0f171289b854512ccd3e2dd4b87f2b904c",
+  "docs_ci": {
+    "run_id": 48830178935,
+    "attempt": 1,
+    "status": "PASS",
+    "jobs": [
+      {
+        "job": 150142134135,
+        "pass": 30
+      },
+      {
+        "job": 150142134626,
+        "pass": 224
+      },
+      {
+        "job": 150142134682,
+        "pass": 32
+      },
+      {
+        "job": 150142134957,
+        "pass": 32
+      }
+    ],
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "todo": 0
+  },
+  "candidate": {
+    "change_id": "MD-CHG-017B-C07-C2A-MOUNTED",
+    "sha": "a4927935ab85d56d0babbd24c52ad0b367ea7612",
+    "tree": "da4d7f95c1bdccb0a8eeb6662867f84d52369814",
+    "test_blob": "17544ca8fa9ba91ccae55ac02629e5e3050183fd",
+    "run_id": 48844755699,
+    "command": "node --test scripts/dossier-mounted-provider.test.mjs",
+    "engines": [
+      "chromium",
+      "webkit"
+    ],
+    "scope": "actual mounted provider, synthetic identity and HTTP",
+    "status": "RUNNING",
+    "tests": [
+      {
+        "test_id": "MD-TST-017B-C07-C2A-013",
+        "scenario": "response after unmount",
+        "expected": "null",
+        "expectation": "EXPECTED_RED",
+        "status": "RUNNING_UNVERIFIED",
+        "actual": null
+      },
+      {
+        "test_id": "MD-TST-017B-C07-C2A-014",
+        "scenario": "retained callback after remount",
+        "expected": "null; zero transport",
+        "expectation": "EXPECTED_RED",
+        "status": "RUNNING_UNVERIFIED",
+        "actual": null
+      },
+      {
+        "test_id": "MD-TST-017B-C07-C2A-015",
+        "scenario": "vault ABA",
+        "expected": "null; no patient state",
+        "expectation": "EXPECTED_PASS",
+        "status": "RUNNING_UNVERIFIED",
+        "actual": null
+      },
+      {
+        "test_id": "MD-TST-017B-C07-C2A-016",
+        "scenario": "latest request",
+        "expected": "latest counts/state; old null",
+        "expectation": "EXPECTED_PASS",
+        "status": "RUNNING_UNVERIFIED",
+        "actual": null
+      }
+    ]
+  },
+  "local": "NOT_RUN",
+  "release": "NOT_AUTHORIZED",
+  "open": "OPEN-001..020"
+}
