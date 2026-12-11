@@ -707,6 +707,34 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
         if(pending)await pending;
       }
     });
+    await t.test('MD-TST-017B-C07-C1-PERF-001 bounded indexed dossier workload and transaction cleanup',async()=>{
+      assert.equal(clinic,'minadental_main');
+      await pool.query(await readFile(new URL('./fixtures/dossier-performance-fixture.sql',import.meta.url),'utf8'));
+      const expected={scope:'sql-patient-inputs-repeatable-read-v1',counts:{treatments:2000,financials:2000,implants:500},monetaryAuthority:false};
+      const one=async()=>{
+        const started=performance.now();
+        const res=await request('/api/sql/patients/perf-p-0/dossier',{token:admin});
+        assert.equal(res.status,200);
+        assert.equal(res.headers.get('cache-control'),'no-store');
+        const data=await res.json();
+        assert.deepEqual(data.balanceInputSnapshot,expected);
+        assert.deepEqual([data.treatments.length,data.financials.length,data.implants.length],[300,300,100]);
+        assert.deepEqual(data.balanceInputTruncation,{treatments:true,financials:true,implants:true});
+        for(const rows of [data.treatments,data.financials,data.implants])assert.ok(rows.every(row=>row.patientId==='perf-p-0'));
+        return performance.now()-started;
+      };
+      await one();await one();
+      const elapsed=[];
+      for(let batch=0;batch<6;batch++)elapsed.push(...await Promise.all(Array.from({length:4},()=>one())));
+      elapsed.sort((a,b)=>a-b);
+      const p95=elapsed[Math.ceil(elapsed.length*0.95)-1],max=elapsed.at(-1);
+      const {rows:[connections]}=await pool.query("SELECT count(*) FILTER (WHERE state='idle in transaction')::int AS idle_tx, count(*) FILTER (WHERE backend_type='client backend')::int AS clients FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()");
+      console.log('MD-EVD-017B-C07-C1-PERF-001 '+JSON.stringify({requests:elapsed.length,concurrency:4,targetRows:4500,backgroundRows:22000,p95Ms:Math.round(p95*100)/100,maxMs:Math.round(max*100)/100,idleTransactions:connections.idle_tx,otherClientConnections:connections.clients}));
+      assert.equal(elapsed.length,24);
+      assert.ok(p95<=2000,'provisional isolated workload p95 budget 2000 ms');
+      assert.ok(max<=5000,'provisional isolated workload max budget 5000 ms');
+      assert.equal(connections.idle_tx,0,'completed requests must not leave idle transactions');
+    });
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{

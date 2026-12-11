@@ -1,7 +1,7 @@
 name: C07-A isolated browser API DB candidate (no release)
 on:
   push:
-    branches: [qa/017b-c07-browser-api-db, security/gate-000-release-safety, qa/017b-c07-c1-snapshot-red, qa/017b-c07-c1-snapshot-green]
+    branches: [qa/017b-c07-browser-api-db, security/gate-000-release-safety, qa/017b-c07-c1-snapshot-red, qa/017b-c07-c1-snapshot-green, qa/017b-c07-c1-perf]
 permissions:
   contents: read
 jobs:

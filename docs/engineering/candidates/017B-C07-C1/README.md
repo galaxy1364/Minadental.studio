@@ -3,3 +3,7 @@ Base 5ab7bcc228b056b5b97f88ef310d1fe6a7baa45a. Isolated fixture only. Requiremen
 
 ## GREEN candidate (not verified)
 Sequential reads on one read-only repeatable-read PostgreSQL transaction; exact counts checked against lookahead lengths; admin-only snapshot metadata, optional client type; no monetary authority. Added MD-TST-017B-C07-C1-002 with deterministic lock barrier (appointments access-exclusive), concurrent writer updates treatment and inserts financial row, in-flight response must equal old snapshot and subsequent response sees new state; checks 303 count beyond lookahead. No test weakened. Existing RED contract unchanged. Need raw CI, negative control for isolation and performance evaluation; no runtime integration before gates.
+
+
+## MD-TST-017B-C07-C1-PERF-001
+Exact GREEN runtime unchanged. Synthetic indexed workload: 101 patients, target 2,000 treatment + 2,000 financial + 500 implant rows, 22,000 background rows, 2 warmups, 24 authenticated requests in 6 batches of 4. Check all counts, bounded rows, isolation and no idle transactions after completion. Provisional engineering budgets p95 <= 2000ms, max <= 5000ms chosen before execution, not owner-approved production SLA. Record measured p95/max/client connections. Fixture index parity only, no production scale, baseline comparison, memory/soak or complete schema certification. Candidate-only workflow triggers not for integration.
