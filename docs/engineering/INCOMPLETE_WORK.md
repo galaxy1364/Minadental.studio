@@ -294,3 +294,8 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 020 — MD-CHG-TRACE-020
 
 [Complete C07-B GREEN, exact old-runtime RED control, master protocol CI and pending integration evidence](evidence/CONTINUITY-020.md) · [machine-readable test records](evidence/CONTINUITY-020.json). C07-B GREEN verified; RED execution pending at observation. Preserve all historical records and OPEN items; do not claim integration before applicable gates.
+
+
+## Continuity 020B — MD-CHG-017B-009
+
+[RED verified and exact C07-B runtime integration](evidence/CONTINUITY-020-INTEGRATION.md) · [RED test evidence JSON](evidence/CONTINUITY-020-RED.json). APPLIED_TO_ENGINEERING / POSTPUSH_CI_PENDING; runtime commit 40a88f44b24772efe7411e39f99d48b6794fe9da. Full balance/UI still OPEN. Preserve all earlier records.

@@ -1,0 +1,38 @@
+{
+  "test_id": "MD-TST-017B-C07-B-RED",
+  "requirement_ids": [
+    "OPEN-011",
+    "OPEN-014"
+  ],
+  "bug_id": "MD-AUD-017B-C07-B-001",
+  "change_id": "MD-CHG-017B-009",
+  "category": [
+    "CAT10",
+    "CAT11",
+    "CAT12",
+    "CAT18",
+    "CAT50"
+  ],
+  "priority": "P1",
+  "expected": "Target test fails because old runtime omits balanceInputTruncation",
+  "actual": "ERR_ASSERTION actual undefined expected flags object at line 625:14, not ok 25",
+  "status": "FAIL",
+  "negative_control_expectation_met": true,
+  "command": "node --import tsx --test scripts/security-postgres.integration.test.mjs",
+  "started_at": null,
+  "finished_at": "2026-12-11T12:51:51.1581431Z",
+  "exit_code": null,
+  "repo": "galaxy1364/Minadental.studio",
+  "branch": "qa/017b-c07-b-red",
+  "commit_sha": "ec7c388f41193236e68a83b8462eea4cd6a6df2b",
+  "tree_sha": "085cfc5d0bfcb8482b7bcb09188f50c4f660e606",
+  "test_blob": "2bfbecc008eb36d0e6ff17a33d223c8a65a5eb0a",
+  "environment": "GitHub Actions isolated PostgreSQL 16, synthetic fixture",
+  "run_id": 48786204426,
+  "job_id": 149987113361,
+  "attempt": null,
+  "log_url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/48786204426/job/149987113361",
+  "evidence_sha256": null,
+  "reviewer": "ChatGPT independent raw log review",
+  "remaining_limitations": "Retrospective negative control; numeric exit code, log digest, start/attempt not collected."
+}
