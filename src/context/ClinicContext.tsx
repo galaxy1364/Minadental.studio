@@ -919,8 +919,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     }).catch(() => { if (current()) showSecurityAlert('خواندن نسخه پشتیبان ناموفق بود؛ ذخیره خودکار پشتیبان متوقف است.'); });
     const load = (async (): Promise<boolean> => {
       void requestPersistentLocalStorage();
-      const versioned = await idbReadSnapshotWithVersion();
-      if (!current()) return false;
+      // Only startup may advance its basis from a fresh read: there is no local
+      // payload yet. A writer must never rebase an already-captured payload.
+      let versioned = await idbReadSnapshotWithVersion();
+      let stable = false;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (!current()) return false;
+        const observed = await idbReadSnapshotWithVersion();
+        if (!current()) return false;
+        if (idbSameSnapshotVersion(versioned.version, observed.version)) {
+          versioned = observed;
+          stable = true;
+          break;
+        }
+        versioned = observed;
+      }
+      if (!stable) {
+        setLocalSnapshotStatus('failed');
+        showSecurityAlert('نسخه محلی هنگام بارگذاری تغییر کرد؛ برای جلوگیری از بازنویسی، بارگذاری مجدد لازم است.');
+        return false;
+      }
       const {snapshot: idbSnap} = versioned;
       let version = versioned.version;
       let recoveredPatients: Patient[] | undefined;
@@ -944,7 +962,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
       if (!current()) return false;
       // A local mutation begun during startup must not be replaced by asynchronous hydration.
-      if (offlineRecovery && (dossierQueueEpochRef.current !== hydrationEpoch || dossierQueueWritesRef.current !== 0)) {
+      if (dossierQueueEpochRef.current !== hydrationEpoch || dossierQueueWritesRef.current !== 0 || cloudSyncedRef.current) {
         showSecurityAlert('تغییر هم‌زمان با بارگذاری؛ حافظه محلی نیاز به بررسی دارد.');
         setLocalSnapshotStatus('failed');
         return false;
@@ -1314,7 +1332,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
   // Attach windowed real-time Firestore listeners only when Firebase Auth is signed in and configured
   useEffect(() => {
-    if (!db || !auth.currentUser || !authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
+    if (localSnapshotStatus !== 'ready' || !db || !auth.currentUser || !authReady || !firebaseUser || !firebaseUser.emailVerified || !firebaseUser.email) {
       return;
     }
 
@@ -1662,7 +1680,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       active = false;
       unsubs.forEach((u) => u());
     };
-  }, [authReady, firebaseUser, seedCloudIfEmpty]);
+  }, [localSnapshotStatus, authReady, firebaseUser, seedCloudIfEmpty]);
 
   // Cloud SQL hydration, outbox flush, and instant multi-device SSE + delta sync (Secretary/Doctor/Assistant/Admin)
   const applySqlBootstrap = useCallback(
@@ -1870,6 +1888,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     setHasPendingCloudWrites(true);
     try {
+      const load = localSnapshotLoadRef.current;
+      if (!load || !await load || localSnapshotLoadRef.current !== load) return;
       await flushOfflineOutboxToSql();
       const rev = await fetchSqlRevision();
       if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
@@ -1907,6 +1927,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
     const initSqlSync = async () => {
       try {
+        const load = localSnapshotLoadRef.current;
+        if (!load || !await load || cancelled || localSnapshotLoadRef.current !== load) return;
         const queueStatus = await idbReadOutboxStatus().catch(() => null);
         if (cancelled) return;
         if (queueStatus?.unassigned || queueStatus?.blocked) {
@@ -1943,6 +1965,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       pollInFlight = true;
       pollPending = false;
       try {
+        const load = localSnapshotLoadRef.current;
+        if (!load || !await load || !isCurrent() || localSnapshotLoadRef.current !== load) return;
         await flushOfflineOutboxToSql();
         if (!isCurrent()) return;
         const rev = await fetchSqlRevision();

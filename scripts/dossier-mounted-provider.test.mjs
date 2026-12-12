@@ -20,7 +20,7 @@ let staff={id:'fixture-mounted-staff',name:'Synthetic staff',email:'fixture@exam
 let scope=makeClinicCacheScope(actor,staff);
 const phrase='synthetic-mounted-vault-only';
 let root,ctx,captured,requests=new Map();
-function Probe(){const value=useClinic();useLayoutEffect(()=>{ctx=value;});return React.createElement('div',{id:'probe','data-ready':String(value.authReady&&!!value.firebaseUser)},value.patients.map(p=>p.id).join(','));}
+function Probe(){const value=useClinic();useLayoutEffect(()=>{ctx=value;const trace=globalThis.md175Trace;if(trace&&trace.state.length<30)trace.state.push({status:value.localSnapshotStatus,cloud:value.cloudSynced,ids:value.patients.map(p=>p.id)});});return React.createElement('div',{id:'probe','data-ready':String(value.authReady&&!!value.firebaseUser)},value.patients.map(p=>p.id).join(','));}
 async function relock(){storage.activateClinicCacheScope(actor,scope);await storage.unlockClinicVault(scope,phrase,!(await storage.hasClinicVaultHeader(scope)));}
 function mount(){root=createRoot(document.getElementById('app'));flushSync(()=>root.render(React.createElement(ClinicProvider,{actorUid:actor,cacheScope:scope,authorizedStaff:staff},React.createElement(Probe))));}
 function unmount(){flushSync(()=>root.unmount());ctx=null;}
@@ -120,6 +120,7 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
  await context.addInitScript(value=>{globalThis.md173Permissionless=value;},permissionless);
+ await context.addInitScript(()=>{globalThis.md175Trace={state:[],reads:[]};const original=SubtleCrypto.prototype.decrypt;SubtleCrypto.prototype.decrypt=async function(...args){const result=await original.apply(this,args);try{const key=JSON.parse(new TextDecoder().decode(args[0]?.additionalData)).at(-1);if(key==='snapshot_v3'&&globalThis.md175Trace.reads.length<30){const value=JSON.parse(new TextDecoder().decode(result));globalThis.md175Trace.reads.push(value.patients?.map(p=>p.id)??[]);}}catch{}return result;};});
  await page.addInitScript(()=>{
    const Native=window.BroadcastChannel;
    globalThis.md166PauseBroadcast=false;globalThis.md166HeldBroadcasts=0;
@@ -147,7 +148,7 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
      return result;
    };
  });
- if(disablePeriodicPoll)await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
+ if(disablePeriodicPoll)await context.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
  if(syntheticStream)await page.addInitScript(()=>{
    const original=window.fetch;
    globalThis.fixtureStreamReads=0;
@@ -770,7 +771,7 @@ test('MD-SYNC-036 mounted stale captured snapshot cannot erase newer durable pat
   } catch(error) {
     console.log('MD174_HYDRATION_DIAGNOSTIC',JSON.stringify({
       source:await evaluate(async()=>({scope:fixture.scope(),status:fixture.localStatus(),commits:globalThis.md167Commits,ids:fixture.patientIds(),disk:(await fixture.readSnapshot())?.patients.map(p=>p.id)})),
-      target:await other.evaluate(async()=>({scope:fixture.scope(),status:fixture.localStatus(),ids:fixture.patientIds(),disk:await fixture.readSnapshot().then(s=>s?.patients.map(p=>p.id),e=>String(e)),alert:fixture.snapshotAlert()}))
+      target:await other.evaluate(async()=>({scope:fixture.scope(),status:fixture.localStatus(),ids:fixture.patientIds(),disk:await fixture.readSnapshot().then(s=>s?.patients.map(p=>p.id),e=>String(e)),alert:fixture.snapshotAlert(),trace:globalThis.md175Trace}))
     }));
     throw error;
   }
@@ -1034,6 +1035,44 @@ test('MD-HYDRATION-174 corrupt backup does not block valid primary snapshot or o
   try{return await new Promise((resolve,reject)=>{const tx=db.transaction('clinic_kv','readonly');const q=tx.objectStore('clinic_kv').get('backups_v3');tx.oncomplete=()=>resolve(q.result);tx.onabort=()=>reject(tx.error);});}finally{db.close();}
  });
  assert.deepEqual(retained,bad,'unreadable backup retained byte-for-byte logically');
+},{disablePeriodicPoll:true}));
+
+// Hold authenticated old snapshot decryption while another tab commits a new generation.
+// Initial hydration may re-read before applying, but post-hydration writes still use CAS.
+test('MD-HYDRATION-175 startup observes replacement snapshot before applying state',{timeout:90000},()=>fixture(async({page,context,evaluate,wait,pending})=>{
+ const seed='p-hydration175-seed',fresh='p-hydration175-fresh';
+ await evaluate(id=>fixture.start('seed',id),seed);await wait(1);pending[0].release();
+ assert.deepEqual(await evaluate(()=>fixture.result('seed')),counts);
+ await page.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),seed,{timeout:15000});
+ await page.waitForFunction(()=>globalThis.md167Commits>=1,undefined,{timeout:15000});
+ const other=await context.newPage();
+ try{
+  await other.goto(origin,{waitUntil:'domcontentloaded'});await other.waitForFunction(()=>!!globalThis.fixture);
+  await other.evaluate(()=>fixture.relock());
+  await other.evaluate(()=>{
+   const original=SubtleCrypto.prototype.decrypt;
+   let release;const gate=new Promise(r=>{release=r;});
+   globalThis.md175Hold={entered:0,release:()=>{SubtleCrypto.prototype.decrypt=original;release();}};
+   SubtleCrypto.prototype.decrypt=async function(...args){
+    const plain=await original.apply(this,args);
+    let k;try{k=JSON.parse(new TextDecoder().decode(args[0]?.additionalData)).at(-1);}catch{}
+    if(k==='snapshot_v3'&&globalThis.md175Hold.entered===0){globalThis.md175Hold.entered++;await gate;}
+    return plain;
+   };
+   fixture.mount();
+  });
+  await other.waitForFunction(()=>globalThis.md175Hold.entered===1);
+  assert.equal(await other.evaluate(()=>fixture.localStatus()),'loading');
+  const commits=await evaluate(()=>globalThis.md167Commits);
+  await evaluate(id=>fixture.start('fresh',id),fresh);await wait(2);pending[1].release();
+  assert.deepEqual(await evaluate(()=>fixture.result('fresh')),counts);
+  await page.waitForFunction(n=>globalThis.md167Commits>n,commits,{timeout:15000});
+  assert.ok((await evaluate(()=>fixture.readSnapshot())).patients.some(p=>p.id===fresh));
+  await other.evaluate(()=>globalThis.md175Hold.release());
+  await other.waitForFunction(()=>fixture.localStatus()==='ready',undefined,{timeout:15000});
+  assert.deepEqual((await other.evaluate(()=>fixture.patientIds())).sort(),[seed,fresh].sort());
+  assert.deepEqual((await other.evaluate(async()=> (await fixture.readSnapshot()).patients.map(p=>p.id))).sort(),[seed,fresh].sort());
+ }finally{await other.evaluate(()=>globalThis.md175Hold?.release()).catch(()=>{});await other.close();}
 },{disablePeriodicPoll:true}));
 
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
