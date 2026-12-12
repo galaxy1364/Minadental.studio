@@ -1843,29 +1843,33 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     void initSqlSync();
 
     let pageSuspended = false;
+    let lifecycleGeneration = 0;
     let pollInFlight = false;
     let pollPending = false;
     const pollSync = async () => {
       if (cancelled || pageSuspended || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
       if (pollInFlight) { pollPending = true; return; }
+      const generation = lifecycleGeneration;
+      const isCurrent = () => !cancelled && !pageSuspended && generation === lifecycleGeneration;
       pollInFlight = true;
       pollPending = false;
       try {
         await flushOfflineOutboxToSql();
-        if (cancelled || pageSuspended) return;
+        if (!isCurrent()) return;
         const rev = await fetchSqlRevision();
-        if (cancelled || pageSuspended) return;
+        if (!isCurrent()) return;
         if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
         if (rev.revision && rev.revision !== lastSqlRevisionRef.current) {
           const pending = await idbReadOutbox();
+          if (!isCurrent()) return;
           const boot = await fetchSqlBootstrap({
             patientsLimit: LIVE_WINDOW_LIMIT,
             since: lastSqlSyncTimeRef.current || undefined,
           });
-          if (!cancelled && !pageSuspended) applySqlBootstrap(boot, pending);
+          if (isCurrent()) applySqlBootstrap(boot, pending);
         }
       } catch (err) {
-        if (err instanceof SqlForbiddenError) {
+        if (isCurrent() && err instanceof SqlForbiddenError) {
           setAuthDeniedMessage(err.message);
           await signOutClinic();
         }
@@ -1969,6 +1973,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
     };
     const onPageHide = () => {
+      lifecycleGeneration += 1;
       pageSuspended = true;
       sseAbort?.abort();
       if (sseRetryTimer !== null) window.clearTimeout(sseRetryTimer);
