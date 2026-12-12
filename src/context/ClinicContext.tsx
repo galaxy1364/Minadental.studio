@@ -1842,8 +1842,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
     void initSqlSync();
 
+    let pageSuspended = false;
     const pollSync = async () => {
-      if (cancelled || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      if (cancelled || pageSuspended || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
       try {
         await flushOfflineOutboxToSql();
         const rev = await fetchSqlRevision();
@@ -1868,7 +1869,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     pollSyncRef.current = pollSync;
 
     // Real-time Server-Sent Events stream across Manager, Secretary, and Doctor devices
-    let pageSuspended = false;
     let connecting = false;
     const scheduleSse = (delay: number) => {
       if (cancelled || pageSuspended || sseRetryTimer !== null) return;
