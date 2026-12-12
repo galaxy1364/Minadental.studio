@@ -15,9 +15,9 @@ import {flushSync} from 'react-dom';
 import {ClinicProvider,useClinic} from './src/context/ClinicContext.tsx';
 import * as storage from './src/utils/clinicIndexedDb.ts';
 import {makeClinicCacheScope} from './src/lib/clinicCacheScope.mjs';
-const actor='fixture-mounted-actor';
-const staff={id:'fixture-mounted-staff',name:'Synthetic staff',email:'fixture@example.invalid',role:new URLSearchParams(location.search).has('admin')?'admin':'secretary',active:true,permissions:['patients_view']};
-const scope=makeClinicCacheScope(actor,staff);
+let actor='fixture-mounted-actor';
+let staff={id:'fixture-mounted-staff',name:'Synthetic staff',email:'fixture@example.invalid',role:new URLSearchParams(location.search).has('admin')?'admin':'secretary',active:true,permissions:['patients_view']};
+let scope=makeClinicCacheScope(actor,staff);
 const phrase='synthetic-mounted-vault-only';
 let root,ctx,captured,requests=new Map();
 function Probe(){const value=useClinic();useLayoutEffect(()=>{ctx=value;});return React.createElement('div',{id:'probe','data-ready':String(value.authReady&&!!value.firebaseUser)},value.patients.map(p=>p.id).join(','));}
@@ -70,14 +70,16 @@ async function rawDeleteRows(corrupt=false){
   return rows.map(row=>({keys:Object.keys(row).sort(),id:row.id,format:row.encrypted.format,cipherLength:row.encrypted.cipher.length,serialized:JSON.stringify(row)}));
  }finally{db.close();}
 }
-globalThis.fixture={relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+async function switchActor(){unmount();actor='fixture-second-actor';staff={...staff,id:'fixture-second-staff',email:'second@example.invalid'};scope=makeClinicCacheScope(actor,staff);globalThis.fixtureSetActor(actor);await relock();mount();}
+globalThis.fixture={switchActor,relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
 export const db=null,CLINIC_ID='fixture-only',OWNER_EMAIL='owner@example.invalid',HAS_FIRESTORE_DB=false,SCOPES=[];
 export const OperationType={WRITE:'write',READ:'read',GET:'get',LIST:'list',UPDATE:'update',DELETE:'delete',CREATE:'create'};
 export const getCurrentClinicActorUid=()=>auth.currentUser?.uid??null;
-export const getFirebaseIdToken=async()=> 'fixture-only-token';
+globalThis.fixtureSetActor=uid=>{auth.currentUser={...auth.currentUser,uid,email:'second@example.invalid'};};
+export const getFirebaseIdToken=async()=>auth.currentUser?.uid==='fixture-second-actor'?'fixture-second-token':'fixture-only-token';
 export const getDriveAccessToken=()=>null;
 export const getStaffPasswordSessionUser=()=>null;
 export const getStaffLogoutWarning=()=> '';
@@ -237,6 +239,26 @@ test('MD-TST-017B-C07-SSE-019 offline polling is suppressed and online recovery 
  await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
  revisions[0].release();
 },{holdRevision:true,disablePeriodicPoll:true}));
+test('MD-TST-017B-C07-SSE-020 old actor forbidden response must not affect replacement session',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
+ const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
+ await evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await waitCount(1);
+ assert.equal(revisions[0].authorization,'Bearer fixture-only-token');
+ await evaluate(()=>globalThis.fixture.switchActor());
+ await page.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+ await evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await waitCount(2);
+ assert.equal(revisions[1].authorization,'Bearer fixture-second-token','replacement actor uses distinct identity');
+ revisions[0].release();
+ await new Promise(r=>setTimeout(r,1200));
+ assert.equal(await evaluate(()=>globalThis.fixtureSignOutCalls??0),0,'old actor response must not sign out replacement');
+ assert.equal(await evaluate(()=>globalThis.fixture.ready()),true);
+ revisions[1].release();
+ const deadline=Date.now()+12000;
+ while(Date.now()<deadline&&!(await evaluate(()=>globalThis.fixtureSignOutCalls??0)))await new Promise(r=>setTimeout(r,20));
+ assert.equal(await evaluate(()=>globalThis.fixtureSignOutCalls??0),1,'current actor denial must invoke sign-out');
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+},{holdRevision:true,disablePeriodicPoll:true,revisionForbidden:true}));
 test('MD-TST-017B-C07-SSE-016 stale revision must not trigger bootstrap after restoration',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
  const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
  await evaluate(()=>window.dispatchEvent(new Event('focus')));
