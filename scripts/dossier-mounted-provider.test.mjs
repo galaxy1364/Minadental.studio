@@ -104,10 +104,22 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false,syntheticStream=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
  if(disablePeriodicPoll)await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
+ if(syntheticStream)await page.addInitScript(()=>{
+   const original=window.fetch;
+   globalThis.fixtureStreamReads=0;
+   window.fetch=function(input,init){
+     if(new URL(typeof input==='string'?input:input.url,location.href).pathname!=='/api/sql/events')return original.call(this,input,init);
+     const stream=new ReadableStream({pull(controller){
+       globalThis.fixtureStreamReads++;
+       if(!globalThis.fixtureEmitStale)globalThis.fixtureEmitStale=()=>{controller.enqueue(new TextEncoder().encode('data: {"revision":"fixture-stale-stream"}\n\n'));controller.close();};
+     }});
+     return Promise.resolve(new Response(stream,{status:200}));
+   };
+ });
  let holdWrites=false;
  page.setDefaultTimeout(8000);
  page.setDefaultNavigationTimeout(8000);
@@ -170,6 +182,17 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{revisions.forEach(x=>x.release());pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-015 stale stream frame must not queue polling after restoration',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
+ const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
+ await evaluate(()=>{window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));});
+ await waitCount(1);
+ assert.equal(await evaluate(()=>globalThis.fixtureStreamReads>0),true,'positive control: stream read pending');
+ await evaluate(()=>globalThis.fixtureEmitStale());
+ await new Promise(r=>setTimeout(r,300));
+ revisions[0].release();
+ await new Promise(r=>setTimeout(r,1500));
+ assert.equal(revisions.length,1,'stale stream must not queue another revision');
+},{holdRevision:true,disablePeriodicPoll:true,syntheticStream:true}));
 test('MD-TST-017B-C07-SSE-016 stale revision must not trigger bootstrap after restoration',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
  const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
  await evaluate(()=>window.dispatchEvent(new Event('focus')));
