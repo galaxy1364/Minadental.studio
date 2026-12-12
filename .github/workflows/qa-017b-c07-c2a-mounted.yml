@@ -1,7 +1,7 @@
 name: C2A mounted provider regression (no release)
 on:
   push:
-    branches: [security/gate-000-release-safety, main, master]
+    branches: [security/gate-000-release-safety, main, master, qa/continuity-061-atomic-archive]
   pull_request:
     branches: [main, master]
 permissions:
