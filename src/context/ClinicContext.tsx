@@ -1900,10 +1900,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         return;
       }
       connecting = true;
+      const generation = lifecycleGeneration;
+      const isCurrent = () => !cancelled && !pageSuspended && generation === lifecycleGeneration;
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
         const token = await getFirebaseIdToken();
-        if (!token || cancelled || pageSuspended) return;
+        if (!token || !isCurrent()) return;
         sseAbort?.abort();
         sseAbort = new AbortController();
         const res = await fetch('/api/sql/events', {
@@ -1911,6 +1913,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           signal: sseAbort.signal,
           cache: 'no-store',
         });
+        if (!isCurrent()) { await res.body?.cancel(); return; }
         if (!res.ok || !res.body) {
           throw new Error(`SSE status ${res.status}`);
         }
@@ -1918,9 +1921,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
-        while (!cancelled && !pageSuspended) {
+        while (isCurrent()) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done || !isCurrent()) break;
           buffer += decoder.decode(value, { stream: true });
           const frames = buffer.split('\n\n');
           buffer = frames.pop() ?? '';
