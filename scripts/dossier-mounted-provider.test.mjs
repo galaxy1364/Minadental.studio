@@ -208,6 +208,17 @@ test('MD-TST-017B-C07-SSE-017 stale forbidden response must not sign out current
  assert.equal(await evaluate(()=>globalThis.fixtureSignOutCalls??0),1,'current forbidden must sign out exactly once');
  await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
 },{holdRevision:true,disablePeriodicPoll:true,revisionForbidden:true}));
+test('MD-TST-017B-C07-SSE-018 unmount invalidates held forbidden revision',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
+ const deadline=Date.now()+12000;
+ await evaluate(()=>window.dispatchEvent(new Event('focus')));
+ while(revisions.length<1&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(revisions.length,1,'positive control: held revision');
+ await evaluate(()=>globalThis.fixture.unmount());
+ revisions[0].release();
+ await new Promise(r=>setTimeout(r,1500));
+ assert.equal(await evaluate(()=>globalThis.fixtureSignOutCalls??0),0,'unmounted provider must not sign out');
+ assert.equal(revisions.length,1,'unmounted provider must not retry');
+},{holdRevision:true,disablePeriodicPoll:true,revisionForbidden:true}));
 test('MD-TST-017B-C07-SSE-016 stale revision must not trigger bootstrap after restoration',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
  const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
  await evaluate(()=>window.dispatchEvent(new Event('focus')));
