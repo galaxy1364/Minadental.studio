@@ -104,9 +104,9 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
- const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[];
+ const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
  let holdWrites=false;
  page.setDefaultTimeout(8000);
  page.setDefaultNavigationTimeout(8000);
@@ -142,6 +142,10 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
      await new Promise(resolve=>deletes.push({id,headers,release:resolve}));
      await route.fulfill({status:deleteStatus,json:deleteStatus===200?{ok:!malformedDeleteAck,revision:'fixture-archive-ack',serverTime:'2026-01-01T00:00:00.000Z'}:{error:'fixture refusal'}});return;
    }
+   if(holdRevision&&url.pathname==='/api/sql/revision'){
+     await new Promise(resolve=>revisions.push({release:resolve,authorization:route.request().headers().authorization}));
+     await route.fulfill({status:503,json:{error:'fixture revision refusal'}});return;
+   }
    // All unrelated requests remain isolated; no production services or real identity.
    await route.fulfill({status:503,json:{error:'fixture unrelated endpoint unavailable'}});
  });
@@ -161,10 +165,19 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
    if(outcome.network){await wait(startCount+1);pending[startCount].release();return evaluate(k=>fixture.result(k),key);}
    return outcome.value;
  }
-  await run({page,pending,wait,evaluate,settleOrRespond,context,writes,deletes,security,holdOnlineWrites:()=>{holdWrites=true;}});
+  await run({page,pending,wait,evaluate,settleOrRespond,context,writes,deletes,security,revisions,holdOnlineWrites:()=>{holdWrites=true;}});
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
- }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
+ }finally{revisions.forEach(x=>x.release());pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-011 revision requests must not overlap',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
+ const deadline=Date.now()+12000;
+ while(!revisions.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(revisions.length,1,'positive control: first revision request held');
+ assert.equal(revisions[0].authorization,'Bearer fixture-only-token');
+ await evaluate(()=>{for(let i=0;i<10;i++)window.dispatchEvent(new Event('focus'));});
+ await new Promise(r=>setTimeout(r,4500));
+ assert.equal(revisions.length,1,'no overlapping revision requests while first response held');
+},{holdRevision:true}));
 test('MD-TST-017B-C07-SSE-010 revision polling resumes after page restoration',{timeout:60000},()=>fixture(async({page,evaluate})=>{
  const revision=()=>page.waitForEvent('request',{predicate:req=>new URL(req.url()).pathname==='/api/sql/revision',timeout:12000});
  await revision();
