@@ -1,0 +1,68 @@
+name: Continuity 166 SYNC-036 mounted RED evidence only (NO RELEASE)
+'on':
+  push:
+    branches: [qa/continuity-166-sync036-red-only]
+permissions:
+  contents: read
+jobs:
+  mounted-red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      MD_BROWSER: ${{ matrix.browser }}
+      MD_C2A_MOUNTED_ISOLATED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact baseline and test-only change
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/md166-evidence"
+          test "$GITHUB_REF" = refs/heads/qa/continuity-166-sync036-red-only
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 349e51b93c554cc61a476c82cce7822f6796681f
+          test "$(git rev-parse HEAD:src/context/ClinicContext.tsx)" = 1b05c28374380c73de451240a45fc210b283c4e6
+          test "$(git rev-parse HEAD:src/utils/clinicIndexedDb.ts)" = 86112bc13529401437d997304982a3d734b685db
+          test "$(git rev-parse HEAD^:scripts/dossier-mounted-provider.test.mjs)" = 52aa358b1a6da581a0f6e89dd95b3de29f715cc0
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/qa-continuity-166-sync036-red.yml scripts/dossier-mounted-provider.test.mjs | sort)"
+          git diff --check HEAD^ HEAD
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree} HEAD^ HEAD:src/context/ClinicContext.tsx HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/dossier-mounted-provider.test.mjs | tee "$RUNNER_TEMP/md166-evidence/identity.txt"
+          sha256sum src/context/ClinicContext.tsx src/utils/clinicIndexedDb.ts scripts/dossier-mounted-provider.test.mjs | tee -a "$RUNNER_TEMP/md166-evidence/identity.txt"
+      - name: Install actual application dependencies
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Install actual browser
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+      - name: Run mounted ClinicProvider targeted RED
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/dossier-mounted-provider.test.mjs
+          set +e
+          node --test --test-name-pattern='^MD-SYNC-036 mounted stale captured snapshot cannot erase newer durable patient$' scripts/dossier-mounted-provider.test.mjs 2>&1 | tee "$RUNNER_TEMP/md166-evidence/red.tap"
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'node_exit=%s\n' "$status" | tee "$RUNNER_TEMP/md166-evidence/classification.txt"
+          if [[ "$status" == 1 ]] && grep -Eq '^not ok [0-9]+ - MD-SYNC-036 mounted stale captured snapshot cannot erase newer durable patient$' "$RUNNER_TEMP/md166-evidence/red.tap" && grep -Eq "^[[:space:]]*error: ['\"]?MD_EXPECTED_SYNC036_STALE_SNAPSHOT_OVERWRITE" "$RUNNER_TEMP/md166-evidence/red.tap" && grep -Eq '^# fail 1$' "$RUNNER_TEMP/md166-evidence/red.tap"; then
+            echo EXPECTED_RED_CANDIDATE_REQUIRES_INDEPENDENT_AUDIT | tee -a "$RUNNER_TEMP/md166-evidence/classification.txt"
+            exit 1
+          fi
+          echo RED_NOT_ESTABLISHED_REVIEW_RAW_LOG | tee -a "$RUNNER_TEMP/md166-evidence/classification.txt"
+          exit 2
+      - name: Preserve raw evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: md166-red-${{ matrix.browser }}-${{ github.sha }}
+          path: ${{ runner.temp }}/md166-evidence/
+          if-no-files-found: error

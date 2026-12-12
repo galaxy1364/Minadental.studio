@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {build} from 'esbuild';
 import {chromium,webkit} from 'playwright';
 
-assert.equal(process.env.GITHUB_ACTIONS,'true');
+assert.ok(process.env.GITHUB_ACTIONS==='true'||process.env.MD_LOCAL_INTEGRATION_TEST==='1','Explicit isolated local or CI test required');
 assert.equal(process.env.MD_C2A_MOUNTED_ISOLATED,'1');
 const engine=process.env.MD_BROWSER;
 assert.ok(['chromium','webkit'].includes(engine));
@@ -71,7 +71,7 @@ async function rawDeleteRows(corrupt=false){
  }finally{db.close();}
 }
 async function switchActor(){unmount();actor='fixture-second-actor';staff={...staff,id:'fixture-second-staff',email:'second@example.invalid'};scope=makeClinicCacheScope(actor,staff);globalThis.fixtureSetActor(actor);await relock();mount();}
-globalThis.fixture={switchActor,relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={readSnapshot:()=>storage.idbReadSnapshot(),switchActor,relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -110,6 +110,17 @@ const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone
 async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false,revisionForbidden=false,syntheticStream=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
+ await page.addInitScript(()=>{
+   const Native=window.BroadcastChannel;
+   globalThis.md166PauseBroadcast=false;globalThis.md166HeldBroadcasts=0;
+   window.BroadcastChannel=class extends Native {
+     constructor(name){super(name);this.addEventListener('message',ev=>{
+       if(globalThis.md166PauseBroadcast&&ev.data?.type==='idb_updated'){
+         globalThis.md166HeldBroadcasts++;ev.stopImmediatePropagation();
+       }
+     },true);}
+   };
+ });
  if(disablePeriodicPoll)await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
  if(syntheticStream)await page.addInitScript(()=>{
    const original=window.fetch;
@@ -712,5 +723,54 @@ test('MD-TST-017B-C07-C2B-DELETE-024 actual second-tab archive cannot duplicate 
   assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
  }finally{await other.close();}
  },{admin:true,deleteStatus:503}));
+
+// Candidate RED test: actual ClinicProvider, actual encrypted IndexedDB, two tabs.
+// Synthetic identity/transport only; hold a browser event and debounce callback.
+test('MD-SYNC-036 mounted stale captured snapshot cannot erase newer durable patient',{timeout:90000},()=>fixture(async({page,context,evaluate,wait,pending})=>{
+ const seed='p-sync036-seed', old='p-sync036-old', fresh='p-sync036-fresh';
+ await evaluate(id=>fixture.start('seed',id),seed);await wait(1);pending[0].release();
+ assert.deepEqual(await evaluate(()=>fixture.result('seed')),counts);
+ await page.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),seed,{timeout:15000});
+ const other=await context.newPage();
+ try{
+  await other.goto(origin,{waitUntil:'domcontentloaded'});await other.waitForFunction(()=>!!globalThis.fixture);
+  await other.evaluate(()=>fixture.relock());await other.evaluate(()=>fixture.mount());
+  await other.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+  await other.waitForFunction(id=>fixture.patientIds().includes(id),seed);
+  await evaluate(()=>{
+   globalThis.md166PauseBroadcast=true;
+   const originalSet=window.setTimeout.bind(window), originalClear=window.clearTimeout.bind(window);
+   const held=new Map();
+   globalThis.md166Timers={held,release:()=>{
+    window.setTimeout=originalSet;window.clearTimeout=originalClear;
+    const callbacks=[...held.values()];for(const id of held.keys())originalClear(id);held.clear();
+    for(const callback of callbacks)callback();return callbacks.length;
+   }};
+   window.setTimeout=function(fn,delay,...args){
+    if(delay!==400||typeof fn!=='function')return originalSet(fn,delay,...args);
+    const id=originalSet(()=>{},60000);held.set(id,()=>fn(...args));return id;
+   };
+   window.clearTimeout=function(id){held.delete(id);return originalClear(id);};
+  });
+  await evaluate(id=>fixture.start('old',id),old);await wait(2);pending[1].release();
+  assert.deepEqual(await evaluate(()=>fixture.result('old')),counts);
+  await page.waitForFunction(id=>fixture.patientIds().includes(id)&&globalThis.md166Timers.held.size>0,old);
+  await other.evaluate(id=>fixture.start('fresh',id),fresh);await wait(3);pending[2].release();
+  assert.deepEqual(await other.evaluate(()=>fixture.result('fresh')),counts);
+  await other.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),fresh,{timeout:15000});
+  await page.waitForFunction(()=>globalThis.md166HeldBroadcasts>0);
+  assert.equal(await evaluate(id=>fixture.patientIds().includes(id),fresh),false,'positive control: stale tab has not received fresh state');
+  assert.ok(await evaluate(()=>globalThis.md166Timers.release())>0,'positive control: captured provider persistence released');
+  // Await observed old write/guard rejection with bounded stabilization. This candidate
+  // must be calibrated in RED; a slow/no-op run is not valid GREEN evidence.
+  await page.waitForTimeout(2000);
+  const ids=(await other.evaluate(()=>fixture.readSnapshot())).patients.map(p=>p.id);
+  assert.ok(ids.includes(fresh),'MD_EXPECTED_SYNC036_STALE_SNAPSHOT_OVERWRITE');
+  assert.ok(ids.includes(seed),'seed patient must survive');
+ }finally{
+  await evaluate(()=>{globalThis.md166Timers?.release();globalThis.md166PauseBroadcast=false;}).catch(()=>{});
+  await other.close();
+ }
+},{disablePeriodicPoll:true}));
 
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
