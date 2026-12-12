@@ -27,7 +27,8 @@ CREATE TABLE audit_logs (
 -- Synthetic financial guard fixture; no real records.
 CREATE TABLE patients (
  id text PRIMARY KEY, clinic_id text NOT NULL, file_number text NOT NULL, full_name text NOT NULL,
- phone text NOT NULL DEFAULT '', archived_at timestamp
+ phone text NOT NULL DEFAULT '', archived_at timestamp,
+ updated_at timestamp NOT NULL DEFAULT now()
 );
 CREATE TABLE financial_items (
  id text PRIMARY KEY, clinic_id text NOT NULL, patient_id text NOT NULL, patient_name text NOT NULL,
