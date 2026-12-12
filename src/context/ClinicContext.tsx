@@ -102,6 +102,7 @@ import {
   idbReadOutbox,
   idbReadSnapshot,
   idbReadSnapshotWithVersion,
+  idbReadPendingPatientRecovery,
   idbSameSnapshotVersion,
   idbWriteSnapshotFromVersion,
   type ClinicSnapshotVersion,
@@ -181,6 +182,7 @@ import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } 
 import { unpackFinancialItem } from '../utils/financialMeta';
 import { unpackImplantCaseItem, unpackInventoryItem } from '../utils/implantMeta';
 import { unpackPatientItem } from '../utils/patientMeta';
+import { createSnapshotPersistenceQueue } from '../lib/snapshotPersistenceQueue';
 import {
   addDaysToJalaliKey,
   addJalaliMonths,
@@ -569,6 +571,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const idbHydratedRef = useRef(false);
   const snapshotBasisRef = useRef<ClinicSnapshotVersion | null>(null);
   const snapshotLifetimeRef = useRef<object | null>(null);
+  const snapshotWriterRef = useRef<ReturnType<typeof createSnapshotPersistenceQueue<ClinicSnapshotPayload, ClinicSnapshotVersion>> | null>(null);
+  const snapshotIdentityRef = useRef({actorUid, cacheScope});
+  useLayoutEffect(() => { snapshotIdentityRef.current = {actorUid, cacheScope}; }, [actorUid, cacheScope]);
   const cloudSyncedRef = useRef(false);
   const outboxFlushInProgressRef = useRef(false);
   const financialMutationInProgressRef = useRef(false);
@@ -891,14 +896,61 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     const lifetime = {};
     snapshotLifetimeRef.current = lifetime;
     const mounted = () => snapshotLifetimeRef.current === lifetime;
+    let vaultCurrent: () => boolean = () => false;
+    try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch { /* remains closed */ }
+    const current = () => mounted() && vaultCurrent() && getCurrentClinicActorUid() === actorUid &&
+      snapshotIdentityRef.current.actorUid === actorUid && snapshotIdentityRef.current.cacheScope === cacheScope;
     idbHydratedRef.current = false;
     snapshotBasisRef.current = null;
+    const hydrationEpoch = dossierQueueEpochRef.current;
     void (async () => {
       void requestPersistentLocalStorage();
       const [versioned, idbBkps] = await Promise.all([idbReadSnapshotWithVersion(), idbReadBackups()]);
-      if (!mounted()) return;
-      const {snapshot: idbSnap, version} = versioned;
+      if (!current()) return;
+      const {snapshot: idbSnap} = versioned;
+      let version = versioned.version;
+      let recoveredPatients: Patient[] | undefined;
+      let recoveryHold = false;
+      const permitted = authorizedStaff.active && (authorizedStaff.role === 'admin' || authorizedStaff.email.toLowerCase() === OWNER_EMAIL || authorizedStaff.permissions.includes('patients_view'));
+      const offlineRecovery = permitted && typeof navigator !== 'undefined' && !navigator.onLine;
+      if (offlineRecovery) {
+        try {
+          const recovery = await idbReadPendingPatientRecovery(version, actorUid, cacheScope);
+          if (!current()) return;
+          if (dossierQueueEpochRef.current === hydrationEpoch && dossierQueueWritesRef.current === 0 && !cloudSyncedRef.current) {
+            version = recovery.version;
+            if (recovery.recoveredIds.length) recoveredPatients = recovery.patients;
+            if (recovery.reviewCount) showSecurityAlert('برخی تغییرات آفلاین نیازمند بررسی هستند؛ هیچ پرونده موجودی بازنویسی نشد.');
+          }
+        } catch {
+          if (!current()) return;
+          recoveryHold = true;
+          showSecurityAlert('صف بازیابی نیاز به بررسی دارد؛ ذخیره خودکار متوقف است.');
+        }
+      }
+      if (!current()) return;
+      // A local mutation begun during startup must not be replaced by asynchronous hydration.
+      if (offlineRecovery && (dossierQueueEpochRef.current !== hydrationEpoch || dossierQueueWritesRef.current !== 0)) {
+        showSecurityAlert('تغییر هم‌زمان با بارگذاری؛ حافظه محلی نیاز به بررسی دارد.');
+        return;
+      }
       snapshotBasisRef.current = version;
+      if (!recoveryHold) snapshotWriterRef.current = createSnapshotPersistenceQueue<ClinicSnapshotPayload, ClinicSnapshotVersion>({
+        initialVersion: version,
+        isCurrent: current,
+        write: (payload, basis) => idbWriteSnapshotFromVersion(payload, basis, cacheScope, current),
+        onResult: (result) => {
+          if (!current()) return;
+          if (result.kind === 'conflict') {
+            showSecurityAlert('تعارض نسخه محلی؛ تغییرات این نشست بازنویسی نشد. پیش از خروج، بررسی و همگام‌سازی لازم است.');
+          } else if (result.kind === 'unavailable') {
+            showSecurityAlert('وضعیت ذخیره پرونده‌ها روی دستگاه نیاز به بررسی دارد. پیش از خروج همگام‌سازی را بررسی کنید.');
+          } else if ('version' in result) {
+            snapshotBasisRef.current = result.version;
+            if (result.kind === 'committed') syncChannelRef.current?.postMessage({ type: 'idb_updated' });
+          }
+        },
+      });
       void refreshOutboxCount();
       if (idbSnap && !cloudSyncedRef.current) {
         setClinicName(idbSnap.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال');
@@ -909,7 +961,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           setCustomReminders(idbSnap.customReminders ?? idbSnap.reminderPrefs?.customReminders ?? []);
         }
         if (idbSnap.staff?.length) setStaff(idbSnap.staff);
-        if (idbSnap.patients) setPatients(idbSnap.patients);
+        if (idbSnap.patients && !recoveredPatients) setPatients(idbSnap.patients);
         if (idbSnap.appointments) setAppointments(idbSnap.appointments);
         if (idbSnap.treatments) setTreatments(idbSnap.treatments);
         if (idbSnap.labOrders) setLabOrders(idbSnap.labOrders);
@@ -918,6 +970,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         if (idbSnap.inventory) setInventory(idbSnap.inventory);
         if (idbSnap.messages) setMessages(idbSnap.messages);
       }
+      if (recoveredPatients && !cloudSyncedRef.current) setPatients(recoveredPatients);
       if (idbBkps?.length) setBackups(idbBkps);
       idbHydratedRef.current = true;
     })().catch(() => { if (mounted()) showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود؛ ذخیره خودکار این نشست متوقف است.'); });
@@ -944,6 +997,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     };
     return () => {
       if (mounted()) {
+        snapshotWriterRef.current?.stop();
+        snapshotWriterRef.current = null;
         snapshotLifetimeRef.current = null;
         snapshotBasisRef.current = null;
         idbHydratedRef.current = false;
@@ -986,27 +1041,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       messages,
       customReminders,
     };
-    const basis = snapshotBasisRef.current;
-    const lifetime = snapshotLifetimeRef.current;
-    if (!basis || !lifetime) return;
-    const current = () => snapshotLifetimeRef.current === lifetime;
-    const timer = window.setTimeout(() => {
-      if (!current()) return;
-      void idbWriteSnapshotFromVersion(payload, basis, cacheScope, current).then((result) => {
-        if (!current()) return;
-        if (result.kind === 'conflict') {
-          showSecurityAlert('تعارض نسخه محلی؛ تغییرات این نشست بازنویسی نشد. پیش از خروج، بررسی و همگام‌سازی لازم است.');
-          return;
-        }
-        if (result.kind === 'unavailable') {
-          showSecurityAlert('وضعیت ذخیره پرونده‌ها روی دستگاه نیاز به بررسی دارد. پیش از خروج همگام‌سازی را بررسی کنید.');
-          return;
-        }
-        // Never replace a newer basis with the completion of an older operation.
-        if (snapshotBasisRef.current === basis) snapshotBasisRef.current = result.version;
-        if (result.kind === 'committed') syncChannelRef.current?.postMessage({ type: 'idb_updated' });
-      });
-    }, 400);
+    const writer = snapshotWriterRef.current;
+    if (!writer) return;
+    // Capture immutable payload before the debounce. Only this writer can advance its basis.
+    let captured: ClinicSnapshotPayload;
+    try { captured = structuredClone(payload); } catch {
+      showSecurityAlert('آماده‌سازی نسخه محلی ناموفق بود؛ پیش از خروج بررسی کنید.'); return;
+    }
+    const timer = window.setTimeout(() => { writer.offer(captured); }, 400);
 
     return () => window.clearTimeout(timer);
   }, [

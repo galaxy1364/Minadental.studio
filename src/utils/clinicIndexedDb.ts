@@ -1,4 +1,6 @@
 import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
+import { recoverPendingPatients } from '../lib/pendingPatientRecovery';
+import { sameProtectedKvValue, compareAndWriteProtectedKv } from '../lib/snapshotAtomicCas';
 import { getCurrentClinicActorUid } from '../firebase';
 import { outboxStatus, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
 import { outboxToken, encodeQueuedRow, decodeQueuedRow, encodeExistingQueuedRow, legacyRecoveryCount } from '../lib/encryptedOutboxPolicy.mjs';
@@ -130,45 +132,6 @@ async function readProtectedKv<T>(recordKey: string): Promise<T | null> {
     if (requireVault(scope) !== grant) throw new Error('VAULT_SESSION_CHANGED');
     return decoded as T;
   } finally { db.close(); }
-}
-// Compare structured-cloned values conservatively. Unsupported legacy values fail closed.
-function sameProtectedKvValue(a: unknown, b: unknown, depth = 0): boolean {
-  if (Object.is(a, b)) return true;
-  if (depth > 128 || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (a instanceof Uint8Array || b instanceof Uint8Array) {
-    return a instanceof Uint8Array && b instanceof Uint8Array && a.length === b.length && a.every((v, i) => v === b[i]);
-  }
-  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a) && Array.isArray(b) && a.length !== b.length) return false;
-  if (!Array.isArray(a) && (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype)) return false;
-  const left = Object.keys(a).sort(), right = Object.keys(b).sort();
-  const av = a as Record<string, unknown>, bv = b as Record<string, unknown>;
-  return left.length === right.length && left.every((k, i) => k === right[i] && sameProtectedKvValue(av[k], bv[k], depth + 1));
-}
-async function compareAndWriteProtectedKv(db: IDBDatabase, key: string, prior: unknown, encrypted: unknown, isCurrent: () => boolean) {
-  if (!isCurrent()) throw new Error('VAULT_SESSION_CHANGED');
-  return new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(SNAPSHOT_STORE, 'readwrite', { durability: 'strict' });
-    const store = tx.objectStore(SNAPSHOT_STORE);
-    let failure: unknown;
-    const abort = (reason: unknown) => { failure = reason; try { tx.abort(); } catch { /* terminal event handles result */ } };
-    tx.onabort = () => reject(failure ?? tx.error ?? new Error('VAULT_WRITE_ABORTED'));
-    tx.onerror = () => { failure = tx.error ?? new Error('VAULT_WRITE_FAILED'); };
-    tx.oncomplete = () => {
-      // Commit is already durable; a late session change must not be reported as a rollback.
-      if (isCurrent()) resolve(); else reject(new Error('VAULT_COMMITTED_SESSION_CHANGED'));
-    };
-    const req = store.get(key);
-    req.onsuccess = () => {
-      try {
-        if (!isCurrent()) return abort(new Error('VAULT_SESSION_CHANGED'));
-        if (!sameProtectedKvValue(req.result, prior)) return abort(new Error('VAULT_WRITE_CONFLICT'));
-        const put = store.put(encrypted, key);
-        put.onsuccess = () => { try { if (!isCurrent()) abort(new Error('VAULT_SESSION_CHANGED')); } catch (e) { abort(e); } };
-      } catch (e) { abort(e); }
-    };
-  });
 }
 async function writeProtectedKv(recordKey: string, value: unknown, expectedScope = getClinicCacheScope()) {
   const grant = requireVault(expectedScope);
@@ -423,6 +386,7 @@ type SnapshotBasis = {
   payload: ClinicSnapshotPayload | null;
   scope: string;
   current: () => boolean;
+  recoveryGeneration?: string | null;
 };
 const snapshotVersions = new WeakMap<ClinicSnapshotVersion, SnapshotBasis>();
 function registerSnapshotVersion(basis: SnapshotBasis): ClinicSnapshotVersion {
@@ -451,6 +415,38 @@ export async function idbReadSnapshotWithVersion(): Promise<{
     return {snapshot, version};
   } finally { db.close(); }
 }
+// Atomic observation of the current primary snapshot and the encrypted outbox generation.
+async function readSnapshotRecoveryBasis(db: IDBDatabase): Promise<{raw: unknown; generation: unknown}> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
+    const store = tx.objectStore(SNAPSHOT_STORE);
+    const raw = store.get(SNAPSHOT_KEY), marker = store.get(OUTBOX_GENERATION_KEY);
+    tx.oncomplete = () => resolve({raw: raw.result, generation: marker.result ?? null});
+    tx.onabort = () => reject(tx.error ?? new Error('RECOVERY_BASIS_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('RECOVERY_BASIS_FAILED'));
+  });
+}
+export async function idbReadPendingPatientRecovery(version: ClinicSnapshotVersion, actor: string, scope: string): Promise<{
+  version: ClinicSnapshotVersion; patients: Patient[]; recoveredIds: string[]; reviewCount: number;
+}> {
+  const basis = snapshotVersions.get(version);
+  if (!basis || basis.scope !== scope || !basis.current() || actor !== getCurrentClinicActorUid()) throw new Error('RECOVERY_SESSION_CHANGED');
+  const { actor: queueActor, grant, records, generation } = await readEncryptedOutbox();
+  if (!basis.current() || queueActor !== actor || grant.scope !== scope) throw new Error('RECOVERY_SESSION_CHANGED');
+  const db = await openClinicDb(scope);
+  try {
+    const actual = await readSnapshotRecoveryBasis(db);
+    if (!basis.current() || actual.generation !== generation || !sameProtectedKvValue(actual.raw,basis.raw)) throw new Error('RECOVERY_BASIS_CHANGED');
+    const rows = records.map(record => ({...record, id: record.logicalId, vaultScope: scope}));
+    const recovery = recoverPendingPatients(basis.payload?.patients ?? [], rows, actor, scope, true);
+    if (!basis.current()) throw new Error('RECOVERY_SESSION_CHANGED');
+    // A recovered pending row can only enter the durable snapshot if the queue generation
+    // is still current at the atomic compare-and-put. Never acknowledge or replay here.
+    const guarded = recovery.recoveredIds.length ? registerSnapshotVersion({...basis,recoveryGeneration:generation}) : version;
+    return {...recovery, version: guarded};
+  } finally { db.close(); }
+}
+
 export function idbSameSnapshotVersion(a: ClinicSnapshotVersion, b: ClinicSnapshotVersion): boolean {
   const left = snapshotVersions.get(a), right = snapshotVersions.get(b);
   return !!left && !!right && left.scope === right.scope && left.current() && right.current()
@@ -479,17 +475,18 @@ export async function idbWriteSnapshotFromVersion(
     if (!current()) return {kind: 'unavailable'};
     // An unchanged logical payload must not create new ciphertext generations or broadcasts.
     if (isVaultEnvelope(basis.raw) && basis.payload !== null && sameProtectedKvValue(basis.payload, captured)) {
-      const raw = await readKv(db, SNAPSHOT_KEY);
+      const {raw, generation} = basis.recoveryGeneration === undefined
+        ? {raw: await readKv(db, SNAPSHOT_KEY), generation: undefined} : await readSnapshotRecoveryBasis(db);
       if (!current()) return {kind: 'unavailable'};
-      if (!sameProtectedKvValue(raw, basis.raw)) return {kind: 'conflict'};
+      if (!sameProtectedKvValue(raw, basis.raw) || (basis.recoveryGeneration !== undefined && generation !== basis.recoveryGeneration)) return {kind: 'conflict'};
       return {kind: 'unchanged', version};
     }
     const encrypted = await sealVaultRecord(grant.key, grant.scope, SNAPSHOT_KEY, captured);
     if (!current()) return {kind: 'unavailable'};
     // Crucially, compare against the raw record from the original hydration/own commit,
     // not a fresh read at write invocation. Compare and put share one IDB transaction.
-    await compareAndWriteProtectedKv(db, SNAPSHOT_KEY, basis.raw, encrypted, current);
-    const nextVersion = registerSnapshotVersion({raw: encrypted, payload: captured, scope: grant.scope, current: basis.current});
+    await compareAndWriteProtectedKv(db, SNAPSHOT_KEY, basis.raw, encrypted, current, basis.recoveryGeneration);
+    const nextVersion = registerSnapshotVersion({raw: encrypted, payload: captured, scope: grant.scope, current: basis.current, recoveryGeneration: basis.recoveryGeneration});
     // Preserve existing secondary-index behavior, with immutable input and exact grant.
     // SYNC-039 remains open: index writes are not atomic with the snapshot generation.
     if (current()) await idbUpsertPatientsLocalCache(captured.patients.slice(0, 1500)).catch(() => {});
