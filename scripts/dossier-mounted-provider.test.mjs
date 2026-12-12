@@ -219,6 +219,24 @@ test('MD-TST-017B-C07-SSE-018 unmount invalidates held forbidden revision',{time
  assert.equal(await evaluate(()=>globalThis.fixtureSignOutCalls??0),0,'unmounted provider must not sign out');
  assert.equal(revisions.length,1,'unmounted provider must not retry');
 },{holdRevision:true,disablePeriodicPoll:true,revisionForbidden:true}));
+test('MD-TST-017B-C07-SSE-019 offline polling is suppressed and online recovery resumes authenticated revision',{timeout:60000},()=>fixture(async({context,evaluate,revisions})=>{
+ await context.setOffline(true);
+ assert.equal(await evaluate(()=>navigator.onLine),false,'browser must report offline');
+ await evaluate(()=>{for(let i=0;i<5;i++)window.dispatchEvent(new Event('focus'));});
+ await new Promise(r=>setTimeout(r,1200));
+ assert.equal(revisions.length,0,'offline must not start revision polling');
+ await context.setOffline(false);
+ assert.equal(await evaluate(()=>navigator.onLine),true,'browser must report online');
+ const deadline=Date.now()+12000;
+ while(revisions.length<1&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(revisions.length,1,'online recovery must start authenticated revision');
+ assert.equal(revisions[0].authorization,'Bearer fixture-only-token');
+ await evaluate(()=>{for(let i=0;i<5;i++)window.dispatchEvent(new Event('focus'));});
+ await new Promise(r=>setTimeout(r,400));
+ assert.equal(revisions.length,1,'recovery must not overlap revision requests');
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ revisions[0].release();
+},{holdRevision:true,disablePeriodicPoll:true}));
 test('MD-TST-017B-C07-SSE-016 stale revision must not trigger bootstrap after restoration',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
  const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
  await evaluate(()=>window.dispatchEvent(new Event('focus')));
