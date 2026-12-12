@@ -101,6 +101,10 @@ import {
   idbReadBackups,
   idbReadOutbox,
   idbReadSnapshot,
+  idbReadSnapshotWithVersion,
+  idbSameSnapshotVersion,
+  idbWriteSnapshotFromVersion,
+  type ClinicSnapshotVersion,
   idbRemoveOutboxItem,
   idbUpsertPatientsLocalCache,
   idbWriteBackups,
@@ -563,6 +567,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
   const idbHydratedRef = useRef(false);
+  const snapshotBasisRef = useRef<ClinicSnapshotVersion | null>(null);
+  const snapshotLifetimeRef = useRef<object | null>(null);
   const cloudSyncedRef = useRef(false);
   const outboxFlushInProgressRef = useRef(false);
   const financialMutationInProgressRef = useRef(false);
@@ -878,13 +884,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     }
   }, [showSecurityAlert]);
 
-  // Hydrate from high-capacity async IndexedDB once on mount + listen for instant cross-tab local sync
+  // Snapshot basis belongs to this mounted provider and to the exact vault grant.
+  // Until cross-tab reconciliation is implemented, do not adopt a newer durable
+  // basis independently of the local state from which the next payload is built.
   useEffect(() => {
-    let mounted = true;
+    const lifetime = {};
+    snapshotLifetimeRef.current = lifetime;
+    const mounted = () => snapshotLifetimeRef.current === lifetime;
+    idbHydratedRef.current = false;
+    snapshotBasisRef.current = null;
     void (async () => {
       void requestPersistentLocalStorage();
-      const [idbSnap, idbBkps] = await Promise.all([idbReadSnapshot(), idbReadBackups()]);
-      if (!mounted) return;
+      const [versioned, idbBkps] = await Promise.all([idbReadSnapshotWithVersion(), idbReadBackups()]);
+      if (!mounted()) return;
+      const {snapshot: idbSnap, version} = versioned;
+      snapshotBasisRef.current = version;
       void refreshOutboxCount();
       if (idbSnap && !cloudSyncedRef.current) {
         setClinicName(idbSnap.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال');
@@ -904,43 +918,41 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         if (idbSnap.inventory) setInventory(idbSnap.inventory);
         if (idbSnap.messages) setMessages(idbSnap.messages);
       }
-      if (idbBkps?.length) {
-        setBackups(idbBkps);
-      }
+      if (idbBkps?.length) setBackups(idbBkps);
       idbHydratedRef.current = true;
-    })().catch(() => { if (mounted) showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود؛ ذخیره خودکار این نشست متوقف است.'); });
+    })().catch(() => { if (mounted()) showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود؛ ذخیره خودکار این نشست متوقف است.'); });
 
-    if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel('minadental_local_sync:' + cacheScope);
-      syncChannelRef.current = ch;
-      ch.onmessage = (ev) => {
-        if (ev.data?.type === 'outbox_flushed') {
-          if (mounted) void refreshOutboxCount();
-          if (pollSyncRef.current) void pollSyncRef.current();
-          return;
-        }
-        if (ev.data?.type === 'idb_updated' && !cloudSyncedRef.current) {
-          void idbReadSnapshot().then((snap) => {
-            if (!mounted || !snap || cloudSyncedRef.current) return;
-            setPatients(snap.patients || []);
-            setAppointments(snap.appointments || []);
-            setTreatments(snap.treatments || []);
-            setLabOrders(snap.labOrders || []);
-            setImplants(snap.implants || []);
-            setFinancials(snap.financials || []);
-            setInventory(snap.inventory || []);
-            setMessages(snap.messages || []);
-            if (snap.customReminders) setCustomReminders(snap.customReminders);
-          }).catch(() => showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود.'));
-        }
-      };
-    }
-
-    return () => {
-      mounted = false;
-      syncChannelRef.current?.close();
-      syncChannelRef.current = null;
+    const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('minadental_local_sync:' + cacheScope) : null;
+    syncChannelRef.current = ch;
+    if (ch) ch.onmessage = (ev) => {
+      if (!mounted()) return;
+      if (ev.data?.type === 'outbox_flushed') {
+        void refreshOutboxCount();
+        if (pollSyncRef.current) void pollSyncRef.current();
+        return;
+      }
+      if (ev.data?.type === 'idb_updated') {
+        void idbReadSnapshotWithVersion().then(({version}) => {
+          if (!mounted() || !snapshotBasisRef.current) return;
+          if (!idbSameSnapshotVersion(snapshotBasisRef.current, version)) {
+            // A partial broadcast hydration would detach the durable version from
+            // some of the React state. Preserve local state and require reconciliation.
+            showSecurityAlert('تعارض نسخه محلی؛ تغییرات این نشست بازنویسی نشد. پیش از خروج، بررسی و همگام‌سازی لازم است.');
+          }
+        }).catch(() => { if (mounted()) showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود.'); });
+      }
     };
+    return () => {
+      if (mounted()) {
+        snapshotLifetimeRef.current = null;
+        snapshotBasisRef.current = null;
+        idbHydratedRef.current = false;
+      }
+      ch?.close();
+      if (syncChannelRef.current === ch) syncChannelRef.current = null;
+    };
+  // Existing provider is mounted per authorized scope. Never rebind retained
+  // React state to another actor/scope merely because props changed.
   }, []);
 
   const getStaffEmails = useCallback(
@@ -974,19 +986,32 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       messages,
       customReminders,
     };
+    const basis = snapshotBasisRef.current;
+    const lifetime = snapshotLifetimeRef.current;
+    if (!basis || !lifetime) return;
+    const current = () => snapshotLifetimeRef.current === lifetime;
     const timer = window.setTimeout(() => {
-      void idbWriteSnapshot(payload, cacheScope).then((committed) => {
-        if (!committed) {
-          showSecurityAlert('ذخیره پرونده‌ها در حافظه دستگاه ناموفق بود.');
+      if (!current()) return;
+      void idbWriteSnapshotFromVersion(payload, basis, cacheScope, current).then((result) => {
+        if (!current()) return;
+        if (result.kind === 'conflict') {
+          showSecurityAlert('تعارض نسخه محلی؛ تغییرات این نشست بازنویسی نشد. پیش از خروج، بررسی و همگام‌سازی لازم است.');
           return;
         }
-        syncChannelRef.current?.postMessage({ type: 'idb_updated' });
-        // Legacy snapshots are preserved for explicit owner reconciliation.
+        if (result.kind === 'unavailable') {
+          showSecurityAlert('وضعیت ذخیره پرونده‌ها روی دستگاه نیاز به بررسی دارد. پیش از خروج همگام‌سازی را بررسی کنید.');
+          return;
+        }
+        // Never replace a newer basis with the completion of an older operation.
+        if (snapshotBasisRef.current === basis) snapshotBasisRef.current = result.version;
+        if (result.kind === 'committed') syncChannelRef.current?.postMessage({ type: 'idb_updated' });
       });
     }, 400);
 
     return () => window.clearTimeout(timer);
   }, [
+    cacheScope,
+    actorUid,
     clinicName,
     services,
     labs,

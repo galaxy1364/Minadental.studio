@@ -414,6 +414,92 @@ async function cacheOnePatient(db: IDBDatabase, grant: VaultGrant, patient: Pati
   throw new Error('PRIVATE_CACHE_CONFLICT');
 }
 
+// Opaque in-memory version capability, bound to the exact authenticated vault grant.
+// A new read cannot be used to rebase a previously captured payload.
+declare const snapshotVersionBrand: unique symbol;
+export type ClinicSnapshotVersion = { readonly [snapshotVersionBrand]: true };
+type SnapshotBasis = {
+  raw: unknown;
+  payload: ClinicSnapshotPayload | null;
+  scope: string;
+  current: () => boolean;
+};
+const snapshotVersions = new WeakMap<ClinicSnapshotVersion, SnapshotBasis>();
+function registerSnapshotVersion(basis: SnapshotBasis): ClinicSnapshotVersion {
+  const version = Object.freeze({}) as ClinicSnapshotVersion;
+  snapshotVersions.set(version, basis);
+  return version;
+}
+export async function idbReadSnapshotWithVersion(): Promise<{
+  snapshot: ClinicSnapshotPayload | null;
+  version: ClinicSnapshotVersion;
+}> {
+  const scope = getClinicCacheScope();
+  const grant = requireVault(scope);
+  const current = captureClinicVaultGuard(grant.scope);
+  const db = await openClinicDb(grant.scope);
+  try {
+    const raw = await readKv(db, SNAPSHOT_KEY);
+    if (!current()) throw new Error('VAULT_SESSION_CHANGED');
+    const snapshot = raw === undefined ? null : isVaultEnvelope(raw)
+      ? await openVaultRecord(grant.key, grant.scope, SNAPSHOT_KEY, raw) as ClinicSnapshotPayload
+      : raw && typeof raw === 'object' && 'format' in raw && raw.format === 'minadental-vault'
+        ? (() => { throw new Error('VAULT_UNSUPPORTED_RECORD'); })()
+        : raw as ClinicSnapshotPayload;
+    if (!current()) throw new Error('VAULT_SESSION_CHANGED');
+    const version = registerSnapshotVersion({raw, payload: structuredClone(snapshot), scope: grant.scope, current});
+    return {snapshot, version};
+  } finally { db.close(); }
+}
+export function idbSameSnapshotVersion(a: ClinicSnapshotVersion, b: ClinicSnapshotVersion): boolean {
+  const left = snapshotVersions.get(a), right = snapshotVersions.get(b);
+  return !!left && !!right && left.scope === right.scope && left.current() && right.current()
+    && sameProtectedKvValue(left.raw, right.raw);
+}
+export type SnapshotVersionWriteResult =
+  | {kind: 'committed'; version: ClinicSnapshotVersion}
+  | {kind: 'unchanged'; version: ClinicSnapshotVersion}
+  | {kind: 'conflict'}
+  | {kind: 'unavailable'};
+export async function idbWriteSnapshotFromVersion(
+  payload: ClinicSnapshotPayload,
+  version: ClinicSnapshotVersion,
+  expectedScope: string,
+  lifetimeCurrent: () => boolean,
+): Promise<SnapshotVersionWriteResult> {
+  let db: IDBDatabase | undefined;
+  try {
+    const basis = snapshotVersions.get(version);
+    if (!basis || basis.scope !== expectedScope || !basis.current() || !lifetimeCurrent()) return {kind: 'unavailable'};
+    const grant = requireVault(expectedScope);
+    const current = () => basis.current() && lifetimeCurrent();
+    // Match the vault JSON codec exactly (undefined fields are not durable).
+    const captured = JSON.parse(JSON.stringify(payload)) as ClinicSnapshotPayload;
+    db = await openClinicDb(expectedScope);
+    if (!current()) return {kind: 'unavailable'};
+    // An unchanged logical payload must not create new ciphertext generations or broadcasts.
+    if (isVaultEnvelope(basis.raw) && basis.payload !== null && sameProtectedKvValue(basis.payload, captured)) {
+      const raw = await readKv(db, SNAPSHOT_KEY);
+      if (!current()) return {kind: 'unavailable'};
+      if (!sameProtectedKvValue(raw, basis.raw)) return {kind: 'conflict'};
+      return {kind: 'unchanged', version};
+    }
+    const encrypted = await sealVaultRecord(grant.key, grant.scope, SNAPSHOT_KEY, captured);
+    if (!current()) return {kind: 'unavailable'};
+    // Crucially, compare against the raw record from the original hydration/own commit,
+    // not a fresh read at write invocation. Compare and put share one IDB transaction.
+    await compareAndWriteProtectedKv(db, SNAPSHOT_KEY, basis.raw, encrypted, current);
+    const nextVersion = registerSnapshotVersion({raw: encrypted, payload: captured, scope: grant.scope, current: basis.current});
+    // Preserve existing secondary-index behavior, with immutable input and exact grant.
+    // SYNC-039 remains open: index writes are not atomic with the snapshot generation.
+    if (current()) await idbUpsertPatientsLocalCache(captured.patients.slice(0, 1500)).catch(() => {});
+    if (!current()) return {kind: 'unavailable'};
+    return {kind: 'committed', version: nextVersion};
+  } catch (error) {
+    return {kind: error instanceof Error && error.message === 'VAULT_WRITE_CONFLICT' ? 'conflict' : 'unavailable'};
+  } finally { db?.close(); }
+}
+
 export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
   return readProtectedKv<ClinicSnapshotPayload>(SNAPSHOT_KEY);
 }

@@ -71,7 +71,10 @@ async function rawDeleteRows(corrupt=false){
  }finally{db.close();}
 }
 async function switchActor(){unmount();actor='fixture-second-actor';staff={...staff,id:'fixture-second-staff',email:'second@example.invalid'};scope=makeClinicCacheScope(actor,staff);globalThis.fixtureSetActor(actor);await relock();mount();}
-globalThis.fixture={readSnapshot:()=>storage.idbReadSnapshot(),switchActor,relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+const md167Versions=new Map();
+async function captureVersion(key){md167Versions.set(key,await storage.idbReadSnapshotWithVersion());}
+async function writeVersion(key,clinicName){const entry=md167Versions.get(key);return (await storage.idbWriteSnapshotFromVersion({...entry.snapshot,clinicName},entry.version,scope,()=>true)).kind;}
+globalThis.fixture={readSnapshot:()=>storage.idbReadSnapshot(),captureVersion,writeVersion,snapshotAlert:()=>ctx?.securityAlertMessage,switchActor,relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -119,6 +122,22 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
          globalThis.md166HeldBroadcasts++;ev.stopImmediatePropagation();
        }
      },true);}
+   };
+ });
+ await context.addInitScript(()=>{
+   globalThis.md167Commits=0;globalThis.md167SnapshotAborts=0;
+   const originalAbort=IDBTransaction.prototype.abort;
+   IDBTransaction.prototype.abort=function(){
+     const snapshotTx=this.mode==='readwrite'&&this.objectStoreNames.contains('clinic_kv');
+     const result=originalAbort.call(this);
+     if(snapshotTx)globalThis.md167SnapshotAborts++;
+     return result;
+   };
+   const original=BroadcastChannel.prototype.postMessage;
+   BroadcastChannel.prototype.postMessage=function(message){
+     const result=original.call(this,message);
+     if(message?.type==='idb_updated')globalThis.md167Commits++;
+     return result;
    };
  });
  if(disablePeriodicPoll)await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
@@ -760,10 +779,12 @@ test('MD-SYNC-036 mounted stale captured snapshot cannot erase newer durable pat
   await other.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),fresh,{timeout:15000});
   await page.waitForFunction(()=>globalThis.md166HeldBroadcasts>0);
   assert.equal(await evaluate(id=>fixture.patientIds().includes(id),fresh),false,'positive control: stale tab has not received fresh state');
+  const abortsBefore=await evaluate(()=>globalThis.md167SnapshotAborts);
   assert.ok(await evaluate(()=>globalThis.md166Timers.release())>0,'positive control: captured provider persistence released');
-  // Await observed old write/guard rejection with bounded stabilization. This candidate
-  // must be calibrated in RED; a slow/no-op run is not valid GREEN evidence.
-  await page.waitForTimeout(2000);
+  // GREEN must observe the actual provider conflict, not rely on elapsed time.
+  await page.waitForFunction(n=>globalThis.md167SnapshotAborts>n,abortsBefore,{timeout:15000});
+  await page.waitForFunction(()=>fixture.snapshotAlert()?.startsWith('تعارض نسخه محلی'),undefined,{timeout:15000});
+  assert.ok(await evaluate(id=>fixture.patientIds().includes(id),old),'local stale-tab change remains in memory for reconciliation');
   const ids=(await other.evaluate(()=>fixture.readSnapshot())).patients.map(p=>p.id);
   assert.ok(ids.includes(fresh),'MD_EXPECTED_SYNC036_STALE_SNAPSHOT_OVERWRITE');
   assert.ok(ids.includes(seed),'seed patient must survive');
@@ -771,6 +792,43 @@ test('MD-SYNC-036 mounted stale captured snapshot cannot erase newer durable pat
   await evaluate(()=>{globalThis.md166Timers?.release();globalThis.md166PauseBroadcast=false;}).catch(()=>{});
   await other.close();
  }
+},{disablePeriodicPoll:true}));
+
+// Positive control: the candidate must not merely suppress all actual persistence.
+test('MD-SYNC-036-POS mounted sequential writes remain durable after remount',{timeout:60000},()=>fixture(async({page,evaluate,wait,pending})=>{
+ const a='p-sync036-positive-a',b='p-sync036-positive-b';
+ await evaluate(id=>fixture.start('a',id),a);await wait(1);pending[0].release();
+ assert.deepEqual(await evaluate(()=>fixture.result('a')),counts);
+ await page.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),a,{timeout:15000});
+ // The provider must finish the versioned write, including the index phase.
+ await page.waitForFunction(()=>globalThis.md167Commits>=1,undefined,{timeout:15000});
+ const first=await evaluate(()=>globalThis.md167Commits);
+ await evaluate(id=>fixture.start('b',id),b);await wait(2);pending[1].release();
+ assert.deepEqual(await evaluate(()=>fixture.result('b')),counts);
+ await page.waitForFunction(n=>globalThis.md167Commits>n,first,{timeout:15000});
+ assert.ok((await evaluate(()=>globalThis.md167Commits))>first);
+ const ids=(await evaluate(()=>fixture.readSnapshot())).patients.map(p=>p.id);
+ assert.ok(ids.includes(a)&&ids.includes(b),'both actual provider writes durable');
+ await evaluate(()=>{fixture.unmount();fixture.mount();});
+ await page.waitForFunction(ids=>ids.every(id=>fixture.patientIds().includes(id)),[a,b]);
+},{disablePeriodicPoll:true}));
+
+test('MD-SYNC-036-ABA version capability from previous vault grant cannot write after relock',{timeout:60000},()=>fixture(async({page,evaluate,wait,pending})=>{
+ const id='p-sync036-version-aba';
+ await evaluate(id=>fixture.start('seed',id),id);await wait(1);pending[0].release();
+ assert.deepEqual(await evaluate(()=>fixture.result('seed')),counts);
+ await page.waitForFunction(()=>globalThis.md167Commits>=1,undefined,{timeout:15000});
+ const before=await evaluate(()=>fixture.readSnapshot());
+ assert.ok(before.patients.some(p=>p.id===id));
+ await evaluate(()=>{fixture.unmount();});
+ await evaluate(()=>fixture.captureVersion('old'));
+ await evaluate(()=>fixture.relock());
+ assert.equal(await evaluate(()=>fixture.writeVersion('old','stale-grant-name')),'unavailable');
+ assert.deepEqual(await evaluate(()=>fixture.readSnapshot()),before);
+ await evaluate(()=>fixture.captureVersion('new'));
+ assert.equal(await evaluate(()=>fixture.writeVersion('new','current-grant-name')),'committed');
+ const next=await evaluate(()=>fixture.readSnapshot());
+ assert.equal(next.clinicName,'current-grant-name');assert.deepEqual(next.patients,before.patients);
 },{disablePeriodicPoll:true}));
 
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
