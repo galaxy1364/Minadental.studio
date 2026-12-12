@@ -182,6 +182,7 @@ import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } 
 import { unpackFinancialItem } from '../utils/financialMeta';
 import { unpackImplantCaseItem, unpackInventoryItem } from '../utils/implantMeta';
 import { unpackPatientItem } from '../utils/patientMeta';
+import { canRecoverPendingPatient } from '../lib/pendingPatientRecovery';
 import { createSnapshotPersistenceQueue } from '../lib/snapshotPersistenceQueue';
 import {
   addDaysToJalaliKey,
@@ -911,7 +912,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       let version = versioned.version;
       let recoveredPatients: Patient[] | undefined;
       let recoveryHold = false;
-      const permitted = authorizedStaff.active && (authorizedStaff.role === 'admin' || authorizedStaff.email.toLowerCase() === OWNER_EMAIL || authorizedStaff.permissions.includes('patients_view'));
+      const permitted = canRecoverPendingPatient(authorizedStaff);
       const offlineRecovery = permitted && typeof navigator !== 'undefined' && !navigator.onLine;
       if (offlineRecovery) {
         try {

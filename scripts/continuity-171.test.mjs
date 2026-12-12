@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createSnapshotPersistenceQueue} from '../src/lib/snapshotPersistenceQueue.ts';
-import {recoverPendingPatients} from '../src/lib/pendingPatientRecovery.ts';
+import {recoverPendingPatients,canRecoverPendingPatient} from '../src/lib/pendingPatientRecovery.ts';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 const setup=()=>{let current=true;const calls=[],results=[];const q=createSnapshotPersistenceQueue({initialVersion:'v0',isCurrent:()=>current,write:(payload,version)=>{const gate=deferred();calls.push({payload,version,gate});return gate.promise;},onResult:r=>results.push(r)});return {q,calls,results,invalidate:()=>{current=false;}};};
@@ -22,5 +22,25 @@ test('same ID with divergent local values cannot overwrite newer durable patient
 test('already identical row is idempotent',()=>{const r=recover([patient('same')],[row('same')]);assert.equal(r.patients.length,1);assert.equal(r.reviewCount,0);});
 for(const [name,extra] of [['blocked',{blockedReason:'forbidden'}],['foreign actor',{ownerUid:'other'}],['foreign vault',{vaultScope:'other'}],['delete',{method:'DELETE'}],['malformed',{payload:{id:'p'}}],['mismatched id',{payload:patient('other')}],['missing revision',{revision:''}],['foreign creator',{payload:patient('p',{createdByUid:'other'})}],['archived',{payload:patient('p',{archivedAt:'2026-01-01'})}],['wrong logical id',{id:'patient:other'}]])test('rejects '+name,()=>{const r=recover([],[row('p',extra)]);assert.deepEqual(r.patients,[]);assert.equal(r.reviewCount,1);});
 test('duplicate patient mutation is held for review',()=>{const r=recover([],[row('p'),row('p',{method:'DELETE'})]);assert.deepEqual(r.patients,[]);assert.equal(r.reviewCount,2);});
-test('no patients_view permission means no recovery',()=>{assert.deepEqual(recover([],[row('p')],false).patients,[]);});
+test('denied recovery permission means no recovery',()=>{assert.deepEqual(recover([],[row('p')],false).patients,[]);});
 test('financial record is never turned into patient',()=>{assert.deepEqual(recover([],[row('p',{entityType:'financial'})]).patients,[]);});
+
+// QA-PERMISSION-173: these inputs exercise the same guard used by ClinicProvider.
+for(const [name,staff,allowed] of [
+ ['active admin',{active:true,role:'admin',permissions:[]},true],
+ ['active doctor with write',{active:true,role:'doctor',permissions:['patients_write']},true],
+ ['active secretary with write',{active:true,role:'secretary',permissions:['patients_write']},true],
+ ['active assistant with write',{active:true,role:'assistant',permissions:['patients_write']},true],
+ ['active secretary without write',{active:true,role:'secretary',permissions:[]},false],
+ ['obsolete fixture permission',{active:true,role:'secretary',permissions:['patients_view']},false],
+ ['unrelated finance permission',{active:true,role:'doctor',permissions:['finance_view']},false],
+ ['inactive admin',{active:false,role:'admin',permissions:['patients_write']},false],
+ ['inactive secretary',{active:false,role:'secretary',permissions:['patients_write']},false],
+ ['unknown role',{active:true,role:'unknown',permissions:['patients_write']},false],
+ ['malformed permissions',{active:true,role:'assistant',permissions:null},false],
+ ['email alias is not an admin grant',{active:true,role:'secretary',permissions:[],email:'owner@example.invalid'},false],
+])test('QA-PERMISSION-173 '+name,()=>{
+ const permit=canRecoverPendingPatient(staff);
+ assert.equal(permit,allowed);
+ assert.deepEqual(recover([],[row('p')],permit).recoveredIds,allowed?['p']:[]);
+});

@@ -16,7 +16,7 @@ import {ClinicProvider,useClinic} from './src/context/ClinicContext.tsx';
 import * as storage from './src/utils/clinicIndexedDb.ts';
 import {makeClinicCacheScope} from './src/lib/clinicCacheScope.mjs';
 let actor='fixture-mounted-actor';
-let staff={id:'fixture-mounted-staff',name:'Synthetic staff',email:'fixture@example.invalid',role:new URLSearchParams(location.search).has('admin')?'admin':'secretary',active:true,permissions:['patients_view']};
+let staff={id:'fixture-mounted-staff',name:'Synthetic staff',email:'fixture@example.invalid',role:new URLSearchParams(location.search).has('admin')?'admin':'secretary',active:true,permissions:globalThis.md173Permissionless?[]:['patients_write']};
 let scope=makeClinicCacheScope(actor,staff);
 const phrase='synthetic-mounted-vault-only';
 let root,ctx,captured,requests=new Map();
@@ -71,10 +71,16 @@ async function rawDeleteRows(corrupt=false){
  }finally{db.close();}
 }
 async function switchActor(){unmount();actor='fixture-second-actor';staff={...staff,id:'fixture-second-staff',email:'second@example.invalid'};scope=makeClinicCacheScope(actor,staff);globalThis.fixtureSetActor(actor);await relock();mount();}
+// Negative fixtures seed an authenticated queue directly, without a UI mutation.
+async function seedRecoveryPatient(id){
+ const payload={id,fileNumber:id,fullName:'Synthetic pending patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:actor};
+ await storage.idbEnqueueOutbox({id:'patient:'+id,method:'UPSERT',entityType:'patient',entityId:id,payload,createdAt:Date.now()},actor,scope);
+}
+function setRecoveryInactive(){staff={...staff,active:false};}
 const md167Versions=new Map();
 async function captureVersion(key){md167Versions.set(key,await storage.idbReadSnapshotWithVersion());}
 async function writeVersion(key,clinicName){const entry=md167Versions.get(key);return (await storage.idbWriteSnapshotFromVersion({...entry.snapshot,clinicName},entry.version,scope,()=>true)).kind;}
-globalThis.fixture={readSnapshot:()=>storage.idbReadSnapshot(),captureVersion,writeVersion,snapshotAlert:()=>ctx?.securityAlertMessage,switchActor,relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={seedRecoveryPatient,setRecoveryInactive,readSnapshot:()=>storage.idbReadSnapshot(),captureVersion,writeVersion,snapshotAlert:()=>ctx?.securityAlertMessage,switchActor,relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -110,9 +116,10 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false,revisionForbidden=false,syntheticStream=false}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false,revisionForbidden=false,syntheticStream=false,permissionless=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
+ await page.addInitScript(value=>{globalThis.md173Permissionless=value;},permissionless);
  await page.addInitScript(()=>{
    const Native=window.BroadcastChannel;
    globalThis.md166PauseBroadcast=false;globalThis.md166HeldBroadcasts=0;
@@ -932,5 +939,34 @@ test('MD-SYNC-037-R overlapping provider saves preserve latest captured snapshot
    assert.ok(disk.patients.some(p=>p.id===b),'MD_EXPECTED_SYNC037_OVERLAPPING_SAVE_NOT_DURABLE');
  }finally{await evaluate(()=>globalThis.md169Overlap.restore()).catch(()=>{});}
 },{disablePeriodicPoll:true}));
+
+// Inactive staff cannot receive a normal cache scope. The second case deliberately
+// supplies inactive props to an already-issued vault to test defense in depth,
+// not an assertion that production would issue that grant.
+for(const mode of ['no-permission','inactive']){
+ test(`MD-QA-PERMISSION-173 ${mode} cannot materialize a pending patient`,{timeout:60000},()=>fixture(async({page,context,evaluate,wait,pending})=>{
+  const seed='p-perm173-seed',local='p-perm173-pending';
+  await evaluate(id=>fixture.start('seed',id),seed);await wait(1);pending[0].release();
+  assert.deepEqual(await evaluate(()=>fixture.result('seed')),counts);
+  await page.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),seed,{timeout:15000});
+  await page.waitForFunction(()=>globalThis.md167Commits>=1,undefined,{timeout:15000});
+  await evaluate(()=>fixture.unmount());
+  await evaluate(id=>fixture.seedRecoveryPatient(id),local);
+  const before=(await evaluate(()=>fixture.queueRows())).find(r=>r.entityId===local);
+  assert.ok(before&&before.revision,'positive control: authenticated pending row');
+  await context.setOffline(true);
+  assert.equal(await evaluate(()=>navigator.onLine),false);
+  if(mode==='inactive')await evaluate(()=>fixture.setRecoveryInactive());
+  await evaluate(()=>fixture.mount());
+  await page.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+  await page.waitForFunction(id=>fixture.patientIds().includes(id),seed,{timeout:15000});
+  // A complete hydration is observed before testing absence; allow the 400ms
+  // persistence debounce to run without any network acknowledgment.
+  await page.waitForTimeout(1000);
+  assert.equal(await evaluate(id=>fixture.patientIds().includes(id),local),false,'unauthorized recovery must not enter React state');
+  assert.equal((await evaluate(()=>fixture.readSnapshot())).patients.some(p=>p.id===local),false,'unauthorized recovery must not enter durable snapshot');
+  assert.deepEqual((await evaluate(()=>fixture.queueRows())).find(r=>r.entityId===local),before,'queue remains intact for authorized review');
+ },{disablePeriodicPoll:true,permissionless:mode==='no-permission'}));
+}
 
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

@@ -1,3 +1,14 @@
+import type { StaffMember } from '../types/clinic';
+
+// Recovery is intentionally narrower than general patient visibility: it can
+// materialize a queued patient into the durable snapshot. Use only the real
+// write permission or the already-authorized admin role, never an email alias.
+export function canRecoverPendingPatient(staff: Pick<StaffMember,'active'|'role'|'permissions'>): boolean {
+  return staff.active === true &&
+    (staff.role === 'admin' ||
+      (['doctor','secretary','assistant'].includes(staff.role) &&
+       Array.isArray(staff.permissions) && staff.permissions.includes('patients_write')));
+}
 // The input is the decrypted, authenticated current-vault queue; never legacy/plaintext data.
 // This intentionally recovers only complete new patient UPSERTs, not edits to existing rows,
 // deletes, archived patients, blocked mutations, or any financial/clinical operation.
