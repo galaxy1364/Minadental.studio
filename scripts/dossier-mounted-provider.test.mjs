@@ -165,6 +165,25 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-001 page suspension stops retries and restoration resumes authenticated stream',{timeout:60000},()=>fixture(async({page,evaluate})=>{
+ const events=[];
+ page.on('request',req=>{if(new URL(req.url()).pathname==='/api/sql/events')events.push(req.headers().authorization);});
+ // Observe a retry after the fixture's isolated 503 response.
+ await page.waitForEvent('request',{predicate:req=>new URL(req.url()).pathname==='/api/sql/events',timeout:12000});
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ const suspendedCount=events.length;
+ await new Promise(resolve=>setTimeout(resolve,3500));
+ assert.equal(events.length,suspendedCount,'no SSE retry while document suspended');
+ const resumed=page.waitForEvent('request',{predicate:req=>new URL(req.url()).pathname==='/api/sql/events',timeout:12000});
+ await evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+ await resumed;
+ assert.ok(events.length>suspendedCount,'SSE resumes after restoration');
+ assert.ok(events.every(token=>token==='Bearer fixture-only-token'),'every observed SSE request is authenticated');
+ await evaluate(()=>fixture.unmount());
+ const unmountedCount=events.length;
+ await new Promise(resolve=>setTimeout(resolve,3500));
+ assert.equal(events.length,unmountedCount,'no SSE retry after provider unmount');
+}));
 test('MD-TST-017B-C07-C2A-013 response after provider unmount is invalid even with same grant',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
  await evaluate(()=>fixture.start('old','p-old'));await wait(1);
  await evaluate(()=>fixture.unmount());pending[0].release();
