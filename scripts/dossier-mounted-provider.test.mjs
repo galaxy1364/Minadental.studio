@@ -165,6 +165,15 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-004 suspended page must not start periodic revision polling',{timeout:60000},()=>fixture(async({page,evaluate})=>{
+ const revisions=[];
+ page.on('request',req=>{if(new URL(req.url()).pathname==='/api/sql/revision')revisions.push(req.url());});
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ await new Promise(resolve=>setTimeout(resolve,500));
+ const before=revisions.length;
+ await new Promise(resolve=>setTimeout(resolve,8500));
+ assert.equal(revisions.length,before,'periodic revision polling must stop during suspension');
+}));
 test('MD-TST-017B-C07-SSE-003 repeated online events must not create concurrent SSE requests',{timeout:60000},()=>fixture(async({page,evaluate})=>{
  const requests=[];
  page.on('request',req=>{if(new URL(req.url()).pathname==='/api/sql/events')requests.push(req);});
