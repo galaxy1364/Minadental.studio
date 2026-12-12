@@ -170,6 +170,15 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{revisions.forEach(x=>x.release());pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-014 no queued trigger means no revision rerun with periodic polling disabled',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
+ await evaluate(()=>window.dispatchEvent(new Event('focus')));
+ const deadline=Date.now()+12000;
+ while(!revisions.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(revisions.length,1,'positive control: initial request observed');
+ revisions[0].release();
+ await new Promise(r=>setTimeout(r,8500));
+ assert.equal(revisions.length,1,'no unsolicited rerun without a queued trigger');
+},{holdRevision:true,disablePeriodicPoll:true}));
 test('MD-TST-017B-C07-SSE-013 queued trigger reruns without periodic polling',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
  const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
  await evaluate(()=>window.dispatchEvent(new Event('focus')));
