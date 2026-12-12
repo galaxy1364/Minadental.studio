@@ -1,0 +1,84 @@
+name: Continuity 154 disposable PostgreSQL fixtures (NO RELEASE)
+on:
+  push:
+    branches: [qa/continuity-154-postgres-fixture-only]
+permissions:
+  contents: read
+jobs:
+  postgres-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [suite-c, suite-d]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_sync_feed
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture_user -d minadental_test_sync_feed"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact baseline and fixture-only change set
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=28c18789e8785eb873eb0a133848a30f30e21fdb
+          test "$GITHUB_REF" = refs/heads/qa/continuity-154-postgres-fixture-only
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $base"
+          git diff --name-only "$base" HEAD | python3 -c 'import sys; p=sys.stdin.read().splitlines(); assert p and all(x==".github/workflows/qa-continuity-154-postgres.yml" or x.startswith("qa-fixtures/continuity-154/") for x in p), p'
+          git rev-parse HEAD HEAD^{tree}
+      - name: Run real isolated PostgreSQL suite
+        shell: bash
+        env:
+          MD_SUITE: ${{ matrix.suite }}
+          MD_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          MD_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/md-evidence"
+          src="$GITHUB_WORKSPACE/qa-fixtures/continuity-154"
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          cp -R "$src/$MD_SUITE" "$stage/"
+          cp "$src/evidence_validator.py" "$stage/"
+          npm install --prefix "$stage" --no-save --package-lock=false --no-audit --no-fund --ignore-scripts pg@8.23.1
+          case "$MD_SUITE" in
+            suite-c) file=sse026c-postgres.integration.test.mjs ;;
+            suite-d) file=sse026d-postgres.integration.test.mjs ;;
+            *) exit 2 ;;
+          esac
+          ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$MD_PG_CONTAINER")"
+          python3 -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); assert a.version==4 and a.is_private and not a.is_loopback' "$ip"
+          identity="$(docker exec "$MD_PG_CONTAINER" psql -U fixture_user -d minadental_test_sync_feed -Atc "select current_database(),current_user,current_setting('server_version')")"
+          case "$identity" in minadental_test_sync_feed\|fixture_user\|16.*) ;; *) exit 2 ;; esac
+          { printf 'sha=%s\nsuite=%s\nidentity=%s\nserver_ip=%s\nport=%s\n' "$GITHUB_SHA" "$MD_SUITE" "$identity" "$ip" "$MD_PG_PORT"; docker inspect --format '{{.Image}}' "$MD_PG_CONTAINER"; node --version; sha256sum "$stage/$MD_SUITE/"*; } | tee "$RUNNER_TEMP/md-evidence/identity.txt"
+          node --check "$stage/$MD_SUITE/$file"
+          cd "$stage"
+          set +e
+          env -i PATH="$PATH" HOME="$HOME" MD_SYNC_FIXTURE_ONLY=1 SQL_HOST=127.0.0.1 SQL_DB_NAME=minadental_test_sync_feed SQL_USER=fixture_user SQL_PASSWORD=fixture-only-postgres-password MD_SYNC_FIXTURE_PORT="$MD_PG_PORT" MD_SYNC_FIXTURE_SERVER_IP="$ip" node --test --test-reporter=tap "$stage/$MD_SUITE/$file" 2>&1 | tee "$RUNNER_TEMP/md-evidence/raw.tap"
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" -eq 0
+          python3 -c 'from evidence_validator import check_tap; import pathlib,sys; assert check_tap(pathlib.Path(sys.argv[1]).read_text(),sys.argv[2]), "Unexpected TAP evidence"' "$RUNNER_TEMP/md-evidence/raw.tap" "$MD_SUITE"
+      - name: Upload raw fixture evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-${{ matrix.suite }}-${{ github.sha }}
+          path: ${{ runner.temp }}/md-evidence/
+          if-no-files-found: error
