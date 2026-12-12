@@ -85,7 +85,8 @@ export const subscribeStaffPasswordSession=cb=>{cb(null);return()=>{};};
 export const testConnection=async()=>true;
 export const handleFirestoreError=e=>{throw e;};
 export const signInWithGoogleClinic=async()=>{throw Error('FIXTURE_ONLY');};
-export const signInWithStaffCredentials=signInWithGoogleClinic,signOutClinic=signInWithGoogleClinic;
+export const signInWithStaffCredentials=signInWithGoogleClinic;
+export const signOutClinic=async()=>{globalThis.fixtureSignOutCalls=(globalThis.fixtureSignOutCalls??0)+1;};
 `;
 const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'js'},bundle:true,write:false,platform:'browser',format:'esm',target:'es2022',jsx:'automatic',define:{'process.env.NODE_ENV':'"development"','import.meta.env':'{}'},plugins:[{name:'isolated-identity',setup(b){
   b.onResolve({filter:/^\.\.\/firebase$/},()=>({path:'identity',namespace:'fixture-id'}));
@@ -104,7 +105,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false,syntheticStream=false}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false,revisionForbidden=false,syntheticStream=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
  if(disablePeriodicPoll)await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
@@ -157,7 +158,7 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
    }
    if(holdRevision&&url.pathname==='/api/sql/revision'){
      await new Promise(resolve=>revisions.push({release:resolve,authorization:route.request().headers().authorization}));
-     await route.fulfill(revisionSuccess?{status:200,json:{revision:'fixture-stale-revision'}}:{status:503,json:{error:'fixture revision refusal'}});return;
+     await route.fulfill(revisionForbidden?{status:403,json:{error:'fixture forbidden'}}:revisionSuccess?{status:200,json:{revision:'fixture-stale-revision'}}:{status:503,json:{error:'fixture revision refusal'}});return;
    }
    // All unrelated requests remain isolated; no production services or real identity.
    await route.fulfill({status:503,json:{error:'fixture unrelated endpoint unavailable'}});
@@ -193,6 +194,20 @@ test('MD-TST-017B-C07-SSE-015 stale stream frame must not queue polling after re
  await new Promise(r=>setTimeout(r,1500));
  assert.equal(revisions.length,1,'stale stream must not queue another revision');
 },{holdRevision:true,disablePeriodicPoll:true,syntheticStream:true}));
+test('MD-TST-017B-C07-SSE-017 stale forbidden response must not sign out current session',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
+ const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
+ await evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await waitCount(1);
+ await evaluate(()=>{window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));});
+ revisions[0].release();
+ await waitCount(2);
+ assert.equal(await evaluate(()=>globalThis.fixtureSignOutCalls??0),0,'stale forbidden must not sign out');
+ revisions[1].release();
+ const deadline=Date.now()+12000;
+ while(Date.now()<deadline&&!(await evaluate(()=>globalThis.fixtureSignOutCalls??0)))await new Promise(r=>setTimeout(r,20));
+ assert.equal(await evaluate(()=>globalThis.fixtureSignOutCalls??0),1,'current forbidden must sign out exactly once');
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+},{holdRevision:true,disablePeriodicPoll:true,revisionForbidden:true}));
 test('MD-TST-017B-C07-SSE-016 stale revision must not trigger bootstrap after restoration',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
  const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
  await evaluate(()=>window.dispatchEvent(new Event('focus')));
