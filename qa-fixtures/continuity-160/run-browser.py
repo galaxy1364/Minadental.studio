@@ -1,0 +1,14 @@
+import functools, http.server, json, pathlib, threading, sys
+from playwright.sync_api import sync_playwright
+root=pathlib.Path(__file__).parent
+if len(sys.argv)!=2 or sys.argv[1] not in ('chromium','webkit'): raise SystemExit('usage: run-browser.py chromium|webkit')
+engine=sys.argv[1]
+with http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=str(root))) as server:
+ threading.Thread(target=server.serve_forever,daemon=True).start()
+ with sync_playwright() as p:
+  browser=getattr(p,engine).launch(headless=True)
+  page=browser.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+  try:
+   page.goto(f'http://127.0.0.1:{server.server_port}/browser.html');page.wait_for_function('Array.isArray(window.results)',timeout=20000)
+   results=page.evaluate('window.results');print(json.dumps({'engine':engine,'version':browser.version,'tests':len(results),'passed':sum(r['pass'] for r in results),'page_errors':errors,'results':results},indent=2));sys.exit(0 if len(results)==6 and all(r['pass'] for r in results) and not errors else 1)
+  finally:browser.close();server.shutdown()

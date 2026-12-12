@@ -1,0 +1,45 @@
+name: Continuity 160 isolated Vault CAS browsers (NO RELEASE)
+on:
+  push:
+    branches: [qa/continuity-160-vault-cas-fixture-only]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      MD_ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact baseline and fixture-only changes
+        run: bash qa-fixtures/continuity-160/verify.sh
+      - name: Install pinned browser harness
+        run: |
+          pip install playwright==1.56.0
+          python -m playwright install --with-deps "$MD_ENGINE"
+      - name: Execute six real Vault CAS browser scenarios
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          git rev-parse HEAD HEAD^{tree} | tee "$RUNNER_TEMP/evidence/identity.txt"
+          cd qa-fixtures/continuity-160
+          sha256sum browser.html *.mjs *.py | tee -a "$RUNNER_TEMP/evidence/identity.txt"
+          python run-browser.py "$MD_ENGINE" | tee "$RUNNER_TEMP/evidence/results.json"
+          python validate.py "$MD_ENGINE" "$RUNNER_TEMP/evidence/results.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vault-cas-${{ matrix.engine }}-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error

@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Continuity 159 isolated Vault CAS</title><script type="module">
+import {commitVaultCAS,prepareAdvance,sameCheckpoint,advanceVaultPage} from './vault-cas.mjs';
+import {makeCheckpointCodec} from './vault-checkpoint.mjs';
+import {sealVaultRecord,openVaultRecord} from './clinicVault.mjs';
+const codec=makeCheckpointCodec({sealVaultRecord,openVaultRecord});
+const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const expected={actor:'fixture',scope:'fixture-scope',epoch:'epoch-1',revision:'r1',after:'1',upper:null};
+const authority={actor:expected.actor,scope:expected.scope,epoch:expected.epoch,floor:'1',head:'3'};
+const prior=await codec.seal({key,metadata:expected,projection:{items:[1]},isCurrent:()=>true});
+const args={key,prior,expected,authority,result:{next:'2',upper:'3',complete:false},projection:{items:[1,2]},isCurrent:()=>true};
+const id='synthetic-checkpoint';const results=[];const assert=(v)=>{if(!v)throw Error('ASSERTION_FAILED')};
+const rejected=async(p,code)=>{try{await p}catch(e){assert(String(e).includes(code));return}throw Error('EXPECTED_REJECTION')};
+function open(name){return new Promise((resolve,reject)=>{const req=indexedDB.open(name,1);req.onupgradeneeded=()=>req.result.createObjectStore('clinic_kv');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+function write(db,value){return new Promise((resolve,reject)=>{const tx=db.transaction('clinic_kv','readwrite');tx.objectStore('clinic_kv').put(value,id);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)})}
+function read(db){return new Promise((resolve,reject)=>{const tx=db.transaction('clinic_kv','readonly'),req=tx.objectStore('clinic_kv').get(id);tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error)})}
+async function scenario(name,fn){const dbName='md159-fixture-'+crypto.randomUUID();let db,other;try{db=await open(dbName);other=await open(dbName);await write(db,prior);await fn(db,other);results.push({name,pass:true})}catch(e){results.push({name,pass:false,error:String(e)})}finally{db?.close();other?.close();indexedDB.deleteDatabase(dbName)}}
+await scenario('real vault ciphertext and checkpoint commit together',async db=>{const p=await prepareAdvance(args);assert(await commitVaultCAS(db,{...p,recordKey:id,isCurrent:()=>true}));const r=await read(db);assert(sameCheckpoint(r,p.next));assert((await codec.open({key,record:r,actor:expected.actor,scope:expected.scope,isCurrent:()=>true})).projection.items.length===2)});
+await scenario('two actual connections race and only one succeeds',async(db,other)=>{const a=await prepareAdvance(args),b=await prepareAdvance(args);const r=await Promise.allSettled([commitVaultCAS(db,{...a,recordKey:id,isCurrent:()=>true}),commitVaultCAS(other,{...b,recordKey:id,isCurrent:()=>true})]);assert(r.filter(x=>x.status==='fulfilled').length===1);assert(r.some(x=>x.status==='rejected'&&String(x.reason).includes('CAS_CONFLICT')));const actual=await read(db);assert(sameCheckpoint(actual,a.next)||sameCheckpoint(actual,b.next))});
+await scenario('same metadata different authenticated ciphertext cannot overwrite',async db=>{const a=await prepareAdvance(args);const another=await codec.seal({key,metadata:expected,projection:{items:[9]},isCurrent:()=>true});await write(db,another);await rejected(commitVaultCAS(db,{...a,recordKey:id,isCurrent:()=>true}),'CAS_CONFLICT');assert(sameCheckpoint(await read(db),another))});
+await scenario('revocation during put callback aborts actual transaction',async db=>{const p=await prepareAdvance(args);let calls=0;await rejected(commitVaultCAS(db,{...p,recordKey:id,isCurrent:()=>++calls<3}),'STALE_SESSION');assert(sameCheckpoint(await read(db),prior))});
+await scenario('trusted external floor rejects valid older encrypted record',async db=>{await rejected(prepareAdvance({...args,authority:{...authority,floor:'2'}}),'CHECKPOINT_OUTSIDE_AUTHORITY');assert(sameCheckpoint(await read(db),prior))});
+await scenario('page gap leaves real database unchanged',async db=>{await rejected(advanceVaultPage(db,{...args,page:{after:'1',upper:null,head:'3',limit:1,rows:[]},recordKey:id}),'CHANGE_FEED_GAP');assert(sameCheckpoint(await read(db),prior))});
+window.results=results;
+</script>
