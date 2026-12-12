@@ -1,0 +1,266 @@
+name: Continuity 165 persisted application Vault CAS regression (NO RELEASE)
+'on':
+  push:
+    branches:
+    - qa/continuity-165-vault-persisted
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify committed application source
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REF" = refs/heads/qa/continuity-165-vault-persisted
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        test "$(git rev-parse HEAD^)" = 4007ec3d31817910118d3c72d5f2cc3214c06ba2
+        git diff --check HEAD^ HEAD
+        test -z "$(git status --porcelain)"
+        mkdir -p "$RUNNER_TEMP/md165-evidence"
+        git rev-parse HEAD HEAD^{tree} HEAD^ HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/security-browser.integration.test.mjs | tee "$RUNNER_TEMP/md165-evidence/identity.txt"
+        sha256sum src/utils/clinicIndexedDb.ts scripts/security-browser.integration.test.mjs | tee -a "$RUNNER_TEMP/md165-evidence/identity.txt"
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Public metadata regression
+      run: |-
+        set -euo pipefail
+        node --test scripts/public-release-metadata.test.mjs scripts/treatment-price-policy.test.mjs scripts/treatment-access-policy.test.mjs scripts/offline-outbox-policy.test.mjs scripts/clinic-cache-scope.test.mjs scripts/clinic-vault.test.mjs scripts/private-cache-policy.test.mjs scripts/encrypted-outbox.test.mjs scripts/legacy-recovery.test.mjs scripts/recovery-patient-plan.test.mjs scripts/clinic-session-lease.test.mjs scripts/staff-credential-policy.test.mjs scripts/clinic-prefs-policy.test.mjs scripts/staff-revocation-policy.test.mjs scripts/treatment-draft-policy.test.mjs scripts/treatment-draft-lifecycle.test.mjs scripts/patient-identity-policy.test.mjs scripts/guarantee-release-hold.test.mjs scripts/financial-acknowledgement.test.mjs scripts/standalone-settlement-policy.test.mjs scripts/standalone-settlement-flow.test.mjs scripts/settlement-correlation.test.mjs scripts/standalone-settlement-recovery.test.mjs scripts/dossier-hydration-guard.test.mjs 2>&1 | tee "$RUNNER_TEMP/md165-evidence/policy.tap"
+    - name: Full TypeScript typecheck
+      run: |-
+        set -euo pipefail
+        npm run lint 2>&1 | tee "$RUNNER_TEMP/md165-evidence/typecheck.log"
+    - name: Build PWA without signing secrets
+      run: |-
+        set -euo pipefail
+        env -u MINADENTAL_SIGNING_SECRET -u ANDROID_SHA256_CERT_FINGERPRINT npm run build 2>&1 | tee "$RUNNER_TEMP/md165-evidence/build.log"
+    - name: Existing platform regression
+      run: |-
+        set -euo pipefail
+        npm run verify:platforms 2>&1 | tee "$RUNNER_TEMP/md165-evidence/platform.log"
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md165-evidence/
+        if-no-files-found: error
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify committed application source
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REF" = refs/heads/qa/continuity-165-vault-persisted
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        test "$(git rev-parse HEAD^)" = 4007ec3d31817910118d3c72d5f2cc3214c06ba2
+        git diff --check HEAD^ HEAD
+        test -z "$(git status --porcelain)"
+        mkdir -p "$RUNNER_TEMP/md165-evidence"
+        git rev-parse HEAD HEAD^{tree} HEAD^ HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/security-browser.integration.test.mjs | tee "$RUNNER_TEMP/md165-evidence/identity.txt"
+        sha256sum src/utils/clinicIndexedDb.ts scripts/security-browser.integration.test.mjs | tee -a "$RUNNER_TEMP/md165-evidence/identity.txt"
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Actual application server and PostgreSQL
+      run: |-
+        set -euo pipefail
+        export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
+        node --import tsx --test scripts/security-postgres.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md165-evidence/postgres.tap"
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md165-evidence/
+        if-no-files-found: error
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      SQL_HOST: 127.0.0.1
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+        - 5432:5432
+        options: --health-cmd "pg_isready -U fixture_user -d minadental_test_security" --health-interval 5s --health-timeout 5s --health-retries 12
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify committed application source
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REF" = refs/heads/qa/continuity-165-vault-persisted
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        test "$(git rev-parse HEAD^)" = 4007ec3d31817910118d3c72d5f2cc3214c06ba2
+        git diff --check HEAD^ HEAD
+        test -z "$(git status --porcelain)"
+        mkdir -p "$RUNNER_TEMP/md165-evidence"
+        git rev-parse HEAD HEAD^{tree} HEAD^ HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/security-browser.integration.test.mjs | tee "$RUNNER_TEMP/md165-evidence/identity.txt"
+        sha256sum src/utils/clinicIndexedDb.ts scripts/security-browser.integration.test.mjs | tee -a "$RUNNER_TEMP/md165-evidence/identity.txt"
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Install actual browser
+      run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+    - name: Verify committed Vault regression scenarios
+      run: |
+        set -euo pipefail
+        node --test --test-name-pattern='INTEGRATED-VAULT-' scripts/security-browser.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md165-evidence/fixed.tap"
+        python3 qa-integrations/continuity-163/check-targeted.py "$RUNNER_TEMP/md165-evidence/fixed.tap" fixed 0
+    - name: Full existing application browser suite
+      run: |-
+        set -euo pipefail
+        node --test scripts/security-browser.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md165-evidence/full-browser.tap"
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md165-evidence/
+        if-no-files-found: error
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+        - chromium
+        - webkit
+    env:
+      MD_BROWSER: ${{ matrix.browser }}
+      MINADENTAL_ISOLATED_BROWSER_TEST: '1'
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify committed application source
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REF" = refs/heads/qa/continuity-165-vault-persisted
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        test "$(git rev-parse HEAD^)" = 4007ec3d31817910118d3c72d5f2cc3214c06ba2
+        git diff --check HEAD^ HEAD
+        test -z "$(git status --porcelain)"
+        mkdir -p "$RUNNER_TEMP/md165-evidence"
+        git rev-parse HEAD HEAD^{tree} HEAD^ HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/security-browser.integration.test.mjs | tee "$RUNNER_TEMP/md165-evidence/identity.txt"
+        sha256sum src/utils/clinicIndexedDb.ts scripts/security-browser.integration.test.mjs | tee -a "$RUNNER_TEMP/md165-evidence/identity.txt"
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Install actual browser
+      run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+    - name: Existing application API DB browser bridge
+      run: |-
+        set -euo pipefail
+        export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
+        node --import tsx --test scripts/security-postgres.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md165-evidence/bridge.tap"
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md165-evidence/
+        if-no-files-found: error
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+        - chromium
+        - webkit
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      SQL_HOST: 127.0.0.1
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+      MD_BROWSER: ${{ matrix.browser }}
+      MD_C07_BRIDGE: '1'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+        - 5432:5432
+        options: --health-cmd "pg_isready -U fixture_user -d minadental_test_security" --health-interval 5s --health-timeout 5s --health-retries 12
+  mounted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify committed application source
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REF" = refs/heads/qa/continuity-165-vault-persisted
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        test "$(git rev-parse HEAD^)" = 4007ec3d31817910118d3c72d5f2cc3214c06ba2
+        git diff --check HEAD^ HEAD
+        test -z "$(git status --porcelain)"
+        mkdir -p "$RUNNER_TEMP/md165-evidence"
+        git rev-parse HEAD HEAD^{tree} HEAD^ HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/security-browser.integration.test.mjs | tee "$RUNNER_TEMP/md165-evidence/identity.txt"
+        sha256sum src/utils/clinicIndexedDb.ts scripts/security-browser.integration.test.mjs | tee -a "$RUNNER_TEMP/md165-evidence/identity.txt"
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Install actual browser
+      run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+    - name: Actual mounted ClinicProvider regression
+      run: |-
+        set -euo pipefail
+        node --test scripts/dossier-mounted-provider.test.mjs 2>&1 | tee "$RUNNER_TEMP/md165-evidence/mounted.tap"
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md165-evidence/
+        if-no-files-found: error
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+        - chromium
+        - webkit
+    env:
+      MD_BROWSER: ${{ matrix.browser }}
+      MD_C2A_MOUNTED_ISOLATED: '1'
