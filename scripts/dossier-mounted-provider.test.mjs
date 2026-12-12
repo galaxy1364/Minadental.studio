@@ -831,4 +831,106 @@ test('MD-SYNC-036-ABA version capability from previous vault grant cannot write 
  assert.equal(next.clinicName,'current-grant-name');assert.deepEqual(next.patients,before.patients);
 },{disablePeriodicPoll:true}));
 
+// CONTINUITY 169: real mounted provider and encrypted IndexedDB. Synthetic identity/HTTP only.
+// A committed outbox row is NOT proof that the corresponding clinical row is visible after recovery.
+for (const mode of ['reload','close-reopen']) {
+ test(`MD-SYNC-036-R ${mode} recovers queued patient after snapshot conflict`,{timeout:90000},()=>fixture(async({page,context,evaluate,wait,pending})=>{
+  const seed='p-sync036-recovery-seed',fresh='p-sync036-recovery-fresh';
+  await evaluate(id=>fixture.start('seed',id),seed);await wait(1);pending[0].release();
+  assert.deepEqual(await evaluate(()=>fixture.result('seed')),counts);
+  await page.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),seed,{timeout:15000});
+  await page.waitForFunction(()=>globalThis.md167Commits>=1,undefined,{timeout:15000});
+  const other=await context.newPage();let recovered=null;
+  try {
+   await other.goto(origin,{waitUntil:'domcontentloaded'});await other.waitForFunction(()=>!!globalThis.fixture);
+   await other.evaluate(()=>fixture.relock());await other.evaluate(()=>fixture.mount());
+   await other.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+   await other.waitForFunction(id=>fixture.patientIds().includes(id),seed);
+   await evaluate(()=>{globalThis.md166PauseBroadcast=true;});
+   await other.evaluate(id=>fixture.start('fresh',id),fresh);await wait(2);pending[1].release();
+   assert.deepEqual(await other.evaluate(()=>fixture.result('fresh')),counts);
+   await other.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),fresh,{timeout:15000});
+   await other.waitForFunction(()=>globalThis.md167Commits>=1,undefined,{timeout:15000});
+   await page.waitForFunction(()=>globalThis.md166HeldBroadcasts>0);
+   assert.equal(await evaluate(id=>fixture.patientIds().includes(id),fresh),false,'positive control: stale provider');
+   await context.setOffline(true);
+   assert.equal(await evaluate(()=>navigator.onLine),false,'actual browser offline');
+   const beforeAbort=await evaluate(()=>globalThis.md167SnapshotAborts);
+   const local=await evaluate(()=>fixture.createLocalPatient());
+   await page.waitForFunction(id=>fixture.patientIds().includes(id),local.id);
+   const before=(await evaluate(()=>fixture.queueRows())).find(row=>row.id==='patient:'+local.id);
+   assert.ok(before&&before.payload.fullName===local.fullName&&before.revision,'positive control: actual durable encrypted outbox row');
+   await page.waitForFunction(n=>globalThis.md167SnapshotAborts>n,beforeAbort,{timeout:15000});
+   await page.waitForFunction(()=>fixture.snapshotAlert()?.startsWith('تعارض نسخه محلی'),undefined,{timeout:15000});
+   const disk=await other.evaluate(()=>fixture.readSnapshot());
+   assert.ok(disk.patients.some(p=>p.id===fresh)&&disk.patients.some(p=>p.id===seed),'newer durable snapshot preserved');
+   assert.equal(disk.patients.some(p=>p.id===local.id),false,'positive control: local patient absent from primary snapshot');
+   // Close the provider before reconnecting; no actual server can acknowledge the queue.
+   await other.close();
+   if(mode==='close-reopen') {await page.close();await context.setOffline(false);recovered=await context.newPage();await recovered.goto(origin,{waitUntil:'domcontentloaded'});}
+   else {await evaluate(()=>fixture.unmount());await context.setOffline(false);await page.reload({waitUntil:'domcontentloaded'});recovered=page;}
+   await recovered.waitForFunction(()=>!!globalThis.fixture);
+   await context.setOffline(true);
+   assert.equal(await recovered.evaluate(()=>navigator.onLine),false,'recovery runs without server');
+   await recovered.evaluate(()=>fixture.relock());await recovered.evaluate(()=>fixture.mount());
+   await recovered.locator('#probe[data-ready="true"]').waitFor({state:'attached'});
+   await recovered.waitForFunction(ids=>ids.every(id=>fixture.patientIds().includes(id)),[seed,fresh]);
+   const after=(await recovered.evaluate(()=>fixture.queueRows())).find(row=>row.id==='patient:'+local.id);
+   assert.deepEqual(after,before,'queued clinical data and exact queue generation must survive recovery');
+   const visible=await recovered.waitForFunction(id=>fixture.patientIds().includes(id),local.id,{timeout:5000}).then(()=>true,err=>{if(err.name!=='TimeoutError')throw err;return false;});
+   assert.equal(visible,true,'MD_EXPECTED_SYNC036_QUEUED_PATIENT_NOT_REHYDRATED');
+   assert.equal(await recovered.evaluate(id=>fixture.patientName(id),local.id),local.fullName);
+  }finally{await recovered?.close().catch(()=>{});await other.close().catch(()=>{});await context.setOffline(false);}
+ },{disablePeriodicPoll:true}));
+}
+
+// SYNC-037: this scenario exercises cached server dossiers, not a claim of lost server data.
+test('MD-SYNC-037-R overlapping provider saves preserve latest captured snapshot',{timeout:90000},()=>fixture(async({page,evaluate,wait,pending})=>{
+ const seed='p-sync037-seed',a='p-sync037-first',b='p-sync037-second';
+ await evaluate(id=>fixture.start('seed',id),seed);await wait(1);pending[0].release();
+ assert.deepEqual(await evaluate(()=>fixture.result('seed')),counts);
+ await page.waitForFunction(async id=>(await fixture.readSnapshot())?.patients.some(p=>p.id===id),seed,{timeout:15000});
+ await page.waitForFunction(()=>globalThis.md167Commits>=1,undefined,{timeout:15000});
+ const commits=await evaluate(()=>globalThis.md167Commits),aborts=await evaluate(()=>globalThis.md167SnapshotAborts);
+ await evaluate(()=>{
+   const origEncrypt=SubtleCrypto.prototype.encrypt,origSet=window.setTimeout;
+   let releaseFirst,releaseLater;
+   const first=new Promise(r=>{releaseFirst=r;}),later=new Promise(r=>{releaseLater=r;});
+   const state=globalThis.md169Overlap={entered:0,timers:0,releaseFirst,releaseLater,restore:()=>{
+     SubtleCrypto.prototype.encrypt=origEncrypt;window.setTimeout=origSet;releaseFirst();releaseLater();
+   }};
+   SubtleCrypto.prototype.encrypt=async function(...args){
+     const aad=args[0]?.additionalData;
+     let recordKey;try{if(aad)recordKey=JSON.parse(new TextDecoder().decode(aad)).at(-1);}catch{/* unrelated crypto */}
+     if(recordKey==='snapshot_v3'){
+       state.entered++;
+       await (state.entered===1?first:later);
+     }
+     return origEncrypt.apply(this,args);
+   };
+   window.setTimeout=function(fn,delay,...args){
+     if(delay===400&&typeof fn==='function')return origSet.call(window,(...inner)=>{state.timers++;return fn(...inner);},delay,...args);
+     return origSet.call(window,fn,delay,...args);
+   };
+ });
+ try{
+   await evaluate(id=>fixture.start('a',id),a);await wait(2);pending[1].release();assert.deepEqual(await evaluate(()=>fixture.result('a')),counts);
+   await page.waitForFunction(()=>globalThis.md169Overlap.entered===1,undefined,{timeout:15000});
+   const firstTimers=await evaluate(()=>globalThis.md169Overlap.timers);
+   await evaluate(id=>fixture.start('b',id),b);await wait(3);pending[2].release();assert.deepEqual(await evaluate(()=>fixture.result('b')),counts);
+   await page.waitForFunction(ids=>ids.every(id=>fixture.patientIds().includes(id)),[a,b]);
+   // Allow either the existing overlapping implementation or a future serialized writer.
+   await page.waitForFunction(n=>globalThis.md169Overlap.timers>n,firstTimers,{timeout:15000});
+   await evaluate(()=>globalThis.md169Overlap.releaseFirst());
+   await page.waitForFunction(n=>globalThis.md167Commits>n,commits,{timeout:15000});
+   const intermediate=await evaluate(()=>fixture.readSnapshot());
+   assert.ok(intermediate.patients.some(p=>p.id===a),'first actual snapshot committed');
+   await evaluate(()=>globalThis.md169Overlap.releaseLater());
+   await page.waitForFunction(async ({id,aborts})=>globalThis.md167SnapshotAborts>aborts||(await fixture.readSnapshot())?.patients.some(p=>p.id===id),{id:b,aborts},{timeout:15000});
+   const disk=await evaluate(()=>fixture.readSnapshot());
+   assert.ok(disk.patients.some(p=>p.id===seed)&&disk.patients.some(p=>p.id===a));
+   assert.ok(disk.patients.some(p=>p.id===b),'MD_EXPECTED_SYNC037_OVERLAPPING_SAVE_NOT_DURABLE');
+ }finally{await evaluate(()=>globalThis.md169Overlap.restore()).catch(()=>{});}
+},{disablePeriodicPoll:true}));
+
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
