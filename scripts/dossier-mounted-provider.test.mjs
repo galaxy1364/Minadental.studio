@@ -165,6 +165,21 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-003 repeated online events must not create concurrent SSE requests',{timeout:60000},()=>fixture(async({page,evaluate})=>{
+ const requests=[];
+ page.on('request',req=>{if(new URL(req.url()).pathname==='/api/sql/events')requests.push(req);});
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ await new Promise(resolve=>setTimeout(resolve,100));
+ const resumed=page.waitForEvent('request',{predicate:req=>new URL(req.url()).pathname==='/api/sql/events',timeout:12000});
+ await evaluate(()=>{window.dispatchEvent(new Event('pageshow'));for(let i=0;i<20;i++)window.dispatchEvent(new Event('online'));});
+ await resumed;
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ const count=requests.length;
+ await new Promise(resolve=>setTimeout(resolve,3500));
+ assert.equal(requests.length,count,'no additional requests while suspended');
+ assert.equal(count,1,'one request for a burst of restoration events');
+ assert.equal(requests[0].headers().authorization,'Bearer fixture-only-token');
+}));
 test('MD-TST-017B-C07-SSE-001 page suspension stops retries and restoration resumes authenticated stream',{timeout:60000},()=>fixture(async({page,evaluate})=>{
  const events=[];
  page.on('request',req=>{if(new URL(req.url()).pathname==='/api/sql/events')events.push(req.headers().authorization);});
