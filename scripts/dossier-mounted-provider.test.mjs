@@ -104,7 +104,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false,revisionSuccess=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
  if(disablePeriodicPoll)await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
@@ -145,7 +145,7 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
    }
    if(holdRevision&&url.pathname==='/api/sql/revision'){
      await new Promise(resolve=>revisions.push({release:resolve,authorization:route.request().headers().authorization}));
-     await route.fulfill({status:503,json:{error:'fixture revision refusal'}});return;
+     await route.fulfill(revisionSuccess?{status:200,json:{revision:'fixture-stale-revision'}}:{status:503,json:{error:'fixture revision refusal'}});return;
    }
    // All unrelated requests remain isolated; no production services or real identity.
    await route.fulfill({status:503,json:{error:'fixture unrelated endpoint unavailable'}});
@@ -170,6 +170,19 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{revisions.forEach(x=>x.release());pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-016 stale revision must not trigger bootstrap after restoration',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
+ const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
+ await evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await waitCount(1);
+ const boot=[];
+ page.on('request',req=>{if(new URL(req.url()).pathname==='/api/sql/bootstrap')boot.push(req.url());});
+ await evaluate(()=>{window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));});
+ revisions[0].release();
+ await waitCount(2);
+ assert.equal(boot.length,0,'stale revision must not initiate bootstrap');
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ revisions[1].release();
+},{holdRevision:true,disablePeriodicPoll:true,revisionSuccess:true}));
 test('MD-TST-017B-C07-SSE-014 no queued trigger means no revision rerun with periodic polling disabled',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
  await evaluate(()=>window.dispatchEvent(new Event('focus')));
  const deadline=Date.now()+12000;
