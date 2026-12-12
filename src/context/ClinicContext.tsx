@@ -1843,12 +1843,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     void initSqlSync();
 
     let pageSuspended = false;
+    let pollInFlight = false;
+    let pollPending = false;
     const pollSync = async () => {
       if (cancelled || pageSuspended || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      if (pollInFlight) { pollPending = true; return; }
+      pollInFlight = true;
+      pollPending = false;
       try {
         await flushOfflineOutboxToSql();
+        if (cancelled || pageSuspended) return;
         const rev = await fetchSqlRevision();
-        if (cancelled) return;
+        if (cancelled || pageSuspended) return;
         if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
         if (rev.revision && rev.revision !== lastSqlRevisionRef.current) {
           const pending = await idbReadOutbox();
@@ -1856,12 +1862,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             patientsLimit: LIVE_WINDOW_LIMIT,
             since: lastSqlSyncTimeRef.current || undefined,
           });
-          if (!cancelled) applySqlBootstrap(boot, pending);
+          if (!cancelled && !pageSuspended) applySqlBootstrap(boot, pending);
         }
       } catch (err) {
         if (err instanceof SqlForbiddenError) {
           setAuthDeniedMessage(err.message);
           await signOutClinic();
+        }
+      } finally {
+        pollInFlight = false;
+        if (pollPending && !cancelled && !pageSuspended) {
+          pollPending = false;
+          void pollSync();
         }
       }
     };
