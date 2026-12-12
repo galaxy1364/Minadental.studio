@@ -1,0 +1,359 @@
+name: Continuity 174 local hydration GREEN (NO RELEASE)
+'on':
+  push:
+    branches:
+    - qa/continuity-174-hydration-green-only
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify exact source and ancestry
+      shell: bash
+      run: 'set -euo pipefail
+
+        mkdir -p "$RUNNER_TEMP/md174-evidence"
+
+        test "$GITHUB_REF" = refs/heads/qa/continuity-174-hydration-green-only
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = 272027798d42c0456f24c6ce9a9fc94d6bbfb9a9
+
+        test "$(git rev-parse HEAD^:scripts/dossier-mounted-provider.test.mjs)" = f187d08a926dd9345cda4ace8978e06574f71766
+
+        test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf ''%s\n'' .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | sort)"
+
+        git diff --check HEAD^ HEAD
+
+        test -z "$(git status --porcelain)"
+
+        git rev-parse HEAD HEAD^ HEAD^{tree} HEAD:src/context/ClinicContext.tsx HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/dossier-mounted-provider.test.mjs | tee "$RUNNER_TEMP/md174-evidence/identity.txt"
+
+        sha256sum .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | tee -a "$RUNNER_TEMP/md174-evidence/identity.txt"'
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: New implementation-module regression
+      shell: bash
+      run: 'set -euo pipefail
+
+        node --experimental-strip-types --test scripts/continuity-171.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/local-modules.tap"
+
+        grep -Eq ''^# tests 36$'' "$RUNNER_TEMP/md174-evidence/local-modules.tap"
+
+        grep -Eq ''^# pass 36$'' "$RUNNER_TEMP/md174-evidence/local-modules.tap"'
+    - name: Existing policy regression
+      shell: bash
+      run: 'set -euo pipefail
+
+        node --test scripts/public-release-metadata.test.mjs scripts/treatment-price-policy.test.mjs scripts/treatment-access-policy.test.mjs scripts/offline-outbox-policy.test.mjs scripts/clinic-cache-scope.test.mjs scripts/clinic-vault.test.mjs scripts/private-cache-policy.test.mjs scripts/encrypted-outbox.test.mjs scripts/legacy-recovery.test.mjs scripts/recovery-patient-plan.test.mjs scripts/clinic-session-lease.test.mjs scripts/staff-credential-policy.test.mjs scripts/clinic-prefs-policy.test.mjs scripts/staff-revocation-policy.test.mjs scripts/treatment-draft-policy.test.mjs scripts/treatment-draft-lifecycle.test.mjs scripts/patient-identity-policy.test.mjs scripts/guarantee-release-hold.test.mjs scripts/financial-acknowledgement.test.mjs scripts/standalone-settlement-policy.test.mjs scripts/standalone-settlement-flow.test.mjs scripts/settlement-correlation.test.mjs scripts/standalone-settlement-recovery.test.mjs scripts/dossier-hydration-guard.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/policy.tap"'
+    - name: Full TypeScript check
+      shell: bash
+      run: 'set -euo pipefail
+
+        npm run lint 2>&1 | tee "$RUNNER_TEMP/md174-evidence/typecheck.log"'
+    - name: PWA build without signing secrets
+      shell: bash
+      run: 'set -euo pipefail
+
+        env -u MINADENTAL_SIGNING_SECRET -u ANDROID_SHA256_CERT_FINGERPRINT npm run build 2>&1 | tee "$RUNNER_TEMP/md174-evidence/build.log"'
+    - name: Platform regression
+      shell: bash
+      run: 'set -euo pipefail
+
+        npm run verify:platforms 2>&1 | tee "$RUNNER_TEMP/md174-evidence/platform.log"'
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md174-evidence/
+        if-no-files-found: error
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      SQL_HOST: 127.0.0.1
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+        - 5432:5432
+        options: --health-cmd "pg_isready -U fixture_user -d minadental_test_security" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify exact source and ancestry
+      shell: bash
+      run: 'set -euo pipefail
+
+        mkdir -p "$RUNNER_TEMP/md174-evidence"
+
+        test "$GITHUB_REF" = refs/heads/qa/continuity-174-hydration-green-only
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = 272027798d42c0456f24c6ce9a9fc94d6bbfb9a9
+
+        test "$(git rev-parse HEAD^:scripts/dossier-mounted-provider.test.mjs)" = f187d08a926dd9345cda4ace8978e06574f71766
+
+        test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf ''%s\n'' .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | sort)"
+
+        git diff --check HEAD^ HEAD
+
+        test -z "$(git status --porcelain)"
+
+        git rev-parse HEAD HEAD^ HEAD^{tree} HEAD:src/context/ClinicContext.tsx HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/dossier-mounted-provider.test.mjs | tee "$RUNNER_TEMP/md174-evidence/identity.txt"
+
+        sha256sum .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | tee -a "$RUNNER_TEMP/md174-evidence/identity.txt"'
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Actual PostgreSQL and application server
+      shell: bash
+      run: 'set -euo pipefail
+
+        export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require(''node:crypto'').randomBytes(32).toString(''hex''))")"
+
+        node --import tsx --test scripts/security-postgres.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/postgres.tap"'
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md174-evidence/
+        if-no-files-found: error
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+        - chromium
+        - webkit
+    env:
+      MD_BROWSER: ${{ matrix.browser }}
+      MINADENTAL_ISOLATED_BROWSER_TEST: '1'
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify exact source and ancestry
+      shell: bash
+      run: 'set -euo pipefail
+
+        mkdir -p "$RUNNER_TEMP/md174-evidence"
+
+        test "$GITHUB_REF" = refs/heads/qa/continuity-174-hydration-green-only
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = 272027798d42c0456f24c6ce9a9fc94d6bbfb9a9
+
+        test "$(git rev-parse HEAD^:scripts/dossier-mounted-provider.test.mjs)" = f187d08a926dd9345cda4ace8978e06574f71766
+
+        test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf ''%s\n'' .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | sort)"
+
+        git diff --check HEAD^ HEAD
+
+        test -z "$(git status --porcelain)"
+
+        git rev-parse HEAD HEAD^ HEAD^{tree} HEAD:src/context/ClinicContext.tsx HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/dossier-mounted-provider.test.mjs | tee "$RUNNER_TEMP/md174-evidence/identity.txt"
+
+        sha256sum .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | tee -a "$RUNNER_TEMP/md174-evidence/identity.txt"'
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Install actual browser
+      run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+    - name: Targeted existing Vault regression
+      shell: bash
+      run: 'set -euo pipefail
+
+        node --test --test-name-pattern=''INTEGRATED-VAULT-'' scripts/security-browser.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/fixed.tap"
+
+        python3 qa-integrations/continuity-163/check-targeted.py "$RUNNER_TEMP/md174-evidence/fixed.tap" fixed 0'
+    - name: Full browser regression
+      shell: bash
+      run: 'set -euo pipefail
+
+        node --test scripts/security-browser.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/full-browser.tap"'
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md174-evidence/
+        if-no-files-found: error
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+        - chromium
+        - webkit
+    env:
+      MINADENTAL_ISOLATED_DB_TEST: '1'
+      SQL_HOST: 127.0.0.1
+      SQL_USER: fixture_user
+      SQL_PASSWORD: fixture-only-postgres-password
+      SQL_DB_NAME: minadental_test_security
+      MD_BROWSER: ${{ matrix.browser }}
+      MD_C07_BRIDGE: '1'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_security
+        ports:
+        - 5432:5432
+        options: --health-cmd "pg_isready -U fixture_user -d minadental_test_security" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify exact source and ancestry
+      shell: bash
+      run: 'set -euo pipefail
+
+        mkdir -p "$RUNNER_TEMP/md174-evidence"
+
+        test "$GITHUB_REF" = refs/heads/qa/continuity-174-hydration-green-only
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = 272027798d42c0456f24c6ce9a9fc94d6bbfb9a9
+
+        test "$(git rev-parse HEAD^:scripts/dossier-mounted-provider.test.mjs)" = f187d08a926dd9345cda4ace8978e06574f71766
+
+        test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf ''%s\n'' .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | sort)"
+
+        git diff --check HEAD^ HEAD
+
+        test -z "$(git status --porcelain)"
+
+        git rev-parse HEAD HEAD^ HEAD^{tree} HEAD:src/context/ClinicContext.tsx HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/dossier-mounted-provider.test.mjs | tee "$RUNNER_TEMP/md174-evidence/identity.txt"
+
+        sha256sum .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | tee -a "$RUNNER_TEMP/md174-evidence/identity.txt"'
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Install actual browser
+      run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+    - name: Actual API/DB/browser bridge
+      shell: bash
+      run: 'set -euo pipefail
+
+        export STAFF_SESSION_SECRET="$(node -e "process.stdout.write(require(''node:crypto'').randomBytes(32).toString(''hex''))")"
+
+        node --import tsx --test scripts/security-postgres.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/postgres.tap"'
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md174-evidence/
+        if-no-files-found: error
+  mounted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+        - chromium
+        - webkit
+    env:
+      MD_BROWSER: ${{ matrix.browser }}
+      MD_C2A_MOUNTED_ISOLATED: '1'
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify exact source and ancestry
+      shell: bash
+      run: 'set -euo pipefail
+
+        mkdir -p "$RUNNER_TEMP/md174-evidence"
+
+        test "$GITHUB_REF" = refs/heads/qa/continuity-174-hydration-green-only
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = 272027798d42c0456f24c6ce9a9fc94d6bbfb9a9
+
+        test "$(git rev-parse HEAD^:scripts/dossier-mounted-provider.test.mjs)" = f187d08a926dd9345cda4ace8978e06574f71766
+
+        test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf ''%s\n'' .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | sort)"
+
+        git diff --check HEAD^ HEAD
+
+        test -z "$(git status --porcelain)"
+
+        git rev-parse HEAD HEAD^ HEAD^{tree} HEAD:src/context/ClinicContext.tsx HEAD:src/utils/clinicIndexedDb.ts HEAD:scripts/dossier-mounted-provider.test.mjs | tee "$RUNNER_TEMP/md174-evidence/identity.txt"
+
+        sha256sum .github/workflows/qa-continuity-174-hydration-green.yml scripts/dossier-mounted-provider.test.mjs src/context/ClinicContext.tsx | tee -a "$RUNNER_TEMP/md174-evidence/identity.txt"'
+    - name: Install application dependencies
+      run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+    - name: Install actual browser
+      run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+    - name: Ten targeted GREEN cases and full mounted regression
+      shell: bash
+      run: |
+        set -uo pipefail
+        targeted=0
+        full=0
+        node --test --test-name-pattern='^(MD-SYNC-0(36|37)|MD-QA-PERMISSION-173|MD-HYDRATION-174)' scripts/dossier-mounted-provider.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/targeted.tap" || targeted=$?
+        node --test scripts/dossier-mounted-provider.test.mjs 2>&1 | tee "$RUNNER_TEMP/md174-evidence/mounted.tap" || full=$?
+        set -e
+        test "$targeted" = 0
+        test "$full" = 0
+        grep -Eq '^# tests 10$' "$RUNNER_TEMP/md174-evidence/targeted.tap"
+        grep -Eq '^# pass 10$' "$RUNNER_TEMP/md174-evidence/targeted.tap"
+        grep -Eq '^# fail 0$' "$RUNNER_TEMP/md174-evidence/targeted.tap"
+        grep -Eq '^# tests 46$' "$RUNNER_TEMP/md174-evidence/mounted.tap"
+        grep -Eq '^# pass 46$' "$RUNNER_TEMP/md174-evidence/mounted.tap"
+        grep -Eq '^# fail 0$' "$RUNNER_TEMP/md174-evidence/mounted.tap"
+    - name: Preserve raw evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evidence-${{ github.job }}-${{ matrix.browser || 'single' }}-${{ github.sha }}
+        path: ${{ runner.temp }}/md174-evidence/
+        if-no-files-found: error

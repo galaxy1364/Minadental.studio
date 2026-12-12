@@ -236,6 +236,7 @@ export interface PatientDebtSummary {
 interface ClinicContextValue {
   firebaseUser: User | null;
   authReady: boolean;
+  localSnapshotStatus: 'loading' | 'ready' | 'failed';
   authDeniedMessage: string | null;
   clearAuthDenied: () => void;
   cloudSynced: boolean;
@@ -570,6 +571,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
   const idbHydratedRef = useRef(false);
+  const [localSnapshotStatus, setLocalSnapshotStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [localBackupsReady, setLocalBackupsReady] = useState(false);
+  const localSnapshotLoadRef = useRef<Promise<boolean> | null>(null);
   const snapshotBasisRef = useRef<ClinicSnapshotVersion | null>(null);
   const snapshotLifetimeRef = useRef<object | null>(null);
   const snapshotWriterRef = useRef<ReturnType<typeof createSnapshotPersistenceQueue<ClinicSnapshotPayload, ClinicSnapshotVersion>> | null>(null);
@@ -903,11 +907,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       snapshotIdentityRef.current.actorUid === actorUid && snapshotIdentityRef.current.cacheScope === cacheScope;
     idbHydratedRef.current = false;
     snapshotBasisRef.current = null;
+    setLocalSnapshotStatus('loading');
+    setLocalBackupsReady(false);
     const hydrationEpoch = dossierQueueEpochRef.current;
-    void (async () => {
-      void requestPersistentLocalStorage();
-      const [versioned, idbBkps] = await Promise.all([idbReadSnapshotWithVersion(), idbReadBackups()]);
+    // Backup authentication must not prevent the independent primary snapshot from loading.
+    // A failed backup read never authorizes overwriting that backup.
+    void idbReadBackups().then(idbBkps => {
       if (!current()) return;
+      if (idbBkps?.length) setBackups(idbBkps);
+      setLocalBackupsReady(true);
+    }).catch(() => { if (current()) showSecurityAlert('خواندن نسخه پشتیبان ناموفق بود؛ ذخیره خودکار پشتیبان متوقف است.'); });
+    const load = (async (): Promise<boolean> => {
+      void requestPersistentLocalStorage();
+      const versioned = await idbReadSnapshotWithVersion();
+      if (!current()) return false;
       const {snapshot: idbSnap} = versioned;
       let version = versioned.version;
       let recoveredPatients: Patient[] | undefined;
@@ -917,23 +930,24 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (offlineRecovery) {
         try {
           const recovery = await idbReadPendingPatientRecovery(version, actorUid, cacheScope);
-          if (!current()) return;
+          if (!current()) return false;
           if (dossierQueueEpochRef.current === hydrationEpoch && dossierQueueWritesRef.current === 0 && !cloudSyncedRef.current) {
             version = recovery.version;
             if (recovery.recoveredIds.length) recoveredPatients = recovery.patients;
             if (recovery.reviewCount) showSecurityAlert('برخی تغییرات آفلاین نیازمند بررسی هستند؛ هیچ پرونده موجودی بازنویسی نشد.');
           }
         } catch {
-          if (!current()) return;
+          if (!current()) return false;
           recoveryHold = true;
           showSecurityAlert('صف بازیابی نیاز به بررسی دارد؛ ذخیره خودکار متوقف است.');
         }
       }
-      if (!current()) return;
+      if (!current()) return false;
       // A local mutation begun during startup must not be replaced by asynchronous hydration.
       if (offlineRecovery && (dossierQueueEpochRef.current !== hydrationEpoch || dossierQueueWritesRef.current !== 0)) {
         showSecurityAlert('تغییر هم‌زمان با بارگذاری؛ حافظه محلی نیاز به بررسی دارد.');
-        return;
+        setLocalSnapshotStatus('failed');
+        return false;
       }
       snapshotBasisRef.current = version;
       if (!recoveryHold) snapshotWriterRef.current = createSnapshotPersistenceQueue<ClinicSnapshotPayload, ClinicSnapshotVersion>({
@@ -972,9 +986,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         if (idbSnap.messages) setMessages(idbSnap.messages);
       }
       if (recoveredPatients && !cloudSyncedRef.current) setPatients(recoveredPatients);
-      if (idbBkps?.length) setBackups(idbBkps);
       idbHydratedRef.current = true;
-    })().catch(() => { if (mounted()) showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود؛ ذخیره خودکار این نشست متوقف است.'); });
+      setLocalSnapshotStatus('ready');
+      return true;
+    })().catch(() => {
+      if (mounted()) { setLocalSnapshotStatus('failed'); showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود؛ ذخیره خودکار این نشست متوقف است.'); }
+      return false;
+    });
+    localSnapshotLoadRef.current = load;
 
     const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('minadental_local_sync:' + cacheScope) : null;
     syncChannelRef.current = ch;
@@ -1000,6 +1019,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (mounted()) {
         snapshotWriterRef.current?.stop();
         snapshotWriterRef.current = null;
+        localSnapshotLoadRef.current = null;
         snapshotLifetimeRef.current = null;
         snapshotBasisRef.current = null;
         idbHydratedRef.current = false;
@@ -1024,7 +1044,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
   // Debounced async IndexedDB persistence (never blocks main thread, no 5MB localStorage limit)
   useEffect(() => {
-    if (!idbHydratedRef.current) return;
+    if (!idbHydratedRef.current || localSnapshotStatus !== 'ready') return;
     const { customReminders: _omitLegacy, ...cleanPrefs } = reminderPrefs;
     const payload: ClinicSnapshotPayload = {
       clinicName,
@@ -1053,6 +1073,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
     return () => window.clearTimeout(timer);
   }, [
+    localSnapshotStatus,
     cacheScope,
     actorUid,
     clinicName,
@@ -1072,12 +1093,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   ]);
 
   useEffect(() => {
-    if (!idbHydratedRef.current) return;
+    if (!localBackupsReady) return;
     const timer = window.setTimeout(() => {
       void idbWriteBackups(backups.slice(0, 25), cacheScope).catch(() => showSecurityAlert('ذخیره رمزگذاری‌شده نسخه پشتیبان ناموفق بود.'));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [backups]);
+  }, [backups, localBackupsReady]);
 
   useEffect(() => {
     void testConnection();
@@ -2400,6 +2421,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           vaultCurrent() && lastSqlRevisionRef.current === revision &&
           generations.get(cleanId) === generation &&
           dossierQueueEpochRef.current === queueEpoch && dossierQueueWritesRef.current === 0;
+        // Capture identity and grant before waiting; a relock must not reauthorize an old request.
+        const localLoad = localSnapshotLoadRef.current;
+        if (!localLoad || !await localLoad || localSnapshotLoadRef.current !== localLoad || !isCurrent()) return null;
         // Conservatively reject fresh dossier claims while any unresolved local queue
         // exists in this actor's vault, including blocked and legacy recovery items.
         // Read errors fail closed. This is not per-record reconciliation or a cross-tab lock.
@@ -6897,6 +6921,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const value: ClinicContextValue = {
     firebaseUser,
     authReady,
+    localSnapshotStatus,
     authDeniedMessage,
     clearAuthDenied: () => setAuthDeniedMessage(null),
     cloudSynced,
