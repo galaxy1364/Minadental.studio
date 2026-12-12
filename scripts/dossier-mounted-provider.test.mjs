@@ -169,6 +169,18 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{revisions.forEach(x=>x.release());pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-012 pending polling recovers after revision failure',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
+ const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
+ await waitCount(1);
+ await evaluate(()=>{for(let i=0;i<10;i++)window.dispatchEvent(new Event('focus'));});
+ await new Promise(r=>setTimeout(r,500));
+ assert.equal(revisions.length,1,'first request remains single flight');
+ revisions[0].release();
+ await waitCount(2);
+ assert.equal(revisions[1].authorization,'Bearer fixture-only-token');
+ await new Promise(r=>setTimeout(r,4500));
+ assert.equal(revisions.length,2,'recovery request remains single flight');
+},{holdRevision:true}));
 test('MD-TST-017B-C07-SSE-011 revision requests must not overlap',{timeout:60000},()=>fixture(async({page,evaluate,revisions})=>{
  const deadline=Date.now()+12000;
  while(!revisions.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
