@@ -1,0 +1,87 @@
+name: Continuity 156 isolated paging and browser fixtures (NO RELEASE)
+on:
+  push:
+    branches: [qa/continuity-156-pagination-fixture-only]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture_user
+          POSTGRES_PASSWORD: fixture-only-postgres-password
+          POSTGRES_DB: minadental_test_sync_feed
+        ports: [5432/tcp]
+        options: >-
+          --health-cmd "pg_isready -U fixture_user -d minadental_test_sync_feed"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify fixture-only changes
+        run: |
+          bash qa-fixtures/continuity-156/verify.sh
+      - name: Execute actual PostgreSQL paging scenarios
+        env:
+          PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
+          cp qa-fixtures/continuity-156/{pagination-postgres.test.mjs,read-page-fixture.sql,sse026b-ledger-candidate.sql,change-feed-page.mjs} "$stage/"
+          npm install --prefix "$stage" --no-save --package-lock=false --no-audit --no-fund --ignore-scripts pg@8.23.1
+          ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")
+          python3 -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); assert a.version==4 and a.is_private and not a.is_loopback' "$ip"
+          { git rev-parse HEAD HEAD^{tree}; docker exec "$PG_CONTAINER" psql -U fixture_user -d minadental_test_sync_feed -Atc "select current_database(),current_user,current_setting('server_version')"; sha256sum "$stage/"*.mjs "$stage/"*.sql; } | tee "$RUNNER_TEMP/evidence/identity.txt"
+          env -i PATH="$PATH" HOME="$HOME" MD_SYNC_FIXTURE_ONLY=1 SQL_HOST=127.0.0.1 SQL_USER=fixture_user SQL_PASSWORD=fixture-only-postgres-password SQL_DB_NAME=minadental_test_sync_feed MD_SYNC_FIXTURE_SERVER_IP="$ip" MD_SYNC_FIXTURE_PORT="$PG_PORT" node --test "$stage/pagination-postgres.test.mjs" | tee "$RUNNER_TEMP/evidence/raw.tap"
+          grep -qx '# tests 9' "$RUNNER_TEMP/evidence/raw.tap"
+          grep -qx '# pass 9' "$RUNNER_TEMP/evidence/raw.tap"
+          grep -qx '# fail 0' "$RUNNER_TEMP/evidence/raw.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/evidence/raw.tap"
+          grep -qx '# cancelled 0' "$RUNNER_TEMP/evidence/raw.tap"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-paging-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify fixture-only changes
+        run: bash qa-fixtures/continuity-156/verify.sh
+      - name: Install pinned browser harness
+        run: |
+          pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Run actual Chromium IndexedDB scenarios
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          git rev-parse HEAD HEAD^{tree} | tee "$RUNNER_TEMP/evidence/identity.txt"
+          sha256sum qa-fixtures/continuity-156/{browser.html,atomic-page-store.mjs,change-feed-page.mjs,run-browser.py} | tee -a "$RUNNER_TEMP/evidence/identity.txt"
+          python qa-fixtures/continuity-156/run-browser.py | tee "$RUNNER_TEMP/evidence/results.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chromium-indexeddb-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error

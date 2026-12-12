@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><script type="module">
+import {commitPage} from './atomic-page-store.mjs';
+const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open('md156-fixture',1);r.onupgradeneeded=()=>r.result.createObjectStore('state');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+const op=(db,mode,fn)=>new Promise((resolve,reject)=>{let t=db.transaction('state',mode),r=fn(t.objectStore('state'));t.oncomplete=()=>resolve(r.result);t.onabort=()=>reject(t.error)});
+const read=(d,k='fixture')=>op(d,'readonly',s=>s.get(k));const write=(d,v,k='fixture')=>op(d,'readwrite',s=>s.put(v,k));
+const eq=(x,y)=>{if(x!==y)throw Error(`assert ${x} !== ${y}`)};const rejects=async(p,pattern)=>{try{await p}catch(e){if(!pattern.test(String(e)))throw e;return}throw Error('expected rejection')};
+const enc=new TextEncoder(),dec=new TextDecoder();const crypt=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const seal=async v=>{let iv=crypto.getRandomValues(new Uint8Array(12)), c=await crypto.subtle.encrypt({name:'AES-GCM',iv},crypt,enc.encode(v));let b=new Uint8Array(12+c.byteLength);b.set(iv);b.set(new Uint8Array(c),12);return b.buffer};
+const unseal=async b=>dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},crypt,b.slice(12)));
+const evt=n=>({seq:String(n),entityType:'patient',entityId:'fixture-'+n,operation:'invalidate'});
+const page=(after='0',upper=null,head='3',rows=[evt(1),evt(2)])=>({after,upper,head,limit:2,rows});
+const fresh=async(d,extra={})=>{let r={actor:'synthetic-a',scope:'scope-a',epoch:crypto.randomUUID(),after:'0',upper:null,revision:crypto.randomUUID(),sealed:await seal('initial'),...extra};await write(d,r);return r};
+const d=await open(),other=await open();let results=[];
+const t=async(name,fn)=>{try{await fn();results.push({name,pass:true})}catch(e){results.push({name,pass:false,error:String(e)})}};
+const commit=async(d,e,p=page(),guard=()=>true,content='updated')=>commitPage(d,{key:'fixture',expected:e,page:p,sealed:await seal(content),isCurrent:guard});
+await t('checkpoint and encrypted projection commit together',async()=>{let e=await fresh(d);await commit(d,e);let r=await read(other);eq(r.after,'2');eq(r.upper,'3');eq(await unseal(r.sealed),'updated');if(r.revision===e.revision)throw Error('revision unchanged')});
+await t('second page survives reopening database connection',async()=>{let e=await fresh(d);await commit(d,e);let reopened=await open();try{let r=await read(reopened);await commit(reopened,r,page('2','3','5',[evt(3)]),()=>true,'final');let f=await read(d);eq(f.after,'3');eq(f.upper,null);eq(await unseal(f.sealed),'final')}finally{reopened.close()}});
+await t('two independent connections cannot commit same checkpoint',async()=>{let e=await fresh(d);let r=await Promise.allSettled([commit(d,e),commit(other,e)]);eq(r.filter(x=>x.status==='fulfilled').length,1);eq(r.filter(x=>x.status==='rejected').length,1);eq((await read(d)).after,'2')});
+await t('actor replacement rejects stale page',async()=>{let e=await fresh(d);await fresh(other,{actor:'synthetic-b'});await rejects(commit(d,e),/STALE_CHECKPOINT/);eq((await read(d)).actor,'synthetic-b');eq((await read(d)).after,'0')});
+await t('scope replacement rejects stale page',async()=>{let e=await fresh(d);await fresh(other,{scope:'scope-b'});await rejects(commit(d,e),/STALE_CHECKPOINT/);eq((await read(d)).after,'0')});
+await t('epoch replacement rejects old page',async()=>{let e=await fresh(d);await fresh(other);await rejects(commit(d,e),/STALE_CHECKPOINT/);eq((await read(d)).after,'0')});
+await t('gap leaves encrypted data and checkpoint unchanged',async()=>{let e=await fresh(d);await rejects(commit(d,e,page('0',null,'3',[evt(1),evt(3)])),/GAP/);let r=await read(d);eq(r.after,'0');eq(await unseal(r.sealed),'initial')});
+await t('revocation at put success aborts both writes',async()=>{let e=await fresh(d),calls=0;await rejects(commit(d,e,page(),()=>++calls<3),/STALE_SESSION/);let r=await read(d);eq(r.after,'0');eq(await unseal(r.sealed),'initial');eq(r.revision,e.revision)});
+await t('stale revision rejected even at same cursor',async()=>{let e=await fresh(d);await write(other,{...e,revision:crypto.randomUUID()});await rejects(commit(d,e),/STALE_CHECKPOINT/);eq((await read(d)).after,'0')});
+await t('wrong requested cursor rejected before durable change',async()=>{let e=await fresh(d);await rejects(commit(d,e,page('1',null,'3',[evt(2),evt(3)])),/STALE_REQUEST/);eq((await read(d)).after,'0')});
+await t('invalid encrypted envelope rejected',async()=>{let e=await fresh(d);await rejects(commitPage(d,{key:'fixture',expected:e,page:page(),sealed:new ArrayBuffer(2),isCurrent:()=>true}),/INVALID_SEALED/);eq((await read(d)).after,'0')});
+await t('session already revoked rejects before transaction',async()=>{let e=await fresh(d);await rejects(commit(d,e,page(),()=>false),/STALE_REQUEST/);eq((await read(d)).after,'0')});
+d.close();other.close();window.results=results;
+</script>
