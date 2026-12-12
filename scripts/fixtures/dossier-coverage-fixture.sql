@@ -7,7 +7,7 @@ ALTER TABLE patients ADD COLUMN notes text NOT NULL DEFAULT '';
 ALTER TABLE patients ADD COLUMN created_by_uid text NOT NULL DEFAULT '';
 ALTER TABLE patients ADD COLUMN is_locked boolean NOT NULL DEFAULT false;
 ALTER TABLE patients ADD COLUMN created_at timestamp NOT NULL DEFAULT now();
-ALTER TABLE patients ADD COLUMN updated_at timestamp NOT NULL DEFAULT now();
+-- patients.updated_at is defined in the base security integration fixture.
 ALTER TABLE treatments ADD COLUMN patient_name text NOT NULL DEFAULT '';
 ALTER TABLE treatments ADD COLUMN doctor_id text NOT NULL DEFAULT '';
 ALTER TABLE treatments ADD COLUMN doctor_name text NOT NULL DEFAULT '';
