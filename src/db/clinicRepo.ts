@@ -2297,19 +2297,10 @@ export async function deleteEntitySql(params: {
       }
       if (entityType === 'patient') {
         // Patient records are NEVER permanently purged — archive with timestamp so zero patient data is ever lost
-        const now = new Date();
-        const [archived] = await tx.update(patients)
-          .set({ archivedAt: now, updatedAt: now })
-          .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID), sql`${patients.archivedAt} IS NULL`))
-          .returning({ id: patients.id });
-        if (!archived) {
-          const [existing] = await tx.select({ archivedAt: patients.archivedAt })
-            .from(patients)
-            .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID))).limit(1);
-          throw new Error(existing?.archivedAt
-            ? 'CONFLICT_PATIENT_ALREADY_ARCHIVED'
-            : 'CONFLICT_PATIENT_DELETE_MISSING');
-        }
+        await tx
+          .update(patients)
+          .set({ archivedAt: new Date(), updatedAt: new Date() })
+          .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID)));
       } else if (entityType === 'appointment') {
         await tx.delete(appointments).where(and(eq(appointments.id, id), eq(appointments.clinicId, CLINIC_ID)));
       } else if (entityType === 'treatment') {
