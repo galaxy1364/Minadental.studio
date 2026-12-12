@@ -104,9 +104,10 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,holdRevision=false,disablePeriodicPoll=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],revisions=[];
+ if(disablePeriodicPoll)await page.addInitScript(()=>{const original=window.setInterval;window.setInterval=function(fn,delay,...args){if(delay===4000)return original.call(this,()=>{},delay);return original.call(this,fn,delay,...args);};});
  let holdWrites=false;
  page.setDefaultTimeout(8000);
  page.setDefaultNavigationTimeout(8000);
@@ -169,6 +170,21 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{revisions.forEach(x=>x.release());pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
+test('MD-TST-017B-C07-SSE-013 queued trigger reruns without periodic polling',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
+ const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
+ await evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await waitCount(1);
+ await evaluate(()=>{for(let i=0;i<10;i++)window.dispatchEvent(new Event('focus'));});
+ await new Promise(r=>setTimeout(r,300));
+ assert.equal(revisions.length,1);
+ revisions[0].release();
+ await waitCount(2);
+ assert.equal(revisions[1].authorization,'Bearer fixture-only-token');
+ await new Promise(r=>setTimeout(r,500));
+ assert.equal(revisions.length,2);
+ await evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ revisions[1].release();
+},{holdRevision:true,disablePeriodicPoll:true}));
 test('MD-TST-017B-C07-SSE-012 pending polling recovers after revision failure',{timeout:60000},()=>fixture(async({evaluate,revisions})=>{
  const waitCount=async n=>{const deadline=Date.now()+12000;while(revisions.length<n&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert.equal(revisions.length,n);};
  await waitCount(1);
