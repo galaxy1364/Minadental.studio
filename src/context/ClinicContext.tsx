@@ -1868,15 +1868,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     pollSyncRef.current = pollSync;
 
     // Real-time Server-Sent Events stream across Manager, Secretary, and Doctor devices
+    let pageSuspended = false;
+    let connecting = false;
+    const scheduleSse = (delay: number) => {
+      if (cancelled || pageSuspended || sseRetryTimer !== null) return;
+      sseRetryTimer = window.setTimeout(() => {
+        sseRetryTimer = null;
+        void connectSseStream();
+      }, delay);
+    };
     const connectSseStream = async () => {
-      if (cancelled) return;
+      if (cancelled || pageSuspended || connecting) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        sseRetryTimer = window.setTimeout(connectSseStream, 2500);
+        scheduleSse(2500);
         return;
       }
+      connecting = true;
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
         const token = await getFirebaseIdToken();
-        if (!token || cancelled) return;
+        if (!token || cancelled || pageSuspended) return;
         sseAbort?.abort();
         sseAbort = new AbortController();
         const res = await fetch('/api/sql/events', {
@@ -1888,10 +1899,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           throw new Error(`SSE status ${res.status}`);
         }
         sseBackoffMs = 1500;
-        const reader = res.body.getReader();
+        reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
-        while (!cancelled) {
+        while (!cancelled && !pageSuspended) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
@@ -1917,11 +1928,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         }
       } catch {
         // reconnect smoothly on transient network drops
+      } finally {
+        reader?.releaseLock();
+        connecting = false;
       }
-      if (!cancelled) {
+      if (!cancelled && !pageSuspended) {
         const delay = sseBackoffMs;
         sseBackoffMs = Math.min(8000, Math.round(sseBackoffMs * 1.5));
-        sseRetryTimer = window.setTimeout(connectSseStream, delay);
+        scheduleSse(delay);
       }
     };
 
@@ -1942,6 +1956,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         void pollSync();
       }
     };
+    const onPageHide = () => {
+      pageSuspended = true;
+      sseAbort?.abort();
+      if (sseRetryTimer !== null) window.clearTimeout(sseRetryTimer);
+      sseRetryTimer = null;
+    };
+    const onPageShow = () => {
+      pageSuspended = false;
+      void pollSync();
+      scheduleSse(0);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
     window.addEventListener('online', onOnline);
     window.addEventListener('focus', onFocusOrVisibility);
     document.addEventListener('visibilitychange', onFocusOrVisibility);
@@ -1952,6 +1979,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       sseAbort?.abort();
       if (sseRetryTimer) window.clearTimeout(sseRetryTimer);
       window.clearInterval(intervalId);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('focus', onFocusOrVisibility);
       document.removeEventListener('visibilitychange', onFocusOrVisibility);
