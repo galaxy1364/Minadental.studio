@@ -1,0 +1,67 @@
+name: Continuity 176 SSE diagnostic (NO RELEASE)
+on:
+  push:
+    branches: [qa/continuity-176-sse-diagnostic-only]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      MD_BROWSER: ${{ matrix.browser }}
+      MD176_ISOLATED: '1'
+      MD_C2A_MOUNTED_ISOLATED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Exact parent and unchanged application
+        id: identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/md176-evidence"
+          test "$GITHUB_REF" = refs/heads/qa/continuity-176-sse-diagnostic-only
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = da7f57e50ca76fd926094ad7e207c39a2c4e251b
+          test "$(git rev-parse HEAD^{tree})" != a13270f795eb1af452e9626935a7771374b8d35b
+          test "$(git rev-parse HEAD:src/context/ClinicContext.tsx)" = 92b31ae528d218240df7295945148ced5f82374b
+          test "$(git rev-parse HEAD:scripts/dossier-mounted-provider.test.mjs)" = 5056d848f4309ccce4153518f9ff06d133fea7e7
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/qa-continuity-176-sse-diagnostic-only.yml scripts/continuity-176-sse-diagnostic.test.mjs | sort)"
+          git diff --check HEAD^ HEAD
+          git rev-parse HEAD HEAD^ HEAD^{tree} | tee "$RUNNER_TEMP/md176-evidence/identity.txt"
+      - name: Install isolated dependencies
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Install browser
+        id: browser
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+      - name: Compare native HTTP against routed fixture with actual extracted SSE block
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/continuity-176-sse-diagnostic.test.mjs 2>&1 | tee "$RUNNER_TEMP/md176-evidence/diagnostic.tap"
+      - name: Unchanged mounted DELETE-019 (three independent processes, no retries for pass)
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.browser.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          result=0
+          for i in 1 2 3; do
+            node --test --test-name-pattern='DELETE-019' scripts/dossier-mounted-provider.test.mjs 2>&1 | tee "$RUNNER_TEMP/md176-evidence/delete019-$i.tap"
+            statuses=("${PIPESTATUS[@]}")
+            if [[ ${statuses[0]} != 0 || ${statuses[1]} != 0 ]] || ! grep -Eq '^# tests 1$' "$RUNNER_TEMP/md176-evidence/delete019-$i.tap"; then result=1; fi
+          done
+          exit "$result"
+      - name: Preserve raw evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: md176-diagnostic-${{ matrix.browser }}-${{ github.sha }}
+          path: ${{ runner.temp }}/md176-evidence/
+          if-no-files-found: error
