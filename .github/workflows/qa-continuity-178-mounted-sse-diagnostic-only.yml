@@ -1,0 +1,77 @@
+name: Continuity 178 mounted SSE causal comparison (NO RELEASE)
+'on':
+  push:
+    branches: [qa/continuity-178-mounted-sse-diagnostic-only]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      MD_BROWSER: ${{ matrix.browser }}
+      MD178_ISOLATED: '1'
+      MD_C2A_MOUNTED_ISOLATED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact parent and unchanged application and historical tests
+        id: identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/md178-evidence"
+          test "$GITHUB_REF" = refs/heads/qa/continuity-178-mounted-sse-diagnostic-only
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 7f2fdb5777f89fc7c2ec24bf07e638edd4ff2bc3
+          test "$(git rev-parse HEAD^^{tree})" = d06cfda044d0ed5706e8f2bb89d9148337b1c26d
+          test "$(git rev-parse HEAD:src/context/ClinicContext.tsx)" = 92b31ae528d218240df7295945148ced5f82374b
+          test "$(git rev-parse HEAD:scripts/dossier-mounted-provider.test.mjs)" = 5056d848f4309ccce4153518f9ff06d133fea7e7
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/qa-continuity-178-mounted-sse-diagnostic-only.yml scripts/continuity-178-mounted-sse-diagnostic.mjs | sort)"
+          git diff --check HEAD^ HEAD
+          git rev-parse HEAD HEAD^ HEAD^{tree} | tee "$RUNNER_TEMP/md178-evidence/identity.txt"
+      - name: Install isolated dependencies
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --legacy-peer-deps playwright@1.56.1
+      - name: Install actual browser
+        id: browser
+        run: npx --no-install playwright install --with-deps ${{ matrix.browser }}
+      - name: Exact historical mounted DELETE-019 baseline (three independent executions)
+        shell: bash
+        run: |
+          set -uo pipefail
+          result=0
+          for i in 1 2 3; do
+            node --test --test-name-pattern=DELETE-019 scripts/dossier-mounted-provider.test.mjs 2>&1 | tee "$RUNNER_TEMP/md178-evidence/baseline-$i.tap"
+            statuses=("${PIPESTATUS[@]}")
+            if [[ ${statuses[0]} != 0 || ${statuses[1]} != 0 ]] || ! grep -Eq '^# tests 1$' "$RUNNER_TEMP/md178-evidence/baseline-$i.tap"; then result=1; fi
+          done
+          exit "$result"
+      - name: Mounted Provider causal comparison (five transports/timings, twice each)
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.browser.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          result=0
+          node --check scripts/continuity-178-mounted-sse-diagnostic.mjs || exit 1
+          for mode in routed503 routedHeld503 native503 nativePending nativeStream; do
+            for i in 1 2; do
+              export MD178_MODE="$mode"
+              node scripts/continuity-178-mounted-sse-diagnostic.mjs 2>&1 | tee "$RUNNER_TEMP/md178-evidence/$mode-$i.tap"
+              statuses=("${PIPESTATUS[@]}")
+              if [[ ${statuses[0]} != 0 || ${statuses[1]} != 0 ]] || ! grep -Eq '^# tests 1$' "$RUNNER_TEMP/md178-evidence/$mode-$i.tap"; then result=1; fi
+            done
+          done
+          exit "$result"
+      - name: Preserve raw evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: md178-mounted-${{ matrix.browser }}-${{ github.sha }}
+          path: ${{ runner.temp }}/md178-evidence/
+          if-no-files-found: error
