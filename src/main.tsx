@@ -6,6 +6,49 @@ import { applyDisplayPrefsToDom, getDisplayPrefs } from './utils/displayScale';
 
 applyDisplayPrefsToDom(getDisplayPrefs());
 
+if (typeof window !== 'undefined') {
+  const CHUNK_RELOAD_KEY = 'minadental_chunk_reload_at';
+  const attemptChunkRecovery = () => {
+    try {
+      const lastReload = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
+      if (!Number.isFinite(lastReload) || Date.now() - lastReload > 30_000) {
+        window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+        window.location.reload();
+      }
+    } catch {
+      // ignore restricted storage contexts
+    }
+  };
+  const isDynamicChunkError = (msg: string) =>
+    /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+      msg
+    );
+
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    attemptChunkRecovery();
+  });
+
+  window.addEventListener('error', (event) => {
+    if (event.message && isDynamicChunkError(event.message)) {
+      attemptChunkRecovery();
+    }
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    if (event.reason instanceof Error && event.reason.message === 'CANCELLED') {
+      event.preventDefault();
+      return;
+    }
+    const reasonMsg =
+      event.reason instanceof Error ? event.reason.message : String(event.reason || '');
+    if (reasonMsg && isDynamicChunkError(reasonMsg)) {
+      event.preventDefault();
+      attemptChunkRecovery();
+    }
+  });
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   const isInIframe = (() => {
     try {

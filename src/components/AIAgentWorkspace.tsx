@@ -244,7 +244,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       ]);
       triggerHaptic(res.proposals?.length ? 'success' : 'light');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'خطا در ارتباط با هوش مصنوعی Gemini 4 Hydro';
+      const msg = err instanceof Error ? err.message : 'خطا در ارتباط با دستیار هوشمند کلینیک';
       setTurns((prev) => [
         ...prev,
         {
@@ -273,7 +273,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
 
       const userLabel =
         visionMode === 'check_ocr'
-          ? 'اسکن تصویر چک صیادی با Gemini 4 Hydro'
+          ? 'اسکن هوشمند تصویر چک صیادی'
           : visionMode === 'invoice_ocr'
           ? 'استخراج اقلام فاکتور خرید انبار'
           : 'تحلیل تصویر گرافی / بالینی';
@@ -399,21 +399,18 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
     if (!pName) return;
     setQuickPatBusyId(proposal.id);
     try {
-      const created = await upsertPatient(
-        {
-          fileNumber: nextFileNo,
-          fullName: pName,
-          phone:
-            'patientPhone' in proposal.payload && proposal.payload.patientPhone
-              ? String(proposal.payload.patientPhone)
-              : '09',
-          nationalId: '',
-          birthYear: '',
-          medicalAlerts: 'ندارد',
-          notes: 'ثبت سریع از طریق دستیار هوشمند Gemini 4 Hydro',
-        },
-        { skipConfirmation: true }
-      );
+      const created = await upsertPatient({
+        fileNumber: nextFileNo,
+        fullName: pName,
+        phone:
+          'patientPhone' in proposal.payload && proposal.payload.patientPhone
+            ? String(proposal.payload.patientPhone)
+            : '09',
+        nationalId: '',
+        birthYear: '',
+        medicalAlerts: 'ندارد',
+        notes: 'ثبت سریع از طریق دستیار هوشمند کلینیک',
+      });
       updateProposalInTurns(proposal.id, (prev) => ({
         ...prev,
         patientMissing: false,
@@ -452,57 +449,51 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         case 'appointment': {
           const pl = proposal.payload;
           if (!pl.patientName.trim()) throw new Error('نام بیمار برای ثبت نوبت الزامی است.');
-          await upsertAppointment(
-            {
-              patientId: pl.patientId,
-              patientName: pl.patientName,
-              patientPhone: pl.patientPhone || '',
-              doctorName: pl.doctorName,
-              unitName: pl.unitName || 'یونیت ۱',
-              dateKey: pl.dateKey,
-              time: pl.time,
-              durationMin: Math.max(10, Number(pl.durationMin) || 30),
-              reason: pl.reason || 'ویزیت و معاینه',
-              toothPalmer: pl.toothPalmer || undefined,
-              estimatedCost: pl.estimatedCost,
-              status: 'scheduled',
-              reminderDaysBefore: 1,
-              notes: pl.notes || '',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertAppointment({
+            patientId: pl.patientId,
+            patientName: pl.patientName,
+            patientPhone: pl.patientPhone || '',
+            doctorName: pl.doctorName,
+            unitName: pl.unitName || 'یونیت ۱',
+            dateKey: pl.dateKey,
+            time: pl.time,
+            durationMin: Math.max(10, Number(pl.durationMin) || 30),
+            reason: pl.reason || 'ویزیت و معاینه',
+            toothPalmer: pl.toothPalmer || undefined,
+            estimatedCost: pl.estimatedCost,
+            status: 'scheduled',
+            reminderDaysBefore: 1,
+            notes: pl.notes || '',
+          });
           successNote = `نوبت ${pl.patientName} برای ${formatJalaliDisplay(pl.dateKey)} ساعت ${toPersianDigits(pl.time)} ثبت شد.`;
           break;
         }
         case 'financial': {
           const pl = proposal.payload;
           if (pl.amount <= 0) throw new Error('مبلغ سند مالی باید بیشتر از صفر باشد.');
-          await upsertFinancial(
-            {
-              patientId: pl.patientId || '',
-              patientName: pl.patientName || 'بیمار مطب',
-              doctorName: pl.doctorName || '',
-              toothPalmer: pl.toothPalmer || '',
-              kind: pl.financialKind,
-              title: pl.title,
-              amount: pl.amount,
-              issueDateKey: pl.issueDateKey || today,
-              dueDateKey: pl.dueDateKey || today,
-              status: pl.status,
-              paymentMethod: pl.paymentMethod,
-              bankName: pl.bankName || '',
-              checkNumber: pl.checkNumber || '',
-              sayadiId: pl.sayadiId || undefined,
-              sayadiStatus: pl.sayadiStatus,
-              checkStage: pl.checkStage,
-              guarantorName: pl.guarantorName,
-              guarantorPhone: pl.guarantorPhone,
-              installmentTotalCount: pl.installmentTotalCount,
-              reminderDaysBefore: pl.reminderDaysBefore ?? 3,
-              notes: pl.notes || '',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertFinancial({
+            patientId: pl.patientId || '',
+            patientName: pl.patientName || 'بیمار مطب',
+            doctorName: pl.doctorName || '',
+            toothPalmer: pl.toothPalmer || '',
+            kind: pl.financialKind,
+            title: pl.title,
+            amount: pl.amount,
+            issueDateKey: pl.issueDateKey || today,
+            dueDateKey: pl.dueDateKey || today,
+            status: pl.status,
+            paymentMethod: pl.paymentMethod,
+            bankName: pl.bankName || '',
+            checkNumber: pl.checkNumber || '',
+            sayadiId: pl.sayadiId || undefined,
+            sayadiStatus: pl.sayadiStatus,
+            checkStage: pl.checkStage,
+            guarantorName: pl.guarantorName,
+            guarantorPhone: pl.guarantorPhone,
+            installmentTotalCount: pl.installmentTotalCount,
+            reminderDaysBefore: pl.reminderDaysBefore ?? 3,
+            notes: pl.notes || '',
+          });
           successNote = `${pl.title} به مبلغ ${formatToman(pl.amount)} ثبت شد.`;
           break;
         }
@@ -511,47 +502,41 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           const doc =
             doctors.find((d) => d.id === pl.doctorId || d.name === pl.doctorName) || doctors[0];
           const finalPrice = Math.max(0, (pl.basePrice || 0) + (pl.labCost || 0) - (pl.discount || 0));
-          await upsertTreatment(
-            {
-              patientId: pl.patientId,
-              patientName: pl.patientName,
-              doctorId: doc?.id || pl.doctorId || 'st-admin',
-              doctorName: doc?.name || pl.doctorName,
-              toothPalmer: pl.toothPalmer || 'UR 1',
-              serviceId: pl.serviceId || services[0]?.id || 'srv-custom',
-              title: pl.title,
-              diagnosis: pl.diagnosis,
-              basePrice: pl.basePrice,
-              discount: pl.discount || 0,
-              finalPrice,
-              paidAmount: pl.paidAmount || 0,
-              labCost: pl.labCost || 0,
-              dateKey: pl.dateKey || today,
-              status: pl.status || 'completed',
-              priceLocked: true,
-              notes: pl.notes || '',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertTreatment({
+            patientId: pl.patientId,
+            patientName: pl.patientName,
+            doctorId: doc?.id || pl.doctorId || 'st-admin',
+            doctorName: doc?.name || pl.doctorName,
+            toothPalmer: pl.toothPalmer || 'UR 1',
+            serviceId: pl.serviceId || services[0]?.id || 'srv-custom',
+            title: pl.title,
+            diagnosis: pl.diagnosis,
+            basePrice: pl.basePrice,
+            discount: pl.discount || 0,
+            finalPrice,
+            paidAmount: pl.paidAmount || 0,
+            labCost: pl.labCost || 0,
+            dateKey: pl.dateKey || today,
+            status: pl.status || 'completed',
+            priceLocked: true,
+            notes: pl.notes || '',
+          });
           successNote = `درمان «${pl.title}» برای ${pl.patientName} ثبت شد.`;
           break;
         }
         case 'patient': {
           const pl = proposal.payload;
           if (!pl.fullName.trim()) throw new Error('نام بیمار الزامی است.');
-          const created = await upsertPatient(
-            {
-              fileNumber: nextFileNo,
-              fullName: pl.fullName.trim(),
-              phone: pl.phone || '09',
-              nationalId: pl.nationalId || '',
-              birthYear: pl.birthYear || '',
-              insurance: pl.insurance,
-              medicalAlerts: pl.medicalAlerts || 'ندارد',
-              notes: pl.notes || '',
-            },
-            { skipConfirmation: true }
-          );
+          const created = await upsertPatient({
+            fileNumber: nextFileNo,
+            fullName: pl.fullName.trim(),
+            phone: pl.phone || '09',
+            nationalId: pl.nationalId || '',
+            birthYear: pl.birthYear || '',
+            insurance: pl.insurance,
+            medicalAlerts: pl.medicalAlerts || 'ندارد',
+            notes: pl.notes || '',
+          });
           successNote = `پرونده ${created.fullName} با شماره ${created.fileNumber} تشکیل شد.`;
           break;
         }
@@ -573,27 +558,24 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         }
         case 'labOrder': {
           const pl = proposal.payload;
-          await upsertLabOrder(
-            {
-              patientId: pl.patientId,
-              patientName: pl.patientName,
-              toothPalmer: pl.toothPalmer || 'UR 6',
-              doctorName: pl.doctorName,
-              labName: pl.labName || labs[0]?.name || 'لابراتوار تخصصی',
-              labType: pl.labType || 'fixed',
-              workType: pl.workType || 'روکش زیرکونیا',
-              shade: pl.shade || 'A2',
-              sendDateKey: pl.sendDateKey || today,
-              dueDateKey: pl.dueDateKey || addDaysToJalaliKey(today, 7),
-              receivedDateKey: '',
-              cost: pl.cost || 0,
-              patientCharge: pl.patientCharge,
-              stage: 'sent',
-              reminderDaysBefore: 2,
-              notes: pl.notes || '',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertLabOrder({
+            patientId: pl.patientId,
+            patientName: pl.patientName,
+            toothPalmer: pl.toothPalmer || 'UR 6',
+            doctorName: pl.doctorName,
+            labName: pl.labName || labs[0]?.name || 'لابراتوار تخصصی',
+            labType: pl.labType || 'fixed',
+            workType: pl.workType || 'روکش زیرکونیا',
+            shade: pl.shade || 'A2',
+            sendDateKey: pl.sendDateKey || today,
+            dueDateKey: pl.dueDateKey || addDaysToJalaliKey(today, 7),
+            receivedDateKey: '',
+            cost: pl.cost || 0,
+            patientCharge: pl.patientCharge,
+            stage: 'sent',
+            reminderDaysBefore: 2,
+            notes: pl.notes || '',
+          });
           successNote = `سفارش لابراتوار ${pl.workType} برای ${pl.patientName} ثبت شد.`;
           break;
         }
@@ -601,27 +583,24 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           const pl = proposal.payload;
           const osseoDays = (pl.osseoMonths || 3) * 30;
           const surgKey = pl.surgeryDateKey || today;
-          await upsertImplant(
-            {
-              patientId: pl.patientId,
-              patientName: pl.patientName,
-              toothPalmer: pl.toothPalmer || 'LR 6',
-              doctorName: pl.doctorName,
-              brand: pl.brand || 'Biotem',
-              implantSize: pl.implantSize || '4.0×10mm',
-              surgeryDateKey: surgKey,
-              healingDateKey: addDaysToJalaliKey(surgKey, Math.max(45, osseoDays - 15)),
-              impressionDateKey: addDaysToJalaliKey(surgKey, osseoDays),
-              labOrderDateKey: addDaysToJalaliKey(surgKey, osseoDays + 5),
-              deliveryDateKey: addDaysToJalaliKey(surgKey, osseoDays + 15),
-              osseoMonths: pl.osseoMonths || 3,
-              totalCost: pl.totalCost,
-              stage: 'surgery',
-              reminderDaysBefore: 3,
-              notes: pl.notes || '',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertImplant({
+            patientId: pl.patientId,
+            patientName: pl.patientName,
+            toothPalmer: pl.toothPalmer || 'LR 6',
+            doctorName: pl.doctorName,
+            brand: pl.brand || 'Biotem',
+            implantSize: pl.implantSize || '4.0×10mm',
+            surgeryDateKey: surgKey,
+            healingDateKey: addDaysToJalaliKey(surgKey, Math.max(45, osseoDays - 15)),
+            impressionDateKey: addDaysToJalaliKey(surgKey, osseoDays),
+            labOrderDateKey: addDaysToJalaliKey(surgKey, osseoDays + 5),
+            deliveryDateKey: addDaysToJalaliKey(surgKey, osseoDays + 15),
+            osseoMonths: pl.osseoMonths || 3,
+            totalCost: pl.totalCost,
+            stage: 'surgery',
+            reminderDaysBefore: 3,
+            notes: pl.notes || '',
+          });
           successNote = `پرونده ایمپلنت ${pl.brand} برای ${pl.patientName} ثبت شد.`;
           break;
         }
@@ -641,25 +620,22 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               expiryKey: pl.expiryKey,
               unitCost: pl.unitCost,
               supplierName: pl.supplier,
-              reason: pl.note || 'ثبت از طریق دستیار هوشمند Gemini 4 Hydro',
+              reason: pl.note || 'ثبت از طریق دستیار هوشمند کلینیک',
             });
             successNote = `گردش انبار «${matchedItem.name}» (${pl.action === 'in_purchase' ? '+' : '-'}${toPersianDigits(Math.abs(pl.quantityDelta))} ${matchedItem.unit}) ثبت شد.`;
           } else if (pl.action === 'in_purchase') {
-            await upsertInventory(
-              {
-                name: pl.itemName,
-                category: 'مصرفی',
-                quantity: Math.max(0, Math.abs(pl.quantityDelta)),
-                minQuantity: 3,
-                unit: pl.unit || 'عدد',
-                expiryKey: pl.expiryKey || addDaysToJalaliKey(today, 365),
-                supplier: pl.supplier || 'تامین‌کننده مطب',
-                lotNumber: pl.lotNumber,
-                unitCost: pl.unitCost,
-                location: 'انبار مرکزی',
-              },
-              { skipConfirmation: true }
-            );
+            await upsertInventory({
+              name: pl.itemName,
+              category: 'مصرفی',
+              quantity: Math.max(0, Math.abs(pl.quantityDelta)),
+              minQuantity: 3,
+              unit: pl.unit || 'عدد',
+              expiryKey: pl.expiryKey || addDaysToJalaliKey(today, 365),
+              supplier: pl.supplier || 'تامین‌کننده مطب',
+              lotNumber: pl.lotNumber,
+              unitCost: pl.unitCost,
+              location: 'انبار مرکزی',
+            });
             successNote = `کالای جدید «${pl.itemName}» به موجودی انبار اضافه شد.`;
           } else {
             throw new Error(`کالای «${pl.itemName}» برای کسر موجودی در انبار یافت نشد.`);
@@ -669,20 +645,17 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         case 'sms': {
           const pl = proposal.payload;
           const nowTime = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
-          await upsertMessage(
-            {
-              targetName: pl.targetName || 'بیمار',
-              targetPhone: pl.targetPhone || '',
-              category: 'sms',
-              title: pl.title || 'پیام هوشمند مینادنتال',
-              body: pl.body,
-              sentDateKey: today,
-              sentTime: nowTime,
-              status: 'sent',
-              priority: 'normal',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertMessage({
+            targetName: pl.targetName || 'بیمار',
+            targetPhone: pl.targetPhone || '',
+            category: 'sms',
+            title: pl.title || 'پیام هوشمند مینادنتال',
+            body: pl.body,
+            sentDateKey: today,
+            sentTime: nowTime,
+            status: 'sent',
+            priority: 'normal',
+          });
           successNote = `پیامک برای ${pl.targetName} در تاریخچه پیام‌ها ثبت شد.`;
           break;
         }
@@ -1434,7 +1407,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h3 className="text-xs sm:text-sm font-black text-slate-900 truncate">
-                دستیار هوشمند دستوری Gemini 4 Hydro
+                دستیار هوشمند دستوری مینادنتال
               </h3>
               <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[9.5px] font-black shrink-0">
                 زنده و واقعی
@@ -1523,7 +1496,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           {busy && (
             <div className="rounded-2xl bg-violet-50 border border-violet-200/80 px-3.5 py-2.5 text-xs font-black text-violet-800 inline-flex items-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-violet-600" />
-              <span>Gemini 4 Hydro در حال بررسی پایگاه داده و آماده‌سازی پیش‌نمایش...</span>
+              <span>در حال بررسی پایگاه داده و آماده‌سازی پیش‌نمایش...</span>
             </div>
           )}
         </div>

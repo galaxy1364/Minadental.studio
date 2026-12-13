@@ -55,7 +55,9 @@ export function useMobileKeyboard(): MobileKeyboardState {
     let baselineHeight = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
     let lastWidth = window.innerWidth;
     let blurTimer: number | null = null;
+    let recheckTimer: number | null = null;
     let sawViewportShrinkDuringFocus = false;
+    let lastEditableEl: Element | null = null;
 
     const compute = () => {
       const w = window.innerWidth;
@@ -64,17 +66,26 @@ export function useMobileKeyboard(): MobileKeyboardState {
       const vvHeight = Math.round(vv?.height ?? window.innerHeight);
       const vvTop = Math.round(vv?.offsetTop ?? 0);
 
+      const rawActive = document.activeElement;
+      const activeConnected = rawActive && rawActive.isConnected ? rawActive : null;
+      const activeIsEditable = isEditableKeyboardElement(activeConnected);
+
+      if (activeIsEditable) {
+        lastEditableEl = activeConnected;
+      } else {
+        lastEditableEl = null;
+      }
+
       // Reset baseline when orientation changes or width shifts substantially
       if (Math.abs(w - lastWidth) > 80) {
         lastWidth = w;
         baselineHeight = Math.max(window.innerHeight, vvHeight);
         sawViewportShrinkDuringFocus = false;
-      } else if (!isEditableKeyboardElement(document.activeElement)) {
+      } else if (!activeIsEditable) {
         baselineHeight = Math.max(baselineHeight, window.innerHeight, vvHeight);
         sawViewportShrinkDuringFocus = false;
       }
 
-      const activeIsEditable = isEditableKeyboardElement(document.activeElement);
       const heightShrink = baselineHeight - vvHeight;
 
       if (activeIsEditable && heightShrink > 100) {
@@ -111,6 +122,14 @@ export function useMobileKeyboard(): MobileKeyboardState {
       });
     };
 
+    const scheduleRecheck = (delayMs = 80) => {
+      if (recheckTimer !== null) window.clearTimeout(recheckTimer);
+      recheckTimer = window.setTimeout(() => {
+        recheckTimer = null;
+        compute();
+      }, delayMs);
+    };
+
     const onFocusIn = (e: FocusEvent) => {
       if (blurTimer !== null) {
         window.clearTimeout(blurTimer);
@@ -126,7 +145,9 @@ export function useMobileKeyboard(): MobileKeyboardState {
       ) {
         window.setTimeout(() => {
           try {
-            target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            if (target.isConnected) {
+              target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }
           } catch {
             // ignore scrollIntoView errors on detached elements
           }
@@ -140,7 +161,14 @@ export function useMobileKeyboard(): MobileKeyboardState {
         blurTimer = null;
         sawViewportShrinkDuringFocus = false;
         compute();
-      }, 120);
+      }, 90);
+    };
+
+    const onPointerOrNavDismiss = () => {
+      if (!isEditableKeyboardElement(document.activeElement)) {
+        sawViewportShrinkDuringFocus = false;
+        scheduleRecheck(60);
+      }
     };
 
     const onOrientationChange = () => {
@@ -151,23 +179,45 @@ export function useMobileKeyboard(): MobileKeyboardState {
       }, 180);
     };
 
+    // Browsers do NOT fire focusout when a focused input unmounts on route/sheet change.
+    const observer =
+      typeof MutationObserver !== 'undefined' && document.body
+        ? new MutationObserver(() => {
+            if (lastEditableEl && !lastEditableEl.isConnected) {
+              lastEditableEl = null;
+              sawViewportShrinkDuringFocus = false;
+              compute();
+            }
+          })
+        : null;
+
+    if (observer && document.body) {
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+
     compute();
     window.addEventListener('resize', compute);
     window.addEventListener('orientationchange', onOrientationChange);
+    window.addEventListener('popstate', onPointerOrNavDismiss);
     window.visualViewport?.addEventListener('resize', compute);
     window.visualViewport?.addEventListener('scroll', compute);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
+    document.addEventListener('pointerup', onPointerOrNavDismiss, true);
 
     return () => {
       if (blurTimer !== null) window.clearTimeout(blurTimer);
+      if (recheckTimer !== null) window.clearTimeout(recheckTimer);
+      observer?.disconnect();
       document.documentElement.classList.remove('keyboard-open');
       window.removeEventListener('resize', compute);
       window.removeEventListener('orientationchange', onOrientationChange);
+      window.removeEventListener('popstate', onPointerOrNavDismiss);
       window.visualViewport?.removeEventListener('resize', compute);
       window.visualViewport?.removeEventListener('scroll', compute);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
+      document.removeEventListener('pointerup', onPointerOrNavDismiss, true);
     };
   }, []);
 

@@ -80,17 +80,20 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
     });
   }, [options, activeCategory, query]);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     setSelectedVal(value);
     setActiveCategory('همه');
     setQuery('');
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, value, onClose]);
+  }, [open, value]);
 
   const activeIndex = useMemo(() => {
     const idx = filteredOptions.findIndex((o) => o.value === selectedVal);

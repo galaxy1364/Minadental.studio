@@ -159,19 +159,6 @@ export interface StaffPasswordSessionUser {
 // Keep custom staff session Bearer tokens strictly in JS memory (never localStorage/sessionStorage)
 let inMemoryStaffToken: string | null = null;
 let inMemoryStaffUser: StaffPasswordSessionUser | null = null;
-let staffLogoutWarning = '';
-export function getStaffLogoutWarning(): string { return staffLogoutWarning; }
-async function revokeStaffBearer(token: string): Promise<void> {
-  const controller = new AbortController();
-  const timeout = setTimeout(()=>controller.abort(),8000);
-  try {
-    const res = await fetch('/api/auth/staff-logout',{method:'POST',headers:{Authorization:`Bearer ${token}`},cache:'no-store',signal:controller.signal});
-    if (!res.ok && res.status !== 401) throw new Error('LOGOUT_NOT_CONFIRMED');
-    staffLogoutWarning = '';
-  } catch {
-    staffLogoutWarning = 'خروج از دستگاه انجام شد، اما ابطال نشست در سرور تأیید نشد. در صورت احتمال سرقت توکن، مدیر باید رمز پرسنلی را تغییر دهد.';
-  } finally { clearTimeout(timeout); notifyStaffSessionListeners(); }
-}
 const staffSessionListeners = new Set<(u: StaffPasswordSessionUser | null) => void>();
 
 function notifyStaffSessionListeners() {
@@ -215,10 +202,6 @@ export async function signInWithStaffCredentials(
         error: data.error || 'ایمیل/موبایل یا رمز عبور پرسنلی نامعتبر است.',
       };
     }
-    // Keep UI identity and API bearer identity mutually exclusive.
-    if (auth.currentUser) await fbSignOut(auth);
-    cachedDriveAccessToken = null;
-    const previousToken = inMemoryStaffToken;
     inMemoryStaffToken = data.token;
     inMemoryStaffUser = {
       uid: `staff:${data.staff.id}`,
@@ -229,7 +212,6 @@ export async function signInWithStaffCredentials(
       expiresAtIso: data.expiresAtIso || '',
     };
     notifyStaffSessionListeners();
-    if (previousToken && previousToken !== data.token) void revokeStaffBearer(previousToken);
     return { ok: true, user: inMemoryStaffUser };
   } catch {
     return { ok: false, error: 'خطا در ارتباط با سرور احرازهویت مطب.' };
@@ -237,11 +219,9 @@ export async function signInWithStaffCredentials(
 }
 
 export async function signInWithGoogleClinic() {
-  const previousToken = inMemoryStaffToken;
   inMemoryStaffToken = null;
   inMemoryStaffUser = null;
   notifyStaffSessionListeners();
-  if (previousToken) void revokeStaffBearer(previousToken);
   const result = await signInWithPopup(auth, googleProvider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (credential?.accessToken) {
@@ -254,23 +234,14 @@ export function getDriveAccessToken(): string | null {
   return cachedDriveAccessToken;
 }
 
-export function getCurrentClinicActorUid(): string | null {
-  const user = auth.currentUser;
-  if (user) return user.emailVerified && user.email ? user.uid : null;
-  if (inMemoryStaffToken && inMemoryStaffUser && Date.parse(inMemoryStaffUser.expiresAtIso) > Date.now()) {
-    return inMemoryStaffUser.uid;
-  }
-  return null;
-}
-
 export async function getFirebaseIdToken(): Promise<string | null> {
-  const actor = getCurrentClinicActorUid();
-  if (!actor) return null;
+  if (inMemoryStaffToken) {
+    return inMemoryStaffToken;
+  }
   const user = auth.currentUser;
-  if (!user) return inMemoryStaffToken;
+  if (!user) return null;
   try {
-    const token = await user.getIdToken();
-    return getCurrentClinicActorUid() === actor ? token : null;
+    return await user.getIdToken();
   } catch {
     return null;
   }
@@ -278,14 +249,13 @@ export async function getFirebaseIdToken(): Promise<string | null> {
 
 export async function signOutClinic() {
   cachedDriveAccessToken = null;
-  const previousToken = inMemoryStaffToken;
-  const hadStaffSession = Boolean(previousToken || inMemoryStaffUser);
+  const hadStaffSession = Boolean(inMemoryStaffToken || inMemoryStaffUser);
   inMemoryStaffToken = null;
   inMemoryStaffUser = null;
   if (hadStaffSession) {
     notifyStaffSessionListeners();
   }
-  const revocation = previousToken ? revokeStaffBearer(previousToken) : Promise.resolve();
-  if (auth.currentUser) await fbSignOut(auth);
-  await revocation;
+  if (auth.currentUser) {
+    return fbSignOut(auth);
+  }
 }

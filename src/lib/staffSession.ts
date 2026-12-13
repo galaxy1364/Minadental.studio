@@ -1,6 +1,4 @@
 import crypto from 'crypto';
-import { validStaffClaims } from './staffCredentialPolicy.mjs';
-import { newStaffSessionId } from './staffRevocationPolicy.mjs';
 
 // Uses STAFF_SESSION_SECRET from process.env when configured, falling back to an ephemeral 32-byte key in memory.
 const SESSION_SECRET: Buffer = (() => {
@@ -20,8 +18,6 @@ export interface StaffSessionClaims {
   staffId: string;
   name: string;
   role: string;
-  credentialVersion: string;
-  sessionId: string;
   iat: number;
   exp: number;
 }
@@ -48,7 +44,6 @@ export function signStaffSessionToken(params: {
   email: string;
   name: string;
   role: string;
-  credentialVersion: string;
 }): { token: string; expiresAtIso: string; claims: StaffSessionClaims } {
   const nowSec = Math.floor(Date.now() / 1000);
   const claims: StaffSessionClaims = {
@@ -57,12 +52,9 @@ export function signStaffSessionToken(params: {
     staffId: params.staffId,
     name: params.name,
     role: params.role,
-    credentialVersion: params.credentialVersion,
-    sessionId: newStaffSessionId(),
     iat: nowSec,
     exp: nowSec + SESSION_TTL_SEC,
   };
-  if (!validStaffClaims(claims, nowSec, SESSION_TTL_SEC)) throw new Error('STAFF_SESSION_INVALID_CLAIMS');
   const payloadB64 = toBase64Url(JSON.stringify(claims));
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest();
   const sigB64 = toBase64Url(sig);
@@ -74,7 +66,7 @@ export function signStaffSessionToken(params: {
 }
 
 export function verifyStaffSessionToken(token: string): StaffSessionClaims | null {
-  if (!isStaffSessionToken(token) || token.length > 8192) return null;
+  if (!isStaffSessionToken(token)) return null;
   const body = token.slice(TOKEN_PREFIX.length);
   const dotIdx = body.indexOf('.');
   if (dotIdx <= 0) return null;
@@ -89,8 +81,11 @@ export function verifyStaffSessionToken(token: string): StaffSessionClaims | nul
     if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
 
     const parsed = JSON.parse(fromBase64Url(payloadB64).toString('utf8')) as StaffSessionClaims;
+    if (!parsed?.uid || !parsed?.email || !parsed?.staffId || typeof parsed.exp !== 'number') {
+      return null;
+    }
     const nowSec = Math.floor(Date.now() / 1000);
-    if (!validStaffClaims(parsed, nowSec, SESSION_TTL_SEC)) return null;
+    if (parsed.exp <= nowSec) return null;
     return parsed;
   } catch {
     return null;

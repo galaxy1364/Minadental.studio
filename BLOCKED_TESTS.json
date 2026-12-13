@@ -1,0 +1,6 @@
+[
+  {
+    "testId": "WEBKIT-E2E",
+    "reason": "WebKit binary execution blocked in headless linux sandbox without libwebkit2gtk"
+  }
+]

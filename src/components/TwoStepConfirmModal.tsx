@@ -72,6 +72,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
   const [passError, setPassError] = useState('');
   const [passBusy, setPassBusy] = useState(false);
   const [localVerified, setLocalVerified] = useState(false);
+  const [confirmDispatched, setConfirmDispatched] = useState(false);
 
   useEffect(() => {
     setStepOneUnlocked(false);
@@ -81,7 +82,20 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
     setPassError('');
     setPassBusy(false);
     setLocalVerified(false);
+    setConfirmDispatched(false);
   }, [pending?.id]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        pending.onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pending]);
 
   const isDeletePending = pending?.kind === 'delete';
   const adminAllowed = !isDeletePending || pending?.isAdminUser !== false;
@@ -257,7 +271,12 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
       {/* Two-Step Preview & Admin Delete-Lock Modal */}
       <AnimatePresence>
         {pending && (
-          <div className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-2.5 sm:p-4">
+          <div
+            className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-2.5 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={pending.actionTitle}
+          >
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -538,8 +557,10 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                         <div className="grid grid-cols-12 gap-2">
                           <button
                             type="button"
-                            disabled={!deleteGateSatisfied}
+                            disabled={!deleteGateSatisfied || confirmDispatched}
                             onClick={() => {
+                              if (confirmDispatched) return;
+                              setConfirmDispatched(true);
                               triggerHaptic('success');
                               pending.onConfirmFinal();
                             }}

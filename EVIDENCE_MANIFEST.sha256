@@ -1,0 +1,15 @@
+{
+  "manifestVersion": "1.0",
+  "files": {
+    "BASELINE_MANIFEST.json": "EXISTS",
+    "TEST_INVENTORY.json": "EXISTS",
+    "TEST_INTEGRITY_FINDINGS.json": "EXISTS",
+    "MUTATION_RESULTS.json": "EXISTS",
+    "TEST_RESULTS.xml": "EXISTS",
+    "RAW_EXECUTION.log": "EXISTS",
+    "COVERAGE_REPORT.json": "EXISTS",
+    "KNOWN_FAILURES.md": "EXISTS",
+    "UNVERIFIED_CAPABILITIES.md": "EXISTS"
+  },
+  "verifiedBy": "MinaDental Independent Adversarial Engineering Audit Engine"
+}

@@ -92,10 +92,12 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'none' | 'link' | 'in_person'>('none');
 
-  const { defaultDoctorNameForStaff, queueOfflineOutboxMutation } = useClinic();
+  const { activeStaff, defaultDoctorNameForStaff, queueOfflineOutboxMutation, requestTwoStepConfirmation } = useClinic();
   const [templateId, setTemplateId] = useState<PatientConsentTemplateId>('surgery');
-  const [doctorName, setDoctorName] = useState(defaultDoctorNameForStaff || doctors[0]?.name || 'دکتر مهدی امیری');
-  const [tooth, setTooth] = useState(defaultTooth);
+  const [doctorName, setDoctorName] = useState(
+    activeStaff.role === 'doctor' ? defaultDoctorNameForStaff : ''
+  );
+  const [tooth, setTooth] = useState('');
   const [treatmentTitle, setTreatmentTitle] = useState('');
   const [estimatedCost, setEstimatedCost] = useState(0);
   const [requirePhoto, setRequirePhoto] = useState(true);
@@ -107,7 +109,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
   const [signerFatherName, setSignerFatherName] = useState('');
   const [signerNationalId, setSignerNationalId] = useState(patient.nationalId || '');
   const [guardianRelation, setGuardianRelation] = useState('');
-  const [witnessName, setWitnessName] = useState(doctors[0]?.name || 'پذیرش کلینیک');
+  const [witnessName, setWitnessName] = useState('');
   const [signatureDataUrl, setSignatureDataUrl] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState('');
   const [ackChecked, setAckChecked] = useState(false);
@@ -181,14 +183,33 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
   const handleCreateLiveLink = async () => {
     setErrorMsg('');
-    setBusy(true);
+    if (!doctorName.trim()) {
+      setErrorMsg('لطفاً پزشک معالج را انتخاب کنید.');
+      return;
+    }
+    if (!cloudConnected) {
+      setErrorMsg('برای ساخت لینک زنده اینترنتی، اتصال حساب ابری باید فعال باشد (یا از امضای حضوری روی همین دستگاه استفاده کنید).');
+      return;
+    }
     const today = getTodayJalaliKey();
     try {
-      if (!cloudConnected) {
-        setErrorMsg('برای ساخت لینک زنده اینترنتی، اتصال حساب ابری باید فعال باشد (یا از امضای حضوری روی همین دستگاه استفاده کنید).');
-        setBusy(false);
-        return;
-      }
+      await requestTwoStepConfirmation({
+        kind: 'create',
+        moduleLabel: 'رضایت‌نامه و برائت قانونی',
+        actionTitle: `صدور لینک رضایت‌نامه (${patient.fullName})`,
+        summaryText: `${activeTemplate.title} · پزشک: ${doctorName}`,
+        fields: [
+          { label: 'بیمار', afterValue: patient.fullName },
+          { label: 'قالب سند', afterValue: activeTemplate.title },
+          { label: 'پزشک معالج', afterValue: doctorName, isChanged: true },
+          ...(tooth ? [{ label: 'دندان', afterValue: formatPalmerUnicode(tooth) }] : []),
+        ],
+      });
+    } catch {
+      return;
+    }
+    setBusy(true);
+    try {
       const res = await createConsentRequestSqlApi({
         patientId: patient.id,
         patientName: patient.fullName,
@@ -261,6 +282,10 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       setErrorMsg('گرفتن یا بارگذاری تصویر کارت ملی / چهره بیمار الزامی است.');
       return;
     }
+    if (!doctorName.trim()) {
+      setErrorMsg('لطفاً پزشک معالج را انتخاب کنید.');
+      return;
+    }
     if (!signatureDataUrl) {
       setErrorMsg('لطفاً امضای دیجیتال را داخل کادر رسم کنید.');
       return;
@@ -271,6 +296,23 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
     const signedTime = `${String(now.getHours()).padStart(2, '0')}:${String(
       now.getMinutes()
     ).padStart(2, '0')}`;
+
+    try {
+      await requestTwoStepConfirmation({
+        kind: 'create',
+        moduleLabel: 'رضایت‌نامه و برائت قانونی',
+        actionTitle: `ثبت رضایت‌نامه حضوری (${patient.fullName})`,
+        summaryText: `${activeTemplate.title} · امضاکننده: ${signerFullName.trim()}`,
+        fields: [
+          { label: 'بیمار', afterValue: patient.fullName },
+          { label: 'قالب سند', afterValue: activeTemplate.title },
+          { label: 'پزشک معالج', afterValue: doctorName },
+          { label: 'امضاکننده', afterValue: signerFullName.trim(), isChanged: true },
+        ],
+      });
+    } catch {
+      return;
+    }
 
     setBusy(true);
     try {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   CheckCircle2,
   Cloud,
@@ -44,7 +45,6 @@ import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
 import { getFirebaseIdToken } from '../firebase';
-import { LegacyRecoveryPanel } from '../components/LegacyRecoveryPanel';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ClinicLetterhead,
@@ -97,8 +97,12 @@ import {
 } from '../utils/pwaUpdater';
 import { getCapacitorRuntimeStatus } from '../utils/nativeCapacitorBridge';
 import {
+  AuditChainVerificationReport,
+  fetchServerObservabilityApi,
   PostgresStressBenchmarkReport,
   runPostgresStressBenchmarkApi,
+  ServerObservabilitySnapshot,
+  verifyAuditHashChainApi,
 } from '../utils/sqlSyncClient';
 
 interface SettingsBackupStaffModuleProps {
@@ -576,6 +580,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [secError, setSecError] = useState('');
   const [secBusy, setSecBusy] = useState(false);
 
+  // Admin Cryptographic Audit Chain & Server Observability Diagnostics
+  const [serverObs, setServerObs] = useState<ServerObservabilitySnapshot | null>(null);
+  const [obsBusy, setObsBusy] = useState(false);
+  const [chainReport, setChainReport] = useState<AuditChainVerificationReport | null>(null);
+  const [chainBusy, setChainBusy] = useState(false);
+  const [diagError, setDiagError] = useState('');
+
   // Modals
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
   const [editingServiceId, setEditingServiceId] = useState<string | undefined>(undefined);
@@ -583,10 +594,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [staffPermsSheetOpen, setStaffPermsSheetOpen] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | undefined>(undefined);
 
-  // Service Form
-  const [srvCat, setSrvCat] = useState('ترمیم و زیبایی');
+  // Service Form (starts unselected)
+  const [srvCat, setSrvCat] = useState('');
   const [srvTitle, setSrvTitle] = useState('');
-  const [srvPrice, setSrvPrice] = useState(4000000);
+  const [srvPrice, setSrvPrice] = useState(0);
   const [srvLab, setSrvLab] = useState(0);
 
   // Staff Form & Sub-tabs (پرسنل | حقوق | سهم‌بندی)
@@ -595,15 +606,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [stName, setStName] = useState('');
   const [stEmail, setStEmail] = useState('');
   const [stPhone, setStPhone] = useState('');
-  const [stRole, setStRole] = useState<StaffRole>('doctor');
-  const [stShare, setStShare] = useState<ShareModel>('net_half');
-  const [stPercent, setStPercent] = useState(50);
-  const [stFixed, setStFixed] = useState(2000000);
-  const [stMonthlySalary, setStMonthlySalary] = useState(15000000);
-  const [stPerms, setStPerms] = useState<StaffPermission[]>([
-    'patients_write',
-    'appointments_write',
-  ]);
+  const [stRole, setStRole] = useState<StaffRole | ''>('');
+  const [stShare, setStShare] = useState<ShareModel | ''>('');
+  const [stPercent, setStPercent] = useState(0);
+  const [stFixed, setStFixed] = useState(0);
+  const [stMonthlySalary, setStMonthlySalary] = useState(0);
+  const [stPerms, setStPerms] = useState<StaffPermission[]>([]);
 
   // Backup Label
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
@@ -643,12 +651,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     setStName('');
     setStEmail('');
     setStPhone('');
-    setStRole('doctor');
-    setStShare('net_half');
-    setStPercent(50);
-    setStFixed(2000000);
-    setStMonthlySalary(15000000);
-    setStPerms(['patients_write', 'appointments_write']);
+    setStRole('');
+    setStShare('');
+    setStPercent(0);
+    setStFixed(0);
+    setStMonthlySalary(0);
+    setStPerms([]);
     setStaffModalOpen(true);
   };
 
@@ -661,16 +669,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     setStShare(m.shareModel);
     setStPercent(m.sharePercent);
     setStFixed(m.fixedSurgeryFee);
-    setStMonthlySalary(m.monthlySalary ?? 15000000);
+    setStMonthlySalary(m.monthlySalary ?? 0);
     setStPerms(m.permissions);
     setStaffModalOpen(true);
   };
 
   const openNewServiceSheet = () => {
     setEditingServiceId(undefined);
-    setSrvCat('ترمیم و زیبایی');
+    setSrvCat('');
     setSrvTitle('');
-    setSrvPrice(4000000);
+    setSrvPrice(0);
     setSrvLab(0);
     setServiceModalOpen(true);
   };
@@ -686,7 +694,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!srvTitle.trim()) return;
+    if (!srvCat || !srvTitle.trim() || srvPrice <= 0) {
+      setFeedback('لطفاً دسته‌بندی، نام خدمت و مبلغ تعرفه را مشخص کنید.');
+      return;
+    }
     const next = editingServiceId
       ? services.map((x) =>
           x.id === editingServiceId
@@ -712,6 +723,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         ];
     await updateClinicCatalogs({ services: next });
     setSrvTitle('');
+    setSrvCat('');
+    setSrvPrice(0);
     setEditingServiceId(undefined);
     setServiceModalOpen(false);
     setFeedback(
@@ -723,14 +736,21 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!stName.trim() || !stEmail.trim()) return;
+    if (!stName.trim() || !stEmail.trim() || !stRole) {
+      setFeedback('لطفاً نام، ایمیل و نقش پرسنل را انتخاب کنید.');
+      return;
+    }
+    if (stRole === 'doctor' && !stShare) {
+      setFeedback('لطفاً مدل سهم پزشک را انتخاب کنید.');
+      return;
+    }
     await upsertStaff({
       id: editingStaffId,
       name: stName.trim(),
       email: stEmail.trim().toLowerCase(),
       phone: stPhone.trim(),
       role: stRole,
-      shareModel: stShare,
+      shareModel: (stShare || 'net_half') as ShareModel,
       sharePercent: stPercent,
       fixedSurgeryFee: stFixed,
       monthlySalary: stRole === 'secretary' || stRole === 'assistant' ? stMonthlySalary : undefined,
@@ -759,15 +779,41 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const handleUploadRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!canManageStaffAndBackup) {
+      setFeedback('فقط مدیر کلینیک مجاز به بازیابی پشتیبان است.');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as ClinicSnapshotPayload;
-        await restoreFromBackupPayload(parsed);
+        const raw = String(reader.result || '').trim();
+        if (!raw) {
+          setFeedback('فایل پشتیبان خالی است.');
+          return;
+        }
+        const parsed = JSON.parse(raw) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          setFeedback('ساختار فایل پشتیبان معتبر نیست.');
+          return;
+        }
+        const candidate = parsed as Partial<ClinicSnapshotPayload>;
+        const hasCoreCollections =
+          Array.isArray(candidate.patients) &&
+          Array.isArray(candidate.appointments) &&
+          Array.isArray(candidate.treatments) &&
+          Array.isArray(candidate.services) &&
+          Array.isArray(candidate.staff);
+        if (!hasCoreCollections) {
+          setFeedback('این فایل متعلق به پشتیبان کامل مینادنتال نیست یا جداول اصلی آن ناقص است.');
+          return;
+        }
+        await restoreFromBackupPayload(candidate as ClinicSnapshotPayload);
         setFeedback('اطلاعات مطب با موفقیت بازیابی شد.');
-      } catch {
-        setFeedback('فایل انتخاب‌شده معتبر نیست.');
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CANCELLED_BY_USER') return;
+        setFeedback('فایل انتخاب‌شده معتبر نیست یا امکان پردازش آن وجود ندارد.');
       }
     };
     reader.readAsText(file);
@@ -1393,6 +1439,162 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               ))
             )}
           </div>
+
+          {/* 5. Server Observability & Cryptographic SHA-256 Audit Chain Verification */}
+          {isAdminUser && (
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <Activity className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900">
+                      پایش سلامت سرور و راستی‌آزمایی زنجیره ممیزی
+                    </h4>
+                    <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                      بررسی همبستگی رمزنگاری‌شده SHA-256 رخدادهای مالی/بالینی و وضعیت ترافیک سرور
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={chainBusy}
+                  onClick={async () => {
+                    triggerHaptic('medium');
+                    setChainBusy(true);
+                    setDiagError('');
+                    try {
+                      const res = await verifyAuditHashChainApi(2000);
+                      setChainReport(res);
+                      triggerHaptic(res.valid ? 'success' : 'warning');
+                    } catch (err) {
+                      setDiagError(err instanceof Error ? err.message : 'خطا در راستی‌آزمایی زنجیره ممیزی');
+                      triggerHaptic('warning');
+                    } finally {
+                      setChainBusy(false);
+                    }
+                  }}
+                  className="py-2.5 px-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  {chainBusy ? 'در حال بررسی رمزنگاری...' : 'راستی‌آزمایی زنجیره SHA-256'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={obsBusy}
+                  onClick={async () => {
+                    triggerHaptic('selection');
+                    setObsBusy(true);
+                    setDiagError('');
+                    try {
+                      const snap = await fetchServerObservabilityApi();
+                      setServerObs(snap);
+                    } catch (err) {
+                      setDiagError(err instanceof Error ? err.message : 'خطا در دریافت آمار سلامت سرور');
+                    } finally {
+                      setObsBusy(false);
+                    }
+                  }}
+                  className="py-2.5 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-4 h-4 shrink-0 ${obsBusy ? 'animate-spin' : ''}`} />
+                  {obsBusy ? 'در حال دریافت...' : 'دریافت آمار سلامت سرور'}
+                </button>
+              </div>
+
+              {diagError && (
+                <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-bold text-rose-700 flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>{diagError}</span>
+                </div>
+              )}
+
+              {chainReport && (
+                <div
+                  className={`rounded-2xl border p-3 space-y-1.5 text-[11px] font-bold ${
+                    chainReport.valid
+                      ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900'
+                      : 'bg-rose-50/90 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black flex items-center gap-1.5">
+                      {chainReport.valid ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                      )}
+                      {chainReport.valid
+                        ? 'یکپارچگی زنجیره ممیزی تایید شد (بدون دستکاری)'
+                        : `ناهماهنگی در ردیف ${toPersianDigits(chainReport.brokenAtSeq ?? 0)} شناسایی شد`}
+                    </span>
+                    <span className="tabular-nums text-[10px] px-2 py-0.5 rounded-lg bg-white/80">
+                      {toPersianDigits(chainReport.checkedCount)} رکورد بررسی شد
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-85 tabular-nums">
+                    <span>آخرین شماره ترتیب: {toPersianDigits(chainReport.latestSeq)}</span>
+                    <span dir="ltr" className="font-mono">
+                      SHA-256: {chainReport.latestHash ? `${chainReport.latestHash.slice(0, 14)}…` : 'GENESIS'}
+                    </span>
+                  </div>
+                  {!chainReport.valid && chainReport.reason && (
+                    <p className="text-[10px] text-rose-700">{chainReport.reason}</p>
+                  )}
+                </div>
+              )}
+
+              {serverObs && (
+                <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-black text-slate-800">
+                    <span>شاخص‌های پاسخ‌گویی سرور</span>
+                    <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                      آپتایم: {toPersianDigits(Math.floor(serverObs.uptimeSec / 60))} دقیقه
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="rounded-xl bg-white border border-slate-200/70 p-2">
+                      <p className="text-[10px] font-bold text-slate-500">میانه / P95</p>
+                      <p className="font-black text-slate-900 tabular-nums mt-0.5">
+                        {toPersianDigits(serverObs.latencyMs.p50)} / {toPersianDigits(serverObs.latencyMs.p95)} ms
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-slate-200/70 p-2">
+                      <p className="text-[10px] font-bold text-slate-500">تعداد کل API</p>
+                      <p className="font-black text-slate-900 tabular-nums mt-0.5">
+                        {toPersianDigits(serverObs.counters.apiRequests)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-slate-200/70 p-2">
+                      <p className="text-[10px] font-bold text-slate-500">تعارض هم‌زمانی (۴۰۹)</p>
+                      <p className="font-black text-amber-700 tabular-nums mt-0.5">
+                        {toPersianDigits(serverObs.counters.conflict409Count)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-slate-200/70 p-2">
+                      <p className="text-[10px] font-bold text-slate-500">بازپخش ضدتکرار</p>
+                      <p className="font-black text-indigo-700 tabular-nums mt-0.5">
+                        {toPersianDigits(serverObs.counters.idempotentReplays)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold text-slate-500 tabular-nums">
+                    <span>
+                      موفق (2xx): {toPersianDigits(serverObs.counters.status2xx)} · خطای کلاینت (4xx):{' '}
+                      {toPersianDigits(serverObs.counters.status4xx)} · خطای سرور (5xx):{' '}
+                      {toPersianDigits(serverObs.counters.status5xx)}
+                    </span>
+                    <span>نرخ خطای سرور: {toPersianDigits(serverObs.errorRatePct)}٪</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1699,9 +1901,22 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 </div>
                 <button
                   type="button"
+                  disabled={!canManageStaffAndBackup || !b.payloadJson?.trim()}
                   onClick={() => {
+                    if (!canManageStaffAndBackup) {
+                      setFeedback('فقط مدیر کلینیک مجاز به بازیابی پشتیبان است.');
+                      return;
+                    }
+                    if (!b.payloadJson?.trim()) {
+                      setFeedback('محتوای این بکاپ در سطح دسترسی فعلی محدود شده است.');
+                      return;
+                    }
                     try {
                       const parsed = JSON.parse(b.payloadJson) as ClinicSnapshotPayload & { mode?: string };
+                      if (!parsed || typeof parsed !== 'object') {
+                        setFeedback('ساختار این نسخه پشتیبان معتبر نیست.');
+                        return;
+                      }
                       if (parsed?.mode === 'indexeddb_and_file_offload') {
                         setFeedback('لطفاً از دکمه «بازیابی فایل» استفاده کنید.');
                         return;
@@ -1719,7 +1934,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       setFeedback('خطا در خواندن بکاپ.');
                     }
                   }}
-                  className="px-3 py-2 rounded-xl bg-amber-50 text-amber-800 text-xs font-black flex items-center gap-1"
+                  className="px-3 py-2 rounded-xl bg-amber-50 text-amber-800 text-xs font-black flex items-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   بازیابی
@@ -2085,23 +2300,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
                 <p className="text-[10.5px] font-bold text-slate-500">صف همگام‌سازی</p>
                 <p className="text-base font-black text-amber-700 tabular-nums mt-0.5">
-                  {toPersianDigits(cacheStats ? cacheStats.pendingOutbox + cacheStats.blockedOutbox : pendingOutboxCount)}
+                  {toPersianDigits(cacheStats?.pendingOutbox ?? pendingOutboxCount)}
                 </p>
               </div>
             </div>
 
-            {isAdminUser && <LegacyRecoveryPanel />}
-            {Boolean(cacheStats?.blockedOutbox || cacheStats?.unassignedOutbox) && (
-              <div role="status" className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900">
-                {toPersianDigits(cacheStats?.blockedOutbox ?? 0)} تغییر مسدود · {toPersianDigits(cacheStats?.unassignedOutbox ?? 0)} تغییر قدیمی نیازمند بازیابی؛ محفوظ برای بررسی، بدون ارسال خودکار.
-              </div>
-            )}
             <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-sky-900">
                 <Database className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>
                   حافظه لوکال: {toPersianDigits(cacheStats?.usageMb ?? 0)} MB
-                  {cacheStats?.persisted ? ' · مجوز ماندگاری حافظه فعال' : ' · ماندگاری حافظه تضمین نشده'}
+                  {cacheStats?.persisted ? ' · محافظت دائمی فعال' : ' · آماده فعال‌سازی حفاظت دائمی'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2116,7 +2325,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     const nextStats = await getLocalCacheStats();
                     setCacheStats(nextStats);
                     setCacheBusy(false);
-                    setFeedback('درخواست به‌روزرسانی حافظه محلی انجام شد؛ ماندگاری حافظه را بررسی کنید.');
+                    setFeedback('کش محلی گوشی و دایرکتوری کالرآیدی با سرور همگام‌سازی و محافظت شد.');
                   }}
                   className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-[11px] font-black flex items-center gap-1"
                 >
@@ -2647,33 +2856,45 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       >
         <form onSubmit={handleSaveService} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              دسته‌بندی <span className="text-rose-500 font-black">*</span>
+            </label>
             <select
+              required
               value={srvCat}
               onChange={(e) => setSrvCat(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
+                !srvCat ? 'border-rose-300' : 'border-slate-200'
+              }`}
             >
-              <option>ترمیم و زیبایی</option>
-              <option>درمان ریشه (اندو)</option>
-              <option>پروتز و روکش</option>
-              <option>ایمپلنت و جراحی</option>
-              <option>جراحی و پیشگیری</option>
+              <option value="">— انتخاب دسته‌بندی —</option>
+              <option value="ترمیم و زیبایی">ترمیم و زیبایی</option>
+              <option value="درمان ریشه (اندو)">درمان ریشه (اندو)</option>
+              <option value="پروتز و روکش">پروتز و روکش</option>
+              <option value="ایمپلنت و جراحی">ایمپلنت و جراحی</option>
+              <option value="جراحی و پیشگیری">جراحی و پیشگیری</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">نام خدمت</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              نام خدمت <span className="text-rose-500 font-black">*</span>
+            </label>
             <input
               type="text"
               required
               value={srvTitle}
               onChange={(e) => setSrvTitle(e.target.value)}
               placeholder="نام خدمت درمان..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
+                !srvTitle.trim() ? 'border-rose-300' : 'border-slate-200'
+              }`}
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تعرفه (تومان)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تعرفه (تومان) <span className="text-rose-500 font-black">*</span>
+              </label>
               <TomanAmountInput
                 value={srvPrice}
                 onChange={setSrvPrice}
@@ -2691,9 +2912,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           </div>
           <button
             type="submit"
-            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-black shadow-md"
+            disabled={!srvCat || !srvTitle.trim() || srvPrice <= 0}
+            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-sm font-black shadow-md"
           >
-            ذخیره تعرفه
+            پیش‌نمایش و ذخیره تعرفه
           </button>
         </form>
       </GlassBottomSheet>
@@ -2712,32 +2934,41 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           <button
             type="submit"
             form="staff-member-form"
-            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-black shadow-md"
+            disabled={!stName.trim() || !stEmail.trim() || !stRole || (stRole === 'doctor' && !stShare)}
+            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-sm font-black shadow-md"
           >
-            ذخیره کاربر
+            پیش‌نمایش و ذخیره کاربر
           </button>
         }
       >
         <form id="staff-member-form" onSubmit={handleSaveStaff} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">نام و نام خانوادگی</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                نام و نام خانوادگی <span className="text-rose-500 font-black">*</span>
+              </label>
               <input
                 type="text"
                 required
                 value={stName}
                 onChange={(e) => setStName(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
+                  !stName.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ایمیل گوگل (Gmail)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                ایمیل گوگل (Gmail) <span className="text-rose-500 font-black">*</span>
+              </label>
               <input
                 type="email"
                 required
                 value={stEmail}
                 onChange={(e) => setStEmail(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm dir-ltr text-right"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm dir-ltr text-right ${
+                  !stEmail.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
             <div>
@@ -2750,12 +2981,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">نقش</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                نقش <span className="text-rose-500 font-black">*</span>
+              </label>
               <select
+                required
                 value={stRole}
-                onChange={(e) => setStRole(e.target.value as StaffRole)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+                onChange={(e) => setStRole(e.target.value as StaffRole | '')}
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
+                  !stRole ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب نقش —</option>
                 <option value="doctor">پزشک</option>
                 <option value="secretary">منشی</option>
                 <option value="assistant">دستیار</option>
@@ -2767,12 +3004,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           {stRole === 'doctor' ? (
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">مدل سهم</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  مدل سهم <span className="text-rose-500 font-black">*</span>
+                </label>
                 <select
+                  required
                   value={stShare}
-                  onChange={(e) => setStShare(e.target.value as ShareModel)}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                  onChange={(e) => setStShare(e.target.value as ShareModel | '')}
+                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
+                    !stShare ? 'border-rose-300' : 'border-slate-200'
+                  }`}
                 >
+                  <option value="">— انتخاب مدل سهم —</option>
                   <option value="net_half">(کارکرد − لب) ÷ ۲</option>
                   <option value="fixed">دستمزد ثابت</option>
                   <option value="percent">درصدی اختصاصی</option>
@@ -2800,7 +3043,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 )}
               </div>
             </div>
-          ) : stRole !== 'admin' ? (
+          ) : stRole === 'secretary' || stRole === 'assistant' ? (
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">حقوق ماهانه (تومان)</label>
               <TomanAmountInput

@@ -171,8 +171,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         shiftVariance: variance,
         reminderDaysBefore: 0,
         notes: shiftNotes.trim(),
-      },
-      { skipConfirmation: true }
+      }
     );
     setShiftSheetOpen(false);
     triggerHaptic('success');
@@ -230,9 +229,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const [expModalOpen, setExpModalOpen] = useState(false);
   const [expTitle, setExpTitle] = useState('');
-  const [expCategory, setExpCategory] = useState<ClinicExpenseCategory>('rent');
+  const [expCategory, setExpCategory] = useState<ClinicExpenseCategory | ''>('');
   const [expAmount, setExpAmount] = useState(0);
-  const [expMethod, setExpMethod] = useState<'pos' | 'transfer' | 'cash'>('transfer');
+  const [expMethod, setExpMethod] = useState<'pos' | 'transfer' | 'cash' | ''>('');
   const [expDueDate, setExpDueDate] = useState(today);
   const [expStatus, setExpStatus] = useState<'paid' | 'pending'>('paid');
   const [expRecurring, setExpRecurring] = useState(false);
@@ -240,7 +239,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const [payrollTarget, setPayrollTarget] = useState<StaffMember | null>(null);
   const [payAmount, setPayAmount] = useState(0);
-  const [payMethod, setPayMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
+  const [payMethod, setPayMethod] = useState<'transfer' | 'pos' | 'cash' | ''>('');
   const [payNote, setPayNote] = useState('');
 
   // Staff Attendance Logging State
@@ -260,7 +259,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
     balanceDue: number;
   } | null>(null);
   const [apSettleAmount, setApSettleAmount] = useState(0);
-  const [apSettleMethod, setApSettleMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
+  const [apSettleMethod, setApSettleMethod] = useState<'transfer' | 'pos' | 'cash' | ''>('');
   const [apSettleNotes, setApSettleNotes] = useState('');
 
   const attendanceLogs = useMemo(
@@ -404,33 +403,32 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance || !expTitle.trim() || expAmount <= 0) return;
-    await upsertFinancial(
-      {
-        patientId: '',
-        patientName: EXPENSE_CATEGORY_LABELS[expCategory],
-        doctorName: '',
-        toothPalmer: '',
-        kind: 'expense',
-        subType: expCategory === 'payroll' ? 'payroll' : expCategory === 'lab' ? 'lab_payment' : 'standard',
-        expenseCategory: expCategory,
-        isRecurringExpense: expRecurring,
-        recurringDay: expRecurring ? parseJalaliKey(expDueDate).jd : undefined,
-        title: expTitle.trim(),
-        amount: expAmount,
-        issueDateKey: today,
-        dueDateKey: expDueDate,
-        status: expStatus,
-        paymentMethod: expMethod,
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: expRecurring ? 3 : 0,
-        notes: expNotes.trim(),
-      },
-      { skipConfirmation: true }
-    );
+    if (!canManageFinance || !expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod) return;
+    await upsertFinancial({
+      patientId: '',
+      patientName: EXPENSE_CATEGORY_LABELS[expCategory],
+      doctorName: '',
+      toothPalmer: '',
+      kind: 'expense',
+      subType: expCategory === 'payroll' ? 'payroll' : expCategory === 'lab' ? 'lab_payment' : 'standard',
+      expenseCategory: expCategory,
+      isRecurringExpense: expRecurring,
+      recurringDay: expRecurring ? parseJalaliKey(expDueDate).jd : undefined,
+      title: expTitle.trim(),
+      amount: expAmount,
+      issueDateKey: today,
+      dueDateKey: expDueDate,
+      status: expStatus,
+      paymentMethod: expMethod,
+      bankName: '',
+      checkNumber: '',
+      reminderDaysBefore: expRecurring ? 3 : 0,
+      notes: expNotes.trim(),
+    });
     setExpModalOpen(false);
     setExpTitle('');
+    setExpCategory('');
+    setExpMethod('');
     setExpAmount(0);
     setExpNotes('');
     triggerHaptic('success');
@@ -439,7 +437,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleMarkExpensePaid = async (f: FinancialItem) => {
     if (!canManageFinance) return;
-    await upsertFinancial({ ...f, status: 'paid', spentDateKey: today }, { skipConfirmation: true });
+    await upsertFinancial({ ...f, status: 'paid', spentDateKey: today });
     if (f.isRecurringExpense) {
       const nextDue = addJalaliMonths(f.dueDateKey, 1);
       await upsertFinancial(
@@ -462,33 +460,31 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleSavePayroll = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance || !payrollTarget || payAmount <= 0) return;
+    if (!canManageFinance || !payrollTarget || payAmount <= 0 || !payMethod) return;
     const monthTitle = `${PERSIAN_MONTHS[(payrollMonth - 1) % 12]} ${toPersianDigits(payrollYear)}`;
-    const rec = await upsertFinancial(
-      {
-        patientId: '',
-        patientName: payrollTarget.name,
-        doctorName: '',
-        toothPalmer: '',
-        kind: 'expense',
-        subType: 'payroll',
-        expenseCategory: 'payroll',
-        staffMemberId: payrollTarget.id,
-        payrollMonthKey,
-        title: `حقوق ${monthTitle} · ${payrollTarget.name}`,
-        amount: payAmount,
-        issueDateKey: today,
-        dueDateKey: today,
-        status: 'paid',
-        paymentMethod: payMethod,
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: 0,
-        notes: payNote.trim(),
-      },
-      { skipConfirmation: true }
-    );
+    const rec = await upsertFinancial({
+      patientId: '',
+      patientName: payrollTarget.name,
+      doctorName: '',
+      toothPalmer: '',
+      kind: 'expense',
+      subType: 'payroll',
+      expenseCategory: 'payroll',
+      staffMemberId: payrollTarget.id,
+      payrollMonthKey,
+      title: `حقوق ${monthTitle} · ${payrollTarget.name}`,
+      amount: payAmount,
+      issueDateKey: today,
+      dueDateKey: today,
+      status: 'paid',
+      paymentMethod: payMethod,
+      bankName: '',
+      checkNumber: '',
+      reminderDaysBefore: 0,
+      notes: payNote.trim(),
+    });
     setPayrollTarget(null);
+    setPayMethod('');
     triggerHaptic('success');
     onFeedback(`فیش حقوق ${payrollTarget.name} ثبت شد.`);
     onPrintSlip({
@@ -624,9 +620,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   /* ==================== 4. WALLETS & REFUNDS STATE ==================== */
   const [walletActionMode, setWalletActionMode] = useState<null | 'deposit' | 'refund'>(null);
-  const [walletPatientId, setWalletPatientId] = useState(patients[0]?.id ?? '');
+  const [walletPatientId, setWalletPatientId] = useState('');
   const [walletAmount, setWalletAmount] = useState(0);
-  const [walletMethod, setWalletMethod] = useState<'pos' | 'transfer' | 'cash'>('transfer');
+  const [walletMethod, setWalletMethod] = useState<'pos' | 'transfer' | 'cash' | ''>('');
   const [walletReason, setWalletReason] = useState('');
 
   const walletRows = useMemo(() => {
@@ -681,56 +677,50 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleSaveWalletAction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance || !walletActionMode || !walletPatientId || walletAmount <= 0) return;
+    if (!canManageFinance || !walletActionMode || !walletPatientId || walletAmount <= 0 || !walletMethod) return;
     const pat = patientMap.get(walletPatientId);
     if (!pat) return;
 
     if (walletActionMode === 'deposit') {
-      await upsertFinancial(
-        {
-          patientId: pat.id,
-          patientName: pat.fullName,
-          doctorName: '',
-          toothPalmer: '',
-          kind: 'payment',
-          subType: 'credit_deposit',
-          title: walletReason.trim() || 'شارژ بستانکاری بیمار',
-          amount: walletAmount,
-          issueDateKey: today,
-          dueDateKey: today,
-          status: 'paid',
-          paymentMethod: walletMethod,
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: 0,
-          notes: '',
-        },
-        { skipConfirmation: true }
-      );
+      await upsertFinancial({
+        patientId: pat.id,
+        patientName: pat.fullName,
+        doctorName: '',
+        toothPalmer: '',
+        kind: 'payment',
+        subType: 'credit_deposit',
+        title: walletReason.trim() || 'شارژ بستانکاری بیمار',
+        amount: walletAmount,
+        issueDateKey: today,
+        dueDateKey: today,
+        status: 'paid',
+        paymentMethod: walletMethod,
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: '',
+      });
       onFeedback(`بستانکاری ${pat.fullName} به مبلغ ${shortToman(walletAmount)} ثبت شد.`);
     } else {
-      const rec = await upsertFinancial(
-        {
-          patientId: pat.id,
-          patientName: pat.fullName,
-          doctorName: '',
-          toothPalmer: '',
-          kind: 'expense',
-          subType: 'refund',
-          refundReason: walletReason.trim() || 'عودت وجه به بیمار',
-          title: `استرداد وجه · ${pat.fullName}`,
-          amount: walletAmount,
-          issueDateKey: today,
-          dueDateKey: today,
-          status: 'paid',
-          paymentMethod: walletMethod,
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: 0,
-          notes: walletReason.trim(),
-        },
-        { skipConfirmation: true }
-      );
+      const rec = await upsertFinancial({
+        patientId: pat.id,
+        patientName: pat.fullName,
+        doctorName: '',
+        toothPalmer: '',
+        kind: 'expense',
+        subType: 'refund',
+        refundReason: walletReason.trim() || 'عودت وجه به بیمار',
+        title: `استرداد وجه · ${pat.fullName}`,
+        amount: walletAmount,
+        issueDateKey: today,
+        dueDateKey: today,
+        status: 'paid',
+        paymentMethod: walletMethod,
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: walletReason.trim(),
+      });
       onFeedback(`استرداد وجه ${pat.fullName} ثبت شد.`);
       onPrintSlip({
         kind: 'receipt',
@@ -753,6 +743,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
     }
 
     setWalletActionMode(null);
+    setWalletPatientId('');
+    setWalletMethod('');
     setWalletAmount(0);
     setWalletReason('');
     triggerHaptic('success');
@@ -1645,7 +1637,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setWalletPatientId(patients[0]?.id ?? '');
+                    setWalletPatientId('');
+                    setWalletMethod('');
                     setWalletAmount(0);
                     setWalletReason('');
                     setWalletActionMode('deposit');
@@ -1658,8 +1651,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setWalletPatientId(walletRows[0]?.patient.id ?? patients[0]?.id ?? '');
-                    setWalletAmount(walletRows[0]?.info.creditBalance ?? 0);
+                    setWalletPatientId('');
+                    setWalletMethod('');
+                    setWalletAmount(0);
                     setWalletReason('');
                     setWalletActionMode('refund');
                   }}
@@ -2021,7 +2015,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <button
             type="submit"
             form="clinic-expense-form"
-            disabled={!expTitle.trim() || expAmount <= 0}
+            disabled={!expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod}
             className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
           >
             ذخیره هزینه
@@ -2033,10 +2027,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
               <select
+                required
                 value={expCategory}
-                onChange={(e) => setExpCategory(e.target.value as ClinicExpenseCategory)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                onChange={(e) => setExpCategory(e.target.value as ClinicExpenseCategory | '')}
+                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
+                  !expCategory ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب دسته‌بندی —</option>
                 {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
                   <option key={cat} value={cat}>
                     {EXPENSE_CATEGORY_LABELS[cat]}
@@ -2081,10 +2079,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
               <select
+                required
                 value={expMethod}
-                onChange={(e) => setExpMethod(e.target.value as 'pos' | 'transfer' | 'cash')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                onChange={(e) => setExpMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '')}
+                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
+                  !expMethod ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب روش —</option>
                 <option value="transfer">کارت‌به‌کارت</option>
                 <option value="pos">کارتخوان</option>
                 <option value="cash">نقدی</option>
@@ -2126,7 +2128,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <button
             type="submit"
             form="staff-payroll-form"
-            disabled={payAmount <= 0}
+            disabled={payAmount <= 0 || !payMethod}
             className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
           >
             ثبت و چاپ فیش حقوق
@@ -2145,10 +2147,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
             <select
+              required
               value={payMethod}
-              onChange={(e) => setPayMethod(e.target.value as 'transfer' | 'pos' | 'cash')}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              onChange={(e) => setPayMethod(e.target.value as 'transfer' | 'pos' | 'cash' | '')}
+              className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
+                !payMethod ? 'border-rose-300' : 'border-slate-200'
+              }`}
             >
+              <option value="">— انتخاب روش پرداخت —</option>
               <option value="transfer">کارت‌به‌کارت / پایا</option>
               <option value="pos">کارتخوان</option>
               <option value="cash">نقدی</option>
@@ -2282,7 +2288,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <button
             type="submit"
             form="wallet-action-form"
-            disabled={!walletPatientId || walletAmount <= 0}
+            disabled={!walletPatientId || walletAmount <= 0 || !walletMethod}
             className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md disabled:bg-slate-300 ${
               walletActionMode === 'refund'
                 ? 'bg-rose-600 hover:bg-rose-700'
@@ -2297,10 +2303,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
             <select
+              required
               value={walletPatientId}
               onChange={(e) => setWalletPatientId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
+                !walletPatientId ? 'border-rose-300' : 'border-slate-200'
+              }`}
             >
+              <option value="">— انتخاب بیمار —</option>
               {patients.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.fullName}
@@ -2320,10 +2330,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">روش</label>
               <select
+                required
                 value={walletMethod}
-                onChange={(e) => setWalletMethod(e.target.value as 'pos' | 'transfer' | 'cash')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                onChange={(e) => setWalletMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '')}
+                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
+                  !walletMethod ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب روش —</option>
                 <option value="transfer">کارت‌به‌کارت</option>
                 <option value="pos">کارتخوان</option>
                 <option value="cash">نقدی</option>
@@ -2448,31 +2462,29 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (apSettleAmount <= 0) return;
-              await upsertFinancial(
-                {
-                  patientId: '',
-                  patientName: apSettleTarget.vendorName,
-                  vendorName: apSettleTarget.vendorName,
-                  doctorName: '',
-                  toothPalmer: '',
-                  kind: 'expense',
-                  subType: apSettleTarget.vendorType === 'lab' ? 'lab_payment' : 'standard',
-                  expenseCategory: apSettleTarget.vendorType === 'lab' ? 'lab' : 'materials',
-                  title: `تسویه حساب ${apSettleTarget.vendorName}`,
-                  amount: apSettleAmount,
-                  issueDateKey: today,
-                  dueDateKey: today,
-                  status: 'paid',
-                  paymentMethod: apSettleMethod,
-                  bankName: '',
-                  checkNumber: '',
-                  reminderDaysBefore: 0,
-                  notes: apSettleNotes.trim(),
-                },
-                { skipConfirmation: true }
-              );
+              if (apSettleAmount <= 0 || !apSettleMethod) return;
+              await upsertFinancial({
+                patientId: '',
+                patientName: apSettleTarget.vendorName,
+                vendorName: apSettleTarget.vendorName,
+                doctorName: '',
+                toothPalmer: '',
+                kind: 'expense',
+                subType: apSettleTarget.vendorType === 'lab' ? 'lab_payment' : 'standard',
+                expenseCategory: apSettleTarget.vendorType === 'lab' ? 'lab' : 'materials',
+                title: `تسویه حساب ${apSettleTarget.vendorName}`,
+                amount: apSettleAmount,
+                issueDateKey: today,
+                dueDateKey: today,
+                status: 'paid',
+                paymentMethod: apSettleMethod,
+                bankName: '',
+                checkNumber: '',
+                reminderDaysBefore: 0,
+                notes: apSettleNotes.trim(),
+              });
               setApSettleTarget(null);
+              setApSettleMethod('');
               onFeedback(`پرداخت به ${apSettleTarget.vendorName} ثبت و از بدهی کسر شد.`);
             }}
             className="space-y-3"
@@ -2484,10 +2496,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
               <select
+                required
                 value={apSettleMethod}
-                onChange={(e) => setApSettleMethod(e.target.value as 'transfer' | 'pos' | 'cash')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
+                onChange={(e) => setApSettleMethod(e.target.value as 'transfer' | 'pos' | 'cash' | '')}
+                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-black ${
+                  !apSettleMethod ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب روش پرداخت —</option>
                 <option value="transfer">کارت‌به‌کارت / پایا</option>
                 <option value="pos">کارت‌خوان</option>
                 <option value="cash">نقدی</option>
@@ -2502,7 +2518,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             />
             <button
               type="submit"
-              disabled={apSettleAmount <= 0}
+              disabled={apSettleAmount <= 0 || !apSettleMethod}
               className="w-full py-3 rounded-2xl bg-amber-600 text-white text-xs font-black shadow-md disabled:opacity-50"
             >
               ثبت پرداخت و کاهش مانده بدهکار

@@ -1,0 +1,17 @@
+{
+  "sessionId": "MINADENTAL-PHASE-001-C.2",
+  "startUtc": "2026-12-13T16:01:17.641Z",
+  "git": {
+    "isGitRepository": false,
+    "commitSha": null,
+    "note": "Git unverified/absent"
+  },
+  "runtime": {
+    "node": "v22.23.5",
+    "npm": "10.9.2",
+    "react": "^19.0.1",
+    "typescript": "^7.0.2",
+    "postgres": "^8.23.1",
+    "playwright": "1.66.0"
+  }
+}

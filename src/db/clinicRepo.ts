@@ -1,18 +1,16 @@
-import { assertGuaranteeChangeAllowed } from '../lib/guaranteeReleaseHold.mjs';
 import crypto from 'crypto';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, pool } from './index.ts';
 import {
   appointments,
+  auditHashChain,
   auditLogs,
   clinicBackups,
   clinicMessages,
   clinicReminders,
   clinics,
   financialItems,
-  financialOperationReceipts,
-  financialOperationCancellations,
-  financialInstallmentSettlements,
+  idempotencyKeys,
   implantCases,
   inventoryItems,
   labOrders,
@@ -20,11 +18,27 @@ import {
   patientConsents,
   patientIntakes,
   patients,
+  rateLimits,
   staffMembers,
-  revokedStaffSessions,
   treatments,
   users,
 } from './schema.ts';
+import {
+  AUDIT_CHAIN_GENESIS_HASH,
+  computeAuditEntryHash,
+  hashAuditPayload,
+  verifyAuditChainLinks,
+} from '../domain/auditHashChain.ts';
+import {
+  checkAppointmentDomainRules,
+  isSamePatientIdentity,
+  isValidJalaliDateKeyPure,
+  validateFinancialDomainRules,
+  validateInventoryDomainRules,
+  validateLabOrderDomainRules,
+  validateTreatmentDomainRules,
+} from '../domain/clinicRules.ts';
+import { validateStateTransition } from '../domain/stateMachines.ts';
 import type {
   Appointment,
   ClinicBackup,
@@ -54,7 +68,7 @@ import type {
   StaffPermission,
   Treatment,
 } from '../types/clinic.ts';
-import { assertFinancialMetadataMutationAllowed, packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
+import { packFinancialNotesForSql, unpackFinancialItem } from '../utils/financialMeta.ts';
 import {
   packImplantNotesForSql,
   packInventorySupplierForSql,
@@ -66,15 +80,24 @@ import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../ut
 import { isValidJalaliKey } from '../utils/jalali.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
 import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmentMeta.ts';
-import { resolveTreatmentPricePolicy } from '../lib/treatmentPricePolicy.mjs';
-import { mergeTreatmentEdit } from '../lib/treatmentAccessPolicy.mjs';
-import { staffCredentialVersion, activeStaffCredentialMatches } from '../lib/staffCredentialPolicy.mjs';
-import { parseStoredClinicPrefs, restoreClinicPrefs } from '../lib/clinicPrefsPolicy.mjs';
-import type { StaffSessionClaims } from '../lib/staffSession.ts';
-import { sessionNotRevoked } from '../lib/staffRevocationPolicy.mjs';
 
 export const CLINIC_ID = 'minadental_main';
 export const OWNER_EMAIL = 'mehdi.amiri19851364@gmail.com';
+
+function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw || typeof raw !== 'string') return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function clampLimit(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(Math.trunc(n), min), max);
+}
 
 export async function getOrCreateUser(uid: string, email: string, displayName = '') {
   try {
@@ -269,20 +292,23 @@ function mapReminderRow(r: typeof clinicReminders.$inferSelect): CustomReminder 
   };
 }
 
-function unpackPatientSqlRow(p: typeof patients.$inferSelect): Patient {
-  return unpackPatientItem({
-    id: p.id,
-    fileNumber: p.fileNumber,
-    fullName: p.fullName,
-    phone: p.phone,
-    secondaryPhone: p.secondaryPhone || undefined,
-    nationalId: p.nationalId,
-    birthYear: p.birthYear,
-    medicalAlerts: p.medicalAlerts,
-    notes: p.notes,
-    createdByUid: p.createdByUid,
-    archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
-  });
+function unpackPatientSqlRow(p: typeof patients.$inferSelect): Patient & { updatedAtIso?: string } {
+  return {
+    ...unpackPatientItem({
+      id: p.id,
+      fileNumber: p.fileNumber,
+      fullName: p.fullName,
+      phone: p.phone,
+      secondaryPhone: p.secondaryPhone || undefined,
+      nationalId: p.nationalId,
+      birthYear: p.birthYear,
+      medicalAlerts: p.medicalAlerts,
+      notes: p.notes,
+      createdByUid: p.createdByUid,
+      archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
+    }),
+    updatedAtIso: p.updatedAt ? p.updatedAt.toISOString() : undefined,
+  };
 }
 
 function normalizePhoneDigits(raw: string): string {
@@ -350,11 +376,16 @@ export async function setClinicDeletePasswordSql(params: {
     throw new Error('BAD_REQUEST_PASSWORD_TOO_SHORT');
   }
 
-  return db.transaction(async (tx) => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
-  const rows = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  const rows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
   const cur = rows[0];
-  const prefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (cur?.reminderPrefsJson) {
+      prefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+    }
+  } catch {
+    prefs = {};
+  }
   const curSec = (prefs.securityLock && typeof prefs.securityLock === 'object'
     ? prefs.securityLock
     : {}) as StoredSecurityLock;
@@ -383,36 +414,46 @@ export async function setClinicDeletePasswordSql(params: {
     },
   };
 
-  await tx
-    .insert(clinics)
-    .values({
-      clinicId: CLINIC_ID,
-      clinicName: cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
-      ownerEmail: OWNER_EMAIL,
-      servicesJson: cur?.servicesJson ?? '[]',
-      labsJson: cur?.labsJson ?? '[]',
-      reminderPrefsJson: JSON.stringify(nextPrefs),
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: clinics.clinicId,
-      set: {
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(clinics)
+      .values({
+        clinicId: CLINIC_ID,
+        clinicName: cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+        ownerEmail: OWNER_EMAIL,
+        servicesJson: cur?.servicesJson ?? '[]',
+        labsJson: cur?.labsJson ?? '[]',
         reminderPrefsJson: JSON.stringify(nextPrefs),
         updatedAt: new Date(),
-      },
+      })
+      .onConflictDoUpdate({
+        target: clinics.clinicId,
+        set: {
+          reminderPrefsJson: JSON.stringify(nextPrefs),
+          updatedAt: new Date(),
+        },
+      });
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'SET_DELETE_PASSWORD',
+      entityType: 'clinic',
+      entityId: CLINIC_ID,
     });
 
-  await tx.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'SET_DELETE_PASSWORD',
-    entityType: 'clinic',
-    entityId: CLINIC_ID,
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'SET_DELETE_PASSWORD',
+      entityType: 'clinic',
+      entityId: CLINIC_ID,
+      payload: { updatedAtIso: nowIso },
+    });
   });
 
   return { ok: true, passwordUpdatedAtIso: nowIso };
-  });
 }
 
 export async function verifyClinicDeletePasswordSql(password: string): Promise<boolean> {
@@ -445,11 +486,18 @@ export async function getClinicRevision(): Promise<{ revision: string; serverTim
 
 export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid: string, actorEmail: string) {
   try {
-    return await db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
-      const existing = await tx.select({id:clinics.id}).from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1);
-      if(existing.length) return { seeded: false };
-      const cleanPrefs = restoreClinicPrefs({}, stripTransientFieldsFromReminderPrefs(payload.reminderPrefs));
+    const existing = await db
+      .select({ id: clinics.id })
+      .from(clinics)
+      .where(eq(clinics.clinicId, CLINIC_ID))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return { seeded: false };
+    }
+
+    await db.transaction(async (tx) => {
+      const cleanPrefs = stripTransientFieldsFromReminderPrefs(payload.reminderPrefs);
       await tx
         .insert(clinics)
         .values({
@@ -614,8 +662,9 @@ export async function seedClinicIfEmpty(payload: ClinicSnapshotPayload, actorUid
         entityType: 'clinic',
         entityId: CLINIC_ID,
       });
-      return { seeded: true };
     });
+
+    return { seeded: true };
   } catch (error) {
     console.error('Database seed failed:', error);
     throw new Error('خطا در راه‌اندازی اولیه پایگاه داده مطب', { cause: error });
@@ -863,12 +912,8 @@ export async function getClinicBootstrapSql(opts: {
       migratedCustomReminders = (rawPrefsObj.customReminders as CustomReminder[]).filter((r) => Boolean(r?.id));
       if (migratedCustomReminders.length > 0) {
         try {
-          await db.transaction(async (tx) => {
-          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
-          const [currentClinic] = await tx.select().from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1);
-          if (!currentClinic || currentClinic.reminderPrefsJson !== c?.reminderPrefsJson) return;
           for (const cr of migratedCustomReminders) {
-            await tx
+            await db
               .insert(clinicReminders)
               .values({
                 id: String(cr.id),
@@ -890,12 +935,11 @@ export async function getClinicBootstrapSql(opts: {
               })
               .onConflictDoNothing();
           }
-          const cleanedPrefs = stripTransientFieldsFromReminderPrefs(parseStoredClinicPrefs(currentClinic.reminderPrefsJson));
-          await tx
+          const cleanedPrefs = stripTransientFieldsFromReminderPrefs(rawPrefsObj);
+          await db
             .update(clinics)
             .set({ reminderPrefsJson: JSON.stringify(cleanedPrefs) })
             .where(eq(clinics.clinicId, CLINIC_ID));
-          });
         } catch (migErr) {
           console.error('Legacy customReminders migration error:', migErr);
         }
@@ -935,8 +979,8 @@ export async function getClinicBootstrapSql(opts: {
             }
           : null,
       clinicName: c?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
-      services: c ? JSON.parse(c.servicesJson) : [],
-      labs: c ? JSON.parse(c.labsJson) : [],
+      services: c ? safeParseJson<ClinicSnapshotPayload['services']>(c.servicesJson, []) : [],
+      labs: c ? safeParseJson<ClinicSnapshotPayload['labs']>(c.labsJson, []) : [],
       reminderPrefs: rawPrefsObj ? sanitizeReminderPrefsForClient(rawPrefsObj) : null,
       staff: staffRows.map((r) => ({
         id: r.id,
@@ -951,15 +995,34 @@ export async function getClinicBootstrapSql(opts: {
         active: r.active,
       })),
       patients: patientRows.map(unpackPatientSqlRow),
-      appointments: aptRows,
-      treatments: trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment)),
-      labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
-      implants: impRows.map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
-      financials: Array.from(finMergedMap.values()).map((r) =>
-        unpackFinancialItem(r as unknown as FinancialItem)
-      ),
-      inventory: invRows.map((r) => unpackInventoryItem(r as unknown as InventoryItem)),
-      messages: msgRows,
+      appointments: aptRows.map((r) => ({
+        ...r,
+        updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+      })),
+      treatments: trtRows.map((r) => ({
+        ...unpackTreatmentItem(r as unknown as Treatment),
+        updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+      })),
+      labOrders: labRows.map((r) => ({
+        ...unpackLabOrderItem(r as unknown as LabOrder),
+        updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+      })),
+      implants: impRows.map((r) => ({
+        ...unpackImplantCaseItem(r as unknown as ImplantCase),
+        updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+      })),
+      financials: Array.from(finMergedMap.values()).map((r) => ({
+        ...unpackFinancialItem(r as unknown as FinancialItem),
+        updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+      })),
+      inventory: invRows.map((r) => ({
+        ...unpackInventoryItem(r as unknown as InventoryItem),
+        updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+      })),
+      messages: msgRows.map((r) => ({
+        ...r,
+        updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+      })),
       customReminders: Array.from(remMergedMap.values()),
       backups: bkpRows.map((b) => ({
         id: b.id,
@@ -1001,18 +1064,6 @@ function parseMicrosecondCursorTimestamp(raw?: string): string | null {
  * O(1) Keyset Cursor Pagination over millions of patients without OFFSET degradation.
  * Backed by composite index `patients_clinic_archived_updated_idx(clinic_id, archived_at, updated_at, id)`.
  */
-export async function listRecoveryIdentityMatchesSql(batch: Array<{id:string;fileNumber:string;nationalId:string}>) {
-  const ids = [...new Set(batch.map(row=>row.id))];
-  const files = [...new Set(batch.map(row=>row.fileNumber))];
-  const national = [...new Set(batch.map(row=>row.nationalId).filter(Boolean))];
-  // Include archived records; bounded exact lookup, not a paginated search result.
-  const rows=await db.select({id:patients.id,fileNumber:patients.fileNumber,nationalId:patients.nationalId,archivedAt:patients.archivedAt})
-    .from(patients).where(and(eq(patients.clinicId,CLINIC_ID),or(inArray(patients.id,ids),inArray(patients.fileNumber,files),...(national.length?[inArray(patients.nationalId,national)]:[]))))
-    .limit(2001);
-  if(rows.length>2000)throw new Error('RECOVERY_MATCH_LIMIT');
-  return rows;
-}
-
 export async function listPatientsPageSql(opts: {
   limit?: number;
   cursorUpdatedAt?: string;
@@ -1022,7 +1073,7 @@ export async function listPatientsPageSql(opts: {
   nextCursor: { updatedAtIso: string; id: string } | null;
   hasMore: boolean;
 }> {
-  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const pageLimit = clampLimit(opts.limit, 200, 1, 500);
   const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
   const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
 
@@ -1067,71 +1118,90 @@ export async function getPatientDossierSql(patientId: string) {
   const cleanId = patientId.trim();
   if (!cleanId) throw new Error('BAD_REQUEST_MISSING_ID');
 
-  // One connection, one MVCC snapshot; no writes or parallel pooled reads.
-  // This certifies SQL input coverage, not a monetary balance or cross-store freshness.
-  return db.transaction(async (tx) => {
-    const patRows = await tx.select().from(patients)
-      .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, cleanId)))
-      .limit(1);
-    const patRow = patRows[0];
-    if (!patRow) return null;
+  const patRows = await db
+    .select()
+    .from(patients)
+    .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, cleanId)))
+    .limit(1);
 
-    const aptRows = await tx.select().from(appointments)
+  const patRow = patRows[0];
+  if (!patRow) return null;
+
+  const [aptRows, trtRows, finRows, labRows, impRows, msgRows, attCountRows, conCountRows] = await Promise.all([
+    db
+      .select()
+      .from(appointments)
       .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.patientId, cleanId)))
-      .orderBy(desc(appointments.dateKey), desc(appointments.updatedAt)).limit(200);
-    const trtRows = await tx.select().from(treatments)
+      .orderBy(desc(appointments.dateKey), desc(appointments.updatedAt))
+      .limit(200),
+    db
+      .select()
+      .from(treatments)
       .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId)))
-      .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt), desc(treatments.id)).limit(301);
-    const finRows = await tx.select().from(financialItems)
+      .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt))
+      .limit(300),
+    db
+      .select()
+      .from(financialItems)
       .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId)))
-      .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt), desc(financialItems.id)).limit(301);
-    const labRows = await tx.select().from(labOrders)
+      .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt))
+      .limit(300),
+    db
+      .select()
+      .from(labOrders)
       .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.patientId, cleanId)))
-      .orderBy(desc(labOrders.dueDateKey), desc(labOrders.updatedAt)).limit(150);
-    const impRows = await tx.select().from(implantCases)
+      .orderBy(desc(labOrders.dueDateKey), desc(labOrders.updatedAt))
+      .limit(150),
+    db
+      .select()
+      .from(implantCases)
       .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)))
-      .orderBy(desc(implantCases.updatedAt), desc(implantCases.id)).limit(101);
-    // Legacy clinic_messages has no canonical patient ID. A phone match is
-    // not proof of ownership (shared/reassigned numbers). Never project these
-    // records into a patient dossier. Preserve the global message store intact.
-    const msgRows: (typeof clinicMessages.$inferSelect)[] = [];
-    const attCountRows = await tx.select({ count: sql<number>`count(*)::int` }).from(patientAttachments)
-      .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, cleanId)));
-    const conCountRows = await tx.select({ count: sql<number>`count(*)::int` }).from(patientConsents)
-      .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, cleanId)));
-    const [trtCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(treatments)
-      .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId)));
-    const [finCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(financialItems)
-      .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId)));
-    const [impCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(implantCases)
-      .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)));
-    const counts = { treatments: trtCount?.count, financials: finCount?.count, implants: impCount?.count };
-    if (!Object.values(counts).every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) ||
-        counts.treatments === undefined || counts.financials === undefined || counts.implants === undefined ||
-        trtRows.length !== Math.min(counts.treatments, 301) ||
-        finRows.length !== Math.min(counts.financials, 301) ||
-        impRows.length !== Math.min(counts.implants, 101)) {
-      throw new Error('DOSSIER_SNAPSHOT_COVERAGE_INVALID');
-    }
+      .orderBy(desc(implantCases.updatedAt))
+      .limit(100),
+    patRow.phone
+      ? db
+          .select()
+          .from(clinicMessages)
+          .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone)))
+          .orderBy(desc(clinicMessages.updatedAt))
+          .limit(100)
+      : Promise.resolve([]),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(patientAttachments)
+      .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, cleanId))),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(patientConsents)
+      .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, cleanId))),
+  ]);
 
-    return {
-      patient: unpackPatientSqlRow(patRow),
-      appointments: aptRows,
-      treatments: trtRows.slice(0, 300).map((r) => unpackTreatmentItem(r as unknown as Treatment)),
-      financials: finRows.slice(0, 300).map((r) => unpackFinancialItem(r as unknown as FinancialItem)),
-      labOrders: labRows.map((r) => unpackLabOrderItem(r as unknown as LabOrder)),
-      implants: impRows.slice(0, 100).map((r) => unpackImplantCaseItem(r as unknown as ImplantCase)),
-      balanceInputTruncation: { treatments: trtRows.length > 300, financials: finRows.length > 300, implants: impRows.length > 100 },
-      balanceInputSnapshot: {
-        scope: 'sql-patient-inputs-repeatable-read-v1' as const,
-        counts,
-        monetaryAuthority: false as const,
-      },
-      messages: msgRows,
-      attachmentsCount: attCountRows[0]?.count ?? 0,
-      consentsCount: conCountRows[0]?.count ?? 0,
-    };
-  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+  return {
+    patient: unpackPatientSqlRow(patRow),
+    appointments: aptRows.map((r) => ({
+      ...r,
+      updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    treatments: trtRows.map((r) => ({
+      ...unpackTreatmentItem(r as unknown as Treatment),
+      updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    financials: finRows.map((r) => ({
+      ...unpackFinancialItem(r as unknown as FinancialItem),
+      updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    labOrders: labRows.map((r) => ({
+      ...unpackLabOrderItem(r as unknown as LabOrder),
+      updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    implants: impRows.map((r) => ({
+      ...unpackImplantCaseItem(r as unknown as ImplantCase),
+      updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    messages: msgRows,
+    attachmentsCount: attCountRows[0]?.count ?? 0,
+    consentsCount: conCountRows[0]?.count ?? 0,
+  };
 }
 
 /**
@@ -1355,344 +1425,53 @@ export type ClinicEntityType =
   | 'reminder'
   | 'staff';
 
-// JSON request objects are hashed deterministically; key ordering does not affect a replay.
-function stableFinancialRequest(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(stableFinancialRequest).join(',') + ']';
-  if (value !== null && typeof value === 'object') {
-    return '{' + Object.entries(value).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0)
-      .map(([key, val]) => JSON.stringify(key) + ':' + stableFinancialRequest(val)).join(',') + '}';
-  }
-  return JSON.stringify(value) ?? 'null';
-}
-export function validFinancialOperationId(value: unknown): value is string {
-  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
-}
-export async function getFinancialOperationStatusSql(operationId: string, actorUid: string, ctx: AuthorizedStaffContext) {
-  if (!hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
-  if (!validFinancialOperationId(operationId)) throw Error('INVALID_FINANCIAL_OPERATION_ID');
-  const [receipt] = await db.select({
-    operationId: financialOperationReceipts.operationId,
-    entityId: financialOperationReceipts.entityId,
-    committedAt: financialOperationReceipts.committedAt,
-    operationKind: financialOperationReceipts.operationKind,
-  }).from(financialOperationReceipts).where(and(
-    eq(financialOperationReceipts.operationId, operationId),
-    eq(financialOperationReceipts.clinicId, CLINIC_ID),
-    eq(financialOperationReceipts.actorUid, actorUid),
-    inArray(financialOperationReceipts.operationKind, ['upsert','delete'])
-  )).limit(1);
-  return receipt ? { ...receipt, status: 'committed' as const } : null;
-}
-
-// Review historical commit against the current authoritative row, never replay a payment.
-// Preview and confirm use the same lock order as keyed upsert. Confirm audits only.
-export async function reviewFinancialOperationSql(params: {
-  operationId: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
-  expectedReviewToken?: string;
-}) {
-  const {operationId, actorUid, actorEmail, ctx, expectedReviewToken} = params;
-  if (!hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
-  if (!validFinancialOperationId(operationId)) throw Error('INVALID_FINANCIAL_OPERATION_ID');
-  return db.transaction(async tx => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + operationId}))`);
-    const [receipt] = await tx.select().from(financialOperationReceipts).where(and(
-      eq(financialOperationReceipts.operationId, operationId),
-      eq(financialOperationReceipts.clinicId, CLINIC_ID),
-      eq(financialOperationReceipts.actorUid, actorUid)
-    )).limit(1);
-    if (!receipt) return null;
-    if (receipt.operationKind !== 'upsert' && receipt.operationKind !== 'delete') throw Error('CONFLICT_FINANCIAL_METADATA_REVIEW');
-    if (receipt.operationKind === 'delete' && !isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:' + receipt.entityId}))`);
-    const [row] = await tx.select().from(financialItems).where(and(eq(financialItems.id, receipt.entityId), eq(financialItems.clinicId, CLINIC_ID))).limit(1).for('share');
-    if (receipt.operationKind === 'delete' && row) throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
-    if (receipt.operationKind === 'upsert' && !row) throw Error('CONFLICT_FINANCIAL_REVIEW_MISSING');
-    if (row) assertFinancialMetadataMutationAllowed(row as unknown as FinancialItem, null);
-    const snapshot = row ? JSON.parse(JSON.stringify(row)) : {operationId, entityId:receipt.entityId, operationKind:'delete', absent:true};
-    const reviewToken = crypto.createHash('sha256').update(stableFinancialRequest(snapshot)).digest('hex');
-    if (expectedReviewToken !== undefined) {
-      if (expectedReviewToken !== reviewToken) throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
-      await tx.insert(auditLogs).values({
-        clinicId: CLINIC_ID, actorUid, actorEmail, action: 'REVIEW_FINANCIAL_OPERATION',
-        entityType: 'financial_operation', entityId: operationId,
-      });
-    }
-    const record = row ? unpackFinancialItem(row as unknown as FinancialItem) : null;
-    return {
-      operationId, entityId: receipt.entityId, operationKind:receipt.operationKind, committedAt: receipt.committedAt.toISOString(),
-      reviewToken, status: 'committed' as const, reviewed: expectedReviewToken !== undefined,
-      // Current row, not the original request or a statement of total patient balance.
-      record,
-    };
-  });
-}
-
-// Explicit administrative barrier for an unknown keyed request. This does not undo a payment.
-// The same operation lock serializes with admission of a delayed financial upsert.
-export async function cancelUncommittedFinancialOperationSql(params: {
-  operationId: string; entityId: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
-}) {
-  const {operationId, entityId, actorUid, actorEmail, ctx} = params;
-  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-  if (!validFinancialOperationId(operationId) || typeof entityId !== 'string' || !entityId ||
-      entityId !== entityId.trim() || entityId.length > 200) throw Error('INVALID_FINANCIAL_OPERATION_ID');
-  return db.transaction(async tx => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + operationId}))`);
-    const [receipt] = await tx.select({operationId:financialOperationReceipts.operationId})
-      .from(financialOperationReceipts).where(eq(financialOperationReceipts.operationId, operationId)).limit(1);
-    // Never reveal a receipt belonging to another actor, or cancel a committed key.
-    if (receipt) throw Error('CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE');
-    const [prior] = await tx.select().from(financialOperationCancellations)
-      .where(eq(financialOperationCancellations.operationId, operationId)).limit(1);
-    if (prior) {
-      if (prior.clinicId !== CLINIC_ID || prior.actorUid !== actorUid || prior.entityId !== entityId)
-        throw Error('CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE');
-      return {status:'cancelled' as const, operationId,entityId,cancelledAt:prior.cancelledAt.toISOString()};
-    }
-    const [barrier] = await tx.insert(financialOperationCancellations).values({
-      operationId,clinicId:CLINIC_ID,actorUid,entityId,
-    }).returning();
-    await tx.insert(auditLogs).values({
-      clinicId:CLINIC_ID,actorUid,actorEmail,action:'CANCEL_UNCOMMITTED_FINANCIAL_OPERATION',
-      entityType:'financial_operation',entityId:operationId,
-    });
-    return {status:'cancelled' as const,operationId,entityId,cancelledAt:barrier.cancelledAt.toISOString()};
-  });
-}
-
-export async function getStandaloneInstallmentReceiptSql(sourceId: string, operationId: unknown, actorUid: string, ctx: AuthorizedStaffContext) {
-  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-  if (!sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 || !validFinancialOperationId(operationId)) {
-    throw Error('INVALID_INSTALLMENT_SETTLEMENT');
-  }
-
-  const links = financialInstallmentSettlements;
-  const ops = financialOperationReceipts;
-  const [receipt] = await db.select({
-    operationId: ops.operationId,
-    sourceId: links.sourceId,
-    paymentId: links.paymentId,
-    amount: links.amount,
-    settledDateKey: links.settledDateKey,
-    committedAt: links.createdAt,
-  }).from(links).innerJoin(ops,eq(links.operationId,ops.operationId)).where(and(
-    eq(links.clinicId,CLINIC_ID),eq(links.sourceId,sourceId),eq(links.actorUid,actorUid),
-    eq(ops.operationId,operationId),eq(ops.clinicId,CLINIC_ID),eq(ops.actorUid,actorUid),
-    eq(ops.entityId,sourceId),eq(ops.operationKind,'installment-settlement')
-  )).limit(1);
-  return receipt ?? null;
-}
-
-// Reconcile an exact committed settlement with current authoritative documents.
-// Never mutate source/payment or infer an entire patient balance from these two rows.
-export async function reviewStandaloneSettlementSql(params: {
-  sourceId:string; operationId:unknown; actorUid:string; actorEmail:string;
-  ctx:AuthorizedStaffContext; expectedReviewToken?:string;
-}) {
-  const {sourceId,operationId,actorUid,actorEmail,ctx,expectedReviewToken}=params;
-  if(!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-  if(!validFinancialOperationId(operationId)||!sourceId||sourceId!==sourceId.trim()||sourceId.length>200||
-    (expectedReviewToken!==undefined&&!/^[0-9a-f]{64}$/.test(expectedReviewToken)))
-    throw Error('INVALID_INSTALLMENT_SETTLEMENT');
-  return db.transaction(async tx=>{
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:'+operationId}))`);
-    const [op]=await tx.select().from(financialOperationReceipts).where(and(
-      eq(financialOperationReceipts.operationId,operationId),eq(financialOperationReceipts.clinicId,CLINIC_ID),
-      eq(financialOperationReceipts.actorUid,actorUid),eq(financialOperationReceipts.entityId,sourceId),
-      eq(financialOperationReceipts.operationKind,'installment-settlement')
-    )).limit(1).for('share');
-    if(!op)return null;
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+sourceId}))`);
-    const [link]=await tx.select().from(financialInstallmentSettlements).where(and(
-      eq(financialInstallmentSettlements.sourceId,sourceId),eq(financialInstallmentSettlements.operationId,operationId),
-      eq(financialInstallmentSettlements.clinicId,CLINIC_ID),eq(financialInstallmentSettlements.actorUid,actorUid)
-    )).limit(1).for('share');
-    const paymentId='settlement-'+crypto.createHash('sha256').update(CLINIC_ID+':'+sourceId).digest('hex');
-    if(!link||link.paymentId!==paymentId)throw Error('CONFLICT_SETTLEMENT_REVIEW_MISSING');
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+paymentId}))`);
-    const [source]=await tx.select().from(financialItems).where(and(eq(financialItems.id,sourceId),eq(financialItems.clinicId,CLINIC_ID))).limit(1).for('share');
-    const [payment]=await tx.select().from(financialItems).where(and(eq(financialItems.id,paymentId),eq(financialItems.clinicId,CLINIC_ID))).limit(1).for('share');
-    if(!source||!payment)throw Error('CONFLICT_SETTLEMENT_REVIEW_MISSING');
-    const s=unpackFinancialItem(source as unknown as FinancialItem),p=unpackFinancialItem(payment as unknown as FinancialItem);
-    const currentHash=crypto.createHash('sha256').update(stableFinancialRequest({
-      operationKind:'installment-settlement',sourceId,expectedPatientId:source.patientId,
-      expectedAmount:source.amount,expectedDueDateKey:source.dueDateKey
-    })).digest('hex');
-    if(currentHash!==op.requestHash||s.kind!=='installment'||s.status!=='paid'||s.installmentPaidCount!==1||
-      s.installmentTotalCount!==1||p.kind!=='payment'||p.status!=='paid'||s.patientId!==p.patientId||
-      s.amount!==link.amount||p.amount!==link.amount||p.paymentMethod!=='card'||
-      p.issueDateKey!==link.settledDateKey||p.dueDateKey!==link.settledDateKey)
-      throw Error('CONFLICT_SETTLEMENT_REVIEW_CHANGED');
-    // Full current snapshots, not just the amount. A changed preview cannot be confirmed.
-    const snapshot=JSON.parse(JSON.stringify({op,link,source,payment}));
-    const reviewToken=crypto.createHash('sha256').update(stableFinancialRequest(snapshot)).digest('hex');
-    if(expectedReviewToken!==undefined){
-      if(expectedReviewToken!==reviewToken)throw Error('CONFLICT_SETTLEMENT_REVIEW_CHANGED');
-      const auditEntityId=operationId+':'+reviewToken;
-      const [prior]=await tx.select({id:auditLogs.id}).from(auditLogs).where(and(
-        eq(auditLogs.clinicId,CLINIC_ID),eq(auditLogs.actorUid,actorUid),
-        eq(auditLogs.action,'REVIEW_STANDALONE_SETTLEMENT'),eq(auditLogs.entityType,'financial_settlement_review'),
-        eq(auditLogs.entityId,auditEntityId)
-      )).limit(1);
-      // Operation advisory lock serializes confirmation retries; audit insert rolls back on failure.
-      if(!prior)await tx.insert(auditLogs).values({clinicId:CLINIC_ID,actorUid,actorEmail,
-        action:'REVIEW_STANDALONE_SETTLEMENT',entityType:'financial_settlement_review',entityId:auditEntityId});
-    }
-    return {status:'committed' as const,operationId,sourceId,reviewToken,
-      reviewed:expectedReviewToken!==undefined,source:s,payment:p,
-      receipt:{operationId,sourceId,paymentId,amount:link.amount,settledDateKey:link.settledDateKey,committedAt:link.createdAt.toISOString()}};
-  });
-}
-
-// First deliberately bounded settlement path: one standalone installment, no dependent
-// treatment, guarantee, plan, on-account or implant accounting. No external payment is initiated.
-export async function settleStandaloneInstallmentSql(params:{
-  sourceId: string; operationId: unknown; expectedPatientId: unknown; expectedAmount: unknown; expectedDueDateKey: unknown;
-  dateKey: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
-}) {
-  const {sourceId,operationId,expectedPatientId,expectedAmount,expectedDueDateKey,dateKey,actorUid,actorEmail,ctx}=params;
-  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-  if (!validFinancialOperationId(operationId) || typeof sourceId !== 'string' || !sourceId || sourceId !== sourceId.trim() || sourceId.length > 200 ||
-      typeof expectedPatientId !== 'string' || !expectedPatientId || expectedPatientId !== expectedPatientId.trim() || expectedPatientId.length > 200 ||
-      typeof expectedAmount !== 'number' || !Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 ||
-      typeof expectedDueDateKey !== 'string' || !isValidJalaliKey(expectedDueDateKey) || !isValidJalaliKey(dateKey))
-    throw Error('INVALID_INSTALLMENT_SETTLEMENT');
-  const paymentId='settlement-'+crypto.createHash('sha256').update(CLINIC_ID+':'+sourceId).digest('hex');
-  const requestHash=crypto.createHash('sha256').update(stableFinancialRequest({
-    operationKind:'installment-settlement',sourceId,expectedPatientId,expectedAmount,expectedDueDateKey
-  })).digest('hex');
-  const result=await db.transaction(async tx=>{
-    // Same global operation lock/order as keyed upsert/delete and cancellation.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:'+operationId}))`);
-    const [cancelled]=await tx.select({operationId:financialOperationCancellations.operationId})
-      .from(financialOperationCancellations).where(eq(financialOperationCancellations.operationId,operationId)).limit(1);
-    if(cancelled) throw Error('CONFLICT_FINANCIAL_OPERATION_CANCELLED');
-    const [priorOperation]=await tx.select().from(financialOperationReceipts)
-      .where(eq(financialOperationReceipts.operationId,operationId)).limit(1);
-    if(priorOperation) {
-      if(priorOperation.clinicId!==CLINIC_ID || priorOperation.actorUid!==actorUid ||
-        priorOperation.entityId!==sourceId || priorOperation.operationKind!=='installment-settlement' ||
-        priorOperation.requestHash!==requestHash) throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');
-      // Never return a stale financial projection on repeated POST; recover via exact receipt lookup.
-      throw Error('CONFLICT_INSTALLMENT_ALREADY_SETTLED');
-    }
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+sourceId}))`);
-    const [existing]=await tx.select().from(financialInstallmentSettlements)
-      .where(eq(financialInstallmentSettlements.sourceId,sourceId)).limit(1);
-    if(existing) throw Error('CONFLICT_INSTALLMENT_ALREADY_SETTLED');
-    const [row]=await tx.select().from(financialItems).where(and(eq(financialItems.id,sourceId),eq(financialItems.clinicId,CLINIC_ID))).limit(1).for('update');
-    if(!row || row.patientId!==expectedPatientId || row.amount!==expectedAmount || row.dueDateKey!==expectedDueDateKey ||
-        row.kind!=='installment' || row.status!=='pending')
-      throw Error('CONFLICT_INSTALLMENT_STALE');
-    assertFinancialMetadataMutationAllowed(row as unknown as FinancialItem,null);
-    const item=unpackFinancialItem(row as unknown as FinancialItem);
-    // Restrict legacy metadata to known lossless projection; never silently strip unknown fields.
-    if(packFinancialNotesForSql(item)!==row.notes ||
-       item.installmentPlanId || item.guaranteeCheckId || item.linkedTreatmentId || item.linkedLabOrderId ||
-       item.linkedPurchaseOrderId || item.isOnAccount || item.replacedByCheckId || item.sayadiId ||
-       (item.subType && item.subType!=='standard') ||
-       (item.installmentTotalCount??1)!==1 || (item.installmentPaidCount??0)!==0 ||
-       (item.installmentAmountEach!==undefined && item.installmentAmountEach!==row.amount))
-      throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
-    const [patient]=await tx.select({id:patients.id,fullName:patients.fullName}).from(patients)
-      .where(and(eq(patients.id,row.patientId),eq(patients.clinicId,CLINIC_ID),isNull(patients.archivedAt))).limit(1).for('share');
-    if(!patient) throw Error('INVALID_FINANCIAL_PATIENT');
-    const [implant]=await tx.select({id:implantCases.id}).from(implantCases)
-      .where(and(eq(implantCases.clinicId,CLINIC_ID),eq(implantCases.patientId,row.patientId))).limit(1);
-    if(implant) throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
-    const [clinic]=await tx.select({prefs:clinics.reminderPrefsJson}).from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1).for('share');
-    if(!clinic) throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
-    const locked=parseStoredClinicPrefs(clinic.prefs).lockedFinanceMonths;
-    if(locked!==undefined && (!Array.isArray(locked)||locked.some(x=>typeof x!=='string')))
-      throw Error('CONFLICT_INSTALLMENT_DEPENDENCIES');
-    if(Array.isArray(locked)&&[row.dueDateKey,item.issueDateKey,dateKey].some(k=>k&&locked.includes(k.slice(0,7))))
-      throw Error('CONFLICT_FINANCE_PERIOD_LOCKED');
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:'+paymentId}))`);
-    const now=new Date();
-    const [source]=await tx.update(financialItems).set({status:'paid',updatedAt:now,
-      notes:packFinancialNotesForSql({...item,installmentTotalCount:1,installmentPaidCount:1})})
-      .where(and(eq(financialItems.id,sourceId),eq(financialItems.clinicId,CLINIC_ID))).returning();
-    const [payment]=await tx.insert(financialItems).values({
-      id:paymentId,clinicId:CLINIC_ID,patientId:row.patientId,patientName:patient.fullName,
-      doctorName:row.doctorName,toothPalmer:row.toothPalmer,kind:'payment',title:'وصول قسط: '+row.title,
-      amount:row.amount,dueDateKey:dateKey,status:'paid',bankName:'',checkNumber:'',reminderDaysBefore:0,
-      notes:packFinancialNotesForSql({issueDateKey:dateKey,paymentMethod:'card',notes:'وصول قسط مستقل'}),
-      updatedAt:now,
-    }).returning();
-    await tx.insert(financialOperationReceipts).values({
-      operationId,clinicId:CLINIC_ID,actorUid,entityId:sourceId,requestHash,operationKind:'installment-settlement',
-    });
-    await tx.insert(financialInstallmentSettlements).values({
-      sourceId,paymentId,operationId,clinicId:CLINIC_ID,actorUid,amount:row.amount,settledDateKey:dateKey,
-    });
-    await tx.insert(auditLogs).values([
-      {clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',entityType:'financial',entityId:sourceId},
-      {clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',entityType:'financial',entityId:paymentId},
-      {clinicId:CLINIC_ID,actorUid,actorEmail,action:'SETTLE_STANDALONE_INSTALLMENT',entityType:'financial_settlement',entityId:sourceId},
-    ]);
-    return {operationId,source:unpackFinancialItem(source as unknown as FinancialItem),payment:unpackFinancialItem(payment as unknown as FinancialItem)};
-  });
-  return {...result,...await getClinicRevision()};
-}
-
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
+  expectedUpdatedAt?: string;
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
-  operationId?: unknown;
 }) {
-  const { entityType, record, actorUid, actorEmail, ctx, operationId } = params;
+  const { entityType, record, expectedUpdatedAt, actorUid, actorEmail, ctx } = params;
   const id = String(record.id || '');
   if (!id) throw new Error('BAD_REQUEST_MISSING_ID');
 
-  if (operationId !== undefined && (entityType !== 'financial' || !validFinancialOperationId(operationId))) {
-    throw Error('INVALID_FINANCIAL_OPERATION_ID');
-  }
-  const key = typeof operationId === 'string' ? operationId : undefined;
-  if (key && !hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
-  const requestHash = key ? crypto.createHash('sha256').update(stableFinancialRequest(record)).digest('hex') : undefined;
   const secCfg = await getClinicSecurityConfigSql();
+  const adminActor = isClinicAdmin(ctx);
 
   try {
-    const replayed = await db.transaction(async (tx) => {
-      if (key && requestHash) {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + key}))`);
-        const [cancelled] = await tx.select({operationId:financialOperationCancellations.operationId})
-          .from(financialOperationCancellations).where(eq(financialOperationCancellations.operationId,key)).limit(1);
-        if (cancelled) throw Error('CONFLICT_FINANCIAL_OPERATION_CANCELLED');
-        const [receipt] = await tx.select().from(financialOperationReceipts)
-          .where(eq(financialOperationReceipts.operationId, key)).limit(1);
-        if (receipt) {
-          if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid ||
-              receipt.entityId !== id || receipt.operationKind !== 'upsert' || receipt.requestHash !== requestHash)
-            throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');
-          return true; // historical commit, no mutation or second audit log
-        }
-      }
+    const savedUpdatedAtIso = await db.transaction(async (tx) => {
+      const tableMap = {
+        patient: patients,
+        appointment: appointments,
+        treatment: treatments,
+        labOrder: labOrders,
+        implant: implantCases,
+        financial: financialItems,
+        inventory: inventoryItems,
+        message: clinicMessages,
+        reminder: clinicReminders,
+        staff: staffMembers,
+      } as const;
+      const tbl = tableMap[entityType];
+      const existingMetaRows = await tx
+        .select({ id: tbl.id, updatedAt: tbl.updatedAt })
+        .from(tbl)
+        .where(and(eq(tbl.id, id), eq(tbl.clinicId, CLINIC_ID)))
+        .limit(1);
+      const existingMeta = existingMetaRows[0];
+
       // Admin-only modification guard for existing records
-      if (secCfg.strictAdminOnlyEdit && !isClinicAdmin(ctx)) {
-        const tableMap = {
-          patient: patients,
-          appointment: appointments,
-          treatment: treatments,
-          labOrder: labOrders,
-          implant: implantCases,
-          financial: financialItems,
-          inventory: inventoryItems,
-          message: clinicMessages,
-          reminder: clinicReminders,
-          staff: staffMembers,
-        } as const;
-        const tbl = tableMap[entityType];
-        const existingCheck = await tx
-          .select({ id: tbl.id })
-          .from(tbl)
-          .where(and(eq(tbl.id, id), eq(tbl.clinicId, CLINIC_ID)))
-          .limit(1);
-        if (existingCheck.length > 0) {
-          throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      if (secCfg.strictAdminOnlyEdit && !adminActor && existingMeta) {
+        throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
+
+      // Optimistic concurrency guard: prevent silent lost updates when two devices edit the same record
+      if (expectedUpdatedAt && existingMeta?.updatedAt) {
+        const currentIso = existingMeta.updatedAt.toISOString();
+        if (currentIso !== expectedUpdatedAt) {
+          throw new Error(`CONFLICT_STALE_VERSION:${currentIso}`);
         }
       }
 
@@ -1744,11 +1523,22 @@ export async function upsertEntitySql(params: {
           throw new Error('INVALID_APPOINTMENT_DATETIME');
         }
         const statusVal = String(a.status || 'scheduled');
+        const prevApt = await tx
+          .select({ status: appointments.status })
+          .from(appointments)
+          .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, String(a.id))))
+          .limit(1);
+        const aptFsm = validateStateTransition('appointment', prevApt[0]?.status, statusVal, {
+          allowAdminOverride: adminActor,
+        });
+        if (!aptFsm.ok) {
+          throw new Error(`INVALID_STATE_TRANSITION:${aptFsm.message || ''}`);
+        }
         const durationVal = Math.max(15, Math.min(240, Number(a.durationMin || 45)));
         const unitVal = String(a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)').trim();
         const doctorVal = String(a.doctorName || '').trim();
 
-        // Atomic server-side conflict enforcement with PostgreSQL transaction advisory lock
+        // Atomic server-side domain & conflict enforcement with PostgreSQL transaction advisory lock
         // (serializes concurrent multi-secretary / multi-device bookings on the same dateKey)
         if (statusVal !== 'cancelled' && statusVal !== 'waitlist' && statusVal !== 'no_show') {
           await tx.execute(
@@ -1758,35 +1548,38 @@ export async function upsertEntitySql(params: {
             .select()
             .from(appointments)
             .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, dateKey)));
-          const toMin = (t: string) => {
-            const [hh, mm] = t.split(':').map((x) => Number(x) || 0);
-            return hh * 60 + mm;
-          };
-          const newStart = toMin(timeStr);
-          const newEnd = newStart + durationVal;
-          for (const existing of sameDayRows) {
-            if (existing.id === String(a.id)) continue;
-            if (
-              existing.status === 'cancelled' ||
-              existing.status === 'waitlist' ||
-              existing.status === 'no_show'
-            ) {
-              continue;
-            }
-            const exStart = toMin(existing.time);
-            const exEnd = exStart + (existing.durationMin || 45);
-            const overlaps = newStart < exEnd && newEnd > exStart;
-            if (!overlaps) continue;
-            if (doctorVal && existing.doctorName === doctorVal) {
+          const ruleCheck = checkAppointmentDomainRules(
+            {
+              id: String(a.id),
+              patientId: String(a.patientId || ''),
+              patientName: String(a.patientName || ''),
+              patientPhone: String(a.patientPhone || ''),
+              doctorName: doctorVal,
+              unitName: unitVal,
+              dateKey,
+              time: timeStr,
+              durationMin: durationVal,
+              status: statusVal,
+            },
+            sameDayRows
+          );
+          if (!ruleCheck.ok) {
+            if (ruleCheck.code === 'CONFLICT_PATIENT_SAME_DAY' && ruleCheck.conflictWith) {
               throw new Error(
-                `CONFLICT_DOCTOR_OVERLAP:${existing.doctorName}:${existing.time}:${existing.patientName}`
+                `CONFLICT_PATIENT_SAME_DAY:${ruleCheck.conflictWith.patientName}:${ruleCheck.conflictWith.time}:${ruleCheck.conflictWith.doctorName}`
               );
             }
-            if (unitVal && existing.unitName === unitVal) {
+            if (ruleCheck.code === 'CONFLICT_DOCTOR_OVERLAP' && ruleCheck.conflictWith) {
               throw new Error(
-                `CONFLICT_UNIT_OVERLAP:${existing.unitName}:${existing.time}:${existing.doctorName}`
+                `CONFLICT_DOCTOR_OVERLAP:${ruleCheck.conflictWith.doctorName}:${ruleCheck.conflictWith.time}:${ruleCheck.conflictWith.patientName}`
               );
             }
+            if (ruleCheck.code === 'CONFLICT_UNIT_OVERLAP' && ruleCheck.conflictWith) {
+              throw new Error(
+                `CONFLICT_UNIT_OVERLAP:${ruleCheck.conflictWith.unitName}:${ruleCheck.conflictWith.time}:${ruleCheck.conflictWith.doctorName}`
+              );
+            }
+            throw new Error(ruleCheck.code);
           }
         }
 
@@ -1838,15 +1631,27 @@ export async function upsertEntitySql(params: {
         if (!hasStaffPermission(ctx, 'treatments_write') && !hasStaffPermission(ctx, 'finance_manage')) {
           throw new Error('FORBIDDEN_PERMISSION');
         }
-        // Serialize competing writes for the same treatment, including first creation.
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:trt:${CLINIC_ID}:${id}`}))`);
-        const existingRows = await tx.select().from(treatments).where(and(eq(treatments.id, id), eq(treatments.clinicId, CLINIC_ID))).limit(1);
+        const t = record as unknown as Treatment;
+        const trtValidation = validateTreatmentDomainRules(t, {
+          isAdmin: ctx.isOwner || ctx.staff.role === 'admin' || hasStaffPermission(ctx, 'edit_locked_prices'),
+          maxSecretaryDiscountPercent: 10,
+        });
+        if (!trtValidation.ok) {
+          throw new Error(`${trtValidation.code}:${trtValidation.message}`);
+        }
+        const existingRows = await tx.select().from(treatments).where(eq(treatments.id, t.id)).limit(1);
         const existing = existingRows[0];
-        const existingTreatment = existing ? unpackTreatmentItem(existing as unknown as Treatment) : undefined;
-        const t = mergeTreatmentEdit(record, existingTreatment, ctx) as Treatment;
-        if (!existing && (!t.patientId || !t.doctorId || !t.title)) throw new Error('INVALID_TREATMENT_RECORD');
+        const nextTrtStatus = String(t.status || 'completed');
+        const trtFsm = validateStateTransition('treatment', existing?.status, nextTrtStatus, {
+          allowAdminOverride: adminActor,
+        });
+        if (!trtFsm.ok) {
+          throw new Error(`INVALID_STATE_TRANSITION:${trtFsm.message || ''}`);
+        }
         const canEditPrices = hasStaffPermission(ctx, 'edit_locked_prices');
-        const pricePolicy = resolveTreatmentPricePolicy(t, existing, canEditPrices);
+        const safeBasePrice = existing && existing.priceLocked && !canEditPrices ? existing.basePrice : Number(t.basePrice || 0);
+        const safeDiscount = existing && existing.priceLocked && !canEditPrices ? existing.discount : Number(t.discount || 0);
+        const safeFinalPrice = existing && existing.priceLocked && !canEditPrices ? existing.finalPrice : Number(t.finalPrice || 0);
         const trtPayload = {
           id: String(t.id),
           clinicId: CLINIC_ID,
@@ -1857,11 +1662,14 @@ export async function upsertEntitySql(params: {
           toothPalmer: String(t.toothPalmer || ''),
           serviceId: String(t.serviceId || ''),
           title: String(t.title || ''),
-          ...pricePolicy,
+          basePrice: safeBasePrice,
+          discount: safeDiscount,
+          finalPrice: safeFinalPrice,
           paidAmount: Number(t.paidAmount || 0),
           labCost: Number(t.labCost || 0),
           dateKey: String(t.dateKey || ''),
-          status: String(t.status || 'completed'),
+          status: nextTrtStatus,
+          priceLocked: Boolean(t.priceLocked ?? true),
           notes: packTreatmentNotesForSql(t),
           updatedAt: new Date(),
         };
@@ -1892,6 +1700,22 @@ export async function upsertEntitySql(params: {
       } else if (entityType === 'labOrder') {
         if (!hasStaffPermission(ctx, 'lab_manage')) throw new Error('FORBIDDEN_PERMISSION');
         const l = record as unknown as LabOrder;
+        const labValidation = validateLabOrderDomainRules(l);
+        if (!labValidation.ok) {
+          throw new Error(`${labValidation.code}:${labValidation.message}`);
+        }
+        const nextStage = String(l.stage || 'sent');
+        const prevLab = await tx
+          .select({ stage: labOrders.stage })
+          .from(labOrders)
+          .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.id, String(l.id))))
+          .limit(1);
+        const labFsm = validateStateTransition('labOrder', prevLab[0]?.stage, nextStage, {
+          allowAdminOverride: adminActor,
+        });
+        if (!labFsm.ok) {
+          throw new Error(`INVALID_STATE_TRANSITION:${labFsm.message || ''}`);
+        }
         const labPayload = {
           id: String(l.id),
           clinicId: CLINIC_ID,
@@ -1938,6 +1762,18 @@ export async function upsertEntitySql(params: {
       } else if (entityType === 'implant') {
         if (!hasStaffPermission(ctx, 'implant_manage')) throw new Error('FORBIDDEN_PERMISSION');
         const im = record as unknown as ImplantCase;
+        const nextStage = String(im.stage || 'surgery');
+        const prevImp = await tx
+          .select({ stage: implantCases.stage })
+          .from(implantCases)
+          .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.id, String(im.id))))
+          .limit(1);
+        const impFsm = validateStateTransition('implant', prevImp[0]?.stage, nextStage, {
+          allowAdminOverride: adminActor,
+        });
+        if (!impFsm.ok) {
+          throw new Error(`INVALID_STATE_TRANSITION:${impFsm.message || ''}`);
+        }
         const impPayload = {
           id: String(im.id),
           clinicId: CLINIC_ID,
@@ -1982,76 +1818,27 @@ export async function upsertEntitySql(params: {
           throw new Error('FORBIDDEN_PERMISSION');
         }
         const f = record as unknown as FinancialItem;
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
-        const [settledLink] = await tx.select({sourceId:financialInstallmentSettlements.sourceId})
-          .from(financialInstallmentSettlements).where(or(eq(financialInstallmentSettlements.sourceId,id),eq(financialInstallmentSettlements.paymentId,id))).limit(1);
-        if(settledLink || id.startsWith('settlement-')) throw Error('CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE');
-        const [prior] = await tx.select().from(financialItems).where(eq(financialItems.id,id)).limit(1);
-        if(prior && prior.clinicId!==CLINIC_ID)throw Error('FORBIDDEN_PERMISSION');
-        // A generic upsert must not record a new paid installment or advance its paid steps.
-        // Existing historical rows remain subject to the existing mutation policy.
-        const previousInstallment = prior?.kind === 'installment' ? unpackFinancialItem(prior as unknown as FinancialItem) : null;
-        if ((previousInstallment && f.kind !== 'installment') ||
-            (f.kind === 'installment' && ((f.status === 'paid' && previousInstallment?.status !== 'paid') ||
-            (f.installmentPaidCount ?? 0) > (previousInstallment?.installmentPaidCount ?? 0))))
-          throw Error('CONFLICT_INSTALLMENT_ATOMIC_REQUIRED');
-        assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, f);
-        assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,f);
-        // Exact ownership, not display name or the currently loaded patient page.
-        // Blank owner is allowed only for clinic-wide expenses/shift-close.
-        const patientId = f.patientId;
-        if (typeof patientId !== 'string' || patientId !== patientId.trim() ||
-            (!patientId && f.kind !== 'expense')) throw Error('INVALID_FINANCIAL_PATIENT');
-        if (prior && prior.patientId !== patientId) throw Error('CONFLICT_FINANCIAL_OWNER');
-        let patientName = String(f.patientName || '');
-        if (patientId) {
-          const [linked] = await tx.select({id: patients.id, fullName: patients.fullName})
-            .from(patients).where(and(eq(patients.id, patientId), eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt)))
-            .limit(1).for('share');
-          if (!linked) throw Error('INVALID_FINANCIAL_PATIENT');
-          patientName = linked.fullName;
+        const finValidation = validateFinancialDomainRules(f);
+        if (!finValidation.ok) {
+          throw new Error(`${finValidation.code}:${finValidation.message}`);
         }
-        // Validate the patient-bearing references actually persisted by financialMeta.
-        // No authorization for settlement, replacement or guarantee release is implied.
-        if (f.linkedTreatmentId !== undefined && f.linkedTreatmentId !== '') {
-          if (!patientId || typeof f.linkedTreatmentId !== 'string' || f.linkedTreatmentId !== f.linkedTreatmentId.trim())
-            throw Error('INVALID_FINANCIAL_REFERENCE');
-          const [linked] = await tx.select({id: treatments.id}).from(treatments)
-            .where(and(eq(treatments.id, f.linkedTreatmentId), eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, patientId)))
-            .limit(1).for('share');
-          if (!linked) throw Error('INVALID_FINANCIAL_REFERENCE');
-        }
-        if (f.guaranteeCheckId !== undefined && f.guaranteeCheckId !== '') {
-          if (!patientId || typeof f.guaranteeCheckId !== 'string' || f.guaranteeCheckId !== f.guaranteeCheckId.trim() || f.guaranteeCheckId === id)
-            throw Error('INVALID_FINANCIAL_REFERENCE');
-          const [linked] = await tx.select({id: financialItems.id}).from(financialItems)
-            .where(and(eq(financialItems.id, f.guaranteeCheckId), eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, patientId), eq(financialItems.kind, 'guarantee_check')))
-            .limit(1).for('share');
-          if (!linked) throw Error('INVALID_FINANCIAL_REFERENCE');
-        }
-        if (f.linkedLabOrderId) {
-          const [linked] = await tx.select({id: labOrders.id, patientId: labOrders.patientId}).from(labOrders)
-            .where(and(eq(labOrders.id, f.linkedLabOrderId), eq(labOrders.clinicId, CLINIC_ID)))
-            .limit(1).for('share');
-          if (!linked || (patientId ? linked.patientId !== patientId : f.kind !== 'expense'))
-            throw Error('INVALID_FINANCIAL_REFERENCE');
-        }
-        if (f.linkedPurchaseOrderId) {
-          // Current purchase orders are a bounded clinic settings list, not a ledger.
-          // Validate existence only; absence requires review, not reconstruction.
-          if (patientId || f.kind !== 'expense') throw Error('INVALID_FINANCIAL_REFERENCE');
-          const [clinic] = await tx.select({prefs: clinics.reminderPrefsJson}).from(clinics)
-            .where(eq(clinics.clinicId, CLINIC_ID)).limit(1).for('share');
-          const orders = parseStoredClinicPrefs(clinic?.prefs).purchaseOrders;
-          if (!Array.isArray(orders) || orders.filter((o: unknown) =>
-            !!o && typeof o === 'object' && 'id' in o && o.id === f.linkedPurchaseOrderId).length !== 1)
-            throw Error('INVALID_FINANCIAL_REFERENCE');
+        const nextFinStatus = String(f.status || 'pending');
+        const prevFin = await tx
+          .select({ status: financialItems.status })
+          .from(financialItems)
+          .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, String(f.id))))
+          .limit(1);
+        const finFsm = validateStateTransition('financial', prevFin[0]?.status, nextFinStatus, {
+          allowAdminOverride: adminActor,
+        });
+        if (!finFsm.ok) {
+          throw new Error(`INVALID_STATE_TRANSITION:${finFsm.message || ''}`);
         }
         const finPayload = {
           id: String(f.id),
           clinicId: CLINIC_ID,
-          patientId,
-          patientName,
+          patientId: String(f.patientId || ''),
+          patientName: String(f.patientName || ''),
           doctorName: String(f.doctorName || ''),
           toothPalmer: String(f.toothPalmer || ''),
           kind: String(f.kind || 'installment'),
@@ -2091,6 +1878,10 @@ export async function upsertEntitySql(params: {
           throw new Error('FORBIDDEN_PERMISSION');
         }
         const inv = record as unknown as InventoryItem;
+        const invValidation = validateInventoryDomainRules(inv);
+        if (!invValidation.ok) {
+          throw new Error(`${invValidation.code}:${invValidation.message}`);
+        }
         const invPayload = {
           id: String(inv.id),
           clinicId: CLINIC_ID,
@@ -2151,6 +1942,9 @@ export async function upsertEntitySql(params: {
           });
       } else if (entityType === 'reminder') {
         const cr = record as unknown as CustomReminder;
+        if (cr.dueDateKey && String(cr.dueDateKey).trim() && !isValidJalaliDateKeyPure(cr.dueDateKey)) {
+          throw new Error('INVALID_REMINDER_DATA:فرمت تاریخ شمسی سررسید یادآور نامعتبر است.');
+        }
         const remPayload = {
           id: String(cr.id),
           clinicId: CLINIC_ID,
@@ -2194,6 +1988,14 @@ export async function upsertEntitySql(params: {
       } else if (entityType === 'staff') {
         if (!hasStaffPermission(ctx, 'settings_manage')) throw new Error('FORBIDDEN_PERMISSION');
         const st = record as unknown as StaffMember;
+        const normalizedEmail = String(st.email || '').trim().toLowerCase();
+        const isTargetActive = st.active ?? true;
+        if (normalizedEmail === OWNER_EMAIL && (!isTargetActive || st.role !== 'admin')) {
+          throw new Error('FORBIDDEN_OWNER_PROTECTED');
+        }
+        if (normalizedEmail === actorEmail.toLowerCase() && !isTargetActive) {
+          throw new Error('FORBIDDEN_SELF_LOCKOUT');
+        }
         await tx
           .insert(staffMembers)
           .values({
@@ -2227,6 +2029,16 @@ export async function upsertEntitySql(params: {
           });
       }
 
+      let savedUpdatedAtIso = new Date().toISOString();
+      const savedMeta = await tx
+        .select({ updatedAt: tbl.updatedAt })
+        .from(tbl)
+        .where(and(eq(tbl.id, id), eq(tbl.clinicId, CLINIC_ID)))
+        .limit(1);
+      if (savedMeta[0]?.updatedAt) {
+        savedUpdatedAtIso = savedMeta[0].updatedAt.toISOString();
+      }
+
       await tx.insert(auditLogs).values({
         clinicId: CLINIC_ID,
         actorUid,
@@ -2235,16 +2047,24 @@ export async function upsertEntitySql(params: {
         entityType,
         entityId: id,
       });
-      if (key && requestHash) {
-        await tx.insert(financialOperationReceipts).values({
-          operationId: key, clinicId: CLINIC_ID, actorUid, entityId: id, requestHash,
-        });
-      }
-      return false;
+
+      await appendAuditHashChainTx(tx, {
+        actorUid,
+        actorEmail,
+        action: 'UPSERT',
+        entityType,
+        entityId: id,
+        payload: record,
+      });
+
+      return savedUpdatedAtIso;
     });
 
-    const revision = await getClinicRevision();
-    return { ...revision, ...(key ? {operationId: key, operationKind:'upsert' as const, replayed} : {}) };
+    const rev = await getClinicRevision();
+    return {
+      ...rev,
+      entityUpdatedAtIso: savedUpdatedAtIso || rev.serverTime,
+    };
   } catch (error) {
     if (
       error instanceof Error &&
@@ -2266,9 +2086,8 @@ export async function deleteEntitySql(params: {
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
-  operationId?: unknown;
 }) {
-  const { entityType, id, actorUid, actorEmail, ctx, operationId } = params;
+  const { entityType, id, actorUid, actorEmail, ctx } = params;
   if (!isClinicAdmin(ctx)) {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
@@ -2276,25 +2095,8 @@ export async function deleteEntitySql(params: {
     throw new Error('BAD_REQUEST_MISSING_ID');
   }
 
-  if (operationId !== undefined && (entityType !== 'financial' || !validFinancialOperationId(operationId)))
-    throw Error('INVALID_FINANCIAL_OPERATION_ID');
-  const key = typeof operationId === 'string' ? operationId : undefined;
-  const requestHash = key ? crypto.createHash('sha256').update(stableFinancialRequest({operationKind:'delete',id})).digest('hex') : undefined;
   try {
-    const replayed = await db.transaction(async (tx) => {
-      if (key && requestHash) {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + key}))`);
-        const [cancelled] = await tx.select({operationId:financialOperationCancellations.operationId})
-          .from(financialOperationCancellations).where(eq(financialOperationCancellations.operationId,key)).limit(1);
-        if (cancelled) throw Error('CONFLICT_FINANCIAL_OPERATION_CANCELLED');
-        const [receipt] = await tx.select().from(financialOperationReceipts).where(eq(financialOperationReceipts.operationId,key)).limit(1);
-        if (receipt) {
-          if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid || receipt.entityId !== id ||
-              receipt.operationKind !== 'delete' || receipt.requestHash !== requestHash)
-            throw Error('CONFLICT_FINANCIAL_OPERATION_REUSE');
-          return true; // historical receipt only; never delete a recreated row on replay
-        }
-      }
+    await db.transaction(async (tx) => {
       if (entityType === 'patient') {
         // Patient records are NEVER permanently purged — archive with timestamp so zero patient data is ever lost
         await tx
@@ -2310,14 +2112,6 @@ export async function deleteEntitySql(params: {
       } else if (entityType === 'implant') {
         await tx.delete(implantCases).where(and(eq(implantCases.id, id), eq(implantCases.clinicId, CLINIC_ID)));
       } else if (entityType === 'financial') {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${id}`}))`);
-        const [settledLink] = await tx.select({sourceId:financialInstallmentSettlements.sourceId})
-          .from(financialInstallmentSettlements).where(or(eq(financialInstallmentSettlements.sourceId,id),eq(financialInstallmentSettlements.paymentId,id))).limit(1);
-        if(settledLink || id.startsWith('settlement-')) throw Error('CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE');
-        const [prior]=await tx.select().from(financialItems).where(and(eq(financialItems.id,id),eq(financialItems.clinicId,CLINIC_ID))).limit(1);
-        if (key && !prior) throw Error('CONFLICT_FINANCIAL_DELETE_MISSING');
-        assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, null);
-        assertGuaranteeChangeAllowed(prior?unpackFinancialItem(prior as unknown as FinancialItem):null,null);
         await tx.delete(financialItems).where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
       } else if (entityType === 'inventory') {
         await tx.delete(inventoryItems).where(and(eq(inventoryItems.id, id), eq(inventoryItems.clinicId, CLINIC_ID)));
@@ -2326,26 +2120,45 @@ export async function deleteEntitySql(params: {
       } else if (entityType === 'reminder') {
         await tx.delete(clinicReminders).where(and(eq(clinicReminders.id, id), eq(clinicReminders.clinicId, CLINIC_ID)));
       } else if (entityType === 'staff') {
+        const targetStaff = await tx
+          .select({ email: staffMembers.email })
+          .from(staffMembers)
+          .where(and(eq(staffMembers.id, id), eq(staffMembers.clinicId, CLINIC_ID)))
+          .limit(1);
+        const targetEmail = String(targetStaff[0]?.email || '').trim().toLowerCase();
+        if (targetEmail === OWNER_EMAIL) {
+          throw new Error('FORBIDDEN_OWNER_PROTECTED');
+        }
+        if (targetEmail && targetEmail === actorEmail.toLowerCase()) {
+          throw new Error('FORBIDDEN_SELF_LOCKOUT');
+        }
         await tx.delete(staffMembers).where(and(eq(staffMembers.id, id), eq(staffMembers.clinicId, CLINIC_ID)));
       }
 
+      const action = entityType === 'patient' ? 'ARCHIVE_PATIENT' : 'DELETE';
       await tx.insert(auditLogs).values({
         clinicId: CLINIC_ID,
         actorUid,
         actorEmail,
-        action: entityType === 'patient' ? 'ARCHIVE_PATIENT' : 'DELETE',
+        action,
         entityType,
         entityId: id,
       });
-      if (key && requestHash) await tx.insert(financialOperationReceipts).values({
-        operationId:key, clinicId:CLINIC_ID, actorUid, entityId:id, requestHash, operationKind:'delete',
+
+      await appendAuditHashChainTx(tx, {
+        actorUid,
+        actorEmail,
+        action,
+        entityType,
+        entityId: id,
+        payload: { id, entityType, action },
       });
-      return false;
     });
-    const revision = await getClinicRevision();
-    return { ...revision, ...(key ? {operationId:key,operationKind:'delete' as const,replayed} : {}) };
+    return await getClinicRevision();
   } catch (error) {
-    if(error instanceof Error && (error.message.startsWith('CONFLICT_')||error.message.startsWith('INVALID_')))throw error;
+    if (error instanceof Error && (error.message.startsWith('FORBIDDEN_') || error.message.startsWith('BAD_REQUEST_'))) {
+      throw error;
+    }
     console.error('Database deleteEntity failed:', error);
     throw new Error('خطا در بروزرسانی رکورد در پایگاه داده', { cause: error });
   }
@@ -2387,6 +2200,14 @@ export async function restoreArchivedPatientSql(params: {
       action: 'RESTORE_PATIENT',
       entityType: 'patient',
       entityId: params.id,
+    });
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'RESTORE_PATIENT',
+      entityType: 'patient',
+      entityId: params.id,
+      payload: { id: params.id, restored: true },
     });
   });
   return await getClinicRevision();
@@ -2506,7 +2327,7 @@ export async function getGlobalAuditLogsSql(opts?: {
   entityType?: string;
   search?: string;
 }): Promise<GlobalAuditLogEntry[]> {
-  const limit = Math.min(Math.max(Number(opts?.limit ?? 200), 10), 400);
+  const limit = clampLimit(opts?.limit, 200, 10, 400);
   const entityFilter = (opts?.entityType || '').trim();
   const searchTerm = (opts?.search || '').trim().toLowerCase();
 
@@ -2573,9 +2394,7 @@ export async function setStaffPasswordSql(params: {
   if (!cleanId) throw new Error('BAD_REQUEST_STAFF_ID');
   if (cleanPass.length < 6) throw new Error('BAD_REQUEST_PASSWORD_TOO_SHORT');
 
-  return db.transaction(async (tx) => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
-  const targetStaff = await tx
+  const targetStaff = await db
     .select()
     .from(staffMembers)
     .where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.id, cleanId)))
@@ -2584,9 +2403,15 @@ export async function setStaffPasswordSql(params: {
     throw new Error('NOT_FOUND_STAFF');
   }
 
-  const rows = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+  const rows = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
   const cur = rows[0];
-  const prefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
+  let prefs: Record<string, unknown> = {};
+  try {
+    if (cur?.reminderPrefsJson) prefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+  } catch {
+    prefs = {};
+  }
+
   const existingCreds =
     prefs.staffCredentials && typeof prefs.staffCredentials === 'object'
       ? ({ ...(prefs.staffCredentials as Record<string, StoredStaffCredential>) })
@@ -2597,42 +2422,52 @@ export async function setStaffPasswordSql(params: {
   existingCreds[cleanId] = { saltHex, hashHex, updatedAtIso };
 
   const nextPrefs = { ...prefs, staffCredentials: existingCreds };
-  await tx
-    .insert(clinics)
-    .values({
-      clinicId: CLINIC_ID,
-      clinicName: cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
-      ownerEmail: OWNER_EMAIL,
-      servicesJson: cur?.servicesJson ?? '[]',
-      labsJson: cur?.labsJson ?? '[]',
-      reminderPrefsJson: JSON.stringify(nextPrefs),
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: clinics.clinicId,
-      set: {
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(clinics)
+      .values({
+        clinicId: CLINIC_ID,
+        clinicName: cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+        ownerEmail: OWNER_EMAIL,
+        servicesJson: cur?.servicesJson ?? '[]',
+        labsJson: cur?.labsJson ?? '[]',
         reminderPrefsJson: JSON.stringify(nextPrefs),
         updatedAt: new Date(),
-      },
+      })
+      .onConflictDoUpdate({
+        target: clinics.clinicId,
+        set: {
+          reminderPrefsJson: JSON.stringify(nextPrefs),
+          updatedAt: new Date(),
+        },
+      });
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'staff_password_set',
+      entityType: 'security',
+      entityId: cleanId,
     });
 
-  await tx.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'staff_password_set',
-    entityType: 'security',
-    entityId: cleanId,
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'STAFF_PASSWORD_SET',
+      entityType: 'security',
+      entityId: cleanId,
+      payload: { staffId: cleanId, updatedAtIso },
+    });
   });
 
   return { ok: true, staffId: cleanId, updatedAtIso };
-  });
 }
 
 export async function verifyStaffCredentialsSql(params: {
   identifier: string;
   password: string;
-}): Promise<(StaffMember & { credentialVersion: string }) | null> {
+}): Promise<StaffMember | null> {
   const rawIdent = params.identifier.trim();
   const cleanPass = params.password.trim();
   if (!rawIdent || cleanPass.length < 4) return null;
@@ -2673,8 +2508,7 @@ export async function verifyStaffCredentialsSql(params: {
       ? (prefs.staffCredentials as Record<string, StoredStaffCredential>)
       : {};
   const cred = creds[matched.id];
-  const credentialVersion = staffCredentialVersion(cred);
-  if (!credentialVersion) return null;
+  if (!cred?.saltHex || !cred?.hashHex) return null;
 
   if (!verifyScryptPassword(cleanPass, cred.saltHex, cred.hashHex)) {
     return null;
@@ -2698,26 +2532,7 @@ export async function verifyStaffCredentialsSql(params: {
     fixedSurgeryFee: matched.fixedSurgeryFee,
     permissions: perms,
     active: matched.active,
-    credentialVersion,
   };
-}
-
-// Validate every password-token request against the current database credential and active staff row.
-export async function isStaffSessionCurrentSql(claims: StaffSessionClaims): Promise<boolean> {
-  const rows = await db.select({ staff: staffMembers, reminderPrefsJson: clinics.reminderPrefsJson, revokedId: revokedStaffSessions.sessionId })
-    .from(staffMembers).innerJoin(clinics, eq(staffMembers.clinicId, clinics.clinicId))
-    .leftJoin(revokedStaffSessions, eq(revokedStaffSessions.sessionId, claims.sessionId))
-    .where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.id, claims.staffId))).limit(1);
-  if (!rows[0]) return false;
-  let prefs: Record<string, unknown>;
-  try { prefs = JSON.parse(rows[0].reminderPrefsJson || '{}'); } catch { return false; }
-  const creds = prefs?.staffCredentials;
-  const cred = creds && typeof creds === 'object' && Object.hasOwn(creds, claims.staffId) ? (creds as Record<string, StoredStaffCredential>)[claims.staffId] : null;
-  return sessionNotRevoked(claims, rows[0].revokedId, Math.floor(Date.now()/1000)) && activeStaffCredentialMatches(rows[0].staff, cred, claims);
-}
-
-export async function revokeStaffSessionSql(claims: StaffSessionClaims): Promise<void> {
-  await db.insert(revokedStaffSessions).values({sessionId:claims.sessionId,staffId:claims.staffId,expiresAt:new Date(claims.exp*1000)}).onConflictDoNothing();
 }
 
 export async function updateClinicCatalogsSql(params: {
@@ -2729,19 +2544,24 @@ export async function updateClinicCatalogsSql(params: {
   actorEmail: string;
   ctx: AuthorizedStaffContext;
 }) {
+  const secCfg = await getClinicSecurityConfigSql();
+  if (secCfg.strictAdminOnlyEdit && !isClinicAdmin(params.ctx)) {
+    throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
+  }
   if (!hasStaffPermission(params.ctx, 'settings_manage') && !hasStaffPermission(params.ctx, 'lab_manage')) {
     throw new Error('FORBIDDEN_PERMISSION');
   }
   try {
-    await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
-    const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+    const existing = await db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
     const cur = existing[0];
-    const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
-    const storedSec = curPrefs.securityLock as StoredSecurityLock | undefined;
-    if ((storedSec?.strictAdminOnlyEdit ?? true) && !isClinicAdmin(params.ctx)) throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
     let mergedReminderPrefsJson = cur?.reminderPrefsJson ?? '{}';
     if (params.reminderPrefs) {
+      let curPrefs: Record<string, unknown> = {};
+      try {
+        if (cur?.reminderPrefsJson) curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+      } catch {
+        curPrefs = {};
+      }
       const curSec = (curPrefs.securityLock && typeof curPrefs.securityLock === 'object'
         ? curPrefs.securityLock
         : {}) as StoredSecurityLock;
@@ -2752,7 +2572,6 @@ export async function updateClinicCatalogsSql(params: {
 
       // Never allow client catalog update to erase or overwrite scrypt hashes/salts
       const nextPrefs: Record<string, unknown> = {
-        ...curPrefs,
         ...params.reminderPrefs,
         staffCredentials: curPrefs.staffCredentials,
         securityLock: {
@@ -2773,35 +2592,49 @@ export async function updateClinicCatalogsSql(params: {
       mergedReminderPrefsJson = JSON.stringify(nextPrefs);
     }
 
-    await tx
-      .insert(clinics)
-      .values({
-        clinicId: CLINIC_ID,
-        clinicName: params.clinicName ?? cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
-        ownerEmail: OWNER_EMAIL,
-        servicesJson: params.services ? JSON.stringify(params.services) : cur?.servicesJson ?? '[]',
-        labsJson: params.labs ? JSON.stringify(params.labs) : cur?.labsJson ?? '[]',
-        reminderPrefsJson: mergedReminderPrefsJson,
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: clinics.clinicId,
-        set: {
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(clinics)
+        .values({
+          clinicId: CLINIC_ID,
           clinicName: params.clinicName ?? cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+          ownerEmail: OWNER_EMAIL,
           servicesJson: params.services ? JSON.stringify(params.services) : cur?.servicesJson ?? '[]',
           labsJson: params.labs ? JSON.stringify(params.labs) : cur?.labsJson ?? '[]',
           reminderPrefsJson: mergedReminderPrefsJson,
           updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: clinics.clinicId,
+          set: {
+            clinicName: params.clinicName ?? cur?.clinicName ?? 'کلینیک تخصصی دندانپزشکی مینادنتال',
+            servicesJson: params.services ? JSON.stringify(params.services) : cur?.servicesJson ?? '[]',
+            labsJson: params.labs ? JSON.stringify(params.labs) : cur?.labsJson ?? '[]',
+            reminderPrefsJson: mergedReminderPrefsJson,
+            updatedAt: new Date(),
+          },
+        });
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'UPDATE_CATALOGS',
+        entityType: 'clinic',
+        entityId: CLINIC_ID,
+      });
+      await appendAuditHashChainTx(tx, {
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'UPDATE_CATALOGS',
+        entityType: 'clinic',
+        entityId: CLINIC_ID,
+        payload: {
+          clinicName: params.clinicName,
+          servicesCount: params.services?.length,
+          labsCount: params.labs?.length,
+          hasReminderPrefs: Boolean(params.reminderPrefs),
         },
       });
-    await tx.insert(auditLogs).values({
-      clinicId: CLINIC_ID,
-      actorUid: params.actorUid,
-      actorEmail: params.actorEmail,
-      action: 'UPDATE_CATALOGS',
-      entityType: 'clinic',
-      entityId: CLINIC_ID,
-    });
     });
     return await getClinicRevision();
   } catch (error) {
@@ -2823,34 +2656,45 @@ export async function saveBackupSql(params: {
     throw new Error('FORBIDDEN_PERMISSION');
   }
   try {
-    await db
-      .insert(clinicBackups)
-      .values({
-        id: params.backup.id,
-        clinicId: CLINIC_ID,
-        label: params.backup.label,
-        jalaliDateKey: params.backup.jalaliDateKey,
-        jalaliTime: params.backup.jalaliTime,
-        createdBy: params.backup.createdBy,
-        summary: params.backup.summary,
-        driveFileId: params.backup.driveFileId || '',
-        payloadJson: params.backup.payloadJson,
-      })
-      .onConflictDoUpdate({
-        target: clinicBackups.id,
-        set: {
-          driveFileId: params.backup.driveFileId || '',
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(clinicBackups)
+        .values({
+          id: params.backup.id,
+          clinicId: CLINIC_ID,
+          label: params.backup.label,
+          jalaliDateKey: params.backup.jalaliDateKey,
+          jalaliTime: params.backup.jalaliTime,
+          createdBy: params.backup.createdBy,
           summary: params.backup.summary,
-        },
+          driveFileId: params.backup.driveFileId || '',
+          payloadJson: params.backup.payloadJson,
+        })
+        .onConflictDoUpdate({
+          target: clinicBackups.id,
+          set: {
+            driveFileId: params.backup.driveFileId || '',
+            summary: params.backup.summary,
+          },
+        });
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'BACKUP',
+        entityType: 'backup',
+        entityId: params.backup.id,
       });
 
-    await db.insert(auditLogs).values({
-      clinicId: CLINIC_ID,
-      actorUid: params.actorUid,
-      actorEmail: params.actorEmail,
-      action: 'BACKUP',
-      entityType: 'backup',
-      entityId: params.backup.id,
+      await appendAuditHashChainTx(tx, {
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'BACKUP',
+        entityType: 'backup',
+        entityId: params.backup.id,
+        payload: { label: params.backup.label, summary: params.backup.summary },
+      });
     });
     return await getClinicRevision();
   } catch (error) {
@@ -2876,9 +2720,6 @@ export async function restoreSnapshotSql(params: {
 
   try {
     await db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
-      const [currentClinic] = await tx.select().from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1);
-      const currentPrefs = parseStoredClinicPrefs(currentClinic?.reminderPrefsJson);
       // 1. Always preserve a pre-restore safety snapshot inside PostgreSQL so patient data is NEVER lost
       await tx.insert(clinicBackups).values({
         id: preRestoreBackup.id,
@@ -2892,7 +2733,7 @@ export async function restoreSnapshotSql(params: {
         payloadJson: preRestoreBackup.payloadJson,
       });
 
-      const restoredCleanPrefs = restoreClinicPrefs(currentPrefs, stripTransientFieldsFromReminderPrefs(payload.reminderPrefs));
+      const restoredCleanPrefs = stripTransientFieldsFromReminderPrefs(payload.reminderPrefs);
       await tx
         .insert(clinics)
         .values({
@@ -3159,6 +3000,15 @@ export async function restoreSnapshotSql(params: {
         entityType: 'backup',
         entityId: preRestoreBackup.id,
       });
+
+      await appendAuditHashChainTx(tx, {
+        actorUid,
+        actorEmail,
+        action: 'RESTORE_SNAPSHOT',
+        entityType: 'backup',
+        entityId: preRestoreBackup.id,
+        payload: { preRestoreBackupId: preRestoreBackup.id },
+      });
     });
 
     return await getClinicRevision();
@@ -3211,43 +3061,54 @@ export async function upsertPatientAttachmentSql(params: {
   }
   await ensureExtendedPatientTables();
   const a = params.attachment;
-  await db
-    .insert(patientAttachments)
-    .values({
-      id: a.id,
-      clinicId: CLINIC_ID,
-      patientId: a.patientId,
-      patientName: a.patientName,
-      category: a.category,
-      title: a.title,
-      toothPalmer: a.toothPalmer || '',
-      dateKey: a.dateKey,
-      dataUrl: a.dataUrl,
-      notes: a.notes || '',
-      createdByEmail: params.actorEmail,
-      createdAtIso: a.createdAtIso || new Date().toISOString(),
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: patientAttachments.id,
-      set: {
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(patientAttachments)
+      .values({
+        id: a.id,
+        clinicId: CLINIC_ID,
+        patientId: a.patientId,
+        patientName: a.patientName,
         category: a.category,
         title: a.title,
         toothPalmer: a.toothPalmer || '',
         dateKey: a.dateKey,
         dataUrl: a.dataUrl,
         notes: a.notes || '',
+        createdByEmail: params.actorEmail,
+        createdAtIso: a.createdAtIso || new Date().toISOString(),
         updatedAt: new Date(),
-      },
+      })
+      .onConflictDoUpdate({
+        target: patientAttachments.id,
+        set: {
+          category: a.category,
+          title: a.title,
+          toothPalmer: a.toothPalmer || '',
+          dateKey: a.dateKey,
+          dataUrl: a.dataUrl,
+          notes: a.notes || '',
+          updatedAt: new Date(),
+        },
+      });
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'UPSERT',
+      entityType: 'patientAttachment',
+      entityId: `${a.patientId}:${a.id}`,
     });
 
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'UPSERT',
-    entityType: 'patientAttachment',
-    entityId: `${a.patientId}:${a.id}`,
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'UPSERT',
+      entityType: 'patientAttachment',
+      entityId: `${a.patientId}:${a.id}`,
+      payload: { id: a.id, patientId: a.patientId, category: a.category, title: a.title, dateKey: a.dateKey },
+    });
   });
 
   return await getClinicRevision();
@@ -3263,16 +3124,26 @@ export async function deletePatientAttachmentSql(params: {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
   await ensureExtendedPatientTables();
-  await db
-    .delete(patientAttachments)
-    .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.id, params.id)));
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'DELETE',
-    entityType: 'patientAttachment',
-    entityId: params.id,
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(patientAttachments)
+      .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.id, params.id)));
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DELETE',
+      entityType: 'patientAttachment',
+      entityId: params.id,
+    });
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DELETE',
+      entityType: 'patientAttachment',
+      entityId: params.id,
+      payload: { id: params.id },
+    });
   });
   return await getClinicRevision();
 }
@@ -3617,15 +3488,32 @@ export async function createConsentRequestSql(params: {
     baseRow.documentSha256 = computeConsentDocumentSha256(baseRow);
   }
 
-  await db.insert(patientConsents).values(baseRow);
+  await db.transaction(async (tx) => {
+    await tx.insert(patientConsents).values(baseRow);
 
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: sub ? 'SIGN_CONSENT_IN_PERSON' : 'CREATE_CONSENT_LINK',
-    entityType: 'patientConsent',
-    entityId: `${inp.patientId}:${id}`,
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: sub ? 'SIGN_CONSENT_IN_PERSON' : 'CREATE_CONSENT_LINK',
+      entityType: 'patientConsent',
+      entityId: `${inp.patientId}:${id}`,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: sub ? 'SIGN_CONSENT_IN_PERSON' : 'CREATE_CONSENT_LINK',
+      entityType: 'patientConsent',
+      entityId: `${inp.patientId}:${id}`,
+      payload: {
+        id,
+        patientId: inp.patientId,
+        trackingCode,
+        documentSha256: baseRow.documentSha256,
+        status: baseRow.status,
+      },
+    });
   });
 
   const rev = await getClinicRevision();
@@ -3808,38 +3696,54 @@ export async function submitPublicConsentSql(params: {
   };
   const documentSha256 = computeConsentDocumentSha256(sealedRow);
 
-  await db
-    .update(patientConsents)
-    .set({
-      trackingCode,
-      documentSha256,
-      otpVerified,
-      status: 'signed',
-      signedAtIso: nowIso,
-      signedDateKey: params.signedDateKey,
-      signedTime: params.signedTime,
-      signingMode: 'remote_link',
-      signerFullName: sealedRow.signerFullName,
-      signerFatherName: sealedRow.signerFatherName,
-      signerNationalId: sealedRow.signerNationalId,
-      signerRole: sealedRow.signerRole,
-      guardianRelation: sealedRow.guardianRelation,
-      signatureDataUrl: sealedRow.signatureDataUrl,
-      photoDataUrl: sealedRow.photoDataUrl,
-      signerUserAgent: sealedRow.signerUserAgent,
-      signerIpHash: sealedRow.signerIpHash,
-      checkboxesAccepted: true,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(patientConsents.id, r.id), eq(patientConsents.status, 'pending')));
+  await db.transaction(async (tx) => {
+    const claimed = await tx
+      .update(patientConsents)
+      .set({
+        trackingCode,
+        documentSha256,
+        otpVerified,
+        status: 'signed',
+        signedAtIso: nowIso,
+        signedDateKey: params.signedDateKey,
+        signedTime: params.signedTime,
+        signingMode: 'remote_link',
+        signerFullName: sealedRow.signerFullName,
+        signerFatherName: sealedRow.signerFatherName,
+        signerNationalId: sealedRow.signerNationalId,
+        signerRole: sealedRow.signerRole,
+        guardianRelation: sealedRow.guardianRelation,
+        signatureDataUrl: sealedRow.signatureDataUrl,
+        photoDataUrl: sealedRow.photoDataUrl,
+        signerUserAgent: sealedRow.signerUserAgent,
+        signerIpHash: sealedRow.signerIpHash,
+        checkboxesAccepted: true,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(patientConsents.id, r.id), eq(patientConsents.status, 'pending')))
+      .returning({ id: patientConsents.id });
 
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: 'patient_public_link',
-    actorEmail: `patient:${r.fileNumber || r.patientId}`,
-    action: 'SIGN_CONSENT_REMOTE',
-    entityType: 'patientConsent',
-    entityId: `${r.patientId}:${r.id}`,
+    if (claimed.length === 0) {
+      throw new Error('CONSENT_ALREADY_SIGNED');
+    }
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: 'patient_public_link',
+      actorEmail: `patient:${r.fileNumber || r.patientId}`,
+      action: 'SIGN_CONSENT_REMOTE',
+      entityType: 'patientConsent',
+      entityId: `${r.patientId}:${r.id}`,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: 'patient_public_link',
+      actorEmail: `patient:${r.fileNumber || r.patientId}`,
+      action: 'SIGN_CONSENT_REMOTE',
+      entityType: 'patientConsent',
+      entityId: `${r.patientId}:${r.id}`,
+      payload: { id: r.id, trackingCode, documentSha256, signedAtIso: nowIso },
+    });
   });
 
   const rev = await getClinicRevision();
@@ -3905,16 +3809,26 @@ export async function deletePatientConsentSql(params: {
     throw new Error('SIGNED_CONSENT_IMMUTABLE');
   }
 
-  await db
-    .delete(patientConsents)
-    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.id, params.id)));
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'DELETE',
-    entityType: 'patientConsent',
-    entityId: params.id,
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(patientConsents)
+      .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.id, params.id)));
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DELETE',
+      entityType: 'patientConsent',
+      entityId: params.id,
+    });
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DELETE',
+      entityType: 'patientConsent',
+      entityId: params.id,
+      payload: { id: params.id },
+    });
   });
   return await getClinicRevision();
 }
@@ -4001,33 +3915,44 @@ export async function createPatientIntakeSql(params: {
   const ttlMs = Math.max(1, Math.min(168, params.input.ttlHours ?? 72)) * 3600 * 1000;
   const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
 
-  await db.insert(patientIntakes).values({
-    id,
-    clinicId: CLINIC_ID,
-    token,
-    mode: resolvedMode,
-    patientId: resolvedPatientId,
-    patientNameHint: resolvedNameHint,
-    patientPhoneHint: resolvedPhoneHint,
-    clinicTitleSnapshot,
-    clinicPhoneSnapshot,
-    status: 'pending',
-    expiresAtIso,
-    createdAtIso: nowIso,
-    createdByEmail: params.actorEmail,
-    submittedAtIso: '',
-    submittedPatientId: '',
-    submittedIpHash: '',
-    updatedAt: new Date(),
-  });
+  await db.transaction(async (tx) => {
+    await tx.insert(patientIntakes).values({
+      id,
+      clinicId: CLINIC_ID,
+      token,
+      mode: resolvedMode,
+      patientId: resolvedPatientId,
+      patientNameHint: resolvedNameHint,
+      patientPhoneHint: resolvedPhoneHint,
+      clinicTitleSnapshot,
+      clinicPhoneSnapshot,
+      status: 'pending',
+      expiresAtIso,
+      createdAtIso: nowIso,
+      createdByEmail: params.actorEmail,
+      submittedAtIso: '',
+      submittedPatientId: '',
+      submittedIpHash: '',
+      updatedAt: new Date(),
+    });
 
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'CREATE_PATIENT_INTAKE_LINK',
-    entityType: 'patientIntake',
-    entityId: `${resolvedPatientId || 'new'}:${id}`,
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'CREATE_PATIENT_INTAKE_LINK',
+      entityType: 'patientIntake',
+      entityId: `${resolvedPatientId || 'new'}:${id}`,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'CREATE_PATIENT_INTAKE_LINK',
+      entityType: 'patientIntake',
+      entityId: `${resolvedPatientId || 'new'}:${id}`,
+      payload: { id, mode: resolvedMode, patientId: resolvedPatientId || null },
+    });
   });
 
   const cleanBase = params.baseUrl.replace(/\/$/, '');
@@ -4396,6 +4321,15 @@ export async function submitPublicIntakeSql(params: {
       entityId: targetPatientId,
     });
 
+    await appendAuditHashChainTx(tx, {
+      actorUid: 'patient_intake_link',
+      actorEmail: `intake:${targetFileNumber}`,
+      action: r.mode === 'update_existing' ? 'UPDATE_PATIENT_INTAKE' : 'CREATE_PATIENT_INTAKE',
+      entityType: 'patient',
+      entityId: targetPatientId,
+      payload: { patientId: targetPatientId, fileNumber: targetFileNumber, intakeId: r.id },
+    });
+
     return { patientId: targetPatientId, fileNumber: targetFileNumber };
   });
 
@@ -4425,7 +4359,7 @@ export async function listRemindersPageSql(opts?: {
   nextCursor: { dueDateKey: string; id: string } | null;
   hasMore: boolean;
 }> {
-  const pageLimit = Math.min(Math.max(Number(opts?.limit ?? 100), 1), 500);
+  const pageLimit = clampLimit(opts?.limit, 100, 1, 500);
   const doneFlag = opts?.done ?? false;
   const category = (opts?.category || '').trim();
   const staffId = (opts?.staffId || '').trim();
@@ -4472,7 +4406,7 @@ export async function searchRemindersSql(term: string, limit = 50): Promise<Cust
   const q = toAsciiDigits(term.trim()).slice(0, 80);
   if (!q) return [];
   const pattern = `%${q}%`;
-  const safeLimit = Math.min(Math.max(Number(limit || 50), 1), 200);
+  const safeLimit = clampLimit(limit, 50, 1, 200);
   const rows = await db
     .select()
     .from(clinicReminders)
@@ -4543,7 +4477,7 @@ export async function listDueActiveRemindersSql(maxDueDateKey: string, limit = 2
       )
     )
     .orderBy(asc(clinicReminders.dueDateKey), asc(clinicReminders.id))
-    .limit(Math.min(Math.max(limit, 1), 1000));
+    .limit(clampLimit(limit, 200, 1, 1000));
   return rows.map(mapReminderRow);
 }
 
@@ -4652,10 +4586,16 @@ export async function updateInventoryOpsSql(params: {
   }
   try {
     await db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
       const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
       const cur = existing[0];
-      const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
+      let curPrefs: Record<string, unknown> = {};
+      try {
+        if (cur?.reminderPrefsJson) {
+          curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+        }
+      } catch {
+        curPrefs = {};
+      }
 
       const nextPrefs: Record<string, unknown> = {
         ...curPrefs,
@@ -4686,6 +4626,19 @@ export async function updateInventoryOpsSql(params: {
         entityType: 'clinic',
         entityId: CLINIC_ID,
       });
+
+      await appendAuditHashChainTx(tx, {
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'UPDATE_INVENTORY_OPS',
+        entityType: 'clinic',
+        entityId: CLINIC_ID,
+        payload: {
+          movementsCount: params.inventoryMovements?.length ?? null,
+          purchaseOrdersCount: params.purchaseOrders?.length ?? null,
+          unitsCount: params.clinicUnits?.length ?? null,
+        },
+      });
     });
 
     return await getClinicRevision();
@@ -4699,7 +4652,7 @@ export async function updateInventoryOpsSql(params: {
 }
 
 /**
- * Lightweight live clinic context + patient/appointment lookup for Gemini 4 Hydro Agent.
+ * Lightweight live clinic context + patient/appointment lookup for the clinic smart assistant.
  */
 export async function getAiClinicGroundingSql(todayJalaliKey: string) {
   const [clinicRows, staffRows, invRows, upcomingAptRows, pendingFinRows] = await Promise.all([
@@ -4826,7 +4779,7 @@ export async function listTreatmentsPageSql(opts: {
   nextCursor: { updatedAtIso: string; id: string } | null;
   hasMore: boolean;
 }> {
-  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const pageLimit = clampLimit(opts.limit, 200, 1, 500);
   const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
   const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
 
@@ -4863,7 +4816,7 @@ export async function searchTreatmentsSql(term: string, limit = 80): Promise<Tre
   const q = toAsciiDigits(term.trim()).slice(0, 80);
   if (!q) return [];
   const pattern = `%${q}%`;
-  const safeLimit = Math.min(Math.max(Number(limit || 80), 1), 200);
+  const safeLimit = clampLimit(limit, 80, 1, 200);
   const rows = await db
     .select()
     .from(treatments)
@@ -4883,71 +4836,6 @@ export async function searchTreatmentsSql(term: string, limit = 80): Promise<Tre
   return rows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
 }
 
-
-/**
- * Diagnostic only. One PostgreSQL statement gives a consistent snapshot of these
- * three tables, independent of browser cache/pagination. No names or IDs returned.
- * A zero anomaly count is NOT authorization for a settlement, return or replacement:
- * embedded metadata references, other writers/stores and concurrent changes are not certified.
- */
-export async function getFinancialIntegrityAuditSql(ctx: AuthorizedStaffContext) {
-  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
-  type AuditRow = {
-    source: string;
-    total: number;
-    unlinked: number;
-    malformed: number;
-    orphan: number;
-    archived: number;
-    wrong_clinic: number;
-    invalid_financial_value: number;
-  };
-  const result = await db.execute<AuditRow>(sql`
-    WITH records AS (
-      SELECT 'financials'::text AS source, patient_id,
-             (kind = 'expense' AND patient_id = '') AS exempt,
-             (kind NOT IN ('installment','check','guarantee_check','payment','promissory_note','expense')
-              OR status NOT IN ('pending','paid','bounced','returned') OR amount <= 0) AS invalid_value
-      FROM financial_items WHERE clinic_id = ${CLINIC_ID}
-      UNION ALL
-      SELECT 'treatments', patient_id, false, false
-      FROM treatments WHERE clinic_id = ${CLINIC_ID}
-      UNION ALL
-      SELECT 'implants', patient_id, false, false
-      FROM implant_cases WHERE clinic_id = ${CLINIC_ID}
-    ), classified AS (
-      SELECT r.source, r.invalid_value,
-        CASE
-          WHEN r.exempt THEN 'exempt'
-          WHEN r.patient_id IS NULL OR r.patient_id ~ '^[[:space:]]*$' THEN 'unlinked'
-          WHEN r.patient_id ~ '^[[:space:]]|[[:space:]]$' THEN 'malformed'
-          WHEN p.id IS NULL THEN 'orphan'
-          WHEN p.clinic_id <> ${CLINIC_ID} THEN 'wrong_clinic'
-          WHEN p.archived_at IS NOT NULL THEN 'archived'
-          ELSE 'linked'
-        END AS identity_state
-      FROM records r LEFT JOIN patients p ON p.id = r.patient_id
-    )
-    SELECT s.source,
-      count(c.source)::int AS total,
-      (count(*) FILTER (WHERE c.identity_state = 'unlinked'))::int AS unlinked,
-      (count(*) FILTER (WHERE c.identity_state = 'malformed'))::int AS malformed,
-      (count(*) FILTER (WHERE c.identity_state = 'orphan'))::int AS orphan,
-      (count(*) FILTER (WHERE c.identity_state = 'archived'))::int AS archived,
-      (count(*) FILTER (WHERE c.identity_state = 'wrong_clinic'))::int AS wrong_clinic,
-      (count(*) FILTER (WHERE c.invalid_value))::int AS invalid_financial_value
-    FROM (VALUES ('financials'), ('treatments'), ('implants')) AS s(source)
-    LEFT JOIN classified c ON c.source = s.source
-    GROUP BY s.source ORDER BY s.source
-  `);
-  if (result.rows.length !== 3) throw Error('FINANCIAL_AUDIT_INCOMPLETE');
-  return {
-    scope: 'sql-clinic-identity-diagnostic-v1' as const,
-    releaseAuthorized: false as const,
-    sources: result.rows,
-  };
-}
-
 export async function listFinancialsPageSql(opts: {
   limit?: number;
   cursorUpdatedAt?: string;
@@ -4959,7 +4847,7 @@ export async function listFinancialsPageSql(opts: {
   nextCursor: { updatedAtIso: string; id: string } | null;
   hasMore: boolean;
 }> {
-  const pageLimit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
+  const pageLimit = clampLimit(opts.limit, 200, 1, 500);
   const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
   const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
 
@@ -5002,7 +4890,7 @@ export async function searchFinancialsSql(term: string, limit = 80): Promise<Fin
   const q = toAsciiDigits(term.trim()).slice(0, 80);
   if (!q) return [];
   const pattern = `%${q}%`;
-  const safeLimit = Math.min(Math.max(Number(limit || 80), 1), 200);
+  const safeLimit = clampLimit(limit, 80, 1, 200);
   const rows = await db
     .select()
     .from(financialItems)
@@ -5073,10 +4961,14 @@ export async function updateClinicExtendedOpsSql(params: {
   }
 
   await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
     const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
     const cur = existing[0];
-    const curPrefs: Record<string, unknown> = parseStoredClinicPrefs(cur?.reminderPrefsJson);
+    let curPrefs: Record<string, unknown> = {};
+    try {
+      if (cur?.reminderPrefsJson) curPrefs = JSON.parse(cur.reminderPrefsJson) as Record<string, unknown>;
+    } catch {
+      curPrefs = {};
+    }
 
     const nextPrefs: Record<string, unknown> = {
       ...curPrefs,
@@ -5107,6 +4999,21 @@ export async function updateClinicExtendedOpsSql(params: {
       action: 'UPDATE_EXTENDED_OPS',
       entityType: 'clinic',
       entityId: CLINIC_ID,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'UPDATE_EXTENDED_OPS',
+      entityType: 'clinic',
+      entityId: CLINIC_ID,
+      payload: {
+        attendanceCount: params.staffAttendance?.length ?? null,
+        stocktakesCount: params.stocktakes?.length ?? null,
+        campaignsCount: params.campaigns?.length ?? null,
+        blocksCount: params.intradayBlocks?.length ?? null,
+        hasPublicBooking: params.publicBooking !== undefined,
+      },
     });
   });
 
@@ -5370,16 +5277,30 @@ export async function createPublicBookingSql(input: {
       });
     }
 
-    const existingSlotRows = await tx
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:apt:${CLINIC_ID}:${cleanDate}`}))`
+    );
+    const sameDayAllRows = await tx
       .select()
       .from(appointments)
-      .where(
-        and(
-          eq(appointments.clinicId, CLINIC_ID),
-          eq(appointments.dateKey, cleanDate),
-          eq(appointments.doctorName, cleanDoctor)
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, cleanDate)));
+
+    // Hard clinic invariant: one active appointment per patient per Jalali day (including online portal)
+    const duplicateSameDay = sameDayAllRows.find(
+      (a) =>
+        a.status !== 'cancelled' &&
+        a.status !== 'no_show' &&
+        a.status !== 'waitlist' &&
+        isSamePatientIdentity(
+          { patientId, patientName, patientPhone: cleanPhone },
+          { patientId: a.patientId, patientName: a.patientName, patientPhone: a.patientPhone }
         )
-      );
+    );
+    if (duplicateSameDay) {
+      throw new Error('BOOKING_PATIENT_SAME_DAY');
+    }
+
+    const existingSlotRows = sameDayAllRows.filter((a) => a.doctorName === cleanDoctor);
     const reqStartMin = timeStrToMinutes(cleanTime);
     const reqEndMin = reqStartMin + durationMin;
     const slotOverlap = existingSlotRows.some((a) => {
@@ -5421,6 +5342,15 @@ export async function createPublicBookingSql(input: {
       action: 'PUBLIC_BOOKING',
       entityType: 'appointment',
       entityId: aptId,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: 'public_booking',
+      actorEmail: cleanPhone,
+      action: 'PUBLIC_BOOKING',
+      entityType: 'appointment',
+      entityId: aptId,
+      payload: { appointmentId: aptId, patientId, dateKey: cleanDate, time: cleanTime, doctorName: cleanDoctor },
     });
 
     return {
@@ -5475,43 +5405,55 @@ export async function processIncomingSmsReplySql(params: {
   if (isCancel) newStatus = 'cancelled';
   else if (isConfirm) newStatus = 'confirmed';
 
-  if (targetApt && newStatus) {
-    await db
-      .update(appointments)
-      .set({
-        status: newStatus,
-        notes: `${targetApt.notes ? targetApt.notes + ' | ' : ''}پاسخ پیامکی بیمار: «${cleanText.slice(0, 60)}»`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, targetApt.id)));
-  }
-
   const msgId = `msg-in-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
-  await db.insert(clinicMessages).values({
-    id: msgId,
-    clinicId: CLINIC_ID,
-    targetName: targetApt?.patientName || `دریافتی از ${normalizedPhone}`,
-    targetPhone: normalizedPhone,
-    category: 'sms',
-    title:
-      newStatus === 'confirmed'
-        ? 'پاسخ پیامک: تایید نوبت توسط بیمار ✓'
-        : newStatus === 'cancelled'
-        ? 'پاسخ پیامک: لغو نوبت توسط بیمار ✕'
-        : 'پیامک ورودی از بیمار',
-    body: cleanText.slice(0, 400),
-    sentDateKey: params.todayJalaliKey,
-    status: 'sent',
-    updatedAt: new Date(),
-  });
+  await db.transaction(async (tx) => {
+    if (targetApt && newStatus) {
+      await tx
+        .update(appointments)
+        .set({
+          status: newStatus,
+          notes: `${targetApt.notes ? targetApt.notes + ' | ' : ''}پاسخ پیامکی بیمار: «${cleanText.slice(0, 60)}»`,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, targetApt.id)));
+    }
 
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: 'sms_webhook',
-    actorEmail: normalizedPhone,
-    action: newStatus ? `SMS_REPLY_${newStatus.toUpperCase()}` : 'SMS_REPLY_LOG',
-    entityType: targetApt ? 'appointment' : 'message',
-    entityId: targetApt ? targetApt.id : msgId,
+    await tx.insert(clinicMessages).values({
+      id: msgId,
+      clinicId: CLINIC_ID,
+      targetName: targetApt?.patientName || `دریافتی از ${normalizedPhone}`,
+      targetPhone: normalizedPhone,
+      category: 'sms',
+      title:
+        newStatus === 'confirmed'
+          ? 'پاسخ پیامک: تایید نوبت توسط بیمار ✓'
+          : newStatus === 'cancelled'
+          ? 'پاسخ پیامک: لغو نوبت توسط بیمار ✕'
+          : 'پیامک ورودی از بیمار',
+      body: cleanText.slice(0, 400),
+      sentDateKey: params.todayJalaliKey,
+      status: 'sent',
+      updatedAt: new Date(),
+    });
+
+    const smsAction = newStatus ? `SMS_REPLY_${newStatus.toUpperCase()}` : 'SMS_REPLY_LOG';
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: 'sms_webhook',
+      actorEmail: normalizedPhone,
+      action: smsAction,
+      entityType: targetApt ? 'appointment' : 'message',
+      entityId: targetApt ? targetApt.id : msgId,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: 'sms_webhook',
+      actorEmail: normalizedPhone,
+      action: smsAction,
+      entityType: targetApt ? 'appointment' : 'message',
+      entityId: targetApt ? targetApt.id : msgId,
+      payload: { appointmentId: targetApt?.id || null, newStatus, msgId },
+    });
   });
 
   const rev = await getClinicRevision();
@@ -5628,23 +5570,34 @@ export async function handoverLabCourierByTrackingCodeSql(params: {
     stageHistory: nextHistory,
   };
 
-  await db
-    .update(labOrders)
-    .set({
-      stage: nextStage,
-      receivedDateKey: updatedOrder.receivedDateKey || '',
-      notes: packLabNotesForSql(updatedOrder),
-      updatedAt: new Date(),
-    })
-    .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.id, found.id)));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(labOrders)
+      .set({
+        stage: nextStage,
+        receivedDateKey: updatedOrder.receivedDateKey || '',
+        notes: packLabNotesForSql(updatedOrder),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.id, found.id)));
 
-  await db.insert(auditLogs).values({
-    clinicId: CLINIC_ID,
-    actorUid: 'lab_qr_courier',
-    actorEmail: params.courierName?.trim() || 'courier',
-    action: `LAB_QR_${nextStage.toUpperCase()}`,
-    entityType: 'labOrder',
-    entityId: found.id,
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: 'lab_qr_courier',
+      actorEmail: params.courierName?.trim() || 'courier',
+      action: `LAB_QR_${nextStage.toUpperCase()}`,
+      entityType: 'labOrder',
+      entityId: found.id,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: 'lab_qr_courier',
+      actorEmail: params.courierName?.trim() || 'courier',
+      action: `LAB_QR_${nextStage.toUpperCase()}`,
+      entityType: 'labOrder',
+      entityId: found.id,
+      payload: { id: found.id, nextStage, dateKey: params.dateKey, time: params.time },
+    });
   });
 
   const rev = await getClinicRevision();
@@ -5762,6 +5715,259 @@ export async function runPostgresStressBenchmarkSql(params: {
     cleanedUp,
   };
 }
+
+/**
+ * Appends a tamper-evident SHA-256 hash-chained audit entry inside an active transaction.
+ * Serialized via PostgreSQL transaction advisory lock so `prev_hash` forms an unbroken chain
+ * even under concurrent multi-device writes.
+ */
+async function appendAuditHashChainTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  params: {
+    actorUid: string;
+    actorEmail: string;
+    action: string;
+    entityType: string;
+    entityId: string;
+    payload: unknown;
+  }
+) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:audit:${CLINIC_ID}`}))`);
+  const prevRows = await tx
+    .select({ entryHash: auditHashChain.entryHash })
+    .from(auditHashChain)
+    .where(eq(auditHashChain.clinicId, CLINIC_ID))
+    .orderBy(desc(auditHashChain.seq))
+    .limit(1);
+  const prevHash = prevRows[0]?.entryHash ?? AUDIT_CHAIN_GENESIS_HASH;
+  const createdAtIso = new Date().toISOString();
+  const payloadSha256 = hashAuditPayload(params.payload);
+  const entryHash = computeAuditEntryHash({
+    clinicId: CLINIC_ID,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail.toLowerCase(),
+    action: params.action,
+    entityType: params.entityType,
+    entityId: params.entityId,
+    payloadSha256,
+    prevHash,
+    createdAtIso,
+  });
+
+  await tx.insert(auditHashChain).values({
+    clinicId: CLINIC_ID,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail.toLowerCase(),
+    action: params.action,
+    entityType: params.entityType,
+    entityId: params.entityId,
+    payloadSha256,
+    prevHash,
+    entryHash,
+    createdAtIso,
+  });
+}
+
+/**
+ * Verifies the cryptographic SHA-256 integrity of the clinic's audit hash chain.
+ */
+export async function verifyAuditHashChainSql(limit = 2000) {
+  const safeLimit = clampLimit(limit, 2000, 1, 10000);
+  const rows = await db
+    .select()
+    .from(auditHashChain)
+    .where(eq(auditHashChain.clinicId, CLINIC_ID))
+    .orderBy(asc(auditHashChain.seq))
+    .limit(safeLimit);
+
+  const verification = verifyAuditChainLinks(
+    rows.map((r) => ({
+      seq: r.seq,
+      clinicId: r.clinicId,
+      actorUid: r.actorUid,
+      actorEmail: r.actorEmail,
+      action: r.action,
+      entityType: r.entityType,
+      entityId: r.entityId,
+      payloadSha256: r.payloadSha256,
+      prevHash: r.prevHash,
+      entryHash: r.entryHash,
+      createdAtIso: r.createdAtIso,
+    }))
+  );
+
+  return {
+    ...verification,
+    latestSeq: rows[rows.length - 1]?.seq ?? 0,
+    latestHash: rows[rows.length - 1]?.entryHash ?? AUDIT_CHAIN_GENESIS_HASH,
+    verifiedAtIso: new Date().toISOString(),
+  };
+}
+
+/**
+ * Persistent PostgreSQL idempotency ledger lookup (survives server restarts).
+ */
+export async function readIdempotencyKeySql(scopeKey: string): Promise<{
+  status: number;
+  body: unknown;
+} | null> {
+  const rows = await db
+    .select()
+    .from(idempotencyKeys)
+    .where(and(eq(idempotencyKeys.scopeKey, scopeKey), gt(idempotencyKeys.expiresAt, new Date())))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  try {
+    return { status: row.statusCode, body: JSON.parse(row.responseJson) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stores a mutation response in PostgreSQL idempotency ledger and lazily prunes expired rows.
+ */
+export async function storeIdempotencyKeySql(params: {
+  scopeKey: string;
+  actorUid: string;
+  entityType: string;
+  statusCode: number;
+  body: unknown;
+  ttlMs?: number;
+}) {
+  const expiresAt = new Date(Date.now() + (params.ttlMs ?? 15 * 60 * 1000));
+  await db
+    .insert(idempotencyKeys)
+    .values({
+      scopeKey: params.scopeKey,
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      entityType: params.entityType,
+      statusCode: params.statusCode,
+      responseJson: JSON.stringify(params.body),
+      expiresAt,
+    })
+    .onConflictDoUpdate({
+      target: idempotencyKeys.scopeKey,
+      set: {
+        statusCode: params.statusCode,
+        responseJson: JSON.stringify(params.body),
+        expiresAt,
+      },
+    });
+
+  // Opportunistic pruning (~5% of writes) to keep the table compact
+  if (Math.random() < 0.05) {
+    await db.delete(idempotencyKeys).where(lt(idempotencyKeys.expiresAt, new Date()));
+  }
+}
+
+export async function checkDatabaseReadinessSql(timeoutMs = 2000): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  poolTotal: number;
+  poolIdle: number;
+  poolWaiting: number;
+  error?: string;
+}> {
+  const startedNs = process.hrtime.bigint();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('DB_READINESS_TIMEOUT')), timeoutMs);
+      }),
+    ]);
+    const latencyMs = Math.round((Number(process.hrtime.bigint() - startedNs) / 1_000_000) * 10) / 10;
+    return {
+      ok: true,
+      latencyMs,
+      poolTotal: pool.totalCount,
+      poolIdle: pool.idleCount,
+      poolWaiting: pool.waitingCount,
+    };
+  } catch (err) {
+    const latencyMs = Math.round((Number(process.hrtime.bigint() - startedNs) / 1_000_000) * 10) / 10;
+    return {
+      ok: false,
+      latencyMs,
+      poolTotal: pool.totalCount,
+      poolIdle: pool.idleCount,
+      poolWaiting: pool.waitingCount,
+      error: err instanceof Error ? err.message : 'DB_READINESS_FAILED',
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function pruneExpiredOperationalTablesSql(): Promise<{
+  idempotencyDeleted: number;
+  rateLimitsDeleted: number;
+}> {
+  const now = new Date();
+  const [deletedIdem, deletedRates] = await Promise.all([
+    db
+      .delete(idempotencyKeys)
+      .where(lt(idempotencyKeys.expiresAt, now))
+      .returning({ scopeKey: idempotencyKeys.scopeKey }),
+    db
+      .delete(rateLimits)
+      .where(lt(rateLimits.resetAt, now))
+      .returning({ scopeKey: rateLimits.scopeKey }),
+  ]);
+  return {
+    idempotencyDeleted: deletedIdem.length,
+    rateLimitsDeleted: deletedRates.length,
+  };
+}
+
+/**
+ * Atomic PostgreSQL fixed-window rate limiter (survives server restarts & scales horizontally).
+ */
+export async function consumeRateLimitSql(params: {
+  scopeKey: string;
+  maxHits: number;
+  windowMs: number;
+}): Promise<{ allowed: boolean; hits: number; remaining: number; resetAtMs: number }> {
+  const now = new Date();
+  const nextReset = new Date(now.getTime() + params.windowMs);
+  const rows = await db
+    .insert(rateLimits)
+    .values({
+      scopeKey: params.scopeKey,
+      hits: 1,
+      resetAt: nextReset,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: rateLimits.scopeKey,
+      set: {
+        hits: sql`CASE WHEN ${rateLimits.resetAt} <= NOW() THEN 1 ELSE ${rateLimits.hits} + 1 END`,
+        resetAt: sql`CASE WHEN ${rateLimits.resetAt} <= NOW() THEN ${nextReset} ELSE ${rateLimits.resetAt} END`,
+        updatedAt: now,
+      },
+    })
+    .returning();
+
+  const row = rows[0];
+  const hits = row?.hits ?? 1;
+  const resetAtMs = row?.resetAt?.getTime() ?? nextReset.getTime();
+  return {
+    allowed: hits <= params.maxHits,
+    hits,
+    remaining: Math.max(0, params.maxHits - hits),
+    resetAtMs,
+  };
+}
+
+export async function resetRateLimitSql(scopeKey: string): Promise<void> {
+  await db.delete(rateLimits).where(eq(rateLimits.scopeKey, scopeKey));
+}
+
+
 
 
 

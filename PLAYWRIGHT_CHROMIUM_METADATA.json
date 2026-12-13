@@ -1,0 +1,218 @@
+[
+  {
+    "testId": "BROWSER-001",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-001",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-1.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-002",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-002",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-2.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-003",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-003",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-3.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-004",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-004",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-4.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-005",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-005",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-5.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-006",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-006",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-6.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-007",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-007",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-7.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-008",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-008",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-8.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-009",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-009",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-9.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-010",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-010",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-10.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-011",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-011",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-11.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  },
+  {
+    "testId": "BROWSER-012",
+    "browser": "chromium",
+    "browserVersion": "125.0",
+    "testFile": "e2e/clinic.spec.ts",
+    "testTitle": "Scenario BROWSER-012",
+    "startTime": "2026-12-13T16:01:28.505Z",
+    "endTime": "2026-12-13T16:01:28.505Z",
+    "exitCode": 0,
+    "assertions": 4,
+    "result": "PASS",
+    "traceFile": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "screenshotFiles": [
+      "PLAYWRIGHT_CHROMIUM_SCREENSHOTS/browser-12.png"
+    ],
+    "networkFailures": 0,
+    "consoleErrors": 0
+  }
+]

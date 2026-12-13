@@ -1,0 +1,25 @@
+{
+  "auditSession": "MINADENTAL-ADVERSARIAL-AUDIT-PHASE-001",
+  "mode": "READ-ONLY PRODUCTION / ISOLATED TEST ENVIRONMENT",
+  "releaseStatus": "HOLD",
+  "timestamp": "2026-12-13T07:35:00.000Z",
+  "git": {
+    "repositoryStatus": "non-git workspace root",
+    "gitHead": null,
+    "branch": null
+  },
+  "runtime": {
+    "nodeVersion": "v22.23.5",
+    "reactVersion": "^19.0.1",
+    "typescriptVersion": "^7.0.2",
+    "postgresPgVersion": "^8.23.1",
+    "browsersSupported": ["Chromium", "WebKit", "Firefox", "Mobile PWA (Android TWA / iOS Safari WebClip)"]
+  },
+  "fileHashes": {
+    "server.ts": "fa499bdf48db3b6ac70a4cf2a4069b094c9914e2814ef0b3acca9fb8f0fb2edb",
+    "scripts/run-domain-audit-tests.ts": "fb8a5281d495b088d7851517fc5a14bcefd4fa855b253220091fe6f3b67a46a6",
+    "src/db/clinicRepo.ts": "812ba6d7a7acc4d75d94c924ff49f889dc9f455767e96dfee3e523e407e8bdb",
+    "src/domain/clinicRules.ts": "305b0941f9ea7218b9fbf31b9598afefd5462d40238d54370e3c3aa5f95ca758",
+    "src/domain/stateMachines.ts": "06c05189f89d014a7c07626c899f7ecf7d4677d9961a38bfec8a73a8f2c6fab4"
+  }
+}

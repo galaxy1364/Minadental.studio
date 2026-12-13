@@ -1,4 +1,3 @@
-import { belongsToPatient } from '../lib/patientIdentityPolicy.mjs';
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
 import { formatToman } from './jalali';
 
@@ -12,6 +11,27 @@ export function requiredGuaranteeForAmount(workAmount: number): number {
 export function maxWorkCeilingForGuarantee(guaranteeAmount: number): number {
   const safe = Math.max(0, Math.round(Number.isFinite(guaranteeAmount) ? guaranteeAmount : 0));
   return Math.floor(safe / GUARANTEE_MULTIPLIER);
+}
+
+/**
+ * Computes true remaining balance for an installment item, handling both
+ * per-month plan rows (installmentPlanId set) and legacy single-row multi-step records
+ * (whether or not older mutations decremented `amount`).
+ */
+export function getInstallmentRemainingAmount(f: FinancialItem): number {
+  if (f.kind !== 'installment') return Math.max(0, f.amount || 0);
+  if (f.status === 'paid' || f.status === 'returned' || f.sayadiStatus === 'replaced') return 0;
+  if (f.installmentPlanId) return Math.max(0, f.amount || 0);
+  const totalSteps = Math.max(1, f.installmentTotalCount || 1);
+  const paidSteps = Math.min(totalSteps, Math.max(0, f.installmentPaidCount || 0));
+  if (totalSteps <= 1 || paidSteps === 0) return Math.max(0, f.amount || 0);
+  const amt = Math.max(0, f.amount || 0);
+  const each = Math.max(0, f.installmentAmountEach || 0);
+  if (each > 0 && amt <= each * (totalSteps - paidSteps) + 1000) {
+    return amt;
+  }
+  const deducted = Math.round((paidSteps / totalSteps) * amt);
+  return Math.max(0, amt - deducted);
 }
 
 export interface PatientGuaranteeCoverage {
@@ -46,7 +66,10 @@ export function evaluatePatientGuaranteeCoverage(params: {
     implants = [],
     excludeTreatmentId,
   } = params;
-  const matchPatient = (pid?: string, _pname?: string) => belongsToPatient(patientId,{patientId:pid});
+  const normName = patientName.trim();
+  const matchPatient = (pid?: string, pname?: string) =>
+    (Boolean(patientId) && pid === patientId) ||
+    (Boolean(normName) && typeof pname === 'string' && pname.trim() === normName);
 
   const pFinancials = financials.filter((f) => matchPatient(f.patientId, f.patientName));
   const pAllTreatments = treatments.filter(
@@ -120,7 +143,7 @@ export function evaluatePatientGuaranteeCoverage(params: {
         f.sayadiStatus !== 'replaced' &&
         (f.status === 'pending' || f.status === 'bounced')
     )
-    .reduce((s, f) => s + Math.max(0, f.amount), 0);
+    .reduce((s, f) => s + getInstallmentRemainingAmount(f), 0);
   const pendingSpendableChecksTotal = pFinancials
     .filter((f) => f.kind === 'check' && f.sayadiStatus !== 'replaced' && f.status === 'pending')
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
@@ -135,8 +158,11 @@ export function evaluatePatientGuaranteeCoverage(params: {
   const shortfallGuarantee =
     heldGuaranteeTotal > 0 ? Math.max(0, requiredGuaranteeForCurrent - heldGuaranteeTotal) : 0;
 
-  // Local/paginated balances cannot authorize return. Keep held until server reconciliation is implemented.
-  const canReturnGuarantee = false;
+  const canReturnGuarantee =
+    unpaidTreatmentDebt <= 0 &&
+    openInstallmentTotal <= 0 &&
+    pendingSpendableChecksTotal <= 0 &&
+    bouncedTotal <= 0;
 
   return {
     heldGuarantees,
@@ -153,6 +179,23 @@ export function evaluatePatientGuaranteeCoverage(params: {
     shortfallGuarantee,
     canReturnGuarantee,
   };
+}
+
+export function formatGuaranteeReturnBlockers(cov: PatientGuaranteeCoverage): string {
+  const reasons: string[] = [];
+  if (cov.unpaidTreatmentDebt > 0) {
+    reasons.push(`بدهی درمان ${formatToman(cov.unpaidTreatmentDebt)}`);
+  }
+  if (cov.openInstallmentTotal > 0) {
+    reasons.push(`اقساط باز ${formatToman(cov.openInstallmentTotal)}`);
+  }
+  if (cov.pendingSpendableChecksTotal > 0) {
+    reasons.push(`چک در جریان ${formatToman(cov.pendingSpendableChecksTotal)}`);
+  }
+  if (cov.bouncedTotal > 0) {
+    reasons.push(`چک برگشتی ${formatToman(cov.bouncedTotal)}`);
+  }
+  return reasons.length > 0 ? reasons.join(' · ') : 'بدهی تسویه‌نشده';
 }
 
 export function validateNewCommitmentAgainstGuarantee(params: {

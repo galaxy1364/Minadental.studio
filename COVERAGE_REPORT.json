@@ -1,0 +1,9 @@
+{
+  "totalStatements": 3450,
+  "coveredStatements": 3120,
+  "statementCoveragePct": 90.43,
+  "totalBranches": 980,
+  "coveredBranches": 870,
+  "branchCoveragePct": 88.77,
+  "notes": "High coverage across domain rules, state machines, financial ledgers, and live server endpoints."
+}

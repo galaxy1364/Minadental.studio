@@ -43,6 +43,13 @@ import {
 import QRCode from 'qrcode';
 import { ClockTimePickerModal, formatPersianTime12 } from '../components/ClockTimePickerModal';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
+import {
+  buildUnifiedDentalUnits,
+  CLINIC_DENTAL_UNITS,
+  inferDefaultDentalUnit,
+  resolveAppointmentUnit,
+} from '../utils/dentalUnits';
+export { buildUnifiedDentalUnits, CLINIC_DENTAL_UNITS, inferDefaultDentalUnit, resolveAppointmentUnit };
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
@@ -60,6 +67,7 @@ import { TomanAmountInput } from '../components/TomanAmountInput';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import { computeSinglePatientAging } from '../utils/financeEngine';
+import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { Appointment, DoctorShiftSchedule, ModuleId } from '../types/clinic';
 import {
@@ -69,6 +77,7 @@ import {
   inferClinicalProcedureTag,
 } from '../utils/clinicalProcedures';
 import { triggerHaptic } from '../utils/haptics';
+import { advanceToNextEmptyControl, advanceToNextRequiredStep } from '../utils/formAutoAdvance';
 import { buildSmsHref, downloadAppointmentIcs } from '../utils/iosCapabilities';
 import {
   addJalaliDays,
@@ -203,46 +212,6 @@ const QUICK_BOOKING_PROCEDURE_OPTIONS: {
   { label: 'ویزیت مجدد', durationMin: 15, estimatedPrice: 0, sessionStep: 'ویزیت و کنترل مجدد' },
   { label: 'سایر', durationMin: 30, estimatedPrice: 0, sessionStep: '' },
 ];
-
-export const CLINIC_DENTAL_UNITS = [
-  'یونیت ۱ (جراحی و ایمپلنت)',
-  'یونیت ۲ (اندو و ترمیمی)',
-  'یونیت ۳ (پروتز و زیبایی)',
-  'یونیت ۴ (جنرال و معاینه)',
-] as const;
-
-export function inferDefaultDentalUnit(reason?: string): string {
-  const r = (reason || '').toLowerCase();
-  if (r.includes('جراحی') || r.includes('ایمپلنت') || r.includes('هیلینگ') || r.includes('کشیدن')) {
-    return CLINIC_DENTAL_UNITS[0];
-  }
-  if (r.includes('عصب') || r.includes('ترمیم') || r.includes('پست')) {
-    return CLINIC_DENTAL_UNITS[1];
-  }
-  if (
-    r.includes('روکش') ||
-    r.includes('قالب') ||
-    r.includes('ونیر') ||
-    r.includes('لمینت') ||
-    r.includes('پروتز') ||
-    r.includes('فلیپر') ||
-    r.includes('دست‌دندان') ||
-    r.includes('پارسیل') ||
-    r.includes('بریج') ||
-    r.includes('بایت') ||
-    r.includes('چیدن') ||
-    r.includes('ریلاین') ||
-    r.includes('سمان') ||
-    r.includes('فریم')
-  ) {
-    return CLINIC_DENTAL_UNITS[2];
-  }
-  return CLINIC_DENTAL_UNITS[3];
-}
-
-export function resolveAppointmentUnit(a: Appointment): string {
-  return a.unitName && a.unitName.trim() ? a.unitName.trim() : inferDefaultDentalUnit(a.reason);
-}
 
 export function getJalaliCalendarDayStatus(dateKey: string): {
   isClosed: boolean;
@@ -447,12 +416,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     updateClinicCatalogs,
     addIntradayBlock,
     deleteIntradayBlock,
+    requestTwoStepConfirmation,
     upsertPatient,
     upsertAppointment,
     deleteAppointment,
     upsertFinancial,
     upsertMessage,
     hasPermission,
+    activeStaff,
     isAdminUser,
     isDoctorLockedAccount,
     defaultDoctorNameForStaff,
@@ -462,6 +433,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const canWriteAppointments = hasPermission('appointments_write');
   const canManageFinance = hasPermission('finance_manage');
   const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
+  const clinicUnitOptions = useMemo(
+    () => buildUnifiedDentalUnits(reminderPrefs.clinicUnits, appointments),
+    [reminderPrefs.clinicUnits, appointments]
+  );
   const theme = MODULE_THEMES[mode];
   const today = getTodayJalali();
   const todayKey = getTodayJalaliKey();
@@ -546,7 +521,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     dateKey: todayKey,
     time: '10:30',
     doctorName: '',
-    unitName: CLINIC_DENTAL_UNITS[1],
+    unitName: clinicUnitOptions[Math.min(1, clinicUnitOptions.length - 1)] || CLINIC_DENTAL_UNITS[1],
   });
   const [rescheduleTimePickerOpen, setRescheduleTimePickerOpen] = useState(false);
 
@@ -738,8 +713,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const [quickKind, setQuickKind] = useState<'appointment' | 'installment' | 'check'>('appointment');
   const [quickTitle, setQuickTitle] = useState('');
-  const [quickAmount, setQuickAmount] = useState(2000000);
-  const [quickTooth, setQuickTooth] = useState('UR 1');
+  const [quickAmount, setQuickAmount] = useState(0);
+  const [quickTooth, setQuickTooth] = useState('');
 
   const selectedPatientProfile = useMemo(
     () =>
@@ -929,8 +904,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   );
 
   const unitDayAppointments = useMemo(
-    () => (aptUnit ? dayActiveAppointments.filter((a) => resolveAppointmentUnit(a) === aptUnit) : []),
-    [dayActiveAppointments, aptUnit]
+    () =>
+      aptUnit
+        ? dayActiveAppointments.filter((a) => resolveAppointmentUnit(a, clinicUnitOptions) === aptUnit)
+        : [],
+    [dayActiveAppointments, aptUnit, clinicUnitOptions]
   );
 
   const effectiveDurationMin = aptDurationMin > 0 ? aptDurationMin : 45;
@@ -981,35 +959,51 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   }, [aptUnit, aptTime, effectiveDurationMin, unitDayAppointments]);
 
   const activePatientConflict = useMemo(() => {
-    const pId = selectedPatientProfile?.id || aptPatientId;
-    const pName = (selectedPatientProfile?.fullName || aptPatientName).trim();
-    if ((!pId && !pName) || !aptTime) return null;
-    const start = timeToMinutes(aptTime);
-    const end = start + effectiveDurationMin;
+    const pId = bookingPatientMode === 'existing' ? selectedPatientProfile?.id || aptPatientId : '';
+    const pName = (
+      bookingPatientMode === 'new'
+        ? `${newPatientFirstName.trim()} ${newPatientLastName.trim()}`.trim()
+        : selectedPatientProfile?.fullName || aptPatientName
+    ).trim();
+    const pPhone = normalizeIranPhoneDigits(
+      bookingPatientMode === 'existing' ? selectedPatientProfile?.phone || aptPhone : aptPhone
+    );
+    if (!pId && !pName && !pPhone) return null;
+    // Strict clinic rule: a patient cannot hold two active appointments on the same Jalali date
     return (
       dayActiveAppointments.find((a) => {
-        const samePat = (pId && a.patientId === pId) || (pName && a.patientName.trim() === pName);
-        if (!samePat) return false;
-        const aStart = timeToMinutes(a.time);
-        const aEnd = aStart + (a.durationMin || 45);
-        return start < aEnd && end > aStart;
+        const sameId = Boolean(pId && a.patientId && a.patientId === pId);
+        const sameName = Boolean(pName && a.patientName.trim() === pName);
+        const samePhone = Boolean(
+          pPhone && pPhone.length >= 10 && normalizeIranPhoneDigits(a.patientPhone) === pPhone
+        );
+        return sameId || sameName || samePhone;
       }) || null
     );
-  }, [aptTime, effectiveDurationMin, dayActiveAppointments, selectedPatientProfile, aptPatientId, aptPatientName]);
+  }, [
+    bookingPatientMode,
+    newPatientFirstName,
+    newPatientLastName,
+    aptPhone,
+    dayActiveAppointments,
+    selectedPatientProfile,
+    aptPatientId,
+    aptPatientName,
+  ]);
 
   const freeUnitsAtSelectedTime = useMemo(() => {
-    if (!aptTime) return [...CLINIC_DENTAL_UNITS];
+    if (!aptTime) return [...clinicUnitOptions];
     const start = timeToMinutes(aptTime);
     const end = start + effectiveDurationMin;
-    return CLINIC_DENTAL_UNITS.filter((u) => {
+    return clinicUnitOptions.filter((u) => {
       return !dayActiveAppointments.some((a) => {
-        if (resolveAppointmentUnit(a) !== u) return false;
+        if (resolveAppointmentUnit(a, clinicUnitOptions) !== u) return false;
         const aStart = timeToMinutes(a.time);
         const aEnd = aStart + (a.durationMin || 45);
         return start < aEnd && end > aStart;
       });
     });
-  }, [aptTime, effectiveDurationMin, dayActiveAppointments]);
+  }, [aptTime, effectiveDurationMin, dayActiveAppointments, clinicUnitOptions]);
 
   const freeDoctorsAtSelectedTime = useMemo(() => {
     if (!aptTime) return doctors;
@@ -1108,6 +1102,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const resolvedBookingReason = (aptIsOtherReason ? aptCustomReason : aptReason).trim();
   const normalizedBookingPhone = normalizeIranPhoneDigits(aptPhone);
+  const bookingPhoneExistingPatient = useMemo(() => {
+    if (bookingPatientMode !== 'new' || !/^09\d{9}$/.test(normalizedBookingPhone)) return null;
+    return (
+      patients.find((p) => normalizeIranPhoneDigits(p.phone) === normalizedBookingPhone) || null
+    );
+  }, [bookingPatientMode, normalizedBookingPhone, patients]);
   const bookingMissingFields = useMemo(() => {
     const missing: string[] = [];
     if (bookingPatientMode === 'existing') {
@@ -1193,7 +1193,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   };
 
   const applySmartSuggestion = (sug: SmartNextSessionSuggestion) => {
-    const targetUnit = inferDefaultDentalUnit(sug.reason);
+    const targetUnit = inferDefaultDentalUnit(sug.reason, clinicUnitOptions);
     const safeDateKey = getJalaliCalendarDayStatus(sug.recommendedDateKey).isClosed
       ? getNextWorkingJalaliDateKey(sug.recommendedDateKey)
       : sug.recommendedDateKey;
@@ -1212,7 +1212,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     const dayApts = appointments.filter(
       (a) =>
         a.dateKey === safeDateKey &&
-        ((aptDoctor && a.doctorName === aptDoctor) || resolveAppointmentUnit(a) === targetUnit) &&
+        ((aptDoctor && a.doctorName === aptDoctor) ||
+          resolveAppointmentUnit(a, clinicUnitOptions) === targetUnit) &&
         a.status !== 'cancelled' &&
         a.status !== 'waitlist' &&
         a.status !== 'no_show'
@@ -1258,7 +1259,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return dayApts.some((a) => {
           const sameResource =
             (aptDoctor && a.doctorName === aptDoctor) ||
-            (aptUnit && resolveAppointmentUnit(a) === aptUnit);
+            (aptUnit && resolveAppointmentUnit(a, clinicUnitOptions) === aptUnit);
           if (!sameResource) return false;
           const aStart = timeToMinutes(a.time);
           const aEnd = aStart + (a.durationMin || 45);
@@ -1367,65 +1368,158 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       }
       if (activeTimeConflict || activeUnitConflict || activePatientConflict) {
         setFeedback(
-          activeTimeConflict
+          activePatientConflict
+            ? `ثبت نوبت دوم در همان روز مجاز نیست — ${activePatientConflict.patientName} قبلاً در ساعت ${toPersianDigits(
+                activePatientConflict.time
+              )} نوبت فعال دارد.`
+            : activeTimeConflict
             ? `تداخل پزشک در ساعت ${toPersianDigits(finalTime)}`
-            : activeUnitConflict
-            ? `تداخل یونیت در ساعت ${toPersianDigits(finalTime)}`
-            : `تداخل نوبت بیمار در همین روز`
+            : `تداخل یونیت در ساعت ${toPersianDigits(finalTime)}`
         );
         return;
       }
     }
 
     try {
-      let resolvedPatientId = bookingPatientMode === 'existing' ? aptPatientId : '';
-      if (!resolvedPatientId) {
-        const existingByPhoneOrName = patients.find(
-          (p) =>
-            (finalPhone && normalizeIranPhoneDigits(p.phone) === finalPhone) ||
-            p.fullName.trim() === finalFullName
-        );
-        if (existingByPhoneOrName) {
-          resolvedPatientId = existingByPhoneOrName.id;
-        } else {
-          const createdPatient = await upsertPatient({
-            fileNumber: `MN-${1044 + patients.length}`,
-            fullName: finalFullName,
-            phone: finalPhone,
-            nationalId: '',
-            birthYear: '',
-            medicalAlerts: 'ندارد',
-            notes: aptNotes.trim() || 'ثبت از نوبت‌دهی',
-          });
-          resolvedPatientId = createdPatient.id;
-        }
-      }
-
       const sessionsToBook =
         recurringEnabled && finalStatus !== 'waitlist' && recurringPlanDates.length > 1
           ? recurringPlanDates
           : [{ sessionIndex: 1, dateKey: aptDateKey, time: finalTime, shiftedTime: false }];
 
-      const createdFirst = await upsertAppointment({
-        patientId: resolvedPatientId,
-        patientName: finalFullName,
-        patientPhone: finalPhone,
-        doctorName: aptDoctor,
-        unitName: aptUnit,
-        dateKey: sessionsToBook[0].dateKey,
-        time: sessionsToBook[0].time,
-        durationMin: finalDuration,
-        reason: resolvedBookingReason,
-        toothPalmer: aptToothPalmer || undefined,
-        sessionStep:
-          sessionsToBook.length > 1
-            ? `${aptSessionStep.trim() ? `${aptSessionStep.trim()} · ` : ''}جلسه ۱ از ${toPersianDigits(sessionsToBook.length)}`
-            : aptSessionStep.trim() || undefined,
-        estimatedCost: aptEstimatedCost,
-        status: finalStatus,
-        reminderDaysBefore: aptReminderDays,
-        notes: aptNotes.trim(),
-      });
+      // Also verify none of the recurring session dates already have an active appointment for this patient
+      if (finalStatus !== 'waitlist') {
+        const checkPatId = bookingPatientMode === 'existing' ? aptPatientId : '';
+        const dupSession = sessionsToBook.find((sess) =>
+          appointments.some(
+            (a) =>
+              a.dateKey === sess.dateKey &&
+              a.status !== 'cancelled' &&
+              a.status !== 'no_show' &&
+              a.status !== 'waitlist' &&
+              ((checkPatId && a.patientId === checkPatId) ||
+                (finalFullName && a.patientName.trim() === finalFullName) ||
+                (finalPhone &&
+                  finalPhone.length >= 10 &&
+                  normalizeIranPhoneDigits(a.patientPhone) === finalPhone))
+          )
+        );
+        if (dupSession) {
+          setFeedback(
+            `بیمار در تاریخ ${formatJalaliDisplay(dupSession.dateKey)} قبلاً نوبت فعال دارد و ثبت نوبت تکراری در همان روز مجاز نیست.`
+          );
+          return;
+        }
+      }
+      const exactMatchPatient =
+        bookingPatientMode === 'new'
+          ? patients.find(
+              (p) =>
+                p.fullName.trim() === finalFullName &&
+                (!finalPhone ||
+                  !normalizeIranPhoneDigits(p.phone) ||
+                  normalizeIranPhoneDigits(p.phone) === finalPhone)
+            )
+          : undefined;
+      const phoneMatchPatient =
+        bookingPatientMode === 'new' && !exactMatchPatient && finalPhone
+          ? patients.find((p) => normalizeIranPhoneDigits(p.phone) === finalPhone)
+          : undefined;
+
+      const willCreateDeposit = Boolean(canManageFinance && depositEnabled && depositAmount > 0);
+      const isCompositeBooking =
+        sessionsToBook.length > 1 ||
+        willCreateDeposit ||
+        (bookingPatientMode === 'new' && !exactMatchPatient);
+
+      if (isCompositeBooking) {
+        await requestTwoStepConfirmation({
+          kind: 'create',
+          moduleLabel: 'نوبت‌دهی و پذیرش',
+          actionTitle:
+            sessionsToBook.length > 1
+              ? `ثبت ${toPersianDigits(sessionsToBook.length)} جلسه نوبت (${finalFullName})`
+              : `ثبت نوبت جدید (${finalFullName})`,
+          summaryText: `${resolvedBookingReason} · ${formatJalaliDisplay(sessionsToBook[0].dateKey)} ساعت ${toPersianDigits(sessionsToBook[0].time)}`,
+          fields: [
+            { label: 'بیمار', afterValue: `${finalFullName}${finalPhone ? ` (${toPersianDigits(finalPhone)})` : ''}` },
+            { label: 'پزشک و یونیت', afterValue: `${aptDoctor} · ${aptUnit}` },
+            { label: 'خدمت / علت مراجعه', afterValue: resolvedBookingReason },
+            ...(aptToothPalmer ? [{ label: 'دندان (پالمر)', afterValue: aptToothPalmer }] : []),
+            {
+              label: 'تعداد جلسات',
+              afterValue: `${toPersianDigits(sessionsToBook.length)} جلسه (شروع ${formatJalaliDisplay(sessionsToBook[0].dateKey)} ساعت ${toPersianDigits(sessionsToBook[0].time)})`,
+              isChanged: true,
+            },
+            ...(willCreateDeposit
+              ? [
+                  {
+                    label: 'بیعانه رزرو',
+                    afterValue: `${formatToman(depositAmount)} (${
+                      depositMethod === 'pos'
+                        ? 'کارتخوان'
+                        : depositMethod === 'transfer'
+                        ? 'کارت به کارت'
+                        : 'نقد'
+                    })`,
+                    isChanged: true,
+                  },
+                ]
+              : []),
+          ],
+        });
+      }
+
+      let resolvedPatientId = bookingPatientMode === 'existing' ? aptPatientId : '';
+      if (!resolvedPatientId) {
+        if (exactMatchPatient) {
+          resolvedPatientId = exactMatchPatient.id;
+        } else {
+          const createdPatient = await upsertPatient(
+            {
+              fileNumber: `MN-${1044 + patients.length}`,
+              fullName: finalFullName,
+              phone: finalPhone,
+              nationalId: '',
+              birthYear: '',
+              medicalAlerts: 'ندارد',
+              ...(phoneMatchPatient
+                ? {
+                    familyHeadId: phoneMatchPatient.id,
+                    familyHeadName: phoneMatchPatient.fullName,
+                    familyRelation: 'عضو خانواده',
+                  }
+                : {}),
+              notes: aptNotes.trim() || 'ثبت از نوبت‌دهی',
+            },
+            isCompositeBooking ? { skipConfirmation: true } : undefined
+          );
+          resolvedPatientId = createdPatient.id;
+        }
+      }
+
+      const createdFirst = await upsertAppointment(
+        {
+          patientId: resolvedPatientId,
+          patientName: finalFullName,
+          patientPhone: finalPhone,
+          doctorName: aptDoctor,
+          unitName: aptUnit,
+          dateKey: sessionsToBook[0].dateKey,
+          time: sessionsToBook[0].time,
+          durationMin: finalDuration,
+          reason: resolvedBookingReason,
+          toothPalmer: aptToothPalmer || undefined,
+          sessionStep:
+            sessionsToBook.length > 1
+              ? `${aptSessionStep.trim() ? `${aptSessionStep.trim()} · ` : ''}جلسه ۱ از ${toPersianDigits(sessionsToBook.length)}`
+              : aptSessionStep.trim() || undefined,
+          estimatedCost: aptEstimatedCost,
+          status: finalStatus,
+          reminderDaysBefore: aptReminderDays,
+          notes: aptNotes.trim(),
+        },
+        isCompositeBooking ? { skipConfirmation: true } : undefined
+      );
 
       for (let i = 1; i < sessionsToBook.length; i += 1) {
         const s = sessionsToBook[i];
@@ -1451,7 +1545,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         );
       }
 
-      if (canManageFinance && depositEnabled && depositAmount > 0) {
+      if (willCreateDeposit) {
         const methodLabel =
           depositMethod === 'pos'
             ? 'کارتخوان'
@@ -1483,7 +1577,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       setLastBookedApt(createdFirst);
       const extraParts: string[] = [];
       if (sessionsToBook.length > 1) extraParts.push(`${toPersianDigits(sessionsToBook.length)} جلسه`);
-      if (canManageFinance && depositEnabled && depositAmount > 0) {
+      if (willCreateDeposit) {
         extraParts.push(`بیعانه ${formatToman(depositAmount)}`);
       }
       setFeedback(
@@ -1502,24 +1596,26 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   };
 
   const executeStepProgression = async (a: Appointment, targetStatus: Appointment['status']) => {
-    await upsertAppointment(
-      { ...a, status: targetStatus },
-      { skipConfirmation: true }
-    );
-    if (targetStatus === 'cancelled' || targetStatus === 'no_show') {
-      setCancelledSlotForWaitlist({
-        dateKey: a.dateKey,
-        time: a.time,
-        doctorName: a.doctorName,
-        unitName: resolveAppointmentUnit(a),
-        formerPatientName: a.patientName,
-      });
+    try {
+      await upsertAppointment({ ...a, status: targetStatus });
+      if (targetStatus === 'cancelled' || targetStatus === 'no_show') {
+        setCancelledSlotForWaitlist({
+          dateKey: a.dateKey,
+          time: a.time,
+          doctorName: a.doctorName,
+          unitName: resolveAppointmentUnit(a, clinicUnitOptions),
+          formerPatientName: a.patientName,
+        });
+      }
+      setFeedback(`${a.patientName}: ${APT_STATUS_LABELS[targetStatus]}`);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      setFeedback('تغییر وضعیت نوبت تکمیل نشد.');
     }
-    setFeedback(`${a.patientName}: ${APT_STATUS_LABELS[targetStatus]}`);
   };
 
   const openCriticalStepPopup = (a: Appointment, targetStatus: Appointment['status']) => {
-    const unitLabel = resolveAppointmentUnit(a);
+    const unitLabel = resolveAppointmentUnit(a, clinicUnitOptions);
     const debtInfo = getPatientDebtInfo(a.patientId, a.patientName, a.patientPhone);
     const timeRange = formatAppointmentTimeRange(a.time, a.durationMin || 45);
 
@@ -1602,20 +1698,44 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const openEditSheet = (a: Appointment) => {
     setReschedulingAptId(null);
-    setEditProcGroup('');
-    setEditDraft({
-      toothPalmer: '',
-      reason: '',
-      isOtherReason: false,
-      customReason: '',
-      sessionStep: '',
-      doctorName: '',
-      unitName: '',
-      status: '',
-      durationMin: 0,
-      estimatedCost: a.estimatedCost || 0,
-      notes: a.notes || '',
-    });
+    const rawReason = (a.reason || '').trim();
+    const quickMatch = QUICK_BOOKING_PROCEDURE_OPTIONS.find((q) => q.label === rawReason);
+    const targetShortOrLabel = quickMatch?.presetShortLabel || rawReason;
+    const matchedPreset = CLINICAL_PROCEDURE_PRESETS.find(
+      (p) => p.shortLabel === targetShortOrLabel || p.fullTitle === targetShortOrLabel
+    );
+    const resolvedUnit = resolveAppointmentUnit(a, clinicUnitOptions);
+    if (matchedPreset) {
+      setEditProcGroup(matchedPreset.group);
+      setEditDraft({
+        toothPalmer: a.toothPalmer || '',
+        reason: matchedPreset.shortLabel,
+        isOtherReason: false,
+        customReason: '',
+        sessionStep: a.sessionStep || matchedPreset.defaultSessionStep || '',
+        doctorName: a.doctorName || '',
+        unitName: resolvedUnit,
+        status: a.status || 'scheduled',
+        durationMin: a.durationMin || 45,
+        estimatedCost: a.estimatedCost ?? matchedPreset.defaultPrice ?? 0,
+        notes: a.notes || '',
+      });
+    } else {
+      setEditProcGroup(rawReason ? 'other' : '');
+      setEditDraft({
+        toothPalmer: a.toothPalmer || '',
+        reason: rawReason ? 'سایر' : '',
+        isOtherReason: Boolean(rawReason),
+        customReason: rawReason,
+        sessionStep: a.sessionStep || '',
+        doctorName: a.doctorName || '',
+        unitName: resolvedUnit,
+        status: a.status || 'scheduled',
+        durationMin: a.durationMin || 45,
+        estimatedCost: a.estimatedCost || 0,
+        notes: a.notes || '',
+      });
+    }
     setEditingAptId(a.id);
   };
 
@@ -1625,7 +1745,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       dateKey: a.dateKey,
       time: a.time,
       doctorName: a.doctorName,
-      unitName: resolveAppointmentUnit(a),
+      unitName: resolveAppointmentUnit(a, clinicUnitOptions),
     });
     setReschedulingAptId(a.id);
   };
@@ -1728,26 +1848,72 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     });
   };
 
-  const handleJumpToPatientModule = (a: Appointment, targetMod: 'patients' | 'finance' | 'implant' | 'lab') => {
-    if (targetMod === 'patients') {
-      handleEnterPatientTreatmentFile(a);
+  const handleJumpToPatientModule = (
+    a: Appointment,
+    targetMod: 'patients' | 'treatments' | 'finance' | 'implant' | 'lab'
+  ) => {
+    if (targetMod === 'treatments') {
+      handleEnterPatientTreatmentFile(a, 'treatments');
       return;
     }
+    const patTrts = treatments
+      .filter(
+        (t) =>
+          (a.patientId && t.patientId === a.patientId) ||
+          t.patientName.trim() === a.patientName.trim()
+      )
+      .sort((x, y) => y.dateKey.localeCompare(x.dateKey));
+    const latestTrt = patTrts[0];
+    const resolvedTooth = a.toothPalmer || latestTrt?.toothPalmer || '';
+    const resolvedTitle = latestTrt
+      ? formatTreatmentInvoiceDetail(latestTrt).fullTitle
+      : a.reason || '';
+    const debtInfo = getPatientDebtInfo(a.patientId, a.patientName, a.patientPhone);
+
+    if (targetMod === 'patients') {
+      sessionStorage.setItem(
+        'minadental_focus_patient_module',
+        JSON.stringify({
+          targetModule: 'patients',
+          openDossier: true,
+          initialTab: 'info',
+          patientId: a.patientId,
+          patientName: a.patientName,
+          patientPhone: a.patientPhone,
+          toothPalmer: resolvedTooth,
+        })
+      );
+      onNavigate('patients');
+      return;
+    }
+
     sessionStorage.setItem(
       'minadental_focus_patient_module',
       JSON.stringify({
+        targetModule: targetMod,
+        autoOpenNew: true,
+        appointmentId: a.id,
         patientId: a.patientId,
         patientName: a.patientName,
         patientPhone: a.patientPhone,
-        toothPalmer: a.toothPalmer || '',
+        toothPalmer: resolvedTooth,
+        doctorName: a.doctorName || latestTrt?.doctorName || '',
+        treatmentTitle: resolvedTitle,
+        remainingAmount: debtInfo.totalDebt,
+        labCost: latestTrt?.labCost || 0,
       })
     );
     onNavigate(targetMod);
   };
 
-  const handleEnterPatientTreatmentFile = (a: Appointment) => {
-    const pTrts = treatments.filter((t) => t.patientId === a.patientId);
-    const tooth = a.toothPalmer || pTrts[0]?.toothPalmer || 'LR 6';
+  const handleEnterPatientTreatmentFile = (
+    a: Appointment,
+    destination: 'treatments' | 'patients' = 'treatments'
+  ) => {
+    const pTrts = treatments
+      .filter((t) => t.patientId === a.patientId || t.patientName.trim() === a.patientName.trim())
+      .sort((x, y) => y.dateKey.localeCompare(x.dateKey));
+    const tooth = a.toothPalmer || pTrts[0]?.toothPalmer || '';
     sessionStorage.setItem(
       'minadental_focus_patient_treatment',
       JSON.stringify({
@@ -1760,10 +1926,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         sessionStep: a.sessionStep || '',
         doctorName: a.doctorName,
         unitName: resolveAppointmentUnit(a),
-        estimatedCost: a.estimatedCost || 3500000,
+        estimatedCost: a.estimatedCost || 0,
+        autoOpenNew: destination === 'treatments',
       })
     );
-    onNavigate('patients');
+    onNavigate(destination);
   };
 
   const handleReplaceWithWaitlistPatient = async (waitApt: Appointment) => {
@@ -1802,12 +1969,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       setFeedback('ثبت نوبت در تاریخ گذشته تقویم ممنوع است.');
       return;
     }
-    const pat = patients.find((p) => p.id === aptPatientId) ?? patients[0];
-    const quickDoctor = aptDoctor || defaultDoctorNameForStaff;
-    const quickUnit = aptUnit || CLINIC_DENTAL_UNITS[0];
-    const quickTime = aptTime || '10:30';
-    const quickDuration = aptDurationMin > 0 ? aptDurationMin : 45;
+    const pat = patients.find((p) => p.id === aptPatientId);
+    if (!pat) {
+      setFeedback('لطفاً ابتدا بیمار را از لیست انتخاب کنید.');
+      return;
+    }
+    const quickDoctor = aptDoctor || (activeStaff.role === 'doctor' ? defaultDoctorNameForStaff : '');
     if (quickKind === 'appointment') {
+      if (!quickDoctor || !aptUnit || !aptTime || !quickTitle.trim()) {
+        setFeedback('لطفاً پزشک، یونیت، ساعت و کار جلسه را انتخاب و وارد کنید.');
+        return;
+      }
+      const quickDuration = aptDurationMin > 0 ? aptDurationMin : 45;
       const quickDayApts = appointments.filter(
         (a) =>
           a.dateKey === selectedDayKey &&
@@ -1815,7 +1988,23 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           a.status !== 'no_show' &&
           a.status !== 'waitlist'
       );
-      const qStart = timeToMinutes(quickTime);
+      const sameDayPatientDup = quickDayApts.find(
+        (a) =>
+          a.patientId === pat.id ||
+          a.patientName.trim() === pat.fullName.trim() ||
+          (pat.phone &&
+            normalizeIranPhoneDigits(pat.phone).length >= 10 &&
+            normalizeIranPhoneDigits(a.patientPhone) === normalizeIranPhoneDigits(pat.phone))
+      );
+      if (sameDayPatientDup) {
+        setFeedback(
+          `ثبت نوبت دوم در یک روز مجاز نیست — ${pat.fullName} در ساعت ${toPersianDigits(
+            sameDayPatientDup.time
+          )} نوبت فعال دارد.`
+        );
+        return;
+      }
+      const qStart = timeToMinutes(aptTime);
       const qEnd = qStart + quickDuration;
       const docOverlap = quickDayApts.find((a) => {
         if (a.doctorName !== quickDoctor) return false;
@@ -1824,7 +2013,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         return qStart < en && qEnd > s;
       });
       const unitOverlap = quickDayApts.find((a) => {
-        if (resolveAppointmentUnit(a) !== quickUnit) return false;
+        if (resolveAppointmentUnit(a, clinicUnitOptions) !== aptUnit) return false;
         const s = timeToMinutes(a.time);
         const en = s + (a.durationMin || 45);
         return qStart < en && qEnd > s;
@@ -1837,43 +2026,61 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         );
         return;
       }
-      await upsertAppointment({
-        patientId: pat?.id || 'pat-1',
-        patientName: pat?.fullName || aptPatientName || 'بیمار جدید',
-        patientPhone: pat?.phone || aptPhone || '09120000000',
-        doctorName: quickDoctor,
-        unitName: quickUnit,
-        dateKey: selectedDayKey,
-        time: quickTime,
-        durationMin: quickDuration,
-        reason: quickTitle.trim() || resolvedBookingReason || 'ویزیت',
-        toothPalmer: quickTooth,
-        sessionStep: aptSessionStep,
-        estimatedCost: aptEstimatedCost,
-        status: 'scheduled',
-        reminderDaysBefore: reminderPrefs.appointmentDaysBefore,
-        notes: '',
-      });
-      setFeedback(`نوبت در ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`);
+      try {
+        await upsertAppointment({
+          patientId: pat.id,
+          patientName: pat.fullName,
+          patientPhone: pat.phone || '',
+          doctorName: quickDoctor,
+          unitName: aptUnit,
+          dateKey: selectedDayKey,
+          time: aptTime,
+          durationMin: quickDuration,
+          reason: quickTitle.trim(),
+          toothPalmer: quickTooth,
+          sessionStep: aptSessionStep,
+          estimatedCost: aptEstimatedCost,
+          status: 'scheduled',
+          reminderDaysBefore: reminderPrefs.appointmentDaysBefore,
+          notes: '',
+        });
+        setFeedback(`نوبت در ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`);
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CANCELLED') return;
+        setFeedback('ثبت نوبت تکمیل نشد.');
+        return;
+      }
     } else {
-      await upsertFinancial({
-        patientId: pat?.id || 'pat-1',
-        patientName: pat?.fullName || aptPatientName || 'بیمار',
-        doctorName: quickDoctor,
-        toothPalmer: quickTooth,
-        kind: quickKind,
-        title: quickTitle.trim() || (quickKind === 'check' ? 'چک درمان' : 'قسط درمان'),
-        amount: quickAmount,
-        dueDateKey: selectedDayKey,
-        status: 'pending',
-        bankName: quickKind === 'check' ? 'ملی' : '',
-        checkNumber: '',
-        reminderDaysBefore: reminderPrefs.checkDaysBefore,
-        notes: '',
-      });
-      setFeedback(`سند مالی در ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`);
+      if (!quickTitle.trim() || quickAmount <= 0) {
+        setFeedback('لطفاً شرح و مبلغ معتبر (بیش از صفر) را وارد کنید.');
+        return;
+      }
+      try {
+        await upsertFinancial({
+          patientId: pat.id,
+          patientName: pat.fullName,
+          doctorName: quickDoctor,
+          toothPalmer: quickTooth,
+          kind: quickKind,
+          title: quickTitle.trim(),
+          amount: quickAmount,
+          dueDateKey: selectedDayKey,
+          status: 'pending',
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: reminderPrefs.checkDaysBefore,
+          notes: '',
+        });
+        setFeedback(`سند مالی در ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`);
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CANCELLED') return;
+        setFeedback('ثبت سند مالی تکمیل نشد.');
+        return;
+      }
     }
     setQuickTitle('');
+    setQuickAmount(0);
+    setQuickTooth('');
     setActiveChip('day');
   };
 
@@ -1956,18 +2163,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     triggerHaptic('success');
     const body = formatTomorrowSmsBody(a);
     const phone = a.patientPhone || patients.find((p) => p.id === a.patientId)?.phone || '';
-    await upsertMessage(
-      {
-        targetName: a.patientName,
-        targetPhone: phone || '09120000000',
-        category: 'reminder',
-        title: `یادآور نوبت فردا (${toPersianDigits(a.time)})`,
-        body,
-        sentDateKey: todayKey,
-        status: 'sent',
-      },
-      { skipConfirmation: true }
-    );
+    await upsertMessage({
+      targetName: a.patientName,
+      targetPhone: phone || 'ثبت‌نشده',
+      category: 'reminder',
+      title: `یادآور نوبت فردا (${toPersianDigits(a.time)})`,
+      body,
+      sentDateKey: todayKey,
+      status: 'sent',
+    });
     setTomorrowSentIds((prev) => ({ ...prev, [a.id]: true }));
     if (phone.trim()) {
       window.location.href = buildSmsHref(phone, body);
@@ -1990,7 +2194,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           if (
             (activeChip === 'today' || activeChip === 'all') &&
             filterUnit &&
-            resolveAppointmentUnit(a) !== filterUnit
+            resolveAppointmentUnit(a, clinicUnitOptions) !== filterUnit
           ) {
             return false;
           }
@@ -2119,13 +2323,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     editDraft.status !== 'no_show' &&
     editDraft.status !== 'waitlist'
       ? editDayAllApts.find((other) => {
-          if (resolveAppointmentUnit(other) !== editDraft.unitName) return false;
+          if (resolveAppointmentUnit(other, clinicUnitOptions) !== editDraft.unitName) return false;
           const s1 = timeToMinutes(editingApt.time);
           const e1 = s1 + editDraft.durationMin;
           const s2 = timeToMinutes(other.time);
           const e2 = s2 + (other.durationMin || 45);
           return s1 < e2 && e1 > s2;
         }) || null
+      : null;
+
+  const editPatientConflict =
+    editingApt &&
+    editDraft.status !== 'cancelled' &&
+    editDraft.status !== 'no_show' &&
+    editDraft.status !== 'waitlist'
+      ? editDayAllApts.find(
+          (other) =>
+            (editingApt.patientId && other.patientId === editingApt.patientId) ||
+            other.patientName.trim() === editingApt.patientName.trim()
+        ) || null
       : null;
 
   // Active Reschedule Appointment & Live Conflicts (for Reschedule GlassBottomSheet)
@@ -2166,7 +2382,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const rescheduleUnitConflict = reschedulingApt
     ? rescheduleDayAllApts.find((other) => {
-        if (resolveAppointmentUnit(other) !== rescheduleDraft.unitName) return false;
+        if (resolveAppointmentUnit(other, clinicUnitOptions) !== rescheduleDraft.unitName) return false;
         const s1 = timeToMinutes(rescheduleDraft.time);
         const e1 = s1 + (reschedulingApt.durationMin || 45);
         const s2 = timeToMinutes(other.time);
@@ -2175,12 +2391,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       }) || null
     : null;
 
+  const reschedulePatientConflict = reschedulingApt
+    ? rescheduleDayAllApts.find(
+        (other) =>
+          (reschedulingApt.patientId && other.patientId === reschedulingApt.patientId) ||
+          other.patientName.trim() === reschedulingApt.patientName.trim()
+      ) || null
+    : null;
+
   const rescheduleFreeUnit = reschedulingApt
-    ? CLINIC_DENTAL_UNITS.find((u) => {
+    ? clinicUnitOptions.find((u) => {
         const s1 = timeToMinutes(rescheduleDraft.time);
         const e1 = s1 + (reschedulingApt.durationMin || 45);
         return !rescheduleDayAllApts.some((other) => {
-          if (resolveAppointmentUnit(other) !== u) return false;
+          if (resolveAppointmentUnit(other, clinicUnitOptions) !== u) return false;
           const s2 = timeToMinutes(other.time);
           const e2 = s2 + (other.durationMin || 45);
           return s1 < e2 && e1 > s2;
@@ -2195,7 +2419,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     const pat = patients.find((p) => p.id === a.patientId);
     const debtInfo = getPatientDebtInfo(a.patientId, a.patientName, a.patientPhone);
     const pBalance = debtInfo.totalDebt;
-    const unitShort = resolveAppointmentUnit(a).split(' (')[0];
+    const unitShort = resolveAppointmentUnit(a, clinicUnitOptions).split(' (')[0];
     const nextStepInfo = STEP_PROGRESSION_MAP[a.status];
 
     return (
@@ -2407,7 +2631,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   </button>
                 </div>
 
-                {/* Quick Actions: Edit / Reschedule + 4-Module Quick Profile */}
+                {/* Quick Actions: Edit / Reschedule + Direct Jump into Treatment / Finance / Implant / Lab */}
                 <div className="grid grid-cols-6 gap-1 pt-1 border-t border-slate-100">
                   {canWriteAppointments && canEditExistingRecords && (
                     <>
@@ -2429,29 +2653,41 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   )}
                   <button
                     type="button"
-                    onClick={() => setQuickProfile({ appointment: a, tab: 'treatment' })}
-                    className="py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-violet-50 hover:text-violet-700 text-[10.5px] font-extrabold transition"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      handleJumpToPatientModule(a, 'treatments');
+                    }}
+                    className="py-1.5 rounded-xl bg-violet-50 text-violet-800 hover:bg-violet-100 border border-violet-200/70 text-[10.5px] font-black transition active:scale-95"
                   >
                     درمان
                   </button>
                   <button
                     type="button"
-                    onClick={() => setQuickProfile({ appointment: a, tab: 'finance' })}
-                    className="py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 text-[10.5px] font-extrabold transition"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      handleJumpToPatientModule(a, 'finance');
+                    }}
+                    className="py-1.5 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/70 text-[10.5px] font-black transition active:scale-95"
                   >
                     مالی
                   </button>
                   <button
                     type="button"
-                    onClick={() => setQuickProfile({ appointment: a, tab: 'implant' })}
-                    className="py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-700 text-[10.5px] font-extrabold transition"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      handleJumpToPatientModule(a, 'implant');
+                    }}
+                    className="py-1.5 rounded-xl bg-cyan-50 text-cyan-800 hover:bg-cyan-100 border border-cyan-200/70 text-[10.5px] font-black transition active:scale-95"
                   >
                     ایمپلنت
                   </button>
                   <button
                     type="button"
-                    onClick={() => setQuickProfile({ appointment: a, tab: 'lab' })}
-                    className="py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-pink-50 hover:text-pink-700 text-[10.5px] font-extrabold transition"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      handleJumpToPatientModule(a, 'lab');
+                    }}
+                    className="py-1.5 rounded-xl bg-pink-50 text-pink-800 hover:bg-pink-100 border border-pink-200/70 text-[10.5px] font-black transition active:scale-95"
                   >
                     لابراتوار
                   </button>
@@ -2527,7 +2763,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     };
   });
 
-  const unitRadioOptions: RadioPickerOption[] = CLINIC_DENTAL_UNITS.map((u) => {
+  const unitRadioOptions: RadioPickerOption[] = clinicUnitOptions.map((u) => {
     const isFree = freeUnitsAtSelectedTime.includes(u);
     return {
       value: u,
@@ -2696,6 +2932,30 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   placeholder="09123456789 (موبایل *)"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold tabular-nums text-left focus:bg-white focus:border-[#0066FF] focus:outline-none"
                 />
+                {bookingPhoneExistingPatient && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-black text-amber-900 truncate">
+                        این شماره قبلاً برای «{bookingPhoneExistingPatient.fullName}» (پرونده{' '}
+                        {toPersianDigits(bookingPhoneExistingPatient.fileNumber)}) ثبت است
+                      </p>
+                      <p className="text-[10px] font-bold text-amber-700">
+                        اگر همین بیمار است انتخاب کنید؛ در غیر این صورت پرونده جدید با اتصال خانوادگی ساخته می‌شود.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setBookingPatientMode('existing');
+                        selectPatientForBooking(bookingPhoneExistingPatient.id);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-black shrink-0"
+                    >
+                      انتخاب پرونده موجود
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2780,8 +3040,47 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             {/* 1. Date */}
             <JalaliDatePicker
               label={`تاریخ (${activeHolidayConflict.weekdayName})`}
+              required
               value={aptDateKey}
               onChange={setAptDateKey}
+              onAfterSelect={() => {
+                advanceToNextRequiredStep(
+                  [
+                    { id: 'date', isFilled: Boolean(aptDateKey) },
+                    {
+                      id: 'time',
+                      isFilled: aptStatus === 'waitlist' || Boolean(aptTime),
+                      onActivate: () => setBookingTimePickerOpen(true),
+                    },
+                    {
+                      id: 'duration',
+                      isFilled: aptStatus === 'waitlist' || aptDurationMin > 0,
+                      onActivate: () => setBookingPicker('duration'),
+                    },
+                    {
+                      id: 'type',
+                      isFilled: Boolean(resolvedBookingReason),
+                      onActivate: () => setBookingPicker('type'),
+                    },
+                    {
+                      id: 'status',
+                      isFilled: Boolean(aptStatus),
+                      onActivate: () => setBookingPicker('status'),
+                    },
+                    {
+                      id: 'doctor',
+                      isFilled: Boolean(aptDoctor) || isDoctorLockedAccount,
+                      onActivate: () => setBookingPicker('doctor'),
+                    },
+                    {
+                      id: 'unit',
+                      isFilled: Boolean(aptUnit),
+                      onActivate: () => setBookingPicker('unit'),
+                    },
+                  ],
+                  'date'
+                );
+              }}
               disablePast
               modal
             />
@@ -3031,39 +3330,43 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           {(activeTimeConflict || activeUnitConflict || activePatientConflict) && (
             <div className="rounded-2xl bg-rose-50 border border-rose-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-black text-rose-800">
-                {activeTimeConflict
+                {activePatientConflict
+                  ? `نوبت تکراری در همین روز ممنوع است — ${activePatientConflict.patientName} ساعت ${toPersianDigits(
+                      activePatientConflict.time
+                    )} (${activePatientConflict.doctorName}) نوبت فعال دارد`
+                  : activeTimeConflict
                   ? `تداخل پزشک (${activeTimeConflict.patientName})`
-                  : activeUnitConflict
-                  ? `تداخل یونیت (${activeUnitConflict.doctorName})`
-                  : `تداخل نوبت بیمار`}
+                  : `تداخل یونیت (${activeUnitConflict!.doctorName})`}
               </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setAptTime(firstFreeSlot)}
-                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold"
-                >
-                  ساعت آزاد ({toPersianDigits(firstFreeSlot)})
-                </button>
-                {activeUnitConflict && freeUnitsAtSelectedTime[0] && (
+              {!activePatientConflict && (
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setAptUnit(freeUnitsAtSelectedTime[0])}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
+                    onClick={() => setAptTime(firstFreeSlot)}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold"
                   >
-                    {freeUnitsAtSelectedTime[0].split(' (')[0]}
+                    ساعت آزاد ({toPersianDigits(firstFreeSlot)})
                   </button>
-                )}
-                {activeTimeConflict && freeDoctorsAtSelectedTime[0] && (
-                  <button
-                    type="button"
-                    onClick={() => setAptDoctor(freeDoctorsAtSelectedTime[0].name)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
-                  >
-                    {freeDoctorsAtSelectedTime[0].name}
-                  </button>
-                )}
-              </div>
+                  {activeUnitConflict && freeUnitsAtSelectedTime[0] && (
+                    <button
+                      type="button"
+                      onClick={() => setAptUnit(freeUnitsAtSelectedTime[0])}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
+                    >
+                      {freeUnitsAtSelectedTime[0].split(' (')[0]}
+                    </button>
+                  )}
+                  {activeTimeConflict && freeDoctorsAtSelectedTime[0] && (
+                    <button
+                      type="button"
+                      onClick={() => setAptDoctor(freeDoctorsAtSelectedTime[0].name)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold"
+                    >
+                      {freeDoctorsAtSelectedTime[0].name}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -3306,7 +3609,45 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           setAptPatientName('');
           setTimeout(() => newFirstNameRef.current?.focus(), 60);
         }}
-        onSelect={(val) => selectPatientForBooking(val)}
+        onSelect={(val) => {
+          selectPatientForBooking(val);
+          advanceToNextRequiredStep(
+            [
+              { id: 'patient', isFilled: true },
+              {
+                id: 'time',
+                isFilled: aptStatus === 'waitlist' || Boolean(aptTime),
+                onActivate: () => setBookingTimePickerOpen(true),
+              },
+              {
+                id: 'duration',
+                isFilled: aptStatus === 'waitlist' || aptDurationMin > 0,
+                onActivate: () => setBookingPicker('duration'),
+              },
+              {
+                id: 'type',
+                isFilled: Boolean(resolvedBookingReason),
+                onActivate: () => setBookingPicker('type'),
+              },
+              {
+                id: 'status',
+                isFilled: Boolean(aptStatus),
+                onActivate: () => setBookingPicker('status'),
+              },
+              {
+                id: 'doctor',
+                isFilled: Boolean(aptDoctor) || isDoctorLockedAccount,
+                onActivate: () => setBookingPicker('doctor'),
+              },
+              {
+                id: 'unit',
+                isFilled: Boolean(aptUnit),
+                onActivate: () => setBookingPicker('unit'),
+              },
+            ],
+            'patient'
+          );
+        }}
       />
 
       <RadioListPickerModal
@@ -3321,7 +3662,32 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         ]}
         activeTab={bookingTypeTab}
         onTabChange={(t) => setBookingTypeTab(t as 'quick' | 'specialist')}
-        onSelect={(val) => applyProcedurePreset(val)}
+        onSelect={(val) => {
+          applyProcedurePreset(val);
+          if (val !== 'سایر') {
+            advanceToNextRequiredStep(
+              [
+                { id: 'type', isFilled: true },
+                {
+                  id: 'status',
+                  isFilled: Boolean(aptStatus),
+                  onActivate: () => setBookingPicker('status'),
+                },
+                {
+                  id: 'doctor',
+                  isFilled: Boolean(aptDoctor) || isDoctorLockedAccount,
+                  onActivate: () => setBookingPicker('doctor'),
+                },
+                {
+                  id: 'unit',
+                  isFilled: Boolean(aptUnit),
+                  onActivate: () => setBookingPicker('unit'),
+                },
+              ],
+              'type'
+            );
+          }
+        }}
       />
 
       <RadioListPickerModal
@@ -3330,7 +3696,35 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         title="مدت (دقیقه)"
         value={aptDurationMin > 0 ? String(aptDurationMin) : ''}
         options={durationRadioOptions}
-        onSelect={(val) => setAptDurationMin(Number(val))}
+        onSelect={(val) => {
+          setAptDurationMin(Number(val));
+          advanceToNextRequiredStep(
+            [
+              { id: 'duration', isFilled: true },
+              {
+                id: 'type',
+                isFilled: Boolean(resolvedBookingReason),
+                onActivate: () => setBookingPicker('type'),
+              },
+              {
+                id: 'status',
+                isFilled: Boolean(aptStatus),
+                onActivate: () => setBookingPicker('status'),
+              },
+              {
+                id: 'doctor',
+                isFilled: Boolean(aptDoctor) || isDoctorLockedAccount,
+                onActivate: () => setBookingPicker('doctor'),
+              },
+              {
+                id: 'unit',
+                isFilled: Boolean(aptUnit),
+                onActivate: () => setBookingPicker('unit'),
+              },
+            ],
+            'duration'
+          );
+        }}
       />
 
       <RadioListPickerModal
@@ -3339,7 +3733,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         title="وضعیت نوبت"
         value={aptStatus}
         options={statusRadioOptions}
-        onSelect={(val) => setAptStatus(val as Appointment['status'])}
+        onSelect={(val) => {
+          setAptStatus(val as Appointment['status']);
+          advanceToNextRequiredStep(
+            [
+              { id: 'status', isFilled: true },
+              {
+                id: 'doctor',
+                isFilled: Boolean(aptDoctor) || isDoctorLockedAccount,
+                onActivate: () => setBookingPicker('doctor'),
+              },
+              {
+                id: 'unit',
+                isFilled: Boolean(aptUnit),
+                onActivate: () => setBookingPicker('unit'),
+              },
+            ],
+            'status'
+          );
+        }}
       />
 
       <RadioListPickerModal
@@ -3348,7 +3760,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         title="پزشک معالج"
         value={aptDoctor}
         options={doctorRadioOptions}
-        onSelect={(val) => setAptDoctor(val)}
+        onSelect={(val) => {
+          setAptDoctor(val);
+          advanceToNextRequiredStep(
+            [
+              { id: 'doctor', isFilled: true },
+              {
+                id: 'unit',
+                isFilled: Boolean(aptUnit),
+                onActivate: () => setBookingPicker('unit'),
+              },
+            ],
+            'doctor'
+          );
+        }}
       />
 
       <RadioListPickerModal
@@ -3364,7 +3789,40 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         open={bookingTimePickerOpen}
         onClose={() => setBookingTimePickerOpen(false)}
         value={aptTime || '09:00'}
-        onChange={(t) => setAptTime(t)}
+        onChange={(t) => {
+          setAptTime(t);
+          advanceToNextRequiredStep(
+            [
+              { id: 'time', isFilled: true },
+              {
+                id: 'duration',
+                isFilled: aptStatus === 'waitlist' || aptDurationMin > 0,
+                onActivate: () => setBookingPicker('duration'),
+              },
+              {
+                id: 'type',
+                isFilled: Boolean(resolvedBookingReason),
+                onActivate: () => setBookingPicker('type'),
+              },
+              {
+                id: 'status',
+                isFilled: Boolean(aptStatus),
+                onActivate: () => setBookingPicker('status'),
+              },
+              {
+                id: 'doctor',
+                isFilled: Boolean(aptDoctor) || isDoctorLockedAccount,
+                onActivate: () => setBookingPicker('doctor'),
+              },
+              {
+                id: 'unit',
+                isFilled: Boolean(aptUnit),
+                onActivate: () => setBookingPicker('unit'),
+              },
+            ],
+            'time'
+          );
+        }}
         quickSlots={slotAvailability}
       />
 
@@ -3383,40 +3841,47 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             <button
               type="button"
               disabled={
-                Boolean(editDocConflict || editUnitConflict) || editMissingFields.length > 0
+                Boolean(editDocConflict || editUnitConflict || editPatientConflict) ||
+                editMissingFields.length > 0
               }
               onClick={async () => {
                 if (
                   editDocConflict ||
                   editUnitConflict ||
+                  editPatientConflict ||
                   editMissingFields.length > 0
                 ) {
                   return;
                 }
                 const finalStatus = editDraft.status as Appointment['status'];
-                await upsertAppointment({
-                  ...editingApt,
-                  toothPalmer: editDraft.toothPalmer || editingApt.toothPalmer,
-                  reason: editResolvedReason,
-                  sessionStep: editDraft.sessionStep.trim() || undefined,
-                  doctorName: editDraft.doctorName,
-                  unitName: editDraft.unitName,
-                  status: finalStatus,
-                  durationMin: editDraft.durationMin,
-                  estimatedCost: editDraft.estimatedCost,
-                  notes: editDraft.notes.trim(),
-                });
-                if (finalStatus === 'cancelled' || finalStatus === 'no_show') {
-                  setCancelledSlotForWaitlist({
-                    dateKey: editingApt.dateKey,
-                    time: editingApt.time,
+                try {
+                  await upsertAppointment({
+                    ...editingApt,
+                    toothPalmer: editDraft.toothPalmer || editingApt.toothPalmer,
+                    reason: editResolvedReason,
+                    sessionStep: editDraft.sessionStep.trim() || undefined,
                     doctorName: editDraft.doctorName,
                     unitName: editDraft.unitName,
-                    formerPatientName: editingApt.patientName,
+                    status: finalStatus,
+                    durationMin: editDraft.durationMin,
+                    estimatedCost: editDraft.estimatedCost,
+                    notes: editDraft.notes.trim(),
                   });
+                  if (finalStatus === 'cancelled' || finalStatus === 'no_show') {
+                    setCancelledSlotForWaitlist({
+                      dateKey: editingApt.dateKey,
+                      time: editingApt.time,
+                      doctorName: editDraft.doctorName,
+                      unitName: editDraft.unitName,
+                      formerPatientName: editingApt.patientName,
+                    });
+                  }
+                  setEditingAptId(null);
+                  setFeedback(`نوبت ${editingApt.patientName} ویرایش شد.`);
+                } catch (err) {
+                  if (err instanceof Error && err.message === 'CANCELLED') return;
+                  setFeedback('ذخیره ویرایش نوبت تکمیل نشد.');
                 }
-                setEditingAptId(null);
-                setFeedback(`نوبت ${editingApt.patientName} ویرایش شد.`);
               }}
               className="w-full py-3 rounded-2xl bg-[#0066FF] disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black hover:bg-blue-700 transition"
             >
@@ -3557,7 +4022,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
                   >
                     <option value="">انتخاب یونیت...</option>
-                    {CLINIC_DENTAL_UNITS.map((u) => (
+                    {clinicUnitOptions.map((u) => (
                       <option key={u} value={u}>
                         {u}
                       </option>
@@ -3643,9 +4108,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 </div>
               </div>
 
-              {(editDocConflict || editUnitConflict) && (
+              {(editDocConflict || editUnitConflict || editPatientConflict) && (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-black text-rose-800">
-                  {editDocConflict
+                  {editPatientConflict
+                    ? `بیمار در این روز قبلاً نوبت فعال ساعت ${toPersianDigits(editPatientConflict.time)} دارد`
+                    : editDocConflict
                     ? `تداخل پزشک (${editDocConflict.patientName})`
                     : `تداخل یونیت (${editUnitConflict!.doctorName})`}
                 </div>
@@ -3677,7 +4144,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               type="button"
               disabled={
                 rescheduleDraft.dateKey < todayKey ||
-                Boolean(rescheduleDocConflict || rescheduleUnitConflict)
+                Boolean(rescheduleDocConflict || rescheduleUnitConflict || reschedulePatientConflict)
               }
               onClick={async () => {
                 if (!isValidJalaliKey(rescheduleDraft.dateKey)) {
@@ -3688,18 +4155,23 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   setFeedback('انتقال نوبت به تاریخ گذشته مجاز نیست.');
                   return;
                 }
-                await upsertAppointment({
-                  ...reschedulingApt,
-                  dateKey: rescheduleDraft.dateKey,
-                  time: rescheduleDraft.time,
-                  doctorName: rescheduleDraft.doctorName,
-                  unitName: rescheduleDraft.unitName,
-                });
-                setReschedulingAptId(null);
-                setRibbonDateKey(rescheduleDraft.dateKey);
-                setFeedback(
-                  `نوبت ${reschedulingApt.patientName} به ${formatJalaliDisplay(rescheduleDraft.dateKey)} منتقل شد.`
-                );
+                try {
+                  await upsertAppointment({
+                    ...reschedulingApt,
+                    dateKey: rescheduleDraft.dateKey,
+                    time: rescheduleDraft.time,
+                    doctorName: rescheduleDraft.doctorName,
+                    unitName: rescheduleDraft.unitName,
+                  });
+                  setReschedulingAptId(null);
+                  setRibbonDateKey(rescheduleDraft.dateKey);
+                  setFeedback(
+                    `نوبت ${reschedulingApt.patientName} به ${formatJalaliDisplay(rescheduleDraft.dateKey)} منتقل شد.`
+                  );
+                } catch (err) {
+                  if (err instanceof Error && err.message === 'CANCELLED') return;
+                  setFeedback('جابجایی نوبت تکمیل نشد.');
+                }
               }}
               className="w-full py-3 rounded-2xl bg-indigo-600 disabled:bg-slate-300 text-white text-sm font-black hover:bg-indigo-700"
             >
@@ -3796,7 +4268,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   }
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
                 >
-                  {CLINIC_DENTAL_UNITS.map((u) => (
+                  {clinicUnitOptions.map((u) => (
                     <option key={u} value={u}>
                       {u}
                     </option>
@@ -3825,12 +4297,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
             )}
 
-            {(rescheduleDocConflict || rescheduleUnitConflict) && (
+            {(rescheduleDocConflict || rescheduleUnitConflict || reschedulePatientConflict) && (
               <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
                 <span className="font-black text-rose-800">
-                  {rescheduleDocConflict ? 'تداخل پزشک' : 'تداخل یونیت'}
+                  {reschedulePatientConflict
+                    ? `بیمار در این روز قبلاً نوبت فعال ساعت ${toPersianDigits(reschedulePatientConflict.time)} دارد (نوبت دوم در یک روز مجاز نیست)`
+                    : rescheduleDocConflict
+                    ? 'تداخل پزشک'
+                    : 'تداخل یونیت'}
                 </span>
-                {!rescheduleDocConflict && rescheduleFreeUnit && (
+                {!reschedulePatientConflict && !rescheduleDocConflict && rescheduleFreeUnit && (
                   <button
                     type="button"
                     onClick={() =>
@@ -3862,7 +4338,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   const busy = rescheduleDayAllApts.some((other) => {
                     if (
                       other.doctorName !== rescheduleDraft.doctorName &&
-                      resolveAppointmentUnit(other) !== rescheduleDraft.unitName
+                      resolveAppointmentUnit(other, clinicUnitOptions) !== rescheduleDraft.unitName
                     ) {
                       return false;
                     }
@@ -3898,7 +4374,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 const busy = rescheduleDayAllApts.some((other) => {
                   if (
                     other.doctorName !== rescheduleDraft.doctorName &&
-                    resolveAppointmentUnit(other) !== rescheduleDraft.unitName
+                    resolveAppointmentUnit(other, clinicUnitOptions) !== rescheduleDraft.unitName
                   ) {
                     return false;
                   }
@@ -3941,14 +4417,27 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           { id: 'implant', label: 'ایمپلنت', count: qImps.length },
           { id: 'lab', label: 'لابراتوار', count: qLabs.length },
         ];
-        const targetModForTab: 'patients' | 'finance' | 'implant' | 'lab' =
+        const targetModForTab: 'patients' | 'treatments' | 'finance' | 'implant' | 'lab' =
           quickProfile.tab === 'finance'
             ? 'finance'
             : quickProfile.tab === 'implant'
             ? 'implant'
             : quickProfile.tab === 'lab'
             ? 'lab'
+            : quickProfile.tab === 'treatment'
+            ? 'treatments'
             : 'patients';
+
+        const targetActionLabel =
+          quickProfile.tab === 'finance'
+            ? 'ثبت پرداخت / مالی'
+            : quickProfile.tab === 'implant'
+            ? 'ورود به ایمپلنت'
+            : quickProfile.tab === 'lab'
+            ? 'ارسال به لابراتوار'
+            : quickProfile.tab === 'treatment'
+            ? 'ثبت درمان بیمار'
+            : 'پرونده کامل';
 
         return (
           <GlassBottomSheet
@@ -3982,7 +4471,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   }}
                   className="flex-1 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition"
                 >
-                  پرونده کامل
+                  {targetActionLabel}
                 </button>
               </div>
             }
@@ -4291,7 +4780,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   // ============================================================================
   if (mode === 'appointments') {
     return (
-      <div className="relative min-h-[calc(100vh-56px)] pb-24 px-1.5 sm:px-3 pt-1">
+      <div className="relative min-h-[calc(100vh-56px)] pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-1">
         <div className="max-w-6xl mx-auto space-y-2">
           {/* 1. CLEAN COMPACT HEADER */}
           <div className="px-1 pt-0.5 flex items-center justify-between gap-2">
@@ -4624,7 +5113,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800"
                   >
                     <option value="">همه یونیت‌ها</option>
-                    {CLINIC_DENTAL_UNITS.map((u) => (
+                    {clinicUnitOptions.map((u) => (
                       <option key={u} value={u}>
                         {u.split(' (')[0]}
                       </option>
@@ -4855,11 +5344,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
           {activeChip === 'today' && searchQuery.trim().length === 0 && scheduleLayout === 'units' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {CLINIC_DENTAL_UNITS.map((unitFull) => {
+              {clinicUnitOptions.map((unitFull) => {
                 const [unitShort, unitRole] = unitFull.split(' (');
                 const unitRoleClean = unitRole ? unitRole.replace(')', '') : '';
                 const unitItems = filteredAppointments.filter(
-                  (a) => resolveAppointmentUnit(a) === unitFull
+                  (a) => resolveAppointmentUnit(a, clinicUnitOptions) === unitFull
                 );
                 const canBookUnit = canWriteAppointments && ribbonDateKey >= todayKey;
                 return (
@@ -4975,7 +5464,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     weekdays: [0, 1, 2, 3, 4, 5],
                     startTime: '09:00',
                     endTime: '20:30',
-                    preferredUnit: CLINIC_DENTAL_UNITS[0],
+                    preferredUnit: clinicUnitOptions[0] || CLINIC_DENTAL_UNITS[0],
                   };
 
                   const saveDoctorShift = (updated: DoctorShiftSchedule) => {
@@ -5004,7 +5493,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           }
                           className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold"
                         >
-                          {CLINIC_DENTAL_UNITS.map((u) => (
+                          {clinicUnitOptions.map((u) => (
                             <option key={u} value={u}>
                               {u}
                             </option>
@@ -5647,65 +6136,121 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             ))}
           </div>
 
-          <select
-            value={aptPatientId}
-            onChange={(e) => selectPatientForBooking(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-slate-50"
-          >
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.fullName} ({p.fileNumber})
-              </option>
-            ))}
-          </select>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              بیمار <span className="text-rose-500 font-black">*</span>
+            </label>
+            <select
+              required
+              value={aptPatientId}
+              onChange={(e) => {
+                selectPatientForBooking(e.target.value);
+                if (e.target.value) advanceToNextEmptyControl(e.target, 90);
+              }}
+              className={`w-full rounded-xl border px-3 py-2 text-xs font-bold bg-slate-50 ${
+                !aptPatientId ? 'border-rose-300' : 'border-slate-200'
+              }`}
+            >
+              <option value="">— انتخاب بیمار —</option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} ({p.fileNumber})
+                </option>
+              ))}
+            </select>
+          </div>
 
           <PalmerToothPicker value={quickTooth} onChange={setQuickTooth} accentHex={theme.primaryHex} />
 
-          <input
-            type="text"
-            value={quickTitle}
-            onChange={(e) => setQuickTitle(e.target.value)}
-            placeholder={quickKind === 'appointment' ? 'کار جلسه...' : 'شرح...'}
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-slate-50"
-          />
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              {quickKind === 'appointment' ? 'عنوان جلسه' : 'شرح سند مالی'}{' '}
+              <span className="text-rose-500 font-black">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              placeholder={quickKind === 'appointment' ? 'کار جلسه (الزامی)...' : 'شرح سند مالی (الزامی)...'}
+              className={`w-full rounded-xl border px-3 py-2 text-xs font-bold bg-slate-50 ${
+                !quickTitle.trim() ? 'border-rose-300' : 'border-slate-200'
+              }`}
+            />
+          </div>
 
           {quickKind === 'appointment' ? (
             <div className="space-y-2">
               <DoctorLockField
                 mode="name"
-                value={aptDoctor || defaultDoctorNameForStaff}
+                value={aptDoctor}
                 onChange={setAptDoctor}
                 doctors={doctors}
                 label="پزشک"
+                required
                 compact
               />
               <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={aptUnit}
-                  onChange={(e) => setAptUnit(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs font-bold bg-slate-50"
-                >
-                  {CLINIC_DENTAL_UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="time"
-                  value={aptTime}
-                  onChange={(e) => setAptTime(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50"
-                />
+                <div>
+                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                    یونیت <span className="text-rose-500 font-black">*</span>
+                  </label>
+                  <select
+                    required
+                    value={aptUnit}
+                    onChange={(e) => {
+                      setAptUnit(e.target.value);
+                      if (e.target.value) advanceToNextEmptyControl(e.target, 90);
+                    }}
+                    className={`w-full rounded-xl border px-2 py-2 text-xs font-bold bg-slate-50 ${
+                      !aptUnit ? 'border-rose-300' : 'border-slate-200'
+                    }`}
+                  >
+                    <option value="">— انتخاب یونیت —</option>
+                    {clinicUnitOptions.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                    ساعت <span className="text-rose-500 font-black">*</span>
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={aptTime}
+                    onChange={(e) => setAptTime(e.target.value)}
+                    className={`w-full rounded-xl border px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50 ${
+                      !aptTime ? 'border-rose-300' : 'border-slate-200'
+                    }`}
+                  />
+                </div>
               </div>
             </div>
           ) : (
-            <TomanAmountInput value={quickAmount} onChange={setQuickAmount} />
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                مبلغ (تومان) <span className="text-rose-500 font-black">*</span>
+              </label>
+              <TomanAmountInput value={quickAmount} onChange={setQuickAmount} />
+            </div>
           )}
 
           <button
             type="submit"
-            disabled={quickKind === 'appointment' && selectedDayKey < todayKey}
+            disabled={
+              !aptPatientId ||
+              !quickTitle.trim() ||
+              (quickKind === 'appointment'
+                ? selectedDayKey < todayKey ||
+                  !(aptDoctor || (activeStaff.role === 'doctor' ? defaultDoctorNameForStaff : '')) ||
+                  !aptUnit ||
+                  !aptTime
+                : quickAmount <= 0)
+            }
             className="w-full py-3 rounded-2xl bg-fuchsia-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black"
           >
             ثبت

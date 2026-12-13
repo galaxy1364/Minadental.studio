@@ -48,7 +48,9 @@ export const TomanAmountInput: React.FC<TomanAmountInputProps> = ({
   return (
     <div className={className}>
       {label && (
-        <span className="block text-[10.5px] font-bold text-slate-500 mb-1">{label}</span>
+        <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+          {label} {required && <span className="text-rose-500 font-black">*</span>}
+        </span>
       )}
       <div className="relative flex items-center">
         <input
@@ -71,7 +73,9 @@ export const TomanAmountInput: React.FC<TomanAmountInputProps> = ({
             }
           }}
           placeholder={placeholder}
-          className={`w-full rounded-xl border border-slate-200 bg-white pl-12 pr-2.5 py-2 text-xs font-extrabold tabular-nums text-right text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 disabled:bg-slate-100 disabled:text-slate-500 ${inputClassName}`}
+          className={`w-full rounded-xl border ${
+            required && value <= 0 ? 'border-rose-300' : 'border-slate-200'
+          } bg-white pl-12 pr-2.5 py-2 text-xs font-extrabold tabular-nums text-right text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 disabled:bg-slate-100 disabled:text-slate-500 ${inputClassName}`}
         />
         <span className="pointer-events-none select-none absolute left-2.5 text-[10.5px] font-extrabold text-slate-500">
           تومان

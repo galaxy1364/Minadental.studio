@@ -1,0 +1,50 @@
+{
+  "testSuites": [
+    {
+      "suiteId": "SUITE-DOMAIN-RULES",
+      "path": "scripts/run-domain-audit-tests.ts",
+      "description": "Domain rules, appointment overlap, discount ceilings, running ledger math, doctor share independence, fuzzing, and live SQL/HTTP contracts",
+      "testCount": 42,
+      "executionMode": "Node.js ESM + tsx + live local http server + live PostgreSQL test db"
+    },
+    {
+      "suiteId": "SUITE-PLATFORM-VERIFICATION",
+      "path": "scripts/verify-platforms.mjs",
+      "description": "Multi-platform build verification, PWA manifest checks, cryptographic release signatures, and mobile release integrity",
+      "testCount": 47,
+      "executionMode": "Node.js ESM"
+    }
+  ],
+  "apiEndpoints": [
+    { "method": "GET", "path": "/api/health" },
+    { "method": "GET", "path": "/api/ready" },
+    { "method": "GET", "path": "/api/sql/revision" },
+    { "method": "GET", "path": "/api/sql/events" },
+    { "method": "GET", "path": "/api/sql/bootstrap" },
+    { "method": "POST", "path": "/api/sql/entity" },
+    { "method": "DELETE", "path": "/api/sql/entity/:type/:id" },
+    { "method": "POST", "path": "/api/sql/restore" },
+    { "method": "GET", "path": "/api/sql/audit" },
+    { "method": "GET", "path": "/api/sql/audit/verify-chain" },
+    { "method": "POST", "path": "/api/pos/charge" },
+    { "method": "POST", "path": "/api/sms/batch" },
+    { "method": "POST", "path": "/api/ai/agent" },
+    { "method": "POST", "path": "/api/ai/vision" },
+    { "method": "POST", "path": "/api/ai/transcribe" }
+  ],
+  "roles": ["admin (Dr. Mehdi Amiri)", "doctor", "secretary", "assistant"],
+  "unverifiedOrSimulatedCapabilities": [
+    {
+      "capability": "Real PC-POS hardware USB/Serial communication",
+      "status": "Simulated bridge mode (falls back to simulated TCP socket / mock bridge response when physical device is absent)"
+    },
+    {
+      "capability": "Real SMS gateway provider network dispatch",
+      "status": "Simulated batch SMS log + KaveNegar/Melipayamak API stub (no live credits billed during test suites)"
+    },
+    {
+      "capability": "Physical iOS device WebKit automation via WebDriver",
+      "status": "Simulated via automated Headless Chromium E2E assertions and static configuration verification"
+    }
+  ]
+}

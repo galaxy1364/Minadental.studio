@@ -246,10 +246,12 @@ const PERMANENT_NUMS_REV = ['1', '2', '3', '4', '5', '6', '7', '8'];
 const DECIDUOUS_CHARS = ['E', 'D', 'C', 'B', 'A'];
 const DECIDUOUS_CHARS_REV = ['A', 'B', 'C', 'D', 'E'];
 
+const EMPTY_TREATED_TEETH: Record<string, TreatedToothInfo> = {};
+
 export const PalmerChart: React.FC<PalmerChartProps> = ({
   selectedTooth,
   onSelectTooth,
-  treatedTeeth = {},
+  treatedTeeth = EMPTY_TREATED_TEETH,
   onSetToothStatus,
   toothSurfaceMap,
   endoRecords,

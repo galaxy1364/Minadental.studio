@@ -67,6 +67,9 @@ export const ClockTimePickerModal: React.FC<ClockTimePickerModalProps> = ({
   const isDraggingRef = useRef(false);
   const { isMobile, viewportHeight, viewportTop } = useMobileKeyboard();
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const parsed = parse24To12(value || '09:00');
@@ -79,11 +82,11 @@ export const ClockTimePickerModal: React.FC<ClockTimePickerModalProps> = ({
     setInputMode('dial');
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, value, onClose]);
+  }, [open, value]);
 
   const updateFromPointer = (clientX: number, clientY: number, isFinal: boolean) => {
     const el = dialRef.current;

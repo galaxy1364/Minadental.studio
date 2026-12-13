@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
@@ -142,6 +143,18 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     syncIOSThemeColor(activeModule === 'dashboard' ? clinicMood.themeColorHex : activeTheme.primaryHex);
   }, [activeModule, activeTheme.primaryHex, clinicMood.themeColorHex]);
 
+  useEffect(() => {
+    if (!notifOpen && !accountOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (notifOpen) setNotifOpen(false);
+        if (accountOpen) setAccountOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notifOpen, accountOpen]);
+
   const filteredNotifs = useMemo(
     () =>
       notifications.filter((n) => {
@@ -246,16 +259,52 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         width: r.width,
       };
     });
-    setSlotMetrics(metrics);
+    setSlotMetrics((prev) => {
+      if (
+        prev.length === metrics.length &&
+        prev.every(
+          (m, idx) =>
+            Math.abs(m.left - metrics[idx].left) < 0.25 &&
+            Math.abs(m.width - metrics[idx].width) < 0.25
+        )
+      ) {
+        return prev;
+      }
+      return metrics;
+    });
   }, []);
 
   useLayoutEffect(() => {
     measureDockSlots();
+    const raf = window.requestAnimationFrame(measureDockSlots);
+    return () => window.cancelAnimationFrame(raf);
   }, [measureDockSlots, activeModule, isKeyboardOpen]);
 
   useEffect(() => {
+    // When switching modules (e.g. dashboard -> appointments), blur any leftover non-dialog input so the bottom dock stays visible
+    const activeEl = document.activeElement;
+    if (
+      activeEl instanceof HTMLElement &&
+      (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable) &&
+      !activeEl.closest('[role="dialog"]')
+    ) {
+      activeEl.blur();
+      document.documentElement.classList.remove('keyboard-open');
+    }
+  }, [activeModule]);
+
+  useEffect(() => {
     window.addEventListener('resize', measureDockSlots);
-    return () => window.removeEventListener('resize', measureDockSlots);
+    const el = dockInnerRef.current;
+    const ro =
+      el && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => measureDockSlots())
+        : null;
+    if (el && ro) ro.observe(el);
+    return () => {
+      window.removeEventListener('resize', measureDockSlots);
+      ro?.disconnect();
+    };
   }, [measureDockSlots]);
 
   const resolveSlotIdxAtClientX = useCallback(
@@ -466,7 +515,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               }}
               className="p-1 text-violet-600 hover:text-violet-700 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none"
               aria-label="دستیار دستوری هوشمند"
-              title="دستیار دستوری هوشمند (Gemini 4 Hydro)"
+              title="دستیار دستوری هوشمند کلینیک"
             >
               <Sparkles className="w-6 h-6" strokeWidth={2.3} />
             </button>
@@ -563,113 +612,120 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* iOS 27 3D Tactile Liquid Glass 5-Item Floating Bottom Dock (Frameless Large Icons, 60fps Hardware Accelerated) */}
-      <nav
-        aria-label="منوی اصلی"
-        className={
-          isKeyboardOpen
-            ? 'hidden'
-            : 'fixed bottom-1.5 left-1.5 right-1.5 z-30 pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
-        }
-      >
-        <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-[26px] px-1.5 py-1 select-none">
-          <div
-            ref={dockInnerRef}
-            onPointerDown={handleDockPointerDown}
-            onPointerMove={handleDockPointerMove}
-            onPointerUp={(e) => finishDockDrag(e, false)}
-            onPointerCancel={(e) => finishDockDrag(e, true)}
-            style={{ touchAction: 'none' }}
-            className="relative grid grid-cols-5 items-center gap-1"
+      {/* iOS 27 3D Tactile Liquid Glass 5-Item Floating Bottom Dock (Portaled to body for layout immunity) */}
+      {(() => {
+        const bottomDockNode = (
+          <nav
+            aria-label="منوی اصلی"
+            className={
+              isKeyboardOpen
+                ? 'hidden'
+                : 'fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
+            }
           >
-            {/* 3D Raised Jewel Water-Droplet Active Keycap Pill */}
-            {dropletWidthPx > 0 && (
+            <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-[26px] px-1.5 py-1 select-none">
               <div
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0.5 rounded-[20px] z-0"
-                style={{
-                  left: 0,
-                  width: `${dropletWidthPx}px`,
-                  transform: `translate3d(${dropletLeftPx}px, 0, 0) scaleX(${dragState.stretchX}) scaleY(${
-                    dragState.active ? 1 / Math.sqrt(dragState.stretchX) : 1
-                  })`,
-                  transition: dragState.active
-                    ? 'transform 50ms linear'
-                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  background: `linear-gradient(145deg, ${displayTheme.primaryHex} 0%, ${displayTheme.textDarkHex} 100%)`,
-                  boxShadow: `0 3px 0 ${displayTheme.textDarkHex}, inset 0 1.5px 1px rgba(255,255,255,0.55)`,
-                }}
-              />
-            )}
+                ref={dockInnerRef}
+                onPointerDown={handleDockPointerDown}
+                onPointerMove={handleDockPointerMove}
+                onPointerUp={(e) => finishDockDrag(e, false)}
+                onPointerCancel={(e) => finishDockDrag(e, true)}
+                style={{ touchAction: 'none' }}
+                className="relative grid grid-cols-5 items-center gap-1"
+              >
+                {/* 3D Raised Jewel Water-Droplet Active Keycap Pill */}
+                {dropletWidthPx > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 bottom-0.5 rounded-[20px] z-0"
+                    style={{
+                      left: 0,
+                      width: `${dropletWidthPx}px`,
+                      transform: `translate3d(${dropletLeftPx}px, 0, 0) scaleX(${dragState.stretchX}) scaleY(${
+                        dragState.active ? 1 / Math.sqrt(dragState.stretchX) : 1
+                      })`,
+                      transition: dragState.active
+                        ? 'transform 50ms linear'
+                        : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      background: `linear-gradient(145deg, ${displayTheme.primaryHex} 0%, ${displayTheme.textDarkHex} 100%)`,
+                      boxShadow: `0 3px 0 ${displayTheme.textDarkHex}, inset 0 1.5px 1px rgba(255,255,255,0.55)`,
+                    }}
+                  />
+                )}
 
-            {dockItems.map((item, idx) => {
-              const isHighlighted = dragState.active
-                ? dragState.hoverIdx === idx
-                : item.activeModules.includes(activeModule);
-              const itemTheme = MODULE_THEMES[item.id];
-              return (
-                <button
-                  key={item.id}
-                  ref={(el) => {
-                    slotRefs.current[idx] = el;
-                  }}
-                  type="button"
-                  onClick={() => {
-                    if (Date.now() < pointerTrackerRef.current.suppressClickUntil) return;
-                    triggerHaptic('selection');
-                    onNavigate(item.id);
-                  }}
-                  aria-label={item.label}
-                  style={
-                    isHighlighted
-                      ? {
-                          color: '#FFFFFF',
-                          transform: dragState.active
-                            ? 'translate3d(0, -1.5px, 0) scale(1.04)'
-                            : 'translate3d(0, -1px, 0)',
+                {dockItems.map((item, idx) => {
+                  const isHighlighted = dragState.active
+                    ? dragState.hoverIdx === idx
+                    : item.activeModules.includes(activeModule);
+                  const itemTheme = MODULE_THEMES[item.id];
+                  return (
+                    <button
+                      key={item.id}
+                      ref={(el) => {
+                        slotRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      onClick={() => {
+                        if (Date.now() < pointerTrackerRef.current.suppressClickUntil) return;
+                        triggerHaptic('selection');
+                        onNavigate(item.id);
+                      }}
+                      aria-label={item.label}
+                      style={
+                        isHighlighted
+                          ? {
+                              color: '#FFFFFF',
+                              transform: dragState.active
+                                ? 'translate3d(0, -1.5px, 0) scale(1.04)'
+                                : 'translate3d(0, -1px, 0)',
+                            }
+                          : undefined
+                      }
+                      className="relative z-10 flex flex-col items-center justify-center py-0.5 px-1 rounded-[20px] transition-transform duration-100 active:translate-y-0.5 active:scale-95 min-h-[44px] focus-visible:outline-none"
+                    >
+                      {/* Frameless Enlarged Dock Icon (zero filter drop-shadow for 60fps speed) */}
+                      <span
+                        className="flex items-center justify-center"
+                        style={
+                          isHighlighted
+                            ? { color: '#FFFFFF' }
+                            : { color: itemTheme.primaryHex }
                         }
-                      : undefined
-                  }
-                  className="relative z-10 flex flex-col items-center justify-center py-0.5 px-1 rounded-[20px] transition-transform duration-100 active:translate-y-0.5 active:scale-95 min-h-[44px] focus-visible:outline-none"
-                >
-                  {/* Frameless Enlarged Dock Icon (zero filter drop-shadow for 60fps speed) */}
-                  <span
-                    className="flex items-center justify-center"
-                    style={
-                      isHighlighted
-                        ? { color: '#FFFFFF' }
-                        : { color: itemTheme.primaryHex }
-                    }
-                  >
-                    <ClinicModuleIcon
-                      moduleId={item.id}
-                      className="w-6.5 h-6.5"
-                      strokeWidth={isHighlighted ? 2.45 : 2.25}
-                    />
-                  </span>
-                  <span
-                    style={
-                      isHighlighted
-                        ? { color: '#FFFFFF' }
-                        : { color: itemTheme.textDarkHex }
-                    }
-                    className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
-                      isHighlighted ? 'font-black' : 'font-extrabold'
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </nav>
+                      >
+                        <ClinicModuleIcon
+                          moduleId={item.id}
+                          className="w-6.5 h-6.5"
+                          strokeWidth={isHighlighted ? 2.45 : 2.25}
+                        />
+                      </span>
+                      <span
+                        style={
+                          isHighlighted
+                            ? { color: '#FFFFFF' }
+                            : { color: itemTheme.textDarkHex }
+                        }
+                        className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
+                          isHighlighted ? 'font-black' : 'font-extrabold'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </nav>
+        );
+        return typeof document !== 'undefined'
+          ? createPortal(bottomDockNode, document.body)
+          : bottomDockNode;
+      })()}
 
       {/* Slide-Over Side Notification Drawer */}
       <AnimatePresence>
         {notifOpen && (
-          <div className="fixed inset-0 z-50">
+          <div role="dialog" aria-modal="true" aria-label="اعلان‌های کلینیک" className="fixed inset-0 z-50">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -710,6 +766,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 </div>
                 <button
                   type="button"
+                  aria-label="بستن اعلان‌ها"
                   onClick={() => {
                     triggerHaptic('light');
                     setNotifOpen(false);
@@ -884,13 +941,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                               const impId = n.id.replace('not-imp-suture-', '');
                               const targetImp = implants.find((im) => im.id === impId);
                               if (targetImp) {
-                                await upsertImplant(
-                                  {
-                                    ...targetImp,
-                                    sutureRemoved: true,
-                                  },
-                                  { skipConfirmation: true }
-                                );
+                                await upsertImplant({
+                                  ...targetImp,
+                                  sutureRemoved: true,
+                                });
                               }
                             } else if (
                               n.id.startsWith('not-imp-') &&
@@ -921,14 +975,11 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                                         : it
                                     )
                                   : targetImp.surgeryItems;
-                                await upsertImplant(
-                                  {
-                                    ...targetImp,
-                                    stage: nextStage,
-                                    surgeryItems: updatedItems,
-                                  },
-                                  { skipConfirmation: true }
-                                );
+                                await upsertImplant({
+                                  ...targetImp,
+                                  stage: nextStage,
+                                  surgeryItems: updatedItems,
+                                });
                               } else {
                                 await dismissReminder(n.id);
                               }
@@ -963,7 +1014,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       {/* Clean User Account & Cloud Sync Sheet */}
       <AnimatePresence>
         {accountOpen && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div role="dialog" aria-modal="true" aria-label="حساب کاربری و همگام‌سازی" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1002,6 +1053,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 </div>
                 <button
                   type="button"
+                  aria-label="بستن پنجره حساب کاربری"
                   onClick={() => setAccountOpen(false)}
                   className="w-9 h-9 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center"
                 >

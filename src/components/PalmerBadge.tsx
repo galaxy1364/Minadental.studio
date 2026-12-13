@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { toPersianDigits } from '../utils/jalali';
 import { triggerHaptic } from '../utils/haptics';
+import { advanceToNextEmptyControl } from '../utils/formAutoAdvance';
 
 export type PalmerQuadrant = 'UR' | 'UL' | 'LR' | 'LL';
 
@@ -162,6 +163,8 @@ interface PalmerToothPickerProps {
   value: string;
   onChange: (palmerCode: string) => void;
   label?: string;
+  required?: boolean;
+  onAfterSelect?: () => void;
   accentHex?: string;
 }
 
@@ -169,8 +172,11 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
   value,
   onChange,
   label = 'انتخاب دندان (پالمر)',
+  required = false,
+  onAfterSelect,
   accentHex = '#6366F1',
 }) => {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [dentition, setDentition] = useState<'permanent' | 'deciduous'>(() => {
     const parsed = parsePalmerCode(value);
@@ -192,6 +198,11 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
           triggerHaptic('selection');
           onChange(code);
           setOpen(false);
+          if (onAfterSelect) {
+            window.setTimeout(onAfterSelect, 140);
+          } else {
+            advanceToNextEmptyControl(triggerRef.current, 140);
+          }
         }}
         className={`min-w-[26px] h-7 rounded-lg text-[11px] font-black transition ${
           active
@@ -207,14 +218,23 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
 
   return (
     <div className="space-y-1.5">
-      {label && <label className="block text-[11px] font-bold text-slate-500">{label}</label>}
+      {label && (
+        <label className="block text-[11px] font-bold text-slate-600">
+          {label} {required && <span className="text-rose-500 font-black">*</span>}
+        </label>
+      )}
       <button
+        ref={triggerRef}
         type="button"
+        data-required-field={required ? 'true' : undefined}
+        data-required-filled={value ? 'true' : 'false'}
         onClick={() => {
           triggerHaptic('selection');
           setOpen((v) => !v);
         }}
-        className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 hover:bg-white flex items-center justify-between gap-2 transition"
+        className={`w-full rounded-2xl border px-3 py-2 text-sm bg-slate-50 hover:bg-white flex items-center justify-between gap-2 transition ${
+          required && !value ? 'border-rose-300' : 'border-slate-200'
+        }`}
       >
         <div className="flex items-center gap-2">
           <PalmerBadge code={value} accentHex={accentHex} size="sm" />

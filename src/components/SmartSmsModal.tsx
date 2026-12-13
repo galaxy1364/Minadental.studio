@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -343,13 +343,21 @@ export const SmartSmsModal: React.FC<{
   const [sentNotice, setSentNotice] = useState<string | null>(null);
   const [sendingSms, setSendingSms] = useState(false);
 
+  const templatesRef = useRef(templates);
+  templatesRef.current = templates;
+  const targetKey = target
+    ? `${patientId}|${patientName}|${phone}|${target.preferredContext ?? ''}`
+    : '';
+
   useEffect(() => {
-    if (templates.length > 0) {
-      setSelectedId(templates[0].id);
-      setMessageBody(templates[0].body);
+    if (!targetKey) return;
+    const latestTemplates = templatesRef.current;
+    if (latestTemplates.length > 0) {
+      setSelectedId(latestTemplates[0].id);
+      setMessageBody(latestTemplates[0].body);
       setSentNotice(null);
     }
-  }, [templates]);
+  }, [targetKey]);
 
   if (!target) return null;
 

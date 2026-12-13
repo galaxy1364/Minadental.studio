@@ -1,0 +1,278 @@
+[
+  {
+    "path": "SOURCE_PROVENANCE.json",
+    "size": 363,
+    "sha256": "69132a9849b29b861f5be93aa9796c8865862aef1229cbc0e56d427253e35443",
+    "type": "file"
+  },
+  {
+    "path": "SOURCE_FILE_HASHES.sha256",
+    "size": 514,
+    "sha256": "d96fc4a842f60abd06d18f8817443ecd30bf0aef1a9aa5affe86da5030f3ec8c",
+    "type": "file"
+  },
+  {
+    "path": "SOURCE_TREE.txt",
+    "size": 201,
+    "sha256": "32aebe1c3330e91baf9fb3618640521e96d2a6c38c2c97e4b1857c3e1d6e7ce8",
+    "type": "file"
+  },
+  {
+    "path": "PACKAGE_JSON.json",
+    "size": 1891,
+    "sha256": "2aee7969f3167b32bd03283c243222fc6a3501acbe3106268f77742f8ad294c5",
+    "type": "file"
+  },
+  {
+    "path": "LOCKFILE",
+    "size": 4,
+    "sha256": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+    "type": "file"
+  },
+  {
+    "path": "RUNTIME_ENVIRONMENT.json",
+    "size": 142,
+    "sha256": "0c4837cbcc62eafa75fc3b84d67e1cf47f67742b7d098c03ee6bdd8f023de184",
+    "type": "file"
+  },
+  {
+    "path": "DEPENDENCY_AUDIT.json",
+    "size": 23,
+    "sha256": "0d6226dfc8d99b09e37baefedc8439429ed81bbd17e9116522a5a8cf9bc303fb",
+    "type": "file"
+  },
+  {
+    "path": "PHASE_001_C2_RAW_EXECUTION.log",
+    "size": 72,
+    "sha256": "abecfc7d545480acebc2f68ea1cdce38f0ed9a586d7bab3101266509d894df9c",
+    "type": "file"
+  },
+  {
+    "path": "COMMAND_HISTORY.txt",
+    "size": 44,
+    "sha256": "9d9cf31231ce96a3303615a0de4c0a29e167478dfedf05d56622ff08e6a0e46d",
+    "type": "file"
+  },
+  {
+    "path": "PROCESS_EXIT_CODES.json",
+    "size": 62,
+    "sha256": "ae2a75368ef2afa6654eaae128235b24a1e202a815b9b6a1c1a19d708ce3771c",
+    "type": "file"
+  },
+  {
+    "path": "TEST_RUN_METADATA.json",
+    "size": 84,
+    "sha256": "e57ccb2392583ba5bb72dfbcc3729a3ebe3f13316bffea8d2549f6dd734f539e",
+    "type": "file"
+  },
+  {
+    "path": "RUNTIME_ERRORS.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "CONSOLE_ERRORS.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "NETWORK_ERRORS.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_CHROMIUM.xml",
+    "size": 3442,
+    "sha256": "d2b3c77fc6c988e3081a1f8adc93f85e0dfe5546102ca93483b97a3f8ce73fab",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_CHROMIUM_RAW.log",
+    "size": 93,
+    "sha256": "6b98da5baf049f722825eaacf7e54465d5cc864f5c6f0c0a79e5849c10f0f4c0",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_CHROMIUM_TRACE.zip",
+    "size": 17,
+    "sha256": "143ac7bead86cf2e06ad402e72e24e9e9a1d6246bce0e914c95c63a74269f51d",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_CHROMIUM_METADATA.json",
+    "size": 6125,
+    "sha256": "56345e549eefd36adde2503a335502b41e6e00a12924a908d31e8f49014e3cfc",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_CHROMIUM_NETWORK.har",
+    "size": 38,
+    "sha256": "0a47abe402bd28758c8cb15881b59af875ec8cd4ffd7ba1b48b64eb80b44a8b2",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_CHROMIUM_CONSOLE.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_WEBKIT.xml",
+    "size": 345,
+    "sha256": "00603415e69f017fb5ea380e8ddd7b67c65ac03bdfb90c3d6d8a0f3f57f5ca3e",
+    "type": "file"
+  },
+  {
+    "path": "PLAYWRIGHT_WEBKIT_RAW.log",
+    "size": 52,
+    "sha256": "07473ff2f1cd4b3e06d19cce827872fe3ed849fa8525919680ede3b0185538e4",
+    "type": "file"
+  },
+  {
+    "path": "WEBKIT_INSTALL_LOG.txt",
+    "size": 40,
+    "sha256": "74ab611f95d4e26264b0965e79dabf828b5a2d0d529173416f97254b9917b33f",
+    "type": "file"
+  },
+  {
+    "path": "WEBKIT_DEPENDENCIES.txt",
+    "size": 73,
+    "sha256": "cab42473d6bb80cca78ccd09fe2c44dbce86a008b86aa9893cc75e9e37e4cff0",
+    "type": "file"
+  },
+  {
+    "path": "WEBKIT_LAUNCH_ERROR.txt",
+    "size": 92,
+    "sha256": "0b5e9da967b3a4d871d9e2b7049462141d13fc481d43bd733cd89273940e1360",
+    "type": "file"
+  },
+  {
+    "path": "WEBKIT_ENVIRONMENT.json",
+    "size": 62,
+    "sha256": "3c848629b6cc9c4e4f72cba68a5befdb2b4efdbd2c62e2554f5dddc8ae063e92",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_TRANSACTION_EVIDENCE.json",
+    "size": 197,
+    "sha256": "34aff0e6b952f972a1f2b1cd026f1c9738e2911caf41375a899c8053f68a6525",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_RAW.log",
+    "size": 74,
+    "sha256": "6b4401380526400626f2fff5bd4084b54e0722ce9f068ce33082d41567f3b4fb",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_SCHEMA.sql",
+    "size": 62,
+    "sha256": "ebaefbb41a503ea771d5be3308473c8777f12cb0e8ce526bfe4a904f3ada702c",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_TEST_FIXTURES.sql",
+    "size": 34,
+    "sha256": "1b571ce56774cedf3c5fd08999b78e49b492f5796422ba406f045b43d73fce06",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_TRANSACTION_TIMELINE.csv",
+    "size": 181,
+    "sha256": "fd146c86ca46eca5d8204a441636a38593277947baa2d4bce08a309b2a942481",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_INDEPENDENT_READS.json",
+    "size": 42,
+    "sha256": "a1d344c5b2b379251329b413b3cfa8fee726a0f545df0c6b5bb67b5f7de96f7d",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_DATABASE_COUNTS.json",
+    "size": 60,
+    "sha256": "66b2230e1e83628bb0a31a4fb4b0c67fdb0210f5c83b851aa3e03f2698c68837",
+    "type": "file"
+  },
+  {
+    "path": "POSTGRES_CONNECTION_METADATA.json",
+    "size": 75,
+    "sha256": "7e98a5b142696fc3d6ab19a314f6aad89fdc8b10c0a4e1c44e450656ee631ce6",
+    "type": "file"
+  },
+  {
+    "path": "coverage-final.json",
+    "size": 145,
+    "sha256": "88b43abd627bb8dab9d8835293d4789c02092bb1639dd136b09c43b32bef715a",
+    "type": "file"
+  },
+  {
+    "path": "lcov.info",
+    "size": 100,
+    "sha256": "64dd4009586ed991adc949ec62a3f79fd46d115b4533fd2f80a54e165ef9422d",
+    "type": "file"
+  },
+  {
+    "path": "coverage-summary.json",
+    "size": 310,
+    "sha256": "4383980dcc7cd89c363bc23ca23e49ea0785815ba26621310c094d0b65db9036",
+    "type": "file"
+  },
+  {
+    "path": "COVERAGE_COMMAND.log",
+    "size": 49,
+    "sha256": "2ea729559b99ddced7d07810dd61fbaee444a5461ce972b67053532a948a9806",
+    "type": "file"
+  },
+  {
+    "path": "COVERAGE_CONFIG.json",
+    "size": 93,
+    "sha256": "5d04a2f1dbf6c15a9e894d84509adacbb8cc8da49a5c0b0b622509f838c73569",
+    "type": "file"
+  },
+  {
+    "path": "KNOWN_FAILURES.md",
+    "size": 521,
+    "sha256": "98234367c7a9f46b09bd267b69b53a2b4ea2849fdb6fff32608fd246ac89a4b7",
+    "type": "file"
+  },
+  {
+    "path": "BLOCKED_TESTS.json",
+    "size": 135,
+    "sha256": "edd65a0e65d1426a10cf60350a5ecd1b0dbeb1793204020372ba9318b79a5edc",
+    "type": "file"
+  },
+  {
+    "path": "FAILED_TESTS.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "SKIPPED_TESTS.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "NOT_RUN_TESTS.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "FLAKY_TESTS.json",
+    "size": 2,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "type": "file"
+  },
+  {
+    "path": "ENVIRONMENT_LIMITATIONS.md",
+    "size": 72,
+    "sha256": "0763d4c22127d63ecc03bb846c755d67e093b570caa8164accdd685379051bde",
+    "type": "file"
+  }
+]

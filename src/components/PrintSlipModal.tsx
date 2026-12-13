@@ -6,6 +6,7 @@ import { PalmerInline, parsePalmerCode } from './PalmerBadge';
 
 export interface PrintSlipRow {
   label: string;
+  detail?: string;
   value: string;
   toothPalmer?: string;
   highlight?: 'primary' | 'danger' | 'success';
@@ -16,6 +17,7 @@ export interface PrintSlipLedgerRow {
   dateLabel: string;
   toothPalmer?: string;
   title: string;
+  detail?: string;
   doctorName?: string;
   debit: number;
   credit: number;
@@ -385,7 +387,14 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                         <td className="py-2 px-2 font-black text-slate-800 whitespace-nowrap text-center">
                           {row.toothPalmer ? <PalmerInline code={row.toothPalmer} /> : '—'}
                         </td>
-                        <td className="py-2 px-2 font-bold text-slate-900">{row.title}</td>
+                        <td className="py-2 px-2 font-bold text-slate-900">
+                          <div>{row.title}</div>
+                          {row.detail && (
+                            <div className="text-[9.5px] font-semibold text-slate-500 mt-0.5 leading-relaxed">
+                              {row.detail}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2 px-2 font-bold text-slate-600 whitespace-nowrap">
                           {row.doctorName || '—'}
                         </td>
@@ -416,10 +425,20 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
             /* Structured Key-Value Rows (single receipt or lab work order) */
             <div className="rounded-2xl border border-slate-200 divide-y divide-slate-200/80 text-xs">
               {slip.rows.map((r, idx) => (
-                <div key={`${r.label}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="text-slate-600 font-bold">{r.label}</span>
+                <div key={`${r.label}-${idx}`} className="px-3 py-2 flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {r.toothPalmer && <PalmerInline code={r.toothPalmer} />}
+                      <span className="text-slate-800 font-bold">{r.label}</span>
+                    </div>
+                    {r.detail && (
+                      <p className="text-[10px] font-semibold text-slate-500 mt-0.5 leading-relaxed">
+                        {r.detail}
+                      </p>
+                    )}
+                  </div>
                   <span
-                    className={`font-black tabular-nums text-left ${
+                    className={`font-black tabular-nums text-left shrink-0 ${
                       r.highlight === 'danger'
                         ? 'text-rose-700'
                         : r.highlight === 'success'
@@ -429,8 +448,8 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                         : 'text-slate-900'
                     }`}
                   >
-                    {r.toothPalmer || parsePalmerCode(r.value) ? (
-                      <PalmerInline code={r.toothPalmer || r.value} />
+                    {!r.toothPalmer && parsePalmerCode(r.value) ? (
+                      <PalmerInline code={r.value} />
                     ) : (
                       r.value
                     )}

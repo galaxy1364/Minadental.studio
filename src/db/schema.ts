@@ -53,46 +53,6 @@ export const staffMembers = pgTable(
   (table) => [uniqueIndex('staff_clinic_email_idx').on(table.clinicId, table.email)]
 );
 
-// Independent staff session revocations; never store the bearer token.
-export const revokedStaffSessions = pgTable('revoked_staff_sessions', {
-  sessionId: text('session_id').primaryKey(),
-  staffId: text('staff_id').notNull(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  revokedAt: timestamp('revoked_at', { withTimezone: true }).defaultNow().notNull(),
-}, table => [index('revoked_staff_sessions_expiry_idx').on(table.expiresAt)]);
-
-// Durable receipt for an explicitly keyed financial upsert; no raw request stored.
-export const financialOperationReceipts = pgTable('financial_operation_receipts', {
-  operationId: text('operation_id').primaryKey(),
-  clinicId: text('clinic_id').notNull(),
-  actorUid: text('actor_uid').notNull(),
-  entityId: text('entity_id').notNull(),
-  requestHash: text('request_hash').notNull(),
-  operationKind: text('operation_kind').notNull().default('upsert'),
-  committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
-});
-
-// Durable cancellation barrier for an explicitly keyed uncommitted operation.
-export const financialOperationCancellations = pgTable('financial_operation_cancellations', {
-  operationId: text('operation_id').primaryKey(),
-  clinicId: text('clinic_id').notNull(),
-  actorUid: text('actor_uid').notNull(),
-  entityId: text('entity_id').notNull(),
-  cancelledAt: timestamp('cancelled_at', { withTimezone: true }).defaultNow().notNull(),
-});
-
-// Durable one-time settlement link for a simple independent installment.
-export const financialInstallmentSettlements = pgTable('financial_installment_settlements', {
-  sourceId: text('source_id').primaryKey(),
-  paymentId: text('payment_id').notNull().unique(),
-  operationId: text('operation_id').unique().references(() => financialOperationReceipts.operationId), // null only for historical settlements
-  clinicId: text('clinic_id').notNull(),
-  actorUid: text('actor_uid').notNull(),
-  amount: integer('amount').notNull(),
-  settledDateKey: text('settled_date_key').notNull(),
-  createdAt: timestamp('created_at', {withTimezone:true}).defaultNow().notNull(),
-});
-
 // Patients table indexed for millions of records (cursor & search)
 export const patients = pgTable(
   'patients',
@@ -491,3 +451,59 @@ export const patientIntakes = pgTable(
     index('pat_intake_clinic_status_idx').on(table.clinicId, table.status),
   ]
 );
+
+// Persistent server-authoritative idempotency ledger (survives server restarts & multi-instance deploys)
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    scopeKey: text('scope_key').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    actorUid: text('actor_uid').notNull(),
+    entityType: text('entity_type').notNull(),
+    statusCode: integer('status_code').default(200).notNull(),
+    responseJson: text('response_json').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idempotency_expires_idx').on(table.expiresAt),
+    index('idempotency_clinic_created_idx').on(table.clinicId, table.createdAt),
+  ]
+);
+
+// Cryptographic tamper-evident SHA-256 hash chain for clinic audit trail
+export const auditHashChain = pgTable(
+  'audit_hash_chain',
+  {
+    seq: serial('seq').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    actorUid: text('actor_uid').notNull(),
+    actorEmail: text('actor_email').notNull(),
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    payloadSha256: text('payload_sha256').notNull(),
+    prevHash: text('prev_hash').notNull(),
+    entryHash: text('entry_hash').notNull(),
+    createdAtIso: text('created_at_iso').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('audit_chain_clinic_seq_idx').on(table.clinicId, table.seq),
+    uniqueIndex('audit_chain_entry_hash_idx').on(table.entryHash),
+  ]
+);
+
+// Persistent PostgreSQL sliding/fixed-window rate limits (survives server restarts & multi-instance deploys)
+export const rateLimits = pgTable(
+  'rate_limits',
+  {
+    scopeKey: text('scope_key').primaryKey(),
+    hits: integer('hits').default(1).notNull(),
+    resetAt: timestamp('reset_at').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('rate_limits_reset_at_idx').on(table.resetAt)]
+);
+
+

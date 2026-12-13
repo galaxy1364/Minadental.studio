@@ -32,18 +32,22 @@ export interface StepConfirmPopupProps {
  * - Destructive red emphasis for cancellation / no-show / delete actions
  * - Accessible returnFocus restoration on close
  */
+const EMPTY_DETAILS: { label: string; value: string }[] = [];
+
 export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
   open,
   title,
   description,
   tone = 'primary',
-  details = [],
+  details = EMPTY_DETAILS,
   actions,
   dismissLabel,
   onClose,
 }) => {
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -54,7 +58,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -65,7 +69,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
         returnFocusRef.current.focus();
       }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
@@ -146,14 +146,17 @@ interface ToothSurfaceEndoPanelProps {
   defaultSubTab?: 'surfaces' | 'endo';
 }
 
+const EMPTY_SURFACE_MAP: ToothSurfaceMap = {};
+const EMPTY_ENDO_RECORDS: Record<string, ToothEndoRecord> = {};
+
 export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
   toothPalmer,
   patientName,
   patientPhone,
   fileNumber,
   doctorName,
-  toothSurfaceMap = {},
-  endoRecords = {},
+  toothSurfaceMap = EMPTY_SURFACE_MAP,
+  endoRecords = EMPTY_ENDO_RECORDS,
   canEdit = true,
   onSaveSurfaceMap,
   onSaveEndoRecord,
@@ -253,8 +256,16 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
   const [endoSavedBanner, setEndoSavedBanner] = useState('');
   const [savingEndo, setSavingEndo] = useState(false);
 
+  const lastSyncedEndoKeyRef = useRef<string>(
+    `${toothPalmer}::${existingEndo ? JSON.stringify(existingEndo) : ''}`
+  );
+
   useEffect(() => {
-    const rec = endoRecords[toothPalmer];
+    const syncKey = `${toothPalmer}::${existingEndo ? JSON.stringify(existingEndo) : ''}`;
+    if (lastSyncedEndoKeyRef.current === syncKey) return;
+    lastSyncedEndoKeyRef.current = syncKey;
+
+    const rec = existingEndo;
     setDiagnosis(rec?.diagnosis || '');
     setVitalityTest(rec?.vitalityTest || '');
     setCanals(rec?.canals?.length ? rec.canals : suggestDefaultCanalsForPalmer(toothPalmer));
@@ -267,7 +278,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
     setObturationDateKey(rec?.obturationDateKey || getTodayJalaliKey());
     setEndoNotes(rec?.notes || '');
     setEndoSavedBanner('');
-  }, [toothPalmer, endoRecords]);
+  }, [toothPalmer, existingEndo]);
 
   const handleSaveEndo = async () => {
     if (!canEdit || !onSaveEndoRecord) return;

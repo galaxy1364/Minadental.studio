@@ -1,4 +1,5 @@
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
+import { formatTreatmentInvoiceDetail } from './treatmentInvoiceDetail';
 
 export interface PatientLedgerEntry {
   id: string;
@@ -65,8 +66,7 @@ export function buildPatientRunningLedger(params: {
     const patientFee = Math.max(0, grossFee - insShare);
     const paidOnVisit = Math.max(0, t.paidAmount || 0);
 
-    const insNote = insShare > 0 ? `سهم بیمه: ${insShare.toLocaleString('en-US')} ت` : '';
-    const combinedNotes = [t.notes, insNote].filter(Boolean).join(' · ');
+    const formatted = formatTreatmentInvoiceDetail(t);
 
     rawEvents.push({
       id: `led-trt-${t.id}`,
@@ -74,9 +74,9 @@ export function buildPatientRunningLedger(params: {
       orderRank: 100 + idx,
       kind: 'treatment',
       toothPalmer: t.toothPalmer || '',
-      title: t.diagnosis ? `${t.title} (${t.diagnosis})` : t.title,
+      title: formatted.fullTitle,
       doctorName: t.doctorName || 'پزشک معالج',
-      notes: combinedNotes || undefined,
+      notes: formatted.detailSubtitle || undefined,
       debit: patientFee,
       credit: paidOnVisit,
     });
@@ -212,3 +212,52 @@ export function buildPatientRunningLedger(params: {
     plannedCount,
   };
 }
+
+export interface PatientDailyLedgerGroup {
+  dateKey: string;
+  entries: PatientLedgerEntry[];
+  teeth: string[];
+  workSummary: string[];
+  dayCharges: number;
+  dayPaid: number;
+  endOfDayBalance: number;
+}
+
+/**
+ * Groups chronological patient ledger entries by Jalali date so each day clearly shows:
+ * - which teeth & procedures were performed on that date
+ * - total charges and total payments made on that exact date
+ * - exact remaining patient balance at the end of that date
+ */
+export function groupPatientLedgerByDate(
+  chronological: PatientLedgerEntry[]
+): PatientDailyLedgerGroup[] {
+  const byDate = new Map<string, PatientDailyLedgerGroup>();
+  for (const entry of chronological) {
+    let group = byDate.get(entry.dateKey);
+    if (!group) {
+      group = {
+        dateKey: entry.dateKey,
+        entries: [],
+        teeth: [],
+        workSummary: [],
+        dayCharges: 0,
+        dayPaid: 0,
+        endOfDayBalance: entry.runningBalance,
+      };
+      byDate.set(entry.dateKey, group);
+    }
+    group.entries.push(entry);
+    if (entry.toothPalmer && !group.teeth.includes(entry.toothPalmer)) {
+      group.teeth.push(entry.toothPalmer);
+    }
+    if (entry.title && !group.workSummary.includes(entry.title)) {
+      group.workSummary.push(entry.title);
+    }
+    group.dayCharges += entry.debit;
+    group.dayPaid += entry.credit;
+    group.endOfDayBalance = entry.runningBalance;
+  }
+  return Array.from(byDate.values());
+}
+

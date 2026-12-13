@@ -1,15 +1,8 @@
-import { guaranteeChangeBlocked, GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from '../lib/guaranteeReleaseHold.mjs';
-import { canonicalPatientKey } from '../lib/patientIdentityPolicy.mjs';
-import { runConfirmedFinancialMutation } from '../lib/financialAcknowledgement.mjs';
-import { runStandaloneSettlement, assertGenericFinancialIntent } from '../lib/standaloneSettlementFlow.mjs';
-import {recoverStandaloneSettlement} from '../lib/standaloneSettlementRecovery.mjs';
-import { buildStandaloneSettlementRequest } from '../lib/standaloneSettlementPolicy.mjs';
 import React, {
   createContext,
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,8 +35,6 @@ import {
   CLINIC_ID,
   db,
   getDriveAccessToken,
-  getCurrentClinicActorUid,
-  getStaffPasswordSessionUser,
   getFirebaseIdToken,
   handleFirestoreError,
   OperationType,
@@ -55,6 +46,7 @@ import {
   testConnection,
 } from '../firebase';
 import { buildDefaultClinicSnapshot, DEFAULT_STAFF } from '../data/defaultClinicData';
+import { checkAppointmentDomainRules } from '../domain/clinicRules';
 import {
   Appointment,
   ClinicBackup,
@@ -86,15 +78,7 @@ import {
   Treatment,
 } from '../types/clinic';
 import {
-  beginFinancialIntent,
-  getClinicCacheScope,
-  captureClinicVaultGuard,
-  closeFinancialIntent,
-  readPendingFinancialIntent,
   idbEnqueueOutbox,
-  idbBlockOutboxItem,
-  idbReadOutboxStatus,
-  idbReadOutboxSnapshot,
   idbLookupCallerByPhone,
   idbReadBackups,
   idbReadOutbox,
@@ -126,15 +110,6 @@ import {
   deleteSqlEntity,
   fetchArchivedPatientsSql,
   fetchFinancialsPageSql,
-  fetchFinancialOperationStatus,
-  submitStandaloneSettlement,
-  lookupStandaloneSettlement,
-  reviewStandaloneSettlement,
-  type StandaloneSettlementAck,
-  fetchFinancialOperationReview,
-  type FinancialOperationReview,
-  type FinancialCancellationCandidate,
-  cancelUncommittedFinancialOperation,
   fetchPatientDossierSql,
   fetchPatientsPageSql,
   fetchSqlBootstrap,
@@ -149,11 +124,11 @@ import {
   searchPatientsSqlApi,
   searchTreatmentsSqlApi,
   seedSqlClinic,
+  seedEntityUpdatedAtCache,
   setSqlDeletePassword,
+  SqlConflictError,
   SqlDeleteLockedError,
   SqlForbiddenError,
-  SqlUnauthorizedError,
-  SqlRequestRejectedError,
   unlockSqlDelete,
   updateClinicExtendedOpsSqlApi,
   updateInventoryOpsSqlApi,
@@ -361,12 +336,6 @@ interface ClinicContextValue {
     options?: { skipConfirmation?: boolean }
   ) => Promise<FinancialItem>;
   deleteFinancial: (id: string) => Promise<void>;
-  settleStandaloneInstallment: (item: FinancialItem) => Promise<void>;
-  reviewPendingStandaloneSettlement: () => Promise<void>;
-  previewFinancialReview: () => Promise<FinancialOperationReview | null>;
-  confirmFinancialReview: (preview: FinancialOperationReview) => Promise<void>;
-  previewFinancialCancellation: () => Promise<FinancialCancellationCandidate | null>;
-  confirmFinancialCancellation: (candidate: FinancialCancellationCandidate) => Promise<void>;
   upsertInventory: (
     i: Omit<InventoryItem, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
@@ -449,6 +418,15 @@ interface ClinicContextValue {
   createBackup: (label?: string) => Promise<ClinicBackup>;
   restoreFromBackupPayload: (payload: ClinicSnapshotPayload) => Promise<void>;
   exportClinicJson: () => string;
+  requestTwoStepConfirmation: (opts: {
+    kind: 'create' | 'update' | 'delete';
+    moduleLabel: string;
+    actionTitle: string;
+    summaryText: string;
+    fields: PreviewFieldItem[];
+    requiresDeletePassword?: boolean;
+    isPatientDelete?: boolean;
+  }) => Promise<boolean>;
 }
 
 const ClinicContext = createContext<ClinicContextValue | null>(null);
@@ -457,10 +435,26 @@ function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-// Legacy snapshots stay on disk; no automatic adoption by a newly signed-in account.
-function emptyAuthorizedSnapshot(staff: StaffMember): ClinicSnapshotPayload {
-  const defaults = buildDefaultClinicSnapshot();
-  return { ...defaults, staff: [staff], patients: [], appointments: [], treatments: [], labOrders: [], implants: [], financials: [], inventory: [], messages: [], customReminders: [] };
+function loadLegacyLocalSnapshot(): ClinicSnapshotPayload {
+  try {
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as ClinicSnapshotPayload;
+    }
+  } catch {
+    // ignore corrupted legacy local storage
+  }
+  return buildDefaultClinicSnapshot();
+}
+
+function loadLegacyLocalBackups(): ClinicBackup[] {
+  try {
+    const raw = localStorage.getItem(LEGACY_BACKUP_KEY);
+    if (raw) return JSON.parse(raw) as ClinicBackup[];
+  } catch {
+    // ignore
+  }
+  return [];
 }
 
 function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
@@ -494,8 +488,8 @@ function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
   });
 }
 
-export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: string; cacheScope: string; authorizedStaff: StaffMember }> = ({ children, actorUid, cacheScope, authorizedStaff }) => {
-  const initial = useMemo(() => emptyAuthorizedSnapshot(authorizedStaff), [authorizedStaff]);
+export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const initial = useMemo(() => loadLegacyLocalSnapshot(), []);
   const [clinicName, setClinicName] = useState(initial.clinicName);
   const [services, setServices] = useState<ServiceCatalogItem[]>(initial.services);
   const [labs, setLabs] = useState<LabCatalogItem[]>(initial.labs);
@@ -512,7 +506,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const [customReminders, setCustomReminders] = useState<CustomReminder[]>(
     () => initial.customReminders ?? initial.reminderPrefs?.customReminders ?? []
   );
-  const [backups, setBackups] = useState<ClinicBackup[]>([]);
+  const [backups, setBackups] = useState<ClinicBackup[]>(() => loadLegacyLocalBackups());
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -521,7 +515,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const [hasPendingCloudWrites, setHasPendingCloudWrites] = useState(false);
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
   const [localStaffId, setLocalStaffId] = useState<string>('st-admin');
-  const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(authorizedStaff);
+  const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(null);
   const [totalCloudPatients, setTotalCloudPatients] = useState<number | null>(null);
   const [totalCloudReminders, setTotalCloudReminders] = useState<number | null>(null);
   const [totalOpenFinancials, setTotalOpenFinancials] = useState<number | null>(null);
@@ -537,37 +531,28 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const sqlPatientsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlTreatmentsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlFinancialsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
-  const hydratedDossierGenerationRef = useRef<Map<string, object>>(new Map());
-  const dossierQueueEpochRef = useRef(0);
-  const dossierQueueWritesRef = useRef(0);
-  // Only committed provider lifetimes can issue or apply a dossier request.
-  // A new identity/scope render has its own key; effect replay gets a fresh epoch.
-  const dossierRenderKey = useMemo(() => ({}), [firebaseUser, actorUid, cacheScope]);
-  const dossierLifetimeRef = useRef<{ key: object } | null>(null);
-  useLayoutEffect(() => {
-    const lifetime = { key: dossierRenderKey };
-    dossierLifetimeRef.current = lifetime;
-    const generations = hydratedDossierGenerationRef.current;
-    return () => {
-      if (dossierLifetimeRef.current === lifetime) {
-        dossierLifetimeRef.current = null;
-        generations.clear();
-      }
-    };
-  }, [dossierRenderKey]);
+  const hydratedDossierAtRef = useRef<Map<string, number>>(new Map());
+  const hydratedDossierCountsRef = useRef<
+    Map<string, { attachmentsCount?: number; consentsCount?: number }>
+  >(new Map());
   const lastSqlRevisionRef = useRef<string>('');
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
   const idbHydratedRef = useRef(false);
   const cloudSyncedRef = useRef(false);
-  const outboxFlushInProgressRef = useRef(false);
-  const financialMutationInProgressRef = useRef(false);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const [pendingPreview, setPendingPreview] = useState<PendingMutationPreview | null>(null);
   const [committedNotice, setCommittedNotice] = useState<CommittedMutationNotice | null>(null);
   const [isDeleteUnlocked, setIsDeleteUnlocked] = useState(false);
   const [securityAlertMessage, setSecurityAlertMessage] = useState<string | null>(null);
-  const [archivedPatients, setArchivedPatients] = useState<Patient[]>([]);
+  const [archivedPatients, setArchivedPatients] = useState<Patient[]>(() => {
+    try {
+      const raw = localStorage.getItem('minadental_archived_patients_v1');
+      return raw ? (JSON.parse(raw) as Patient[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const lastConfirmedTsRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
   const secAlertTimerRef = useRef<number | null>(null);
@@ -575,7 +560,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const pollSyncRef = useRef<(() => Promise<void>) | null>(null);
   const autoDriveTriggerRef = useRef<(() => void) | null>(null);
 
-  // Archived patients are fetched from the authorized server; legacy local archive remains untouched.
+  useEffect(() => {
+    try {
+      localStorage.setItem('minadental_archived_patients_v1', JSON.stringify(archivedPatients.slice(0, 200)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [archivedPatients]);
 
   const showSecurityAlert = useCallback((message: string) => {
     if (secAlertTimerRef.current) {
@@ -586,24 +577,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       setSecurityAlertMessage(null);
     }, 5200);
   }, []);
-
-  // Capture the acting identity from the operation's React context, not a later login.
-  const enqueueActorOutbox = useCallback(async (item: OutboxMutation) => {
-    const owner = actorUid;
-    if (item.entityType === 'financial') throw Error('FINANCIAL_ONLINE_REQUIRED');
-    dossierQueueEpochRef.current += 1;
-    dossierQueueWritesRef.current += 1;
-    try {
-      await idbEnqueueOutbox(item, owner, cacheScope);
-      if (!owner) showSecurityAlert('تغییر آفلاین بدون حساب معتبر محفوظ ماند؛ ارسال خودکار تا بررسی مدیر متوقف است.');
-    } catch (error) {
-      showSecurityAlert('ثبت تغییر در حافظه آفلاین ناموفق بود؛ قبل از خروج دوباره تلاش کنید.');
-      throw error;
-    } finally {
-      dossierQueueWritesRef.current -= 1;
-      dossierQueueEpochRef.current += 1;
-    }
-  }, [actorUid, cacheScope, showSecurityAlert]);
 
   const clearSecurityAlert = useCallback(() => {
     setSecurityAlertMessage(null);
@@ -644,8 +617,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (matched) return matched;
       if (email === OWNER_EMAIL) return DEFAULT_STAFF[0];
     }
-    return authorizedStaff;
-  }, [sqlActiveStaff, firebaseUser, staff, authorizedStaff]);
+    return staff.find((s) => s.id === localStaffId) ?? staff[0] ?? DEFAULT_STAFF[0];
+  }, [sqlActiveStaff, firebaseUser, staff, localStaffId]);
 
   const isAdminUser = useMemo(
     () => activeStaff.role === 'admin' || activeStaff.email.toLowerCase() === OWNER_EMAIL,
@@ -812,14 +785,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       fields: PreviewFieldItem[];
       requiresDeletePassword?: boolean;
       isPatientDelete?: boolean;
-      deferCommittedNotice?: boolean;
-      resolveOnCancel?: boolean;
     }): Promise<boolean> => {
       // Deletions can NEVER bypass confirmation; only chained create/update sub-actions within 850ms may proceed
-      if (!opts.deferCommittedNotice && opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
+      if (opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
         return Promise.resolve(true);
       }
-      return new Promise<boolean>((resolve) => {
+      return new Promise<boolean>((resolve, reject) => {
         setPendingPreview({
           id: genId('prv'),
           kind: opts.kind,
@@ -837,13 +808,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           onConfirmFinal: () => {
             lastConfirmedTsRef.current = Date.now();
             setPendingPreview(null);
-            if (!opts.deferCommittedNotice) showCommittedNotice(opts.actionTitle, opts.summaryText, opts.kind);
+            showCommittedNotice(opts.actionTitle, opts.summaryText, opts.kind);
             resolve(true);
           },
           onCancel: () => {
             setPendingPreview(null);
-            if (opts.resolveOnCancel) resolve(false);
-            // Legacy callers still keep promise pending to preserve form state.
+            reject(new Error('CANCELLED'));
           },
         });
       });
@@ -863,25 +833,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   }, [cloudSynced]);
 
   const refreshOutboxCount = useCallback(async () => {
-    try {
-      const status = await idbReadOutboxStatus();
-      const count = status.pending + status.blocked;
-      setPendingOutboxCount(count);
-      return count;
-    } catch {
-      showSecurityAlert('خواندن صف همگام‌سازی ناموفق بود.');
-      return 0;
-    }
-  }, [showSecurityAlert]);
+    const queued = await idbReadOutbox();
+    setPendingOutboxCount(queued.length);
+    return queued.length;
+  }, []);
 
   // Hydrate from high-capacity async IndexedDB once on mount + listen for instant cross-tab local sync
   useEffect(() => {
     let mounted = true;
     void (async () => {
       void requestPersistentLocalStorage();
-      const [idbSnap, idbBkps] = await Promise.all([idbReadSnapshot(), idbReadBackups()]);
+      const [idbSnap, idbBkps, idbQueue] = await Promise.all([
+        idbReadSnapshot(),
+        idbReadBackups(),
+        idbReadOutbox(),
+      ]);
       if (!mounted) return;
-      void refreshOutboxCount();
+      setPendingOutboxCount(idbQueue.length);
       if (idbSnap && !cloudSyncedRef.current) {
         setClinicName(idbSnap.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال');
         if (idbSnap.services?.length) setServices(idbSnap.services);
@@ -904,14 +872,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         setBackups(idbBkps);
       }
       idbHydratedRef.current = true;
-    })().catch(() => { if (mounted) showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود؛ ذخیره خودکار این نشست متوقف است.'); });
+    })();
 
     if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel('minadental_local_sync:' + cacheScope);
+      const ch = new BroadcastChannel('minadental_local_sync_v1');
       syncChannelRef.current = ch;
       ch.onmessage = (ev) => {
         if (ev.data?.type === 'outbox_flushed') {
-          if (mounted) void refreshOutboxCount();
+          void idbReadOutbox().then((q) => {
+            if (mounted) setPendingOutboxCount(q.length);
+          });
           if (pollSyncRef.current) void pollSyncRef.current();
           return;
         }
@@ -927,7 +897,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             setInventory(snap.inventory || []);
             setMessages(snap.messages || []);
             if (snap.customReminders) setCustomReminders(snap.customReminders);
-          }).catch(() => showSecurityAlert('خواندن حافظه رمزگذاری‌شده ناموفق بود.'));
+          });
         }
       };
     }
@@ -971,14 +941,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       customReminders,
     };
     const timer = window.setTimeout(() => {
-      void idbWriteSnapshot(payload, cacheScope).then((committed) => {
-        if (!committed) {
-          showSecurityAlert('ذخیره پرونده‌ها در حافظه دستگاه ناموفق بود.');
-          return;
-        }
+      void idbWriteSnapshot(payload).then(() => {
         syncChannelRef.current?.postMessage({ type: 'idb_updated' });
-        // Legacy snapshots are preserved for explicit owner reconciliation.
       });
+      // Clean up legacy localStorage once IndexedDB takes over so 5MB quota is never hit
+      try {
+        if (patients.length <= 200 && customReminders.length <= 500) {
+          localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
+        } else {
+          localStorage.removeItem(LEGACY_STORAGE_KEY);
+        }
+      } catch {
+        // ignore quota errors gracefully
+      }
     }, 400);
 
     return () => window.clearTimeout(timer);
@@ -1002,7 +977,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   useEffect(() => {
     if (!idbHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      void idbWriteBackups(backups.slice(0, 25), cacheScope).catch(() => showSecurityAlert('ذخیره رمزگذاری‌شده نسخه پشتیبان ناموفق بود.'));
+      void idbWriteBackups(backups.slice(0, 25));
     }, 300);
     return () => window.clearTimeout(timer);
   }, [backups]);
@@ -1091,8 +1066,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (snap.exists()) return;
       if (user.email?.toLowerCase() !== OWNER_EMAIL) return;
 
-      const snapshot = await idbReadSnapshot();
-      if (!snapshot) return;
+      const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
       const staffEmails = Array.from(
         new Set([
           OWNER_EMAIL,
@@ -1505,7 +1479,121 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         })
       );
 
-      // SQL is the authoritative live financial source. Do not overwrite it with Firestore mirrors.
+      const mapFinancialDoc = (id: string, d: Record<string, unknown>): FinancialItem =>
+        unpackFinancialItem({
+          id,
+          patientId: String(d.patientId ?? ''),
+          patientName: String(d.patientName ?? ''),
+          doctorName: String(d.doctorName ?? ''),
+          toothPalmer: String(d.toothPalmer ?? ''),
+          kind: (d.kind as FinancialItem['kind']) ?? 'installment',
+          title: String(d.title ?? ''),
+          amount: Number(d.amount ?? 0),
+          issueDateKey: typeof d.issueDateKey === 'string' ? d.issueDateKey : undefined,
+          dueDateKey: String(d.dueDateKey ?? ''),
+          status: (d.status as FinancialItem['status']) ?? 'pending',
+          paymentMethod: d.paymentMethod as FinancialItem['paymentMethod'] | undefined,
+          bankName: String(d.bankName ?? ''),
+          checkNumber: String(d.checkNumber ?? ''),
+          checkStage: d.checkStage as FinancialItem['checkStage'] | undefined,
+          isOnAccount: typeof d.isOnAccount === 'boolean' ? d.isOnAccount : undefined,
+          endorsedTo: typeof d.endorsedTo === 'string' ? d.endorsedTo : undefined,
+          spentDateKey: typeof d.spentDateKey === 'string' ? d.spentDateKey : undefined,
+          backedTotalAmount:
+            typeof d.backedTotalAmount === 'number' ? d.backedTotalAmount : undefined,
+          guaranteeCheckId:
+            typeof d.guaranteeCheckId === 'string' ? d.guaranteeCheckId : undefined,
+          guarantorName: typeof d.guarantorName === 'string' ? d.guarantorName : undefined,
+          guarantorPhone: typeof d.guarantorPhone === 'string' ? d.guarantorPhone : undefined,
+          installmentTotalCount:
+            typeof d.installmentTotalCount === 'number' ? d.installmentTotalCount : undefined,
+          installmentPaidCount:
+            typeof d.installmentPaidCount === 'number' ? d.installmentPaidCount : undefined,
+          installmentAmountEach:
+            typeof d.installmentAmountEach === 'number' ? d.installmentAmountEach : undefined,
+          installmentPlanId:
+            typeof d.installmentPlanId === 'string' ? d.installmentPlanId : undefined,
+          subType: d.subType as FinancialItem['subType'] | undefined,
+          sayadiId: typeof d.sayadiId === 'string' ? d.sayadiId : undefined,
+          sayadiStatus: d.sayadiStatus as FinancialItem['sayadiStatus'] | undefined,
+          depositedBank: typeof d.depositedBank === 'string' ? d.depositedBank : undefined,
+          bounceReason: typeof d.bounceReason === 'string' ? d.bounceReason : undefined,
+          replacedByCheckId:
+            typeof d.replacedByCheckId === 'string' ? d.replacedByCheckId : undefined,
+          expenseCategory: d.expenseCategory as FinancialItem['expenseCategory'] | undefined,
+          isRecurringExpense:
+            typeof d.isRecurringExpense === 'boolean' ? d.isRecurringExpense : undefined,
+          recurringDay: typeof d.recurringDay === 'number' ? d.recurringDay : undefined,
+          staffMemberId: typeof d.staffMemberId === 'string' ? d.staffMemberId : undefined,
+          payrollMonthKey: typeof d.payrollMonthKey === 'string' ? d.payrollMonthKey : undefined,
+          refundReason: typeof d.refundReason === 'string' ? d.refundReason : undefined,
+          linkedTreatmentId:
+            typeof d.linkedTreatmentId === 'string' ? d.linkedTreatmentId : undefined,
+          shiftName: typeof d.shiftName === 'string' ? d.shiftName : undefined,
+          shiftHandoverTo: typeof d.shiftHandoverTo === 'string' ? d.shiftHandoverTo : undefined,
+          shiftPosTotal: typeof d.shiftPosTotal === 'number' ? d.shiftPosTotal : undefined,
+          shiftTransferTotal:
+            typeof d.shiftTransferTotal === 'number' ? d.shiftTransferTotal : undefined,
+          shiftCashTotal: typeof d.shiftCashTotal === 'number' ? d.shiftCashTotal : undefined,
+          shiftCheckTotal: typeof d.shiftCheckTotal === 'number' ? d.shiftCheckTotal : undefined,
+          shiftRefundTotal: typeof d.shiftRefundTotal === 'number' ? d.shiftRefundTotal : undefined,
+          shiftExpenseCashTotal:
+            typeof d.shiftExpenseCashTotal === 'number' ? d.shiftExpenseCashTotal : undefined,
+          shiftExpectedCash:
+            typeof d.shiftExpectedCash === 'number' ? d.shiftExpectedCash : undefined,
+          shiftCountedCash: typeof d.shiftCountedCash === 'number' ? d.shiftCountedCash : undefined,
+          shiftVariance: typeof d.shiftVariance === 'number' ? d.shiftVariance : undefined,
+          reminderDaysBefore: Number(d.reminderDaysBefore ?? 2),
+          notes: String(d.notes ?? ''),
+        });
+
+      // Dual-window financials: always keep ALL open checks & installments (up to 1000) + recent 300 settled
+      let recentFinancialDocs: FinancialItem[] = [];
+      let pendingFinancialDocs: FinancialItem[] = [];
+      const syncMergedFinancials = () => {
+        const merged = new Map<string, FinancialItem>();
+        pendingFinancialDocs.forEach((f) => merged.set(f.id, f));
+        recentFinancialDocs.forEach((f) => {
+          if (!merged.has(f.id)) merged.set(f.id, f);
+        });
+        setFinancials(Array.from(merged.values()));
+      };
+
+      unsubs.push(
+        onSnapshot(
+          buildBoundedQuery('financials', LIVE_WINDOW_LIMIT),
+          { includeMetadataChanges: true },
+          (snap) => {
+            if (snap.metadata.hasPendingWrites) setHasPendingCloudWrites(true);
+            recentFinancialDocs = snap.docs.map((d) => mapFinancialDoc(d.id, d.data()));
+            syncMergedFinancials();
+          },
+          (err) => {
+            console.warn('Financials recent listener:', err.message);
+          }
+        )
+      );
+
+      if (userEmail === OWNER_EMAIL) {
+        unsubs.push(
+          onSnapshot(
+            query(
+              collection(firestoreDb, 'clinics', CLINIC_ID, 'financials'),
+              where('status', '==', 'pending'),
+              limit(1000)
+            ),
+            { includeMetadataChanges: true },
+            (snap) => {
+              if (snap.metadata.hasPendingWrites) setHasPendingCloudWrites(true);
+              pendingFinancialDocs = snap.docs.map((d) => mapFinancialDoc(d.id, d.data()));
+              syncMergedFinancials();
+            },
+            (err) => {
+              console.warn('Open checks/installments listener:', err.message);
+            }
+          )
+        );
+      }
 
       bindCol<InventoryItem>('inventory', setInventory, (id, d) =>
         unpackInventoryItem({
@@ -1577,6 +1665,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (!boot.exists) return;
       lastSqlRevisionRef.current = boot.revision;
       lastSqlSyncTimeRef.current = boot.serverTime;
+      seedEntityUpdatedAtCache(boot);
       if (boot.activeStaff) setSqlActiveStaff(boot.activeStaff);
       if (typeof boot.totalPatients === 'number') setTotalCloudPatients(boot.totalPatients);
       if (typeof boot.totalReminders === 'number') setTotalCloudReminders(boot.totalReminders);
@@ -1680,8 +1769,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             (pendingUpserts('implant') as ImplantCase[]).map((im) => unpackImplantCaseItem(im))
           )
         );
-        // Unconfirmed legacy financial outbox data must not contribute to balances.
-        setFinancials(boot.financials.map((f) => unpackFinancialItem(f)));
+        setFinancials(
+          mergeById(
+            boot.financials.map((f) => unpackFinancialItem(f)),
+            pendingUpserts('financial') as FinancialItem[]
+          )
+        );
         setInventory(
           mergeById(
             boot.inventory.map((inv) => unpackInventoryItem(inv)),
@@ -1700,77 +1793,66 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   );
 
   const flushOfflineOutboxToSql = useCallback(async () => {
-    const actor = getCurrentClinicActorUid();
-    if (!actor || outboxFlushInProgressRef.current) return;
+    const queued = await idbReadOutbox();
+    setPendingOutboxCount(queued.length);
+    if (!queued.length) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    outboxFlushInProgressRef.current = true;
-    let dossierFlushMutation = false;
-    try {
-      const queued = await idbReadOutbox();
-      if (getCurrentClinicActorUid() !== actor) return;
-      await refreshOutboxCount();
-      if (!queued.length) return;
-      // An empty background scan must not invalidate a clean dossier read.
-      // A real replay invalidates even if its queue is empty by the response time.
-      dossierFlushMutation = true;
-      dossierQueueEpochRef.current += 1;
-      dossierQueueWritesRef.current += 1;
-      // Preserve existing ordering; deletion is never automatically retried after a permission/lock rejection.
-      const ordered = [...queued].sort((a, b) => {
-        const aDel = a.method === 'DELETE' ? 1 : 0;
-        const bDel = b.method === 'DELETE' ? 1 : 0;
-        return aDel !== bDel ? aDel - bDel : a.createdAt - b.createdAt;
-      });
-      let flushedAny = false;
-      for (const item of ordered) {
-        if (getCurrentClinicActorUid() !== actor || item.ownerUid !== actor || item.vaultScope !== cacheScope) break;
-        try {
-          if (item.entityType === 'financial') {
-            await idbBlockOutboxItem(item, 'invalid');
-            showSecurityAlert('عملیات مالی آفلاین قبلی برای بررسی مستقل محفوظ ماند؛ ارسال خودکار انجام نشد.');
-            continue;
-          }
-          if (item.method === 'UPSERT' && item.entityType) {
-            await upsertSqlEntity(item.entityType as Parameters<typeof upsertSqlEntity>[0], item.payload);
-          } else if (item.method === 'CATALOGS') {
-            await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
-          } else if (item.method === 'INVENTORY_OPS') {
-            await updateInventoryOpsSqlApi(item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0]);
-          } else if (item.method === 'EXTENDED_OPS') {
-            await updateClinicExtendedOpsSqlApi(item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0]);
-          } else if (item.method === 'ATTACHMENT_CREATE') {
-            await upsertPatientAttachmentSqlApi(item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0]);
-          } else if (item.method === 'CONSENT_CREATE') {
-            await createConsentRequestSqlApi(item.payload as Parameters<typeof createConsentRequestSqlApi>[0]);
-          } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
-            await deleteSqlEntity(item.entityType, item.entityId);
-          } else {
-            await idbBlockOutboxItem(item, 'invalid');
-            showSecurityAlert('یک تغییر آفلاین نامعتبر برای بررسی محفوظ ماند.');
-            break;
-          }
-          await idbRemoveOutboxItem(item);
+
+    // Always process UPSERT and CATALOGS before DELETE so a locked deletion never stalls offline saves
+    const ordered = [...queued].sort((a, b) => {
+      const aDel = a.method === 'DELETE' ? 1 : 0;
+      const bDel = b.method === 'DELETE' ? 1 : 0;
+      if (aDel !== bDel) return aDel - bDel;
+      return a.createdAt - b.createdAt;
+    });
+
+    let flushedAny = false;
+    for (const item of ordered) {
+      try {
+        if (item.method === 'UPSERT' && item.entityType) {
+          await upsertSqlEntity(
+            item.entityType as Parameters<typeof upsertSqlEntity>[0],
+            item.payload
+          );
+        } else if (item.method === 'CATALOGS') {
+          await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
+        } else if (item.method === 'INVENTORY_OPS') {
+          await updateInventoryOpsSqlApi(
+            item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0]
+          );
+        } else if (item.method === 'EXTENDED_OPS') {
+          await updateClinicExtendedOpsSqlApi(
+            item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0]
+          );
+        } else if (item.method === 'ATTACHMENT_CREATE') {
+          await upsertPatientAttachmentSqlApi(
+            item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0]
+          );
+        } else if (item.method === 'CONSENT_CREATE') {
+          await createConsentRequestSqlApi(
+            item.payload as Parameters<typeof createConsentRequestSqlApi>[0]
+          );
+        } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
+          await deleteSqlEntity(item.entityType, item.entityId);
+        }
+        await idbRemoveOutboxItem(item.id);
+        flushedAny = true;
+      } catch (err) {
+        if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
+          await idbRemoveOutboxItem(item.id);
           flushedAny = true;
-        } catch (err) {
-          if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
-            await idbBlockOutboxItem(item, err instanceof SqlDeleteLockedError ? 'delete_locked' : 'forbidden');
-            showSecurityAlert('تغییر آفلاین به دلیل قفل یا محدودیت دسترسی ارسال نشد و برای بررسی محفوظ ماند.');
-          }
+          showSecurityAlert(err.message);
+        } else {
           break;
         }
       }
-      if (getCurrentClinicActorUid() === actor) await refreshOutboxCount();
-      if (flushedAny) syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
-    } catch {
-      showSecurityAlert('همگام‌سازی صف آفلاین کامل نشد؛ تغییرات حذف نشده‌اند.');
-    } finally {
-      if (dossierFlushMutation) {
-        dossierQueueWritesRef.current -= 1;
-        dossierQueueEpochRef.current += 1;
-      }
-      outboxFlushInProgressRef.current = false;
     }
-  }, [refreshOutboxCount, showSecurityAlert]);
+    const remaining = await idbReadOutbox();
+    setPendingOutboxCount(remaining.length);
+    if (flushedAny) {
+      syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
+    }
+  }, [showSecurityAlert]);
 
   const syncNow = useCallback(async () => {
     if (!firebaseUser || !firebaseUser.emailVerified) return;
@@ -1814,18 +1896,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
     const initSqlSync = async () => {
       try {
-        const queueStatus = await idbReadOutboxStatus().catch(() => null);
-        if (cancelled) return;
-        if (queueStatus?.unassigned || queueStatus?.blocked) {
-          showSecurityAlert('تغییرات آفلاین بدون مالک معتبر یا مسدودشده محفوظ مانده‌اند؛ بخش تنظیمات را بررسی کنید.');
-        }
         await flushOfflineOutboxToSql();
         const pending = await idbReadOutbox();
         let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
         if (cancelled) return;
-        if (!boot.exists) {
-          showSecurityAlert('پایگاه داده کلینیک راه‌اندازی نشده است؛ بازیابی یا راه‌اندازی کنترل‌شده مالک ضروری است.');
-          return;
+        if (!boot.exists && firebaseUser.email?.toLowerCase() === OWNER_EMAIL) {
+          const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
+          await seedSqlClinic(snapshot);
+          boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
+          if (cancelled) return;
         }
         applySqlBootstrap(boot, pending);
       } catch (err) {
@@ -2031,7 +2110,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         const sqlResults = await searchPatientsSqlApi(q);
         if (sqlResults.length > 0) {
           setPatients((prev) => mergeById(sqlResults, prev));
-          void idbUpsertPatientsLocalCache(sqlResults).catch(() => showSecurityAlert('به‌روزرسانی فهرست رمزگذاری‌شده بیماران ناموفق بود.'));
+          void idbUpsertPatientsLocalCache(sqlResults);
         }
         return sqlResults;
       } catch {
@@ -2058,7 +2137,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         const results = Array.from(mergedMap.values());
         if (results.length > 0) {
           setPatients((prev) => mergeById(results, prev));
-          void idbUpsertPatientsLocalCache(results).catch(() => showSecurityAlert('به‌روزرسانی فهرست رمزگذاری‌شده بیماران ناموفق بود.'));
+          void idbUpsertPatientsLocalCache(results);
         }
         return results;
       } catch {
@@ -2221,7 +2300,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           const res = await lookupCallerByPhoneSqlApi(rawPhone);
           if (res.patients.length > 0) {
             setPatients((prev) => mergeById(res.patients, prev));
-            void idbUpsertPatientsLocalCache(res.patients).catch(() => showSecurityAlert('به‌روزرسانی فهرست رمزگذاری‌شده بیماران ناموفق بود.'));
+            void idbUpsertPatientsLocalCache(res.patients);
             return {
               patients: res.patients,
               source: 'server',
@@ -2246,89 +2325,61 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     [patients, firebaseUser]
   );
 
-  // On-demand bounded dossier hydration; never present cached counts as current.
+  // On-demand full patient dossier hydration for 5M+ patient scale (loads all checks/installments/treatments/labs/implants for an opened patient)
   const hydratePatientDossier = useCallback(
     async (
       patientId: string
     ): Promise<{ attachmentsCount?: number; consentsCount?: number } | null> => {
       const cleanId = patientId.trim();
-      const lifetime = dossierLifetimeRef.current;
-      if (!cleanId || !lifetime || lifetime.key !== dossierRenderKey) return null;
-      const generation = {};
-      const generations = hydratedDossierGenerationRef.current;
-      generations.delete(cleanId);
-      generations.set(cleanId, generation);
-      // Bound retained request tokens; an evicted request must not mutate state.
-      while (generations.size > 128) {
-        const oldest = generations.keys().next().value;
-        if (oldest === undefined) break;
-        generations.delete(oldest);
+      if (!cleanId || !firebaseUser || !firebaseUser.emailVerified) return null;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
       }
-      if (!firebaseUser || !firebaseUser.emailVerified) return null;
-      const capturedStaff = getStaffPasswordSessionUser();
-      const capturedGoogle = auth.currentUser;
-      const revision = lastSqlRevisionRef.current;
-      const queueEpoch = dossierQueueEpochRef.current;
+      const lastFetched = hydratedDossierAtRef.current.get(cleanId) || 0;
+      if (Date.now() - lastFetched < 12000) {
+        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
+      }
+      hydratedDossierAtRef.current.set(cleanId, Date.now());
       try {
-        const vaultCurrent = captureClinicVaultGuard(cacheScope);
-        const isCurrent = () =>
-          dossierLifetimeRef.current === lifetime &&
-          (typeof navigator === 'undefined' || navigator.onLine) &&
-          getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
-          getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle &&
-          vaultCurrent() && lastSqlRevisionRef.current === revision &&
-          generations.get(cleanId) === generation &&
-          dossierQueueEpochRef.current === queueEpoch && dossierQueueWritesRef.current === 0;
-        // Conservatively reject fresh dossier claims while any unresolved local queue
-        // exists in this actor's vault, including blocked and legacy recovery items.
-        // Read errors fail closed. This is not per-record reconciliation or a cross-tab lock.
-        let durableQueueGeneration: string | null | undefined;
-        const queueClear = async () => {
-          if (!isCurrent()) return false;
-          const status = await idbReadOutboxSnapshot();
-          if (!isCurrent() || status.pending !== 0 || status.blocked !== 0 || status.unassigned !== 0) return false;
-          if (durableQueueGeneration === undefined) durableQueueGeneration = status.generation;
-          return status.generation === durableQueueGeneration;
-        };
-        if (!await queueClear()) return null;
-        const dossier = await fetchPatientDossierSql(cleanId, isCurrent);
-        if (!isCurrent() || dossier.patient?.id !== cleanId) return null;
-        if (!await queueClear()) return null;
-        // The endpoint's patient-scoped collections must not contain a different patient.
-        if (![dossier.appointments, dossier.treatments, dossier.financials, dossier.labOrders, dossier.implants]
-          .every(rows => Array.isArray(rows) && rows.every(row => row.patientId === cleanId))) return null;
-        if (!Array.isArray(dossier.messages)) return null;
-        if (![dossier.attachmentsCount, dossier.consentsCount]
-          .every(n => n === undefined || (Number.isSafeInteger(n) && n >= 0))) return null;
-        // Guard again in functional updates: React can apply them after the request resolves.
-        setPatients((prev) => isCurrent() ? mergeById(prev, [unpackPatientItem(dossier.patient)]) : prev);
+        const dossier = await fetchPatientDossierSql(cleanId);
+        if (dossier.patient) {
+          setPatients((prev) => mergeById(prev, [unpackPatientItem(dossier.patient)]));
+        }
         if (dossier.appointments.length) {
-          setAppointments((prev) => isCurrent() ? mergeById(prev, dossier.appointments) : prev);
+          setAppointments((prev) => mergeById(prev, dossier.appointments));
         }
         if (dossier.treatments.length) {
-          setTreatments((prev) => isCurrent() ? mergeById(prev, dossier.treatments) : prev);
+          setTreatments((prev) => mergeById(prev, dossier.treatments));
         }
         if (dossier.financials.length) {
-          setFinancials((prev) => isCurrent() ? mergeById(prev, dossier.financials.map((f) => unpackFinancialItem(f))) : prev);
+          setFinancials((prev) =>
+            mergeById(
+              prev,
+              dossier.financials.map((f) => unpackFinancialItem(f))
+            )
+          );
         }
         if (dossier.labOrders.length) {
-          setLabOrders((prev) => isCurrent() ? mergeById(prev, dossier.labOrders) : prev);
+          setLabOrders((prev) => mergeById(prev, dossier.labOrders));
         }
         if (dossier.implants.length) {
-          setImplants((prev) => isCurrent() ? mergeById(prev, dossier.implants) : prev);
+          setImplants((prev) => mergeById(prev, dossier.implants));
         }
         if (dossier.messages.length) {
-          setMessages((prev) => isCurrent() ? mergeById(prev, dossier.messages) : prev);
+          setMessages((prev) => mergeById(prev, dossier.messages));
         }
-        return isCurrent() ? {
+        const counts = {
           attachmentsCount: dossier.attachmentsCount,
           consentsCount: dossier.consentsCount,
-        } : null;
+        };
+        hydratedDossierCountsRef.current.set(cleanId, counts);
+        return counts;
       } catch {
-        return null;
+        // silently ignore offline/unavailable dossier hydration
+        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
       }
     },
-    [firebaseUser, actorUid, cacheScope, dossierRenderKey]
+    [firebaseUser]
   );
 
   const hasPermission = useCallback(
@@ -2504,12 +2555,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const writeDocCloud = useCallback(
     async (colName: string, id: string, data: Record<string, unknown>, isNew: boolean) => {
       const sqlType = ENTITY_TYPE_MAP[colName];
-      // Guard optimistic local records until the online or offline write settles.
-      if (sqlType) { dossierQueueEpochRef.current += 1; dossierQueueWritesRef.current += 1; }
-      try {
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          await enqueueActorOutbox({
+          await idbEnqueueOutbox({
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -2527,7 +2575,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       // 1. Write to Cloud SQL (authoritative relational sync across all clinic staff & platforms)
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          await enqueueActorOutbox({
+          await idbEnqueueOutbox({
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -2542,17 +2590,24 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
-            if (!(err instanceof SqlForbiddenError)) {
-              await enqueueActorOutbox({
-                id: `${sqlType}:${id}`,
-                method: 'UPSERT',
-                entityType: sqlType,
-                entityId: id,
-                payload: { ...data, id },
-                createdAt: Date.now(),
-              });
-              void refreshOutboxCount();
+            if (err instanceof SqlConflictError || err instanceof SqlForbiddenError) {
+              showSecurityAlert(err.message);
+              // Pull authoritative state from PostgreSQL so rejected/conflicting local state rolls back cleanly
+              void fetchSqlBootstrap({})
+                .then((freshBoot) => applySqlBootstrap(freshBoot, []))
+                .catch(() => {});
+              setHasPendingCloudWrites(false);
+              return;
             }
+            await idbEnqueueOutbox({
+              id: `${sqlType}:${id}`,
+              method: 'UPSERT',
+              entityType: sqlType,
+              entityId: id,
+              payload: { ...data, id },
+              createdAt: Date.now(),
+            });
+            void refreshOutboxCount();
           }
         }
       }
@@ -2589,9 +2644,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         }
       }
       setHasPendingCloudWrites(false);
-      } finally {
-        if (sqlType) { dossierQueueWritesRef.current -= 1; dossierQueueEpochRef.current += 1; }
-      }
     },
     [firebaseUser, getStaffEmails, ENTITY_TYPE_MAP, refreshOutboxCount]
   );
@@ -2603,16 +2655,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         return false;
       }
       const sqlType = ENTITY_TYPE_MAP[colName];
-      // Patient archive requires a live authoritative acknowledgement, never a queued success.
-      if (colName === 'patients' && (!firebaseUser?.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine))) {
-        showSecurityAlert('بایگانی پرونده فقط با ارتباط فعال و تأیید سرور امکان‌پذیر است.');
-        return false;
-      }
-      if (sqlType) { dossierQueueEpochRef.current += 1; dossierQueueWritesRef.current += 1; }
-      try {
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          await enqueueActorOutbox({
+          await idbEnqueueOutbox({
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -2628,7 +2673,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       setHasPendingCloudWrites(true);
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          await enqueueActorOutbox({
+          await idbEnqueueOutbox({
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -2640,20 +2685,27 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         } else {
           try {
             const rev = await deleteSqlEntity(sqlType, id);
-            if (rev?.ok !== true || typeof rev.revision !== 'string' || !rev.revision || typeof rev.serverTime !== 'string' || !rev.serverTime) {
-              showSecurityAlert('نتیجه حذف تأیید نشد؛ وضعیت سرور را بررسی کنید و دوباره ارسال نکنید.');
-              return false;
-            }
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
-            if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
+            if (
+              err instanceof SqlDeleteLockedError ||
+              err instanceof SqlForbiddenError ||
+              err instanceof SqlConflictError
+            ) {
               showSecurityAlert(err.message);
               setHasPendingCloudWrites(false);
               return false;
             }
-            showSecurityAlert('نتیجه حذف نامشخص است؛ وضعیت سرور را بررسی کنید و دوباره ارسال نکنید.');
-            return false;
+            await idbEnqueueOutbox({
+              id: `del:${sqlType}:${id}`,
+              method: 'DELETE',
+              entityType: sqlType,
+              entityId: id,
+              payload: { id },
+              createdAt: Date.now(),
+            });
+            void refreshOutboxCount();
           }
         }
       }
@@ -2671,11 +2723,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           ]);
         }
       }
+      setHasPendingCloudWrites(false);
       return true;
-      } finally {
-        if (sqlType) { dossierQueueWritesRef.current -= 1; dossierQueueEpochRef.current += 1; }
-        setHasPendingCloudWrites(false);
-      }
     },
     [firebaseUser, ENTITY_TYPE_MAP, isAdminUser, showSecurityAlert, refreshOutboxCount]
   );
@@ -2749,23 +2798,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     async (id: string) => {
       if (!assertCanDelete('بایگانی پرونده بیمار')) return;
       const target = patients.find((p) => p.id === id);
-      const lifetime = dossierLifetimeRef.current;
-      if (!target || !lifetime || !firebaseUser?.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        showSecurityAlert('پرونده فعال و ارتباط معتبر برای بایگانی لازم است.'); return;
-      }
-      let vaultCurrent: () => boolean;
-      try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch { return; }
-      const capturedStaff = getStaffPasswordSessionUser();
-      const capturedGoogle = auth.currentUser;
-      const isCurrent = () => dossierLifetimeRef.current === lifetime && vaultCurrent() &&
-        getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
-        getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle;
-      if (!isCurrent()) return;
-      try {
-      const confirmed = await requestTwoStepConfirmation({
+      await requestTwoStepConfirmation({
         kind: 'delete',
-        deferCommittedNotice: true,
-        resolveOnCancel: true,
         moduleLabel: 'بیماران',
         actionTitle: `انتقال پرونده بیمار به بایگانی (${target?.fullName || id})`,
         summaryText: `شماره پرونده: ${target?.fileNumber || '—'} · موبایل: ${toPersianDigits(target?.phone || '—')}`,
@@ -2777,27 +2811,28 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           { label: 'شماره تماس', afterValue: toPersianDigits(target?.phone || '—') },
         ],
       });
-      if (!confirmed || !isCurrent()) return;
       if (createBackupRef.current) {
         await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`).catch(() => {});
       }
-      if (!isCurrent()) return;
-      const committed = await deleteDocCloud('patients', id);
-      if (!committed || !isCurrent()) return;
       if (target) {
         const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
-        setArchivedPatients((prev) => isCurrent() ? [archivedRecord, ...prev.filter((x) => x.id !== id)] : prev);
+        setArchivedPatients((prev) => [archivedRecord, ...prev.filter((x) => x.id !== id)]);
       }
-      setPatients((prev) => isCurrent() ? prev.filter((x) => x.id !== id) : prev);
+      setPatients((prev) => prev.filter((x) => x.id !== id));
       if (typeof totalCloudPatients === 'number') {
-        setTotalCloudPatients((c) => (isCurrent() && typeof c === 'number' ? Math.max(0, c - 1) : c));
+        setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
       }
-      if (isCurrent()) showCommittedNotice('بایگانی پرونده بیمار', 'تأیید بایگانی از سرور دریافت شد.', 'delete');
-      } finally {
-        if (isCurrent()) await lockDeleteNow();
+      const deletedOk = await deleteDocCloud('patients', id);
+      if (!deletedOk && target) {
+        setPatients((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+        setArchivedPatients((prev) => prev.filter((x) => x.id !== id));
+        if (typeof totalCloudPatients === 'number') {
+          setTotalCloudPatients((c) => (typeof c === 'number' ? c + 1 : c));
+        }
       }
+      await lockDeleteNow();
     },
-    [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow, firebaseUser, actorUid, cacheScope, showSecurityAlert, showCommittedNotice]
+    [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
 
   const upsertAppointment = useCallback(
@@ -2815,6 +2850,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         unitName: input.unitName || existing?.unitName || 'یونیت ۱ (جراحی و ایمپلنت)',
         id: input.id ?? genId('apt'),
       };
+
+      // Shared isomorphic domain invariant (identical to PostgreSQL server rule):
+      // enforces valid Jalali date/time, single active appointment per patient per day, and doctor/unit conflict checks
+      const sameDayList = appointments.filter((a) => a.dateKey === record.dateKey);
+      const domainCheck = checkAppointmentDomainRules(record, sameDayList);
+      if (!domainCheck.ok && domainCheck.code === 'CONFLICT_PATIENT_SAME_DAY') {
+        throw new Error(`DUPLICATE_SAME_DAY_APPOINTMENT: ${domainCheck.message}`);
+      }
 
       const statusLabels: Record<Appointment['status'], string> = {
         scheduled: 'رزرو شده',
@@ -2938,7 +2981,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         ],
       });
       setAppointments((prev) => prev.filter((x) => x.id !== id));
-      await deleteDocCloud('appointments', id);
+      const deletedOk = await deleteDocCloud('appointments', id);
+      if (!deletedOk && target) {
+        setAppointments((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      }
       await lockDeleteNow();
     },
     [appointments, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
@@ -3113,7 +3159,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         ],
       });
       setTreatments((prev) => prev.filter((x) => x.id !== id));
-      await deleteDocCloud('treatments', id);
+      const deletedOk = await deleteDocCloud('treatments', id);
+      if (!deletedOk && target) {
+        setTreatments((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      }
       await lockDeleteNow();
     },
     [treatments, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
@@ -3264,7 +3313,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         ],
       });
       setLabOrders((prev) => prev.filter((x) => x.id !== id));
-      await deleteDocCloud('labOrders', id);
+      const deletedOk = await deleteDocCloud('labOrders', id);
+      if (!deletedOk && target) {
+        setLabOrders((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      }
       await lockDeleteNow();
     },
     [labOrders, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
@@ -3390,246 +3442,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         ],
       });
       setImplants((prev) => prev.filter((x) => x.id !== id));
-      await deleteDocCloud('implants', id);
+      const deletedOk = await deleteDocCloud('implants', id);
+      if (!deletedOk && target) {
+        setImplants((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      }
       await lockDeleteNow();
     },
     [implants, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
   );
-
-  // Separate financial write path; the generic cloud helper can queue/mirror failed writes.
-  const commitFinancialMutation = useCallback(async (
-    request: (operationId: string) => Promise<{ ok: boolean; revision: string; serverTime: string; operationId?: string; operationKind?:'upsert'|'delete'; replayed?: boolean }>,
-    onCommit: () => void,
-    entityId: string,
-    operationKind:'upsert'|'delete' = 'upsert'
-  ) => {
-    if (financialMutationInProgressRef.current) {
-      showSecurityAlert('یک عملیات مالی در حال بررسی است؛ دوباره ارسال نکنید.');
-      throw Error('FINANCIAL_MUTATION_BUSY');
-    }
-    financialMutationInProgressRef.current = true;
-    try {
-      await runConfirmedFinancialMutation({
-        expectedActor: actorUid,
-        getActor: getCurrentClinicActorUid,
-        isOnline: () => typeof navigator === 'undefined' || navigator.onLine,
-        request: async () => {
-          const pending = await readPendingFinancialIntent();
-          if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-          if (pending) {
-            // Even a committed receipt is historical; do not silently apply the old payload
-            // or send a new payment. Explicit authoritative reconciliation is still required.
-            assertGenericFinancialIntent(pending);
-            const receipt = await fetchFinancialOperationStatus(pending.operationId).catch(() => null);
-            if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-            if (receipt?.status === 'committed' && receipt.operationId === pending.operationId && receipt.entityId === pending.entityId)
-              throw Error('FINANCIAL_PREVIOUS_COMMITTED_REVIEW');
-            throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');
-          }
-          const intent = await beginFinancialIntent(entityId, operationKind);
-          if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-          let ack;
-          try {
-            ack = await request(intent.operationId);
-          } catch (error) {
-            // These exact business rejections are emitted before the SQL transaction commits.
-            // Transport, 5xx, operation reuse, and any unrecognized response remain pending.
-            const rejected = error instanceof SqlForbiddenError || error instanceof SqlUnauthorizedError || error instanceof SqlDeleteLockedError ||
-              (error instanceof SqlRequestRejectedError &&
-                ((error.status === 400 && ['INVALID_FINANCIAL_PATIENT','INVALID_GUARANTEE_PATIENT','INVALID_FINANCIAL_REFERENCE','INVALID_FINANCIAL_METADATA','INVALID_FINANCIAL_OPERATION_ID'].includes(error.code || '')) ||
-                 (error.status === 409 && ['CONFLICT_FINANCIAL_OWNER','CONFLICT_FINANCIAL_METADATA_REVIEW','CONFLICT_INSTALLMENT_ATOMIC_REQUIRED',GUARANTEE_HOLD_CODE].includes(error.code || ''))));
-            if (rejected && getCurrentClinicActorUid() === actorUid) await closeFinancialIntent(intent.operationId);
-            throw error;
-          }
-          if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-          if (ack?.ok !== true || ack.operationId !== intent.operationId || ack.operationKind !== operationKind || ack.replayed !== false ||
-              typeof ack.revision !== 'string' || !ack.revision.trim() ||
-              typeof ack.serverTime !== 'string' || !Number.isFinite(Date.parse(ack.serverTime)))
-            throw Error('FINANCIAL_ACK_UNVERIFIED');
-          // Keep the marker if storage fails. No local success before durable closure.
-          await closeFinancialIntent(intent.operationId);
-          return ack;
-        },
-        onCommit,
-      });
-    } catch (error) {
-      if (getCurrentClinicActorUid() === actorUid) {
-        const code = error instanceof Error ? error.message : '';
-        showSecurityAlert(code === 'FINANCIAL_ONLINE_REQUIRED'
-          ? 'ثبت مالی آفلاین مجاز نیست؛ اتصال را بررسی کنید.'
-          : code === 'FINANCIAL_PREVIOUS_COMMITTED_REVIEW'
-            ? 'رسید عملیات قبلی در سرور ثبت شده است. ثبت مالی جدید تا تطبیق مستقل پرونده متوقف است.'
-            : code === 'FINANCIAL_INTENT_REVIEW_REQUIRED'
-              ? 'نتیجه عملیات مالی قبلی هنوز قطعی نیست. ثبت مجدد مسدود است؛ نیاز به بررسی مستقل دارد.'
-              : 'موفقیت عملیات مالی تأیید نشد. پیش از ارسال مجدد، وضعیت سند را از سرور بررسی کنید.');
-      }
-      throw error;
-    } finally {
-      financialMutationInProgressRef.current = false;
-    }
-  }, [actorUid, showSecurityAlert]);
-
-  // One shared, bounded settlement path for both finance and patient entrypoints.
-  const settleStandaloneInstallment = useCallback(async (item: FinancialItem) => {
-    // Freeze the exact details shown during the two-step confirmation.
-    item = Object.freeze({...item});
-    let vaultCurrent: (()=>boolean) | undefined;
-    try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch {
-      if (getCurrentClinicActorUid() === actorUid) showSecurityAlert('نشست امن فعال نیست؛ برای عملیات مالی دوباره وارد شوید.');
-      return;
-    }
-    const capturedStaff = getStaffPasswordSessionUser();
-    const capturedGoogle = auth.currentUser;
-    const isCurrent = () => getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
-      getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle && vaultCurrent?.() === true;
-    if (financialMutationInProgressRef.current || pendingPreview) {
-      if (isCurrent()) showSecurityAlert('یک عملیات در حال بررسی است؛ دوباره ارسال نکنید.');
-      return;
-    }
-    financialMutationInProgressRef.current = true;
-    try {
-      const flags = {isAdmin:isAdminUser,online:navigator.onLine,hasImplant:implants.some(x=>x.patientId===item.patientId),confirmed:true};
-      // Preflight before displaying confirmation. Server independently verifies eligibility.
-      buildStandaloneSettlementRequest(item, flags);
-      if (!isCurrent()) throw Error('FINANCIAL_SESSION_CHANGED');
-      if (await readPendingFinancialIntent()) throw Error('FINANCIAL_INTENT_REVIEW_REQUIRED');
-      if (!isCurrent()) throw Error('FINANCIAL_SESSION_CHANGED');
-      const confirmed = await requestTwoStepConfirmation({kind:'update',deferCommittedNotice:true,resolveOnCancel:true,
-        moduleLabel:'مالی، چک و اقساط',actionTitle:'ثبت وصول قسط مستقل',
-        summaryText:'ثبت مبلغ دریافت‌شده با کارت؛ این عملیات از کارت وجه برداشت نمی‌کند.',
-        fields:[{label:'نام بیمار',afterValue:item.patientName},{label:'مبلغ دریافت‌شده',afterValue:formatToman(item.amount)},{label:'سررسید',afterValue:formatJalaliDisplay(item.dueDateKey)}]});
-      if (!confirmed) return;
-      await runStandaloneSettlement({item,flags:{...flags,online:navigator.onLine,confirmed},isCurrent,
-        readPending:readPendingFinancialIntent,reserve:beginFinancialIntent,submit:(id:string,request:Parameters<typeof submitStandaloneSettlement>[1])=>submitStandaloneSettlement(id,request,isCurrent),
-        lookup:(id:string,operationId:string)=>lookupStandaloneSettlement(id,operationId,isCurrent),close:closeFinancialIntent,
-        onVerified:(ack:StandaloneSettlementAck)=>{
-          setFinancials(prev=>[ack.source,ack.payment,...prev.filter(x=>x.id!==ack.source.id&&x.id!==ack.payment.id)]);
-          showCommittedNotice('ثبت وصول قسط مستقل','ثبت سرور و رسید مستقل تطبیق داده شد. مانده کل نیازمند همگام‌سازی است.','update');
-        }});
-    } catch (error) {
-      if (isCurrent()) {
-        const code = error instanceof Error ? error.message : '';
-        showSecurityAlert(code === 'SETTLEMENT_DEPENDENCIES' || code === 'SETTLEMENT_PREFLIGHT_BLOCKED'
-          ? 'این قسط برای تسویه مستقل مجاز نیست. اقساط وابسته، کاربر غیرمدیر یا حالت آفلاین مسدود است.'
-          : 'موفقیت تسویه تأیید نشد. ارسال مجدد ممنوع است؛ رسید قسط را از بخش مالی بررسی کنید.');
-      }
-    } finally { financialMutationInProgressRef.current = false; }
-  }, [actorUid,cacheScope,isAdminUser,implants,pendingPreview,requestTwoStepConfirmation,showCommittedNotice,showSecurityAlert]);
-
-  // Explicit review of the current authoritative settlement pair, never a payment retry.
-  const reviewPendingStandaloneSettlement = useCallback(async () => {
-    let vaultCurrent: (()=>boolean) | undefined;
-    try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch {
-      if (getCurrentClinicActorUid() === actorUid) showSecurityAlert('نشست امن فعال نیست؛ برای عملیات مالی دوباره وارد شوید.');
-      return;
-    }
-    const capturedStaff = getStaffPasswordSessionUser();
-    const capturedGoogle = auth.currentUser;
-    const isCurrent = () => getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
-      getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle && vaultCurrent?.() === true;
-    if (!isAdminUser || !isCurrent() || financialMutationInProgressRef.current || pendingPreview) return;
-    financialMutationInProgressRef.current = true;
-    try {
-      const result=await recoverStandaloneSettlement({
-        isCurrent,readPending:readPendingFinancialIntent,close:closeFinancialIntent,
-        review:(sourceId:string,operationId:string,reviewToken?:string)=>reviewStandaloneSettlement(sourceId,operationId,isCurrent,reviewToken),
-        ask:(shown:{patientName?:string;patientId:string;sourceId:string;paymentId:string;amount:number;dueDateKey:string;settledDateKey:string})=>
-          requestTwoStepConfirmation({kind:'update',deferCommittedNotice:true,resolveOnCancel:true,
-            moduleLabel:'مالی، چک و اقساط',actionTitle:'تطبیق وصول ثبت‌شده',
-            summaryText:'فقط تطبیق دو سند ثبت‌شده و رفع قفل همان عملیات؛ هیچ پرداخت جدیدی ثبت نمی‌شود. مانده کل حساب جداگانه نیازمند بررسی است.',
-            fields:[{label:'بیمار',afterValue:shown.patientName||shown.patientId},
-              {label:'مبلغ وصول ثبت‌شده',afterValue:formatToman(shown.amount)},
-              {label:'سررسید',afterValue:formatJalaliDisplay(shown.dueDateKey)},
-              {label:'تاریخ وصول',afterValue:formatJalaliDisplay(shown.settledDateKey)},
-              {label:'شناسه قسط',afterValue:shown.sourceId},{label:'شناسه پرداخت',afterValue:shown.paymentId}]})
-      });
-      if(!isCurrent())return;
-      if(result.status==='no-pending')showSecurityAlert('عملیات مالی معلقی وجود ندارد.');
-      if(result.status==='reviewed')showSecurityAlert('تطبیق دو سند و ثبت ممیزی تأیید شد؛ قفل همان عملیات رفع شد. پرداخت جدید ثبت نشده است. برای مانده حساب، اطلاعات مالی را مجدداً همگام کنید.');
-    } catch {
-      if (isCurrent()) showSecurityAlert('تطبیق تسویه تأیید نشد. پرداخت را تکرار نکنید؛ وضعیت نشانگر عملیات را دوباره بررسی کنید.');
-    } finally { financialMutationInProgressRef.current = false; }
-  }, [actorUid,cacheScope,isAdminUser,pendingPreview,requestTwoStepConfirmation,showSecurityAlert]);
-
-  // Administrative cancellation never interprets a missing receipt as proof of non-commit.
-  const previewFinancialCancellation = useCallback(async () => {
-    if (!isAdminUser || getCurrentClinicActorUid() !== actorUid) throw Error('FORBIDDEN_PERMISSION');
-    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
-    const pending = await readPendingFinancialIntent();
-    if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-    if (!pending) return null;
-    assertGenericFinancialIntent(pending);
-    // A successful status lookup means committed: use the existing record-review path.
-    try {
-      await fetchFinancialOperationStatus(pending.operationId);
-    } catch (error) {
-      if (!(error instanceof SqlRequestRejectedError && error.status === 404)) throw error;
-      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-      return {operationId:pending.operationId,entityId:pending.entityId};
-    }
-    throw Error('FINANCIAL_PREVIOUS_COMMITTED_REVIEW');
-  }, [actorUid,isAdminUser]);
-
-  const confirmFinancialCancellation = useCallback(async (candidate: FinancialCancellationCandidate) => {
-    if (!isAdminUser || getCurrentClinicActorUid() !== actorUid) throw Error('FORBIDDEN_PERMISSION');
-    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
-    financialMutationInProgressRef.current = true;
-    try {
-      const pending = await readPendingFinancialIntent();
-      if (getCurrentClinicActorUid() !== actorUid || !pending ||
-          candidate.operationId !== pending.operationId || candidate.entityId !== pending.entityId)
-        throw Error('FINANCIAL_CANCELLATION_UNVERIFIED');
-      assertGenericFinancialIntent(pending);
-      const barrier = await cancelUncommittedFinancialOperation(candidate);
-      if (getCurrentClinicActorUid() !== actorUid || barrier.status !== 'cancelled' ||
-          barrier.operationId !== pending.operationId || barrier.entityId !== pending.entityId ||
-          typeof barrier.cancelledAt !== 'string' || !Number.isFinite(Date.parse(barrier.cancelledAt)))
-        throw Error('FINANCIAL_CANCELLATION_UNVERIFIED');
-      await closeFinancialIntent(pending.operationId);
-      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-      // Do not modify any local financial row or assert a payment was reversed.
-      showSecurityAlert('شناسه عملیات معلق مسدود شد. هیچ سند مالی حذف یا برگشت داده نشد.');
-    } finally { financialMutationInProgressRef.current = false; }
-  }, [actorUid,isAdminUser,showSecurityAlert]);
-
-  const previewFinancialReview = useCallback(async () => {
-    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
-    const pending = await readPendingFinancialIntent();
-    if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-    if (!pending) return null;
-    assertGenericFinancialIntent(pending);
-    const review = await fetchFinancialOperationReview(pending.operationId);
-    if (getCurrentClinicActorUid() !== actorUid || review.status !== 'committed' || review.reviewed !== false ||
-        review.operationId !== pending.operationId || review.entityId !== pending.entityId ||
-        review.operationKind !== (pending.operationKind ?? 'upsert') ||
-        (review.operationKind === 'delete' ? review.record !== null : review.record?.id !== pending.entityId) || !/^[0-9a-f]{64}$/.test(review.reviewToken))
-      throw Error('FINANCIAL_REVIEW_UNVERIFIED');
-    return review;
-  }, [actorUid]);
-  const confirmFinancialReview = useCallback(async (preview: FinancialOperationReview) => {
-    if (financialMutationInProgressRef.current) throw Error('FINANCIAL_MUTATION_BUSY');
-    financialMutationInProgressRef.current = true;
-    try {
-      const pending = await readPendingFinancialIntent();
-      if (getCurrentClinicActorUid() !== actorUid || !pending || preview.operationId !== pending.operationId ||
-          preview.entityId !== pending.entityId || preview.operationKind !== (pending.operationKind ?? 'upsert') ||
-          (preview.operationKind === 'delete' ? preview.record !== null : preview.record?.id !== pending.entityId) || preview.reviewed !== false)
-        throw Error('FINANCIAL_REVIEW_UNVERIFIED');
-      assertGenericFinancialIntent(pending);
-      const confirmed = await fetchFinancialOperationReview(pending.operationId, preview.reviewToken);
-      if (getCurrentClinicActorUid() !== actorUid || confirmed.status !== 'committed' || confirmed.reviewed !== true ||
-          confirmed.operationId !== pending.operationId || confirmed.entityId !== pending.entityId ||
-          confirmed.operationKind !== preview.operationKind ||
-          (confirmed.operationKind === 'delete' ? confirmed.record !== null : confirmed.record?.id !== pending.entityId) || confirmed.reviewToken !== preview.reviewToken)
-        throw Error('FINANCIAL_REVIEW_UNVERIFIED');
-      await closeFinancialIntent(pending.operationId);
-      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
-      // Never restore the previously submitted payload. This is the reviewed SQL projection.
-      const reviewedRecord = confirmed.record;
-      setFinancials(prev => reviewedRecord ? [reviewedRecord, ...prev.filter(x => x.id !== pending.entityId)] : prev.filter(x => x.id !== pending.entityId));
-      showSecurityAlert('بازبینی سند فعلی ثبت شد؛ هیچ پرداخت جدیدی انجام نشد.');
-    } finally { financialMutationInProgressRef.current = false; }
-  }, [actorUid, showSecurityAlert]);
 
   const upsertFinancial = useCallback(
     async (
@@ -3641,7 +3461,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const existing = financials.find((f) => f.id === input.id);
-      if(guaranteeChangeBlocked(existing,input)){showSecurityAlert(GUARANTEE_HOLD_MESSAGE);throw Error(GUARANTEE_HOLD_CODE);}
       const targetDate = input.dueDateKey || input.issueDateKey || getTodayJalaliKey();
       const existingDate = existing?.dueDateKey || existing?.issueDateKey;
       if (
@@ -3675,7 +3494,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (!options?.skipConfirmation) {
         await requestTwoStepConfirmation({
         kind: isNew ? 'create' : 'update',
-        deferCommittedNotice: true,
         moduleLabel: 'مالی، چک و اقساط',
         actionTitle: isNew
           ? `ثبت ${finKindLabels[record.kind]} برای ${record.patientName}`
@@ -3722,15 +3540,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         });
       }
 
-      await commitFinancialMutation(
-        operationId => upsertSqlEntity('financial', record, operationId),
-        () => {
-          setFinancials((prev) => [record, ...prev.filter((x) => x.id !== record.id)]);
-          showCommittedNotice(isNew ? 'ثبت سند مالی' : 'ویرایش سند مالی', 'تأیید ثبت در سرور دریافت شد.', isNew ? 'create' : 'update');
-        },
-        record.id
+      setFinancials((prev) =>
+        isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
-      if (getCurrentClinicActorUid() !== actorUid) throw Error('FINANCIAL_SESSION_CHANGED');
+      await writeDocCloud(
+        'financials',
+        record.id,
+        record as unknown as Record<string, unknown>,
+        isNew
+      );
       let auditAction: FinanceAuditAction | null = null;
       if (record.subType === 'refund' && isNew) {
         auditAction = 'refund_issued';
@@ -3769,9 +3587,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     },
     [
       financials,
-      commitFinancialMutation,
-      showCommittedNotice,
-      actorUid,
+      writeDocCloud,
       requestTwoStepConfirmation,
       assertCanEditExisting,
       activeStaff,
@@ -3783,7 +3599,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     async (id: string) => {
       if (!assertCanDelete('حذف سند مالی')) return;
       const target = financials.find((f) => f.id === id);
-      if(guaranteeChangeBlocked(target,null)){showSecurityAlert(GUARANTEE_HOLD_MESSAGE);return;}
       const targetDate = target?.dueDateKey || target?.issueDateKey;
       if (targetDate && isFinanceMonthLocked(targetDate)) {
         showSecurityAlert(
@@ -3793,7 +3608,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
       await requestTwoStepConfirmation({
         kind: 'delete',
-        deferCommittedNotice: true,
         moduleLabel: 'مالی، چک و اقساط',
         actionTitle: `حذف سند مالی ${target?.patientName || ''}`,
         summaryText: target ? `${target.title} (${formatToman(target.amount)})` : 'حذف سند مالی',
@@ -3804,20 +3618,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           { label: 'مبلغ', afterValue: target ? formatToman(target.amount) : '—' },
         ],
       });
-      try {
-        await commitFinancialMutation(
-          operationId => deleteSqlEntity('financial', id, undefined, operationId),
-          () => {
-            setFinancials((prev) => prev.filter((x) => x.id !== id));
-            showCommittedNotice('حذف سند مالی', 'تأیید حذف در سرور دریافت شد.', 'delete');
-          },
-          id, 'delete'
-        );
-      } catch {
-        if (getCurrentClinicActorUid() === actorUid) await lockDeleteNow();
+      setFinancials((prev) => prev.filter((x) => x.id !== id));
+      const deletedOk = await deleteDocCloud('financials', id);
+      if (!deletedOk) {
+        if (target) {
+          setFinancials((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+        }
+        await lockDeleteNow();
         return;
       }
-      if (getCurrentClinicActorUid() !== actorUid) return;
       if (target) {
         const now = new Date();
         const auditEntry: FinanceAuditEntry = {
@@ -3837,15 +3646,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           financeAuditLogs: [auditEntry, ...(reminderPrefs.financeAuditLogs ?? [])].slice(0, 250),
         };
         setReminderPrefs(nextPrefs);
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+        const { customReminders: _drop, ...cleanPrefs } = nextPrefs;
+        void updateSqlCatalogs({ reminderPrefs: cleanPrefs }).catch(() => {});
       }
       await lockDeleteNow();
     },
     [
       financials,
-      commitFinancialMutation,
-      showCommittedNotice,
-      actorUid,
+      deleteDocCloud,
       requestTwoStepConfirmation,
       assertCanDelete,
       lockDeleteNow,
@@ -3933,7 +3741,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         ],
       });
       setInventory((prev) => prev.filter((x) => x.id !== id));
-      await deleteDocCloud('inventory', id);
+      const deletedOk = await deleteDocCloud('inventory', id);
+      if (!deletedOk && target) {
+        setInventory((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      }
       await lockDeleteNow();
     },
     [inventory, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
@@ -3992,7 +3803,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         fields: [{ label: 'عنوان پیام', afterValue: target?.title || '—' }],
       });
       setMessages((prev) => prev.filter((x) => x.id !== id));
-      await deleteDocCloud('messages', id);
+      const deletedOk = await deleteDocCloud('messages', id);
+      if (!deletedOk && target) {
+        setMessages((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      }
       await lockDeleteNow();
     },
     [messages, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
@@ -4088,8 +3902,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       });
       setStaff((prev) => prev.filter((x) => x.id !== id));
       if (target && isAdminUser) {
-        await deleteDocCloud('staff', id);
-        if (db) {
+        const deletedOk = await deleteDocCloud('staff', id);
+        if (!deletedOk) {
+          setStaff((prev) => (prev.some((x) => x.id === id) ? prev : [...prev, target]));
+        } else if (db) {
           await deleteDoc(doc(db, 'staffLookup', target.email.toLowerCase())).catch(() => {});
         }
       }
@@ -4209,7 +4025,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           !firebaseUser.emailVerified ||
           (typeof navigator !== 'undefined' && !navigator.onLine)
         ) {
-          await enqueueActorOutbox({
+          await idbEnqueueOutbox({
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: catalogPayload,
@@ -4223,7 +4039,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
             if (!(err instanceof SqlForbiddenError)) {
-              await enqueueActorOutbox({
+              await idbEnqueueOutbox({
                 id: 'catalogs:main',
                 method: 'CATALOGS',
                 payload: catalogPayload,
@@ -4296,7 +4112,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         return next;
       });
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await enqueueActorOutbox({
+        await idbEnqueueOutbox({
           id: `invops:${Date.now().toString(36)}`,
           method: 'INVENTORY_OPS',
           payload: opsPatch,
@@ -4311,7 +4127,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await enqueueActorOutbox({
+          await idbEnqueueOutbox({
             id: `invops:${Date.now().toString(36)}`,
             method: 'INVENTORY_OPS',
             payload: opsPatch,
@@ -4337,10 +4153,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
   const queueOfflineOutboxMutation = useCallback(
     async (item: OutboxMutation) => {
-      await enqueueActorOutbox(item);
+      await idbEnqueueOutbox(item);
       await refreshOutboxCount();
     },
-    [enqueueActorOutbox, refreshOutboxCount]
+    [refreshOutboxCount]
   );
 
   const updateExtendedOps = useCallback(
@@ -4371,7 +4187,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }));
 
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await enqueueActorOutbox({
+        await idbEnqueueOutbox({
           id: `extops:${Date.now().toString(36)}`,
           method: 'EXTENDED_OPS',
           payload: opsPatch,
@@ -4386,18 +4202,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         lastSqlRevisionRef.current = rev.revision;
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
-        if (!(err instanceof SqlForbiddenError)) {
-          await enqueueActorOutbox({
-            id: `extops:${Date.now().toString(36)}`,
-            method: 'EXTENDED_OPS',
-            payload: opsPatch,
-            createdAt: Date.now(),
-          });
-          void refreshOutboxCount();
+        if (err instanceof SqlForbiddenError) {
+          showSecurityAlert(err.message);
+          void fetchSqlBootstrap({})
+            .then((freshBoot) => applySqlBootstrap(freshBoot, []))
+            .catch(() => {});
+          return;
         }
+        await idbEnqueueOutbox({
+          id: `extops:${Date.now().toString(36)}`,
+          method: 'EXTENDED_OPS',
+          payload: opsPatch,
+          createdAt: Date.now(),
+        });
+        void refreshOutboxCount();
       }
     },
-    [firebaseUser, refreshOutboxCount]
+    [firebaseUser, refreshOutboxCount, showSecurityAlert, applySqlBootstrap]
   );
 
   const applyPhysicalStocktake = useCallback(
@@ -4410,6 +4231,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         showSecurityAlert('ثبت انبارگردانی نیازمند مجوز انبار است.');
         throw new Error('FORBIDDEN_INVENTORY');
       }
+      const changedLines = params.lines.filter((l) => l.variance !== 0);
+      const previewVarianceVal = changedLines.reduce((acc, l) => acc + l.varianceValue, 0);
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'انبار و تجهیزات مطب',
+        actionTitle: 'تأیید نهایی انبارگردانی فیزیکی',
+        summaryText: `محدوده: ${params.unitName || 'کل انبار مطب'} · ${toPersianDigits(changedLines.length)} قلم دارای مغایرت`,
+        fields: [
+          { label: 'بخش / یونیت', afterValue: params.unitName || 'کل انبار مطب' },
+          { label: 'تعداد اقلام شمارش‌شده', afterValue: `${toPersianDigits(params.lines.length)} قلم` },
+          { label: 'اقلام دارای مغایرت', afterValue: `${toPersianDigits(changedLines.length)} قلم`, isChanged: changedLines.length > 0 },
+          { label: 'ارزش مغایرت کل', afterValue: `${toPersianDigits(Math.abs(previewVarianceVal).toLocaleString('en-US'))} تومان` },
+          ...(params.notes ? [{ label: 'توضیحات', afterValue: params.notes }] : []),
+        ],
+      });
       const today = getTodayJalaliKey();
       const now = new Date();
       const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -4481,6 +4317,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     [
       hasPermission,
       showSecurityAlert,
+      requestTwoStepConfirmation,
       inventory,
       activeStaff.name,
       writeDocCloud,
@@ -4493,6 +4330,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
   const saveStaffAttendanceLog = useCallback(
     async (input: Omit<StaffAttendanceLog, 'id'> & { id?: string }): Promise<StaffAttendanceLog> => {
+      const isNew = !input.id;
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'حضور و غیاب پرسنل',
+        actionTitle: isNew ? `ثبت تردد پرسنل (${input.staffName})` : `ویرایش تردد پرسنل (${input.staffName})`,
+        summaryText: `${formatJalaliDisplay(input.dateKey)} · ورود ${input.clockIn || '—'} / خروج ${input.clockOut || '—'}`,
+        fields: [
+          { label: 'نام پرسنل', afterValue: input.staffName },
+          { label: 'تاریخ', afterValue: formatJalaliDisplay(input.dateKey) },
+          { label: 'ساعت ورود', afterValue: input.clockIn ? toPersianDigits(input.clockIn) : '—' },
+          { label: 'ساعت خروج', afterValue: input.clockOut ? toPersianDigits(input.clockOut) : '—' },
+          { label: 'وضعیت', afterValue: input.status },
+        ],
+      });
       const record: StaffAttendanceLog = { ...input, id: input.id ?? genId('attlog') };
       const list = reminderPrefs.staffAttendance ?? [];
       const next = list.some((x) => x.id === record.id)
@@ -4501,44 +4352,93 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       await updateExtendedOps({ staffAttendance: next.slice(0, 600) });
       return record;
     },
-    [reminderPrefs.staffAttendance, updateExtendedOps]
+    [reminderPrefs.staffAttendance, updateExtendedOps, requestTwoStepConfirmation]
   );
 
   const addCampaignRecord = useCallback(
     async (input: Omit<ClinicCampaignRecord, 'id'> & { id?: string }): Promise<ClinicCampaignRecord> => {
+      await requestTwoStepConfirmation({
+        kind: input.id ? 'update' : 'create',
+        moduleLabel: 'کمپین و بازاریابی مطب',
+        actionTitle: `ثبت و اجرای کمپین (${input.title})`,
+        summaryText: `مخاطبان: ${toPersianDigits(input.recipientCount)} نفر · کانال: ${input.channel}`,
+        fields: [
+          { label: 'عنوان کمپین', afterValue: input.title },
+          { label: 'کانال ارسال', afterValue: input.channel },
+          { label: 'تعداد مخاطبان هدف', afterValue: `${toPersianDigits(input.recipientCount)} نفر` },
+          { label: 'تاریخ اجرا', afterValue: formatJalaliDisplay(input.dateKey) },
+        ],
+      });
       const record: ClinicCampaignRecord = { ...input, id: input.id ?? genId('cmp') };
       const list = reminderPrefs.campaigns ?? [];
       const next = [record, ...list.filter((x) => x.id !== record.id)].slice(0, 150);
       await updateExtendedOps({ campaigns: next });
       return record;
     },
-    [reminderPrefs.campaigns, updateExtendedOps]
+    [reminderPrefs.campaigns, updateExtendedOps, requestTwoStepConfirmation]
   );
 
   const addIntradayBlock = useCallback(
     async (input: Omit<DoctorIntradayBlock, 'id'> & { id?: string }): Promise<DoctorIntradayBlock> => {
+      await requestTwoStepConfirmation({
+        kind: input.id ? 'update' : 'create',
+        moduleLabel: 'نوبت‌دهی و تقویم مطب',
+        actionTitle: `ثبت مسدودسازی زمان پزشک (${input.doctorName})`,
+        summaryText: `${formatJalaliDisplay(input.dateKey)} · ${toPersianDigits(input.startTime)} تا ${toPersianDigits(input.endTime)}`,
+        fields: [
+          { label: 'پزشک', afterValue: input.doctorName },
+          { label: 'تاریخ', afterValue: formatJalaliDisplay(input.dateKey) },
+          { label: 'بازه زمانی', afterValue: `${toPersianDigits(input.startTime)} تا ${toPersianDigits(input.endTime)}` },
+          { label: 'دلیل مسدودسازی', afterValue: input.reason || 'عدم پذیرش' },
+        ],
+      });
       const record: DoctorIntradayBlock = { ...input, id: input.id ?? genId('blk') };
       const list = reminderPrefs.intradayBlocks ?? [];
       const next = [record, ...list.filter((x) => x.id !== record.id)].slice(0, 300);
       await updateExtendedOps({ intradayBlocks: next });
       return record;
     },
-    [reminderPrefs.intradayBlocks, updateExtendedOps]
+    [reminderPrefs.intradayBlocks, updateExtendedOps, requestTwoStepConfirmation]
   );
 
   const deleteIntradayBlock = useCallback(
     async (blockId: string) => {
+      if (!assertCanDelete('حذف مسدودسازی زمانی پزشک')) return;
+      const target = (reminderPrefs.intradayBlocks ?? []).find((b) => b.id === blockId);
+      await requestTwoStepConfirmation({
+        kind: 'delete',
+        moduleLabel: 'نوبت‌دهی و تقویم مطب',
+        actionTitle: `حذف مسدودسازی زمانی (${target?.doctorName || ''})`,
+        summaryText: target ? `${formatJalaliDisplay(target.dateKey)} · ${toPersianDigits(target.startTime)} تا ${toPersianDigits(target.endTime)}` : 'حذف بازه مسدود',
+        requiresDeletePassword: true,
+        fields: [
+          { label: 'پزشک', afterValue: target?.doctorName || '—' },
+          { label: 'بازه زمانی', afterValue: target ? `${toPersianDigits(target.startTime)} تا ${toPersianDigits(target.endTime)}` : '—' },
+        ],
+      });
       const next = (reminderPrefs.intradayBlocks ?? []).filter((b) => b.id !== blockId);
       await updateExtendedOps({ intradayBlocks: next });
+      await lockDeleteNow();
     },
-    [reminderPrefs.intradayBlocks, updateExtendedOps]
+    [reminderPrefs.intradayBlocks, updateExtendedOps, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow]
   );
 
   const updatePublicBookingSettings = useCallback(
     async (settings: ClinicBookingSettings) => {
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'رزرو آنلاین مطب',
+        actionTitle: 'ذخیره تنظیمات رزرو آنلاین بیماران',
+        summaryText: settings.enabled ? 'رزرو آنلاین فعال' : 'رزرو آنلاین غیرفعال',
+        fields: [
+          { label: 'وضعیت رزرو آنلاین', afterValue: settings.enabled ? 'فعال' : 'غیرفعال', isChanged: true },
+          { label: 'نام عمومی کلینیک', afterValue: settings.clinicHeadline || clinicName },
+          { label: 'فاصله نوبت‌ها', afterValue: `${toPersianDigits(settings.slotDurationMin)} دقیقه` },
+        ],
+      });
       await updateExtendedOps({ publicBooking: settings });
     },
-    [updateExtendedOps]
+    [updateExtendedOps, requestTwoStepConfirmation, clinicName]
   );
 
   const recordInventoryMovement = useCallback(
@@ -4566,6 +4466,32 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (!existing) {
         throw new Error('کالای مورد نظر در انبار یافت نشد.');
       }
+
+      const movTypeLabel =
+        params.type === 'in_purchase'
+          ? 'ورود خرید به انبار'
+          : params.type === 'transfer'
+          ? 'انتقال بین یونیت‌ها'
+          : params.type === 'waste_expired'
+          ? 'خروج ضایعات / انقضا'
+          : params.type === 'out_treatment'
+          ? 'خروج مصرف درمانی'
+          : 'تعدیل موجودی انبار';
+      const qtyAbsPreview = Math.max(0, Math.abs(params.quantityPieces));
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'انبار و تجهیزات مطب',
+        actionTitle: `${movTypeLabel}: ${existing.name}`,
+        summaryText: `مقدار: ${toPersianDigits(qtyAbsPreview)} ${existing.unit} · موجودی فعلی: ${toPersianDigits(existing.quantity)}`,
+        fields: [
+          { label: 'نام کالا', afterValue: existing.name },
+          { label: 'نوع گردش', afterValue: movTypeLabel },
+          { label: 'تعداد', afterValue: `${toPersianDigits(qtyAbsPreview)} ${existing.unit}`, isChanged: true },
+          { label: 'مبدا / بخش', afterValue: params.unitName || existing.location || 'انبار مرکزی' },
+          ...(params.targetUnitName ? [{ label: 'یونیت مقصد', afterValue: params.targetUnitName }] : []),
+          ...(params.reason ? [{ label: 'توضیحات', afterValue: params.reason }] : []),
+        ],
+      });
 
       let updatedItem: InventoryItem = existing;
       let usedLot = params.lotNumber;
@@ -4650,6 +4576,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     [
       hasPermission,
       showSecurityAlert,
+      requestTwoStepConfirmation,
       inventory,
       activeStaff,
       writeDocCloud,
@@ -4664,6 +4591,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         showSecurityAlert('ثبت سفارش خرید نیازمند مجوز انبار است.');
         throw new Error('FORBIDDEN_INVENTORY');
       }
+      const isNew = !poInput.id;
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'سفارش خرید انبار',
+        actionTitle: isNew
+          ? `ثبت سفارش خرید (${poInput.orderNumber || 'جدید'})`
+          : `ویرایش سفارش خرید (${poInput.orderNumber || ''})`,
+        summaryText: `تامین‌کننده: ${poInput.supplierName || poInput.supplier || '—'} · مبلغ: ${toPersianDigits(poInput.totalAmount.toLocaleString('en-US'))} تومان`,
+        fields: [
+          { label: 'شماره سفارش', afterValue: poInput.orderNumber || '—' },
+          { label: 'تامین‌کننده', afterValue: poInput.supplierName || poInput.supplier || '—' },
+          { label: 'تعداد اقلام', afterValue: `${toPersianDigits(poInput.lines.length)} قلم` },
+          { label: 'مبلغ کل', afterValue: `${toPersianDigits(poInput.totalAmount.toLocaleString('en-US'))} تومان`, isChanged: true },
+        ],
+      });
       const record: InventoryPurchaseOrder = {
         ...poInput,
         id: poInput.id ?? genId('po'),
@@ -4675,7 +4617,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       await updateInventoryOps({ purchaseOrders: nextOrders.slice(0, 200) });
       return record;
     },
-    [hasPermission, showSecurityAlert, reminderPrefs.purchaseOrders, updateInventoryOps]
+    [hasPermission, showSecurityAlert, requestTwoStepConfirmation, reminderPrefs.purchaseOrders, updateInventoryOps]
   );
 
   const receivePurchaseOrder = useCallback(
@@ -4698,6 +4640,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (existingPo.status === 'received') {
         return { po: existingPo };
       }
+
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'دریافت سفارش خرید انبار',
+        actionTitle: `تأیید ورود کالاهای سفارش ${existingPo.orderNumber}`,
+        summaryText: `افزایش موجودی ${toPersianDigits(existingPo.lines.length)} قلم${opts?.createExpense !== false ? ' + ثبت سند هزینه در مالی' : ''}`,
+        fields: [
+          { label: 'شماره سفارش', afterValue: existingPo.orderNumber },
+          { label: 'تامین‌کننده', afterValue: existingPo.supplierName || existingPo.supplier || '—' },
+          { label: 'تعداد اقلام', afterValue: `${toPersianDigits(existingPo.lines.length)} قلم` },
+          { label: 'مبلغ فاکتور', afterValue: `${toPersianDigits(existingPo.totalAmount.toLocaleString('en-US'))} تومان`, isChanged: true },
+          { label: 'ثبت خودکار هزینه مالی', afterValue: opts?.createExpense !== false ? 'بله (ثبت سند هزینه)' : 'خیر' },
+        ],
+      });
 
       const today = getTodayJalaliKey();
       const now = new Date();
@@ -4855,6 +4811,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     [
       hasPermission,
       showSecurityAlert,
+      requestTwoStepConfirmation,
       reminderPrefs.purchaseOrders,
       reminderPrefs.inventoryMovements,
       inventory,
@@ -4928,7 +4885,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       const nextMovements = [...newMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
       setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await enqueueActorOutbox({
+        await idbEnqueueOutbox({
           id: `invops:trt:${params.treatmentId}`,
           method: 'INVENTORY_OPS',
           payload: { inventoryMovements: nextMovements },
@@ -4942,7 +4899,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           lastSqlSyncTimeRef.current = rev.serverTime;
         } catch (err) {
           if (!(err instanceof SqlForbiddenError)) {
-            await enqueueActorOutbox({
+            await idbEnqueueOutbox({
               id: `invops:trt:${params.treatmentId}`,
               method: 'INVENTORY_OPS',
               payload: { inventoryMovements: nextMovements },
@@ -5127,6 +5084,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if ((payload as unknown as { mode?: string }).mode === 'indexeddb_and_file_offload') {
         return;
       }
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'پشتیبان‌گیری و بازیابی مطب',
+        actionTitle: 'تأیید نهایی بازیابی کل اطلاعات کلینیک از نسخه پشتیبان',
+        summaryText: 'پیش از بازیابی، یک بکاپ اضطراری خودکار از وضعیت فعلی ذخیره خواهد شد.',
+        fields: [
+          { label: 'نام کلینیک در فایل پشتیبان', afterValue: payload.clinicName || clinicName },
+          { label: 'تعداد بیماران فایل پشتیبان', beforeValue: `${toPersianDigits(patients.length)} نفر`, afterValue: `${toPersianDigits((payload.patients || []).length)} نفر`, isChanged: true },
+          { label: 'تعداد درمان‌ها', beforeValue: `${toPersianDigits(treatments.length)} مورد`, afterValue: `${toPersianDigits((payload.treatments || []).length)} مورد`, isChanged: true },
+          { label: 'تعداد اسناد مالی', beforeValue: `${toPersianDigits(financials.length)} سند`, afterValue: `${toPersianDigits((payload.financials || []).length)} سند`, isChanged: true },
+        ],
+      });
       const preRestoreBackup = await createBackup('پشتیبان خودکار قبل از بازیابی');
 
       const nextClinicName = payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
@@ -5161,7 +5130,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       setInventory(nextInventory);
       setMessages(nextMessages);
 
-      const localRestoreSaved = await idbWriteSnapshot({
+      await idbWriteSnapshot({
         clinicName: nextClinicName,
         services: nextServices,
         labs: nextLabs,
@@ -5176,8 +5145,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         inventory: nextInventory,
         messages: nextMessages,
         customReminders: nextCustomReminders,
-      }, cacheScope);
-      if (!localRestoreSaved) showSecurityAlert('ذخیره نسخه بازیابی‌شده روی دستگاه ناموفق بود.');
+      });
 
       if (firebaseUser && firebaseUser.emailVerified) {
         try {
@@ -5186,8 +5154,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
             preRestoreBackup
           );
           lastSqlRevisionRef.current = rev.revision;
-        } catch {
-          // ignore if offline
+        } catch (err) {
+          if (err instanceof SqlForbiddenError || err instanceof SqlConflictError) {
+            showSecurityAlert(err.message);
+            void fetchSqlBootstrap({})
+              .then((freshBoot) => applySqlBootstrap(freshBoot, []))
+              .catch(() => {});
+            throw err;
+          }
+          console.warn('SQL snapshot restore offline/deferred notice:', err instanceof Error ? err.message : err);
         }
       }
 
@@ -5230,7 +5205,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         }
       }
     },
-    [createBackup, reminderPrefs, staff, firebaseUser, getStaffEmails]
+    [createBackup, reminderPrefs, staff, firebaseUser, getStaffEmails, requestTwoStepConfirmation, clinicName, patients.length, treatments.length, financials.length]
   );
 
   const restoreFromGoogleDriveFile = useCallback(
@@ -5292,7 +5267,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   }, [patients]);
 
   const patientBuckets = useMemo(() => {
-    const resolveCanonKey = (pid?: string, _pname?: string): string => canonicalPatientKey(pid);
+    const resolveCanonKey = (pid?: string, pname?: string): string => {
+      if (pid && patientIndexes.byId.has(pid)) return pid;
+      const nm = (pname || '').trim();
+      if (nm) {
+        const byNm = patientIndexes.byName.get(nm);
+        if (byNm) return byNm.id;
+      }
+      return pid || nm;
+    };
 
     const trtByKey = new Map<string, Treatment[]>();
     for (const t of treatments) {
@@ -5336,8 +5319,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const getPatientDebtInfo = useCallback(
     (patientId?: string, patientName?: string, patientPhone?: string): PatientDebtSummary => {
       const today = getTodayJalaliKey();
-      const canonKey = canonicalPatientKey(patientId);
-      const matchedPatient = canonKey ? patientIndexes.byId.get(canonKey) : undefined;
+      const normName = (patientName || '').trim();
+      const normPhone = (patientPhone || '').replace(/\s+/g, '');
+
+      const matchedPatient =
+        (patientId ? patientIndexes.byId.get(patientId) : undefined) ||
+        (normName ? patientIndexes.byName.get(normName) : undefined) ||
+        (normPhone ? patientIndexes.byPhone.get(normPhone) : undefined);
+
+      const resolvedId = patientId || matchedPatient?.id;
+      const resolvedName = normName || matchedPatient?.fullName.trim() || '';
+      const canonKey = matchedPatient?.id || resolvedId || resolvedName;
 
       const patientTreatments = canonKey ? (patientBuckets.trtByKey.get(canonKey) ?? []) : [];
       const plannedTreatments = patientTreatments.filter((t) => t.status === 'planned');
@@ -5482,7 +5474,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         !firebaseUser.emailVerified ||
         (typeof navigator !== 'undefined' && !navigator.onLine)
       ) {
-        await enqueueActorOutbox({
+        await idbEnqueueOutbox({
           id: 'catalogs:main',
           method: 'CATALOGS',
           payload: { reminderPrefs: cleanPrefs },
@@ -5497,7 +5489,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await enqueueActorOutbox({
+          await idbEnqueueOutbox({
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: { reminderPrefs: cleanPrefs },
@@ -5559,6 +5551,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (!isNew && !assertCanEditExisting('ویرایش یادآور سفارشی')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      await requestTwoStepConfirmation({
+        kind: isNew ? 'create' : 'update',
+        moduleLabel: 'یادآورهای مطب',
+        actionTitle: isNew ? `ثبت یادآور جدید (${input.title})` : `ویرایش یادآور (${input.title})`,
+        summaryText: `سررسید: ${formatJalaliDisplay(input.dueDateKey)}${input.patientName ? ` · بیمار: ${input.patientName}` : ''}`,
+        fields: [
+          { label: 'عنوان یادآور', afterValue: input.title },
+          { label: 'تاریخ سررسید', afterValue: formatJalaliDisplay(input.dueDateKey), isChanged: true },
+          { label: 'دسته‌بندی', afterValue: input.category },
+          { label: 'اولویت', afterValue: input.priority },
+          ...(input.patientName ? [{ label: 'بیمار مرتبط', afterValue: input.patientName }] : []),
+        ],
+      });
       const record: CustomReminder = { ...input, id: input.id ?? genId('rem') };
       setCustomReminders((prev) =>
         isNew ? [record, ...prev] : prev.map((r) => (r.id === record.id ? record : r))
@@ -5569,7 +5574,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       await writeDocCloud('reminders', record.id, record as unknown as Record<string, unknown>, isNew);
       return record;
     },
-    [assertCanEditExisting, totalCloudReminders, writeDocCloud]
+    [assertCanEditExisting, requestTwoStepConfirmation, totalCloudReminders, writeDocCloud]
   );
 
   const deleteCustomReminder = useCallback(
@@ -5588,7 +5593,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (typeof totalCloudReminders === 'number') {
         setTotalCloudReminders((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
       }
-      await deleteDocCloud('reminders', id);
+      const deletedOk = await deleteDocCloud('reminders', id);
+      if (!deletedOk && target) {
+        setCustomReminders((prev) => (prev.some((r) => r.id === id) ? prev : [target, ...prev]));
+        if (typeof totalCloudReminders === 'number') {
+          setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
+        }
+      }
       await lockDeleteNow();
     },
     [customReminders, totalCloudReminders, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow, deleteDocCloud]
@@ -5599,11 +5610,22 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (!assertCanEditExisting('تغییر وضعیت یادآور')) return;
       const target = customReminders.find((r) => r.id === id);
       if (!target) return;
+      const nextDone = !target.done;
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'یادآورهای مطب',
+        actionTitle: nextDone ? `تکمیل یادآور (${target.title})` : `بازگردانی یادآور به فعال (${target.title})`,
+        summaryText: `سررسید: ${formatJalaliDisplay(target.dueDateKey)}`,
+        fields: [
+          { label: 'عنوان', afterValue: target.title },
+          { label: 'وضعیت', beforeValue: target.done ? 'انجام‌شده' : 'فعال', afterValue: nextDone ? 'انجام‌شده' : 'فعال', isChanged: true },
+        ],
+      });
       const todayKey = getTodayJalaliKey();
       const updated: CustomReminder = {
         ...target,
-        done: !target.done,
-        completedAtKey: !target.done ? todayKey : undefined,
+        done: nextDone,
+        completedAtKey: nextDone ? todayKey : undefined,
       };
 
       let spawned: CustomReminder | null = null;
@@ -5639,7 +5661,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         await writeDocCloud('reminders', spawned.id, spawned as unknown as Record<string, unknown>, true);
       }
     },
-    [customReminders, totalCloudReminders, assertCanEditExisting, writeDocCloud]
+    [customReminders, totalCloudReminders, assertCanEditExisting, requestTwoStepConfirmation, writeDocCloud]
   );
 
   // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory
@@ -6844,10 +6866,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
     },
     signOut: async () => {
-      // Do not wait for a network request before dropping local identity.
-      const lock = lockDeleteNow();
+      await lockDeleteNow();
       await signOutClinic();
-      await lock;
     },
     refreshDriveBackups,
     backupToGoogleDrive,
@@ -6873,12 +6893,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     deleteImplant,
     upsertFinancial,
     deleteFinancial,
-    settleStandaloneInstallment,
-    reviewPendingStandaloneSettlement,
-    previewFinancialReview,
-    confirmFinancialReview,
-    previewFinancialCancellation,
-    confirmFinancialCancellation,
     upsertInventory,
     deleteInventory,
     updateInventoryOps,
@@ -6902,6 +6916,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     createBackup,
     restoreFromBackupPayload,
     exportClinicJson,
+    requestTwoStepConfirmation,
   };
 
   return (

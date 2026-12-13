@@ -770,7 +770,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                       triggerHaptic('success');
                     } catch (err) {
                       setVisionErr(
-                        err instanceof Error ? err.message : 'خطا در تحلیل تصویر با Gemini 4 Hydro'
+                        err instanceof Error ? err.message : 'خطا در تحلیل هوشمند تصویر'
                       );
                     } finally {
                       setVisionBusy(false);
@@ -779,7 +779,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                   className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-[11px] font-black inline-flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>{visionBusy ? 'در حال تحلیل...' : 'تحلیل هوشمند گرافی (Gemini 4)'}</span>
+                  <span>{visionBusy ? 'در حال تحلیل...' : 'تحلیل هوشمند گرافی'}</span>
                 </button>
                 <button
                   type="button"
@@ -809,7 +809,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-violet-200 inline-flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-                    گزارش بالینی Gemini 4 Hydro (پیشنهادی — نیازمند تایید پزشک)
+                    گزارش بالینی هوشمند (پیشنهادی — نیازمند تایید پزشک)
                   </span>
                   {canWrite && (
                     <button

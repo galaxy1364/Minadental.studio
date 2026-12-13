@@ -1,7 +1,4 @@
-import { belongsToPatient, countUnlinkedPatientRecords } from '../lib/patientIdentityPolicy.mjs';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createTreatmentDraftWriter, type TreatmentDraftFields } from '../utils/clinicIndexedDb';
-import { draftOperationAllowed } from '../lib/treatmentDraftPolicy.mjs';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -66,10 +63,14 @@ import {
 } from '../types/clinic';
 import {
   evaluatePatientGuaranteeCoverage,
+  formatGuaranteeReturnBlockers,
+  getInstallmentRemainingAmount,
   maxWorkCeilingForGuarantee,
   validateNewCommitmentAgainstGuarantee,
 } from '../utils/guaranteeValidation';
 import { triggerHaptic } from '../utils/haptics';
+import { advanceToNextRequiredStep } from '../utils/formAutoAdvance';
+import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 import { calculateJalaliAge, isPediatricPatient } from '../utils/iranValidation';
 import {
   addDaysToJalaliKey,
@@ -118,6 +119,7 @@ import { PrintSlipData, PrintSlipModal } from './PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 import { TomanAmountInput } from './TomanAmountInput';
 import { ToothSurfaceEndoPanel } from './ToothSurfaceEndoPanel';
+import { PatientFinancialHistoryDetail } from './PatientFinancialHistoryPanel';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
 
@@ -245,7 +247,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     upsertTreatment,
     deleteTreatment,
     upsertFinancial,
-    settleStandaloneInstallment,
     deleteFinancial,
     upsertLabOrder,
     deleteLabOrder,
@@ -265,11 +266,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     defaultDoctorIdForStaff,
     defaultDoctorNameForStaff,
     strictAdminOnlyEdit,
-    hasPermission,
     firebaseUser,
+    requestTwoStepConfirmation,
   } = useClinic();
   const canEditExistingRecords = isAdminUser || !strictAdminOnlyEdit;
-  const canWriteTreatments = hasPermission('treatments_write');
+  const isDoctorRole = activeStaff.role === 'doctor';
 
   const [activeTab, setActiveTab] = useState<PatientHubTab>(initialTab);
   const [selectedTooth, setSelectedTooth] = useState('UR 6');
@@ -308,13 +309,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   );
   const today = getTodayJalaliKey();
 
-  // Inline form states
-  const [trtServiceId, setTrtServiceId] = useState(services[0]?.id || '');
-  const [trtTitle, setTrtTitle] = useState(services[0]?.title || 'عصب‌کشی');
-  const [trtTooth, setTrtTooth] = useState('UR 6');
-  const [trtPrice, setTrtPrice] = useState(services[0]?.price || 3500000);
+  // Inline form states (start UNSELECTED so staff must consciously choose values)
+  const [trtServiceId, setTrtServiceId] = useState('');
+  const [trtTitle, setTrtTitle] = useState('');
+  const [trtTooth, setTrtTooth] = useState('');
+  const [trtPrice, setTrtPrice] = useState(0);
   const [trtDiscount, setTrtDiscount] = useState(0);
-  const [trtLabCost, setTrtLabCost] = useState(services[0]?.defaultLabCost || 0);
+  const [trtLabCost, setTrtLabCost] = useState(0);
   const [trtPaid, setTrtPaid] = useState(0);
   const [trtInsuranceShare, setTrtInsuranceShare] = useState(0);
   const [trtInsuranceClaimStatus, setTrtInsuranceClaimStatus] = useState<
@@ -322,9 +323,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   >('none');
   const [trtStatus, setTrtStatus] = useState<Treatment['status']>('completed');
   const [trtDateKey, setTrtDateKey] = useState(today);
-  const [trtDoctorId, setTrtDoctorId] = useState(defaultDoctorIdForStaff || doctors[0]?.id || 'st-admin');
-  const [payDoctorName, setPayDoctorName] = useState(defaultDoctorNameForStaff);
-  const [labDoctorName, setLabDoctorName] = useState(defaultDoctorNameForStaff);
+  const [trtDoctorId, setTrtDoctorId] = useState(isDoctorRole ? defaultDoctorIdForStaff : '');
+  const [payDoctorName, setPayDoctorName] = useState(isDoctorRole ? defaultDoctorNameForStaff : '');
+  const [labDoctorName, setLabDoctorName] = useState(isDoctorRole ? defaultDoctorNameForStaff : '');
   const [trtNotes, setTrtNotes] = useState('');
   const [trtError, setTrtError] = useState('');
   const [trtAuto24hReminder, setTrtAuto24hReminder] = useState(false);
@@ -332,75 +333,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [trtConsumables, setTrtConsumables] = useState<
     Array<{ inventoryItemId: string; itemName: string; quantityPieces: number; unitName?: string }>
   >([]);
-
-  type InlineDraftAction = 'idle' | 'closing' | 'preparing' | 'sending' | 'review';
-  type InlineWriter = ReturnType<typeof createTreatmentDraftWriter>;
-  const inlineWriter=useRef<InlineWriter|null>(null);
-  const inlineOperation=useRef<InlineDraftAction>('idle');
-  const [inlineAction,setInlineAction]=useState<InlineDraftAction>('idle');
-  const [inlineDraftState,setInlineDraftState]=useState<'idle'|'pending'|'stored'|'failed'|'submitted'>('idle');
-  const [inlinePatientId,setInlinePatientId]=useState<string|null>(null);
-  const inlineMounted=useRef(true);
-  useEffect(()=>{inlineMounted.current=true;return()=>{inlineMounted.current=false;inlineWriter.current=null;};},[]);
-  const latestPatientId=useRef(patient?.id);
-  latestPatientId.current=patient?.id;
-  const latestInlinePermission=useRef(canWriteTreatments);
-  latestInlinePermission.current=canWriteTreatments;
-  const setInlineOperation=(next:InlineDraftAction)=>{inlineOperation.current=next;if(inlineMounted.current)setInlineAction(next);};
-  const inlineFields=useMemo<TreatmentDraftFields>(()=>({
-    source:'patient-detail',patientId:inlinePatientId||'',doctorId:trtDoctorId,editingTreatmentId:editingTrtId,linkedAppointmentId:null,
-    tooth:trtTooth,serviceId:trtServiceId,title:trtTitle,procedure:'',diagnosis:'',plan:'',dateKey:trtDateKey,
-    basePrice:trtPrice,labCost:trtLabCost,materialCost:0,otherCost:0,discount:trtDiscount,insuranceShare:trtInsuranceShare,
-    insuranceClaimStatus:trtInsuranceClaimStatus,paidAmount:trtPaid,status:trtStatus,notes:trtNotes,consumables:trtConsumables,auto24hReminder:trtAuto24hReminder
-  }),[inlinePatientId,trtDoctorId,editingTrtId,trtTooth,trtServiceId,trtTitle,trtDateKey,trtPrice,trtLabCost,trtDiscount,trtInsuranceShare,trtInsuranceClaimStatus,trtPaid,trtStatus,trtNotes,trtConsumables,trtAuto24hReminder]);
-  const latestInlineFields=useRef(inlineFields);
-  latestInlineFields.current=inlineFields;
-  const currentInlineWriter=(writer:InlineWriter, owner:string)=>{
-    if(!inlineMounted.current||inlineWriter.current!==writer||latestPatientId.current!==owner||!latestInlinePermission.current)return false;
-    try{writer.assertActive();return true;}catch{return false;}
-  };
-  useEffect(()=>{
-    if(!showAddTrt||!inlinePatientId||inlinePatientId!==patient?.id||!canWriteTreatments)return;
-    if(inlineOperation.current!=='idle')return;
-    try{inlineWriter.current??=createTreatmentDraftWriter();}catch{setInlineDraftState('failed');return;}
-    const writer=inlineWriter.current;const owner=inlinePatientId;
-    let cancelled=false;
-    setInlineDraftState('pending');
-    const timer=window.setTimeout(()=>{
-      void writer.checkpoint(inlineFields).then(()=>{
-        if(!cancelled&&currentInlineWriter(writer,owner)&&inlineOperation.current==='idle')setInlineDraftState('stored');
-      },()=>{
-        if(!cancelled&&currentInlineWriter(writer,owner)&&inlineOperation.current==='idle')setInlineDraftState('failed');
-      });
-    },200);
-    return()=>{cancelled=true;window.clearTimeout(timer);};
-  },[showAddTrt,inlinePatientId,patient?.id,canWriteTreatments,inlineFields,inlineAction]);
-  const inlineFormGeneration=useRef(0);
-  const finishInlineForm=()=>{
-    inlineFormGeneration.current++;
-    inlineWriter.current=null;setInlinePatientId(null);setShowAddTrt(false);
-    setServiceWheelOpen(false);setDoctorWheelOpen(false);
-    setInlineOperation('idle');setInlineDraftState('idle');
-  };
-  const closeInlineTreatment=async():Promise<boolean>=>{
-    if(!showAddTrt)return true;
-    if(!draftOperationAllowed(inlineOperation.current,'close'))return false;
-    if(inlineOperation.current==='review'){finishInlineForm();return true;}
-    if(!inlinePatientId||inlinePatientId!==latestPatientId.current||!latestInlinePermission.current)return false;
-    setInlineOperation('closing');setServiceWheelOpen(false);setDoctorWheelOpen(false);
-    const captured=inlineFields,owner=inlinePatientId;
-    try{
-      const writer=inlineWriter.current??(inlineWriter.current=createTreatmentDraftWriter());
-      await writer.checkpoint(captured);
-      if(!currentInlineWriter(writer,owner))return false;
-      if(latestInlineFields.current!==captured)throw Error('DRAFT_FORM_CHANGED');
-      finishInlineForm();return true;
-    }catch{
-      if(inlineMounted.current&&latestPatientId.current===owner){setInlineOperation('idle');setInlineDraftState('failed');setTrtError('پیش‌نویس ذخیره نشد؛ فرم را باز نگه دارید و دوباره تلاش کنید.');}
-      return false;
-    }
-  };
-  const closePatientWithDraft=async()=>{if(await closeInlineTreatment())onClose();};
 
   useEffect(() => {
     setIntakeUrl('');
@@ -417,7 +349,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   }, [trtTitle, editingTrtId]);
 
   const [payAmount, setPayAmount] = useState(0);
-  const [payMethod, setPayMethod] = useState<'card' | 'cash' | 'transfer'>('card');
+  const [payMethod, setPayMethod] = useState<'card' | 'cash' | 'transfer' | ''>('');
   const [payBankAccountId, setPayBankAccountId] = useState('');
   const [payTreatmentId, setPayTreatmentId] = useState('');
   const [payDate, setPayDate] = useState(today);
@@ -442,7 +374,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [chkNotes, setChkNotes] = useState('');
   const [chkError, setChkError] = useState('');
   const [endorsingCheckId, setEndorsingCheckId] = useState<string | null>(null);
-  const [endorseRecipient, setEndorseRecipient] = useState('لابراتوار');
+  const [endorseRecipient, setEndorseRecipient] = useState('');
 
   const [promNum, setPromNum] = useState('');
   const [promAmount, setPromAmount] = useState(0);
@@ -451,30 +383,30 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [promDue, setPromDue] = useState(addDaysToJalaliKey(today, 45));
   const [promNotes, setPromNotes] = useState('');
 
-  const [labName, setLabName] = useState(labs[0]?.name || 'لابراتوار پارس');
-  const [labWorkType, setLabWorkType] = useState('روکش');
-  const [labMaterial, setLabMaterial] = useState('زیرکونیا');
-  const [labTooth, setLabTooth] = useState('UL 6');
-  const [labShade, setLabShade] = useState('A2');
+  const [labName, setLabName] = useState('');
+  const [labWorkType, setLabWorkType] = useState('');
+  const [labMaterial, setLabMaterial] = useState('');
+  const [labTooth, setLabTooth] = useState('');
+  const [labShade, setLabShade] = useState('');
   const [labDue, setLabDue] = useState(addDaysToJalaliKey(today, 7));
-  const [labCost, setLabCost] = useState(1200000);
+  const [labCost, setLabCost] = useState(0);
   const [labReminderDays, setLabReminderDays] = useState(1);
 
-  const [impTooth, setImpTooth] = useState('LR 6');
-  const [impDoctorId, setImpDoctorId] = useState(defaultDoctorIdForStaff || doctors[0]?.id || 'st-admin');
-  const [impBrand, setImpBrand] = useState('Biotem');
-  const [impSize, setImpSize] = useState('4.0×10mm');
-  const [impBarcode, setImpBarcode] = useState('8809412004010');
-  const [impRefCode, setImpRefCode] = useState('BT-FX4010');
-  const [impLotNumber, setImpLotNumber] = useState('LOT-BT2604');
-  const [impFixtureOwnerCost, setImpFixtureOwnerCost] = useState(3900000);
+  const [impTooth, setImpTooth] = useState('');
+  const [impDoctorId, setImpDoctorId] = useState(isDoctorRole ? defaultDoctorIdForStaff : '');
+  const [impBrand, setImpBrand] = useState('');
+  const [impSize, setImpSize] = useState('');
+  const [impBarcode, setImpBarcode] = useState('');
+  const [impRefCode, setImpRefCode] = useState('');
+  const [impLotNumber, setImpLotNumber] = useState('');
+  const [impFixtureOwnerCost, setImpFixtureOwnerCost] = useState(0);
   const [impSurgeryDate, setImpSurgeryDate] = useState(today);
   const [impHealingDate, setImpHealingDate] = useState(addDaysToJalaliKey(today, 75));
   const [impImpressionDate, setImpImpressionDate] = useState(addDaysToJalaliKey(today, 90));
   const [impLabOrderDate, setImpLabOrderDate] = useState(addDaysToJalaliKey(today, 95));
   const [impDeliveryDate, setImpDeliveryDate] = useState(addDaysToJalaliKey(today, 105));
   const [impReminderDays, setImpReminderDays] = useState(3);
-  const [impCost, setImpCost] = useState(14500000);
+  const [impCost, setImpCost] = useState(0);
   const [impNotes, setImpNotes] = useState('');
   const [impAdjunctItems, setImpAdjunctItems] = useState<ImplantSurgeryItem[]>([]);
   const [impScannerTarget, setImpScannerTarget] = useState<'form' | string | null>(null);
@@ -501,8 +433,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       });
     });
     setActiveTab(initialTab);
-    // Never attribute an old form to a newly selected patient.
-    finishInlineForm();
+    setShowAddTrt(false);
     setEditingTrtId(undefined);
     setShowAddPay(false);
     setShowAddInst(false);
@@ -518,7 +449,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setMedicalAlertDismissed(false);
     setHistoryFilter('ledger');
     const latestTrt = treatments.find(
-      (t) => belongsToPatient(patient.id,t)
+      (t) => t.patientId === patient.id || t.patientName.trim() === patient.fullName.trim()
     );
     const defaultTooth = latestTrt?.toothPalmer || 'UR 6';
     setSelectedTooth(defaultTooth);
@@ -571,8 +502,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const normName = patient?.fullName.trim() || '';
   const normPhone = cleanPhone(patient?.phone);
 
-  const matchesRecord = (rec: {patientId?:string}) => belongsToPatient(patient?.id,rec);
-  const unlinkedPatientRecords=countUnlinkedPatientRecords(treatments,appointments,financials,labOrders,implants,customReminders);
+  const matchesRecord = (rec: { patientId?: string; patientName?: string; patientPhone?: string }) => {
+    if (!patient) return false;
+    if (rec.patientId && rec.patientId === patient.id) return true;
+    if (normName && rec.patientName && rec.patientName.trim() === normName) return true;
+    if (normPhone && rec.patientPhone && cleanPhone(rec.patientPhone) === normPhone) return true;
+    return false;
+  };
 
   const pTreatments = patient ? treatments.filter((t) => matchesRecord(t)) : [];
   const pAppointments = patient
@@ -587,11 +523,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const pPromissory = pFinancials.filter((f) => f.kind === 'promissory_note');
   const pLabs = patient ? labOrders.filter((l) => matchesRecord(l)) : [];
   const pImplants = patient ? implants.filter((i) => matchesRecord(i)) : [];
-  // Legacy messages do not currently have a canonical patient link in the schema.
-  // Never display content on a dossier using a shared phone or name as proof of identity.
-  const pMessages = patient ? messages.filter(m=>belongsToPatient(patient.id,m)) : [];
-  const unlinkedMessageCount=countUnlinkedPatientRecords(messages);
-
+  const pMessages = patient
+    ? messages.filter(
+        (m) =>
+          (normPhone && cleanPhone(m.targetPhone) === normPhone) ||
+          (normName && m.targetName.trim() === normName)
+      )
+    : [];
   const pCustomRems = patient ? customReminders.filter((r) => matchesRecord(r)) : [];
   const pAutoRems = patient ? notifications.filter((n) => matchesRecord(n) && !n.isCustom) : [];
 
@@ -738,8 +676,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         chronological: [],
         newestFirst: [],
         totalCharges: 0,
+        totalInsuranceShare: 0,
         totalPayments: 0,
         finalBalance: 0,
+        plannedEstimateTotal: 0,
+        plannedCount: 0,
       };
     }
     return buildPatientRunningLedger({
@@ -827,7 +768,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
   const openInstallmentTotal = pInstallments
     .filter((f) => f.status === 'pending' || f.status === 'bounced')
-    .reduce((s, f) => s + f.amount, 0);
+    .reduce((s, f) => s + getInstallmentRemainingAmount(f), 0);
   const openChecksTotal = pChecks
     .filter(
       (f) =>
@@ -1003,37 +944,29 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   ];
 
   const openInlineNewTrt = (prefillTooth?: string) => {
-    if(!canWriteTreatments||showAddTrt||!draftOperationAllowed(inlineOperation.current,'open'))return;
-    inlineFormGeneration.current++;
-    inlineWriter.current=null;setInlinePatientId(patient.id);setInlineDraftState('idle');
-    setTrtConsumables([]);setTrtShowConsumables(false);
     setEditingTrtId(undefined);
-    setTrtServiceId(services[0]?.id || '');
-    setTrtTitle(services[0]?.title || 'عصب‌کشی');
-    setTrtTooth(prefillTooth || selectedTooth || 'UR 6');
-    setTrtPrice(services[0]?.price || 3500000);
+    setTrtServiceId('');
+    setTrtTitle('');
+    setTrtTooth(prefillTooth || '');
+    setTrtPrice(0);
     setTrtDiscount(0);
-    setTrtLabCost(services[0]?.defaultLabCost || 0);
+    setTrtLabCost(0);
     setTrtPaid(0);
     setTrtInsuranceShare(0);
     setTrtInsuranceClaimStatus('none');
     setTrtStatus('completed');
     setTrtDateKey(today);
-    setTrtDoctorId(defaultDoctorIdForStaff || doctors[0]?.id || 'st-admin');
+    setTrtDoctorId(isDoctorRole ? defaultDoctorIdForStaff : '');
     setTrtNotes('');
     setTrtError('');
     setShowAddTrt(true);
   };
 
   const openInlineEditTrt = (t: Treatment) => {
-    if(!canWriteTreatments||!canEditExistingRecords||t.patientId!==patient.id||showAddTrt||!draftOperationAllowed(inlineOperation.current,'open'))return;
-    inlineFormGeneration.current++;
-    inlineWriter.current=null;setInlinePatientId(patient.id);setInlineDraftState('idle');
-    setTrtConsumables([]);setTrtShowConsumables(false);setTrtAuto24hReminder(false);
     setEditingTrtId(t.id);
     setTrtServiceId(t.serviceId || '');
     setTrtTitle(t.title);
-    setTrtTooth(t.toothPalmer || 'UR 6');
+    setTrtTooth(t.toothPalmer || '');
     setTrtPrice(t.finalPrice + (t.discount || 0));
     setTrtDiscount(t.discount || 0);
     setTrtLabCost(t.labCost || 0);
@@ -1042,15 +975,163 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setTrtInsuranceClaimStatus(t.insuranceClaimStatus || ((t.insuranceShare || 0) > 0 ? 'pending' : 'none'));
     setTrtStatus(t.status);
     setTrtDateKey(t.dateKey || today);
-    setTrtDoctorId(t.doctorId || doctors[0]?.id || 'st-admin');
+    setTrtDoctorId(t.doctorId || (isDoctorRole ? defaultDoctorIdForStaff : ''));
     setTrtNotes(t.notes || '');
     setTrtError('');
     setShowAddTrt(true);
   };
 
+  const syncClearedFinancialToImplant = async (
+    f: typeof financials[number],
+    clearedAmount: number,
+    linkedFinancialIdOverride?: string
+  ) => {
+    if (clearedAmount <= 0 || (f.kind !== 'check' && f.kind !== 'installment')) return;
+    const matchedImp =
+      implants.find(
+        (im) =>
+          im.patientId === f.patientId &&
+          Boolean(f.toothPalmer) &&
+          im.toothPalmer === f.toothPalmer
+      ) ||
+      implants.find(
+        (im) =>
+          (im.patientId === f.patientId || im.patientName === f.patientName) &&
+          f.title.includes('ایمپلنت')
+      );
+    if (!matchedImp) return;
+    const linkId = linkedFinancialIdOverride || f.id;
+    const alreadySynced = (matchedImp.sessionPayments || []).some(
+      (sp) => sp.linkedFinancialId === linkId || sp.linkedFinancialId === f.id
+    );
+    if (alreadySynced) return;
+    const nextPayments = [
+      ...(matchedImp.sessionPayments || []),
+      {
+        id: `pay-fin-${Date.now().toString(36)}`,
+        stageTag: matchedImp.stage,
+        sessionTitle: `وصول ${f.kind === 'check' ? 'چک صیادی' : 'قسط'}: ${f.title}`,
+        amount: clearedAmount,
+        dateKey: today,
+        paymentMethod: 'transfer' as const,
+        doctorName: f.doctorName || matchedImp.doctorName,
+        linkedFinancialId: linkId,
+        note: f.checkNumber ? `شماره سند: ${f.checkNumber}` : 'تسویه‌شده از پرونده بیمار',
+      },
+    ];
+    const sumSessions = nextPayments.reduce((s, p) => s + p.amount, 0);
+    const nextPaid = Math.max((matchedImp.paidAmount || 0) + clearedAmount, sumSessions);
+    try {
+      await upsertImplant(
+        {
+          ...matchedImp,
+          paidAmount: nextPaid,
+          sessionPayments: nextPayments,
+        },
+        { skipConfirmation: true }
+      );
+    } catch {
+      // non-blocking implant sync
+    }
+  };
+
   const handlePayInstallmentStep = async (item: typeof pInstallments[number]) => {
-    if (item.patientId !== patient.id) return;
-    await settleStandaloneInstallment(item);
+    if (item.installmentPlanId) {
+      await requestTwoStepConfirmation({
+        kind: 'update',
+        moduleLabel: 'اقساط و دریافتی بیمار',
+        actionTitle: `ثبت وصول ${item.title}`,
+        summaryText: `${patient.fullName} · مبلغ ${formatToman(item.amount)}`,
+        fields: [
+          { label: 'بیمار', afterValue: patient.fullName },
+          { label: 'عنوان قسط', afterValue: item.title },
+          { label: 'مبلغ دریافتی', afterValue: formatToman(item.amount), isChanged: true },
+          { label: 'سررسید قسط', afterValue: formatJalaliDisplay(item.dueDateKey) },
+        ],
+      });
+      await upsertFinancial(
+        {
+          ...item,
+          installmentPaidCount: 1,
+          status: 'paid',
+        },
+        { skipConfirmation: true }
+      );
+      const createdPay = await upsertFinancial(
+        {
+          patientId: patient.id,
+          patientName: patient.fullName,
+          doctorName: item.doctorName || defaultDoctorNameForStaff,
+          toothPalmer: item.toothPalmer || '',
+          kind: 'payment',
+          title: `پرداخت ${item.title}`,
+          amount: item.amount,
+          issueDateKey: today,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: 'card',
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: `سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
+        },
+        { skipConfirmation: true }
+      );
+      await syncClearedFinancialToImplant(item, item.amount, createdPay.id);
+      return;
+    }
+
+    const totalSteps = Math.max(1, item.installmentTotalCount || 1);
+    const paidSteps = Math.min(totalSteps, item.installmentPaidCount || 0);
+    const remBefore = getInstallmentRemainingAmount(item);
+    const stepAmt = Math.min(
+      remBefore,
+      item.installmentAmountEach || Math.round(remBefore / Math.max(1, totalSteps - paidSteps))
+    );
+    const nextPaid = Math.min(totalSteps, paidSteps + 1);
+    const nextRem = Math.max(0, remBefore - stepAmt);
+    await requestTwoStepConfirmation({
+      kind: 'update',
+      moduleLabel: 'اقساط و دریافتی بیمار',
+      actionTitle: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalSteps)}`,
+      summaryText: `${patient.fullName} · مبلغ ${formatToman(stepAmt)}`,
+      fields: [
+        { label: 'بیمار', afterValue: patient.fullName },
+        { label: 'مبلغ قسط', afterValue: formatToman(stepAmt), isChanged: true },
+        { label: 'مانده اقساط پس از پرداخت', afterValue: formatToman(nextRem), isChanged: true },
+      ],
+    });
+    await upsertFinancial(
+      {
+        ...item,
+        installmentTotalCount: totalSteps,
+        installmentPaidCount: nextPaid,
+        status: nextPaid >= totalSteps || nextRem <= 0 ? 'paid' : 'pending',
+        dueDateKey: addDaysToJalaliKey(item.dueDateKey, 30),
+      },
+      { skipConfirmation: true }
+    );
+    const createdPay = await upsertFinancial(
+      {
+        patientId: patient.id,
+        patientName: patient.fullName,
+        doctorName: item.doctorName || defaultDoctorNameForStaff,
+        toothPalmer: item.toothPalmer || '',
+        kind: 'payment',
+        title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalSteps)} (${item.title})`,
+        amount: stepAmt,
+        issueDateKey: today,
+        dueDateKey: today,
+        status: 'paid',
+        paymentMethod: 'card',
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: `وصول قسط ${item.title}`,
+      },
+      { skipConfirmation: true }
+    );
+    await syncClearedFinancialToImplant(item, stepAmt, createdPay.id);
   };
 
   const completedApts = pAppointments.filter((a) => a.status === 'completed').length;
@@ -1065,21 +1146,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     implants,
   });
 
-
   const hasClinicalMedicalAlert =
     medicalRedFlags.length > 0 ||
     systemicRiskEval.alerts.length > 0 ||
     systemicRiskEval.anesthesiaAlerts.length > 0 ||
     Boolean(patient.medicalAlerts && patient.medicalAlerts !== 'ندارد');
 
-  const renderedInlineGeneration=inlineFormGeneration.current;
-  const acceptsInlineInput=()=>inlineMounted.current&&latestPatientId.current===patient.id&&inlinePatientId===patient.id&&inlineFormGeneration.current===renderedInlineGeneration&&inlineOperation.current==='idle'&&latestInlinePermission.current;
-
   return (
     <>
       <GlassBottomSheet
         open={Boolean(patient)}
-        onClose={()=>{void closePatientWithDraft();}}
+        onClose={onClose}
         title={patient.fullName}
         subtitle={`پرونده ${toPersianDigits(patient.fileNumber)} · ${toPersianDigits(patient.phone)}`}
         accentHex="#10B981"
@@ -1107,7 +1184,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید و از ذخیره پیش‌نویس مطمئن شوید.');return;}
                   onClose();
                   onEditPatient(patient);
                 }}
@@ -1162,7 +1238,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                   await deletePatient(patient.id);
                   onClose();
                 }}
@@ -1267,7 +1342,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         chip: 'wallets_refunds',
                       })
                     );
-                    if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                     onClose();
                     onNavigate('finance');
                   }}
@@ -1327,7 +1401,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       chip: 'insurance',
                     })
                   );
-                  if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                   onClose();
                   onNavigate('finance');
                 } else {
@@ -1837,125 +1910,43 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             />
 
             {historyFilter === 'ledger' ? (
-              <div className="space-y-2.5">
-                <div className="rounded-[20px] bg-teal-950 text-white p-3 grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
-                  <div>
-                    <span className="block text-[10px] text-teal-200/80 font-bold">جمع هزینه</span>
-                    <span className="font-black block mt-0.5">{formatToman(patientLedger.totalCharges)}</span>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] text-emerald-300 font-bold">جمع پرداختی</span>
-                    <span className="font-black text-emerald-300 block mt-0.5">
-                      {formatToman(patientLedger.totalPayments)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] text-slate-300 font-bold">
-                      {patientLedger.finalBalance < 0 ? 'بستانکار' : 'مانده فعلی'}
-                    </span>
-                    <span
-                      className={`font-black block mt-0.5 ${
-                        patientLedger.finalBalance > 0
-                          ? 'text-rose-300'
-                          : patientLedger.finalBalance < 0
-                          ? 'text-sky-300'
-                          : 'text-emerald-300'
-                      }`}
-                    >
-                      {patientLedger.finalBalance === 0
-                        ? 'تسویه'
-                        : formatToman(Math.abs(patientLedger.finalBalance))}
-                    </span>
-                  </div>
-                </div>
-
-                {patientLedger.chronological.length === 0 ? (
-                  <p className="text-center text-xs font-bold text-slate-500 py-8">
-                    هنوز گردش درمان یا پرداختی در کاردکس ثبت نشده است
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {patientLedger.chronological.map((row, idx) => (
-                      <div key={row.id} className="rounded-[20px] bg-white p-3.5 space-y-2 shadow-xs border border-slate-100">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="w-5 h-5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-black flex items-center justify-center tabular-nums shrink-0">
-                                {toPersianDigits(idx + 1)}
-                              </span>
-                              {row.toothPalmer && (
-                                <PalmerBadge code={row.toothPalmer} accentHex="#0F766E" size="xs" />
-                              )}
-                              <p className="text-xs font-black text-slate-900">{row.title}</p>
-                            </div>
-                            <p className="text-[11px] font-bold text-slate-500 mt-1">
-                              {formatJalaliDisplay(row.dateKey)}
-                              {row.doctorName ? ` · ${row.doctorName}` : ''}
-                              {row.notes ? ` · ${row.notes}` : ''}
-                            </p>
-                          </div>
-                          <span
-                            className={`px-2 py-0.5 rounded-xl text-[10px] font-black shrink-0 ${
-                              row.kind === 'treatment'
-                                ? 'bg-violet-100 text-violet-700'
-                                : row.kind === 'check_cleared'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-emerald-100 text-emerald-700'
-                            }`}
-                          >
-                            {row.kind === 'treatment'
-                              ? 'درمان'
-                              : row.kind === 'check_cleared'
-                              ? 'چک وصولی'
-                              : 'پرداخت'}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100 text-[10.5px] tabular-nums">
-                          <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                            <span className="block text-[9.5px] font-bold text-slate-400">هزینه کار</span>
-                            <span className="font-black text-slate-800">
-                              {row.debit > 0 ? formatToman(row.debit) : '—'}
-                            </span>
-                          </div>
-                          <div className="rounded-xl bg-emerald-50/70 px-2 py-1.5">
-                            <span className="block text-[9.5px] font-bold text-emerald-600">پرداختی</span>
-                            <span className="font-black text-emerald-700">
-                              {row.credit > 0 ? formatToman(row.credit) : '—'}
-                            </span>
-                          </div>
-                          <div
-                            className={`rounded-xl px-2 py-1.5 ${
-                              row.runningBalance > 0
-                                ? 'bg-rose-50'
-                                : row.runningBalance < 0
-                                ? 'bg-sky-50'
-                                : 'bg-emerald-50'
-                            }`}
-                          >
-                            <span className="block text-[9.5px] font-bold text-slate-500">مانده همان لحظه</span>
-                            <span
-                              className={`font-black ${
-                                row.runningBalance > 0
-                                  ? 'text-rose-700'
-                                  : row.runningBalance < 0
-                                  ? 'text-sky-700'
-                                  : 'text-emerald-700'
-                              }`}
-                            >
-                              {row.runningBalance > 0
-                                ? `${formatToman(row.runningBalance)} بدهکار`
-                                : row.runningBalance < 0
-                                ? `${formatToman(Math.abs(row.runningBalance))} بستانکار`
-                                : 'تسویه'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <PatientFinancialHistoryDetail
+                ledger={patientLedger}
+                patientName={patient.fullName}
+                fileNumber={patient.fileNumber}
+                onPrint={() =>
+                  setPrintSlip({
+                    kind: 'receipt',
+                    title: 'تاریخچه و صورت‌حساب کامل مالی بیمار',
+                    slipNumber: patient.fileNumber,
+                    dateKey: today,
+                    patientName: patient.fullName,
+                    patientPhone: patient.phone,
+                    secondaryPhone: patient.secondaryPhone,
+                    patientNationalId: patient.nationalId,
+                    fileNumber: patient.fileNumber,
+                    doctorName: pTreatments[0]?.doctorName || 'دکتر مهدی امیری',
+                    rows: [
+                      { label: 'بیمار', value: patient.fullName, highlight: 'primary' },
+                      { label: 'شماره پرونده', value: toPersianDigits(patient.fileNumber) },
+                    ],
+                    ledgerRows: patientLedger.chronological.map((entry, idx) => ({
+                      rowNum: idx + 1,
+                      dateLabel: formatJalaliDisplay(entry.dateKey),
+                      toothPalmer: entry.toothPalmer || undefined,
+                      title: entry.title,
+                      detail: entry.notes || undefined,
+                      doctorName: entry.doctorName || undefined,
+                      debit: entry.debit,
+                      credit: entry.credit,
+                      runningBalance: entry.runningBalance,
+                    })),
+                    totalAmount: patientLedger.totalCharges,
+                    paidAmount: patientLedger.totalPayments,
+                    balanceAmount: patientLedger.finalBalance,
+                  })
+                }
+              />
             ) : historyFilter === 'audit' ? (
               <div className="space-y-2">
                 {auditLoading ? (
@@ -2063,7 +2054,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         targetModule: 'appointments',
                       })
                     );
-                    if(showAddTrt){setActiveTab('treatments');setTrtError('ابتدا فرم درمان را ببندید.');return;}
                     onClose();
                     onNavigate('appointments');
                   }}
@@ -2173,10 +2163,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               endoRecords={patient.endoRecords}
               canEdit={canEditExistingRecords}
               onSaveSurfaceMap={async (nextMap) => {
-                await upsertPatient(
-                  { ...patient, toothSurfaceMap: nextMap },
-                  { skipConfirmation: true }
-                );
+                await upsertPatient({ ...patient, toothSurfaceMap: nextMap });
               }}
               onSaveEndoRecord={async (toothCode, record) => {
                 const nextEndo = { ...(patient.endoRecords || {}) };
@@ -2189,10 +2176,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 if (record && !nextStatuses[toothCode]) {
                   nextStatuses[toothCode] = 'endo';
                 }
-                await upsertPatient(
-                  { ...patient, endoRecords: nextEndo, toothStatuses: nextStatuses },
-                  { skipConfirmation: true }
-                );
+                await upsertPatient({
+                  ...patient,
+                  endoRecords: nextEndo,
+                  toothStatuses: nextStatuses,
+                });
               }}
               onPrintEndoSlip={(slip) => setPrintSlip(slip)}
             />
@@ -2286,7 +2274,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         )}
 
         {/* TAB 5: درمان */}
-        {unlinkedPatientRecords>0&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">سوابق بدون شناسه معتبر از این پرونده جدا شده‌اند. تا تطبیق امن، سوابق و مانده‌های مالی ممکن است ناقص باشند.</p>}
         {activeTab === 'treatments' && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
@@ -2299,8 +2286,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </div>
               <button
                 type="button"
-                disabled={!canWriteTreatments || (inlineAction!=='idle'&&inlineAction!=='review')}
-                onClick={() => (showAddTrt ? void closeInlineTreatment() : openInlineNewTrt())}
+                onClick={() => (showAddTrt ? setShowAddTrt(false) : openInlineNewTrt())}
                 className="w-9 h-9 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-sm"
                 aria-label="درمان جدید"
               >
@@ -2308,58 +2294,94 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </button>
             </div>
 
-            {showAddTrt && inlinePatientId===patient.id && (
+            {showAddTrt && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
-                <p role="status" className={`text-xs font-bold ${inlineDraftState==='failed'?'text-rose-700':'text-slate-600'}`}>{inlineDraftState==='stored'?'پیش‌نویس رمزگذاری‌شده در دستگاه محفوظ است.':inlineDraftState==='pending'?'در حال ثبت پیش‌نویس…':inlineDraftState==='submitted'?'وضعیت ثبت درمان نیازمند بررسی است.':inlineDraftState==='failed'?'ثبت امن تأیید نشد؛ قبل از خروج بررسی کنید.':'پیش‌نویس هنوز تأیید نشده است.'}</p>
-                {inlineAction==='review'&&<button type="button" className="min-h-12 w-full rounded-xl border border-slate-300 text-xs font-bold" onClick={()=>void closeInlineTreatment()}>بستن و بررسی وضعیت ثبت</button>}
-                <fieldset disabled={inlineAction!=='idle'||!canWriteTreatments} className="min-w-0 space-y-2.5">
                 <h4 className="text-xs font-black text-violet-700">
                   {editingTrtId ? 'ویرایش درمان' : 'ثبت درمان جدید'}
                 </h4>
-                <button
-                  type="button"
-                  onClick={() => setServiceWheelOpen(true)}
-                  className="w-full rounded-2xl bg-slate-100 hover:bg-slate-200/70 px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 transition"
-                >
-                  <span className="truncate text-slate-900 font-black">
-                    {services.find((s) => s.id === trtServiceId)
-                      ? `${services.find((s) => s.id === trtServiceId)?.title} (${formatToman(
-                          services.find((s) => s.id === trtServiceId)?.price || 0
-                        )})`
-                      : 'انتخاب خدمت درمانی'}
+                <div>
+                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    خدمت درمانی <span className="text-rose-500 font-black">*</span>
                   </span>
-                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                </button>
-                <input
-                  type="text"
-                  value={trtTitle}
-                  onChange={(e) => setTrtTitle(e.target.value)}
-                  placeholder="عنوان درمان"
-                  className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold focus:outline-none"
-                />
+                  <button
+                    type="button"
+                    onClick={() => setServiceWheelOpen(true)}
+                    className={`w-full rounded-2xl bg-slate-100 hover:bg-slate-200/70 border px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 transition ${
+                      !trtServiceId && !trtTitle.trim() ? 'border-rose-300' : 'border-transparent'
+                    }`}
+                  >
+                    <span className="truncate text-slate-900 font-black">
+                      {services.find((s) => s.id === trtServiceId)
+                        ? `${services.find((s) => s.id === trtServiceId)?.title} (${formatToman(
+                            services.find((s) => s.id === trtServiceId)?.price || 0
+                          )})`
+                        : 'انتخاب خدمت درمانی *'}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  </button>
+                </div>
+                <div>
+                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    عنوان درمان <span className="text-rose-500 font-black">*</span>
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={trtTitle}
+                    onChange={(e) => setTrtTitle(e.target.value)}
+                    placeholder="عنوان درمان *"
+                    className={`w-full rounded-2xl bg-slate-100 border px-3.5 py-2.5 text-xs font-bold focus:outline-none ${
+                      !trtTitle.trim() ? 'border-rose-300' : 'border-transparent'
+                    }`}
+                  />
+                </div>
                 <div className="space-y-2">
-                  <PalmerToothPicker value={trtTooth} onChange={setTrtTooth} label="" accentHex="#8B5CF6" />
+                  <PalmerToothPicker
+                    value={trtTooth}
+                    onChange={setTrtTooth}
+                    label="دندان (سیستم پالمر)"
+                    required
+                    accentHex="#8B5CF6"
+                    onAfterSelect={() => {
+                      advanceToNextRequiredStep(
+                        [
+                          { id: 'tooth', isFilled: true },
+                          {
+                            id: 'doctor',
+                            isFilled: Boolean(trtDoctorId),
+                            onActivate: () => setDoctorWheelOpen(true),
+                          },
+                        ],
+                        'tooth',
+                        160
+                      );
+                    }}
+                  />
                   <DoctorLockField
                     mode="id"
                     value={trtDoctorId}
                     onChange={setTrtDoctorId}
                     doctors={doctors}
                     label="پزشک معالج"
+                    required
                     onOpenCustomPicker={() => setDoctorWheelOpen(true)}
                     compact
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={trtStatus}
-                    onChange={(e) => setTrtStatus(e.target.value as Treatment['status'])}
-                    className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="planned">برنامه‌ریزی</option>
-                    <option value="in_progress">در حال انجام</option>
-                    <option value="completed">تکمیل‌شده</option>
-                  </select>
-                  <JalaliDatePicker modal value={trtDateKey} onChange={setTrtDateKey} />
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">وضعیت</span>
+                    <select
+                      value={trtStatus}
+                      onChange={(e) => setTrtStatus(e.target.value as Treatment['status'])}
+                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
+                    >
+                      <option value="planned">برنامه‌ریزی</option>
+                      <option value="in_progress">در حال انجام</option>
+                      <option value="completed">تکمیل‌شده</option>
+                    </select>
+                  </div>
+                  <JalaliDatePicker modal value={trtDateKey} onChange={setTrtDateKey} label="تاریخ درمان" required />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <TomanAmountInput
@@ -2368,6 +2390,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     onChange={setTrtPrice}
                     placeholder="مبلغ تعرفه"
                     label="مبلغ کل درمان"
+                    required
                   />
                   <TomanAmountInput
                     disabled={Boolean(editingTrtId) && !canEditLockedPrices}
@@ -2466,9 +2489,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   />
                   <VoiceDictationButton
                     compact
-                    onTranscript={(txt) => {
-                      if(acceptsInlineInput())setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt));
-                    }}
+                    onTranscript={(txt) =>
+                      setTrtNotes((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                    }
                   />
                 </div>
                 {!editingTrtId && inventory.length > 0 && (
@@ -2587,11 +2610,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    if(!canWriteTreatments||!draftOperationAllowed(inlineOperation.current,'submit')||inlinePatientId!==patient.id)return;
-                    if(editingTrtId&&!canEditExistingRecords)return;
                     setTrtError('');
-                    const doc = doctors.find((d) => d.id === trtDoctorId && d.active);
-                    if (!trtTitle.trim() || !doc) return;
+                    const doc = doctors.find((d) => d.id === trtDoctorId);
+                    if (!trtTitle.trim() || !doc) {
+                      setTrtError('لطفاً عنوان درمان و پزشک معالج را انتخاب کنید.');
+                      return;
+                    }
                     const existingTrt = editingTrtId
                       ? treatments.find((x) => x.id === editingTrtId)
                       : undefined;
@@ -2628,21 +2652,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       }
                     }
                     const savedDateKey = trtDateKey || existingTrt?.dateKey || today;
-                    const owner=patient.id,captured=inlineFields;
-                    setInlineOperation('preparing');setServiceWheelOpen(false);setDoctorWheelOpen(false);setInlineDraftState('pending');
-                    let writer: InlineWriter;
-                    try{
-                      writer=inlineWriter.current??(inlineWriter.current=createTreatmentDraftWriter());
-                      await writer.checkpoint(captured,'submission_started');
-                    }catch{
-                      if(inlineMounted.current&&latestPatientId.current===owner){setInlineOperation('idle');setInlineDraftState('failed');setTrtError('ثبت امن پیش‌نویس تأیید نشد؛ درمان ارسال نشد. دوباره تلاش کنید.');}
-                      return;
-                    }
-                    if(!currentInlineWriter(writer,owner))return;
-                    if(latestInlineFields.current!==captured){setInlineOperation('review');setInlineDraftState('submitted');setTrtError('فرم تغییر کرده؛ درمان ارسال نشد. پیش‌نویس نیازمند بررسی است.');return;}
-                    setInlineOperation('sending');setInlineDraftState('submitted');
-                    try{
-                    writer.assertActive();
+                    const snapSurfaces =
+                      existingTrt?.surfaceConditions ||
+                      (trtTooth ? patient.toothSurfaceMap?.[trtTooth] : undefined);
+                    const snapEndo =
+                      existingTrt?.endoSnapshot ||
+                      (trtTooth ? patient.endoRecords?.[trtTooth] : undefined);
                     const savedTrt = await upsertTreatment({
                       id: editingTrtId,
                       patientId: patient.id,
@@ -2650,7 +2665,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       doctorId: doc.id,
                       doctorName: doc.name,
                       toothPalmer: trtTooth,
-                      serviceId: trtServiceId || services[0]?.id || 'srv-custom',
+                      serviceId: trtServiceId || 'srv-custom',
                       title: trtTitle.trim(),
                       basePrice: Math.max(0, trtPrice - trtLabCost),
                       discount: Math.max(0, trtDiscount),
@@ -2659,6 +2674,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       labCost: trtLabCost,
                       insuranceShare: safeIns > 0 ? safeIns : undefined,
                       insuranceClaimStatus: safeIns > 0 ? trtInsuranceClaimStatus : 'none',
+                      surfaceConditions: snapSurfaces,
+                      endoSnapshot: snapEndo,
                       consumedInventory:
                         trtConsumables.length > 0
                           ? trtConsumables.map((c) => ({
@@ -2674,7 +2691,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       priceLocked: true,
                       notes: trtNotes.trim(),
                     });
-                    if(!currentInlineWriter(writer,owner))return;
                     if (!editingTrtId && trtConsumables.length > 0) {
                       await consumeInventoryForTreatment({
                         patientId: patient.id,
@@ -2683,7 +2699,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         consumables: trtConsumables,
                       });
                     }
-                    if(!currentInlineWriter(writer,owner))return;
                     if (!editingTrtId && trtStatus !== 'planned' && trtAuto24hReminder) {
                       await upsertCustomReminder({
                         title: `تماس حال‌پرسی ۲۴ ساعته: ${trtTitle.trim()}`,
@@ -2697,16 +2712,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         done: false,
                       });
                     }
-                    if(!currentInlineWriter(writer,owner))return;
-                    setInlineOperation('review');
-                    setTrtError('درخواست ثبت انجام شد؛ قبل از ثبت مجدد، وضعیت پرونده و همگام‌سازی را بررسی کنید.');
-                    }catch{if(currentInlineWriter(writer,owner)){setInlineOperation('review');setTrtError('نتیجه ثبت قطعی نیست؛ پیش‌نویس محفوظ است و باید بررسی شود.');}}
+                    setShowAddTrt(false);
+                    setEditingTrtId(undefined);
+                    setTrtNotes('');
+                    setTrtConsumables([]);
+                    setTrtShowConsumables(false);
                   }}
                   className="w-full py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-black"
                 >
                   {editingTrtId ? 'بروزرسانی درمان' : 'ذخیره درمان'}
                 </button>
-                </fieldset>
               </div>
             )}
 
@@ -2735,10 +2750,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         patientNationalId: patient.nationalId,
                         fileNumber: patient.fileNumber,
                         doctorName: plannedTreatments[0]?.doctorName || defaultDoctorNameForStaff,
-                        rows: plannedTreatments.map((t) => ({
-                          label: `${t.title}${t.toothPalmer ? ` (${formatPalmerUnicode(t.toothPalmer)})` : ''}`,
-                          value: formatToman(Math.max(0, t.finalPrice - (t.insuranceShare || 0))),
-                        })),
+                        rows: plannedTreatments.map((t) => {
+                          const det = formatTreatmentInvoiceDetail(t);
+                          return {
+                            label: det.fullTitle,
+                            detail: [
+                              t.doctorName ? `پزشک: ${t.doctorName}` : '',
+                              det.detailSubtitle,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || undefined,
+                            toothPalmer: t.toothPalmer || undefined,
+                            value: formatToman(Math.max(0, t.finalPrice - (t.insuranceShare || 0))),
+                          };
+                        }),
                         totalAmount: plannedEstimateTotal,
                         notes: 'این برگه صرفاً برآورد طرح درمان پیشنهادی است و پس از تایید بیمار وارد مرحله اجرا می‌شود.',
                       })
@@ -3003,12 +3028,35 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       doctorName: activeTrts[0]?.doctorName || defaultDoctorNameForStaff,
                       rows:
                         activeTrts.length > 0
-                          ? activeTrts.map((t) => ({
-                              label: `${t.title} · ${formatJalaliDisplay(t.dateKey)}`,
-                              value: formatToman(t.finalPrice),
-                              toothPalmer: t.toothPalmer || undefined,
-                            }))
+                          ? activeTrts.map((t) => {
+                              const det = formatTreatmentInvoiceDetail(t);
+                              return {
+                                label: `${det.fullTitle} · ${formatJalaliDisplay(t.dateKey)}`,
+                                detail: [
+                                  t.doctorName ? `پزشک: ${t.doctorName}` : '',
+                                  det.detailSubtitle,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || undefined,
+                                value: formatToman(t.finalPrice),
+                                toothPalmer: t.toothPalmer || undefined,
+                              };
+                            })
                           : [{ label: 'جمع کل خدمات پرونده', value: formatToman(totalCost) }],
+                      ledgerRows:
+                        patientLedger.chronological.length > 0
+                          ? patientLedger.chronological.map((entry, idx) => ({
+                              rowNum: idx + 1,
+                              dateLabel: formatJalaliDisplay(entry.dateKey),
+                              toothPalmer: entry.toothPalmer || undefined,
+                              title: entry.title,
+                              detail: entry.notes || undefined,
+                              doctorName: entry.doctorName || undefined,
+                              debit: entry.debit,
+                              credit: entry.credit,
+                              runningBalance: entry.runningBalance,
+                            }))
+                          : undefined,
                       totalAmount: Math.max(grossSum, totalCost),
                       discountTotal: discSum,
                       insuranceShareTotal: insSum,
@@ -3036,15 +3084,27 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             {showAddPay && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
                 <h4 className="text-xs font-black text-emerald-700">دریافت پرداخت</h4>
-                <TomanAmountInput value={payAmount} onChange={setPayAmount} placeholder="مبلغ پرداخت (تومان)" />
+                <TomanAmountInput
+                  value={payAmount}
+                  onChange={setPayAmount}
+                  label="مبلغ پرداخت (تومان)"
+                  placeholder="مبلغ پرداخت (تومان)"
+                  required
+                />
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">روش پرداخت</span>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                      روش پرداخت <span className="text-rose-500 font-black">*</span>
+                    </span>
                     <select
+                      required
                       value={payMethod}
-                      onChange={(e) => setPayMethod(e.target.value as 'card' | 'cash' | 'transfer')}
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
+                      onChange={(e) => setPayMethod(e.target.value as 'card' | 'cash' | 'transfer' | '')}
+                      className={`w-full rounded-2xl bg-slate-100 border px-3 py-2.5 text-xs font-bold ${
+                        !payMethod ? 'border-rose-300' : 'border-transparent'
+                      }`}
                     >
+                      <option value="">— انتخاب روش پرداخت —</option>
                       <option value="card">کارتخوان</option>
                       <option value="cash">نقدی</option>
                       <option value="transfer">انتقال بانکی / کارت‌به‌کارت</option>
@@ -3099,7 +3159,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </select>
                   </div>
                 )}
-                <JalaliDatePicker modal value={payDate} onChange={setPayDate} label="تاریخ دریافت" />
+                <JalaliDatePicker modal value={payDate} onChange={setPayDate} label="تاریخ دریافت" required />
                 <DoctorLockField
                   mode="name"
                   value={payDoctorName}
@@ -3118,13 +3178,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 />
                 <button
                   type="button"
+                  disabled={payAmount <= 0 || !payMethod}
                   onClick={async () => {
-                    if (payAmount <= 0) return;
+                    if (payAmount <= 0 || !payMethod) return;
                     const linked = pTreatments.find((tr) => tr.id === payTreatmentId);
                     await upsertFinancial({
                       patientId: patient.id,
                       patientName: patient.fullName,
-                      doctorName: payDoctorName || linked?.doctorName || defaultDoctorNameForStaff,
+                      doctorName: payDoctorName || linked?.doctorName || '',
                       toothPalmer: linked?.toothPalmer || '',
                       kind: 'payment',
                       title:
@@ -3146,11 +3207,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     });
                     setShowAddPay(false);
                     setPayAmount(0);
+                    setPayMethod('');
                     setPayBankAccountId('');
                     setPayTreatmentId('');
                     setPayNotes('');
                   }}
-                  className="w-full py-2.5 rounded-2xl bg-emerald-500 text-white text-xs font-black"
+                  className="w-full py-2.5 rounded-2xl bg-emerald-500 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black"
                 >
                   ثبت پرداخت
                 </button>
@@ -3262,7 +3324,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             {showAddInst && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
                 <h4 className="text-xs font-black text-blue-600">ایجاد پلن اقساطی خودکار</h4>
-                <TomanAmountInput value={instTotal} onChange={setInstTotal} placeholder="مبلغ کل اقساط (تومان)" />
+                <TomanAmountInput
+                  value={instTotal}
+                  onChange={setInstTotal}
+                  label="مبلغ کل اقساط (تومان)"
+                  placeholder="مبلغ کل اقساط (تومان)"
+                  required
+                />
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {[3, 6, 10, 12].map((m) => (
                     <button
@@ -3289,9 +3357,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </div>
                   </div>
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">تعداد ماه</span>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                      تعداد ماه <span className="text-rose-500 font-black">*</span>
+                    </span>
                     <input
                       type="number"
+                      required
                       min={1}
                       max={48}
                       value={instCount}
@@ -3301,7 +3372,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <JalaliDatePicker modal value={instStart} onChange={setInstStart} label="تاریخ شروع اولین قسط" />
+                  <JalaliDatePicker
+                    modal
+                    value={instStart}
+                    onChange={setInstStart}
+                    label="تاریخ شروع اولین قسط"
+                    required
+                  />
                   <div>
                     <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
                     <select
@@ -3355,6 +3432,18 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     const planId = `plan_${Date.now().toString(36)}`;
                     const baseEach = Math.floor(instTotal / months);
                     const remainder = instTotal - baseEach * months;
+                    await requestTwoStepConfirmation({
+                      kind: 'create',
+                      moduleLabel: 'تقسیط پرونده بیمار',
+                      actionTitle: `ثبت طرح ${toPersianDigits(months)} قسط ماهانه (${patient.fullName})`,
+                      summaryText: `جمع کل ${formatToman(instTotal)} · مبلغ هر قسط ${formatToman(baseEach)}`,
+                      fields: [
+                        { label: 'بیمار', afterValue: patient.fullName },
+                        { label: 'مبلغ کل تقسیط', afterValue: formatToman(instTotal), isChanged: true },
+                        { label: 'تعداد اقساط', afterValue: `${toPersianDigits(months)} ماهه` },
+                        { label: 'شروع سررسید', afterValue: formatJalaliDisplay(instStart) },
+                      ],
+                    });
                     for (let i = 0; i < months; i += 1) {
                       const amt = i === 0 ? baseEach + remainder : baseEach;
                       await upsertFinancial(
@@ -3378,7 +3467,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           reminderDaysBefore: instReminderDays,
                           notes: instNotes.trim() || 'تقسیط خودکار ماهانه',
                         },
-                        { skipConfirmation: i > 0 }
+                        { skipConfirmation: true }
                       );
                     }
                     setShowAddInst(false);
@@ -3413,12 +3502,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
                   if (!isMultiMonthPlan) {
                     const inst = sortedItems[0];
-                    const totalSteps = inst.installmentTotalCount || 1;
+                    const totalSteps = Math.max(1, inst.installmentTotalCount || 1);
                     const paidSteps =
                       inst.installmentPaidCount || (inst.status === 'paid' ? totalSteps : 0);
-                    const eachAmt =
+                    const remainingInstAmt = getInstallmentRemainingAmount(inst);
+                    const eachAmt = Math.min(
+                      remainingInstAmt || inst.amount,
                       inst.installmentAmountEach ||
-                      Math.round(inst.amount / Math.max(1, totalSteps - paidSteps));
+                        Math.round(remainingInstAmt / Math.max(1, totalSteps - paidSteps))
+                    );
                     const pct = Math.min(100, Math.round((paidSteps / totalSteps) * 100));
                     return (
                       <div key={inst.id} className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-xs">
@@ -3447,7 +3539,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           </div>
                         </div>
                         <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 tabular-nums">
-                          <span>باقی: {formatToman(inst.amount)}</span>
+                          <span>باقی: {formatToman(remainingInstAmt)}</span>
                           <span>
                             {toPersianDigits(paidSteps)} از {toPersianDigits(totalSteps)} قسط ({toPersianDigits(pct)}٪)
                           </span>
@@ -3660,7 +3752,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
                   />
                 </div>
-                <TomanAmountInput value={chkAmount} onChange={setChkAmount} placeholder="مبلغ چک (تومان)" />
+                <TomanAmountInput
+                  value={chkAmount}
+                  onChange={setChkAmount}
+                  label="مبلغ چک (تومان)"
+                  placeholder="مبلغ چک (تومان)"
+                  required
+                />
                 {chkKind === 'guarantee_check' && chkAmount > 0 && (
                   <div className="rounded-xl bg-indigo-50 px-3 py-2 text-[11px] font-black text-indigo-800 flex items-center justify-between">
                     <span>حداکثر سقف کار / اقساط مجاز (معادل ۱۲۰٪ ضمانت):</span>
@@ -3668,8 +3766,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-2">
-                  <JalaliDatePicker modal value={chkIssue} onChange={setChkIssue} label="تاریخ صدور" />
-                  <JalaliDatePicker modal value={chkDue} onChange={setChkDue} label="تاریخ سررسید" />
+                  <JalaliDatePicker modal value={chkIssue} onChange={setChkIssue} label="تاریخ صدور" required />
+                  <JalaliDatePicker modal value={chkDue} onChange={setChkDue} label="تاریخ سررسید" required />
                 </div>
                 <div>
                   <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
@@ -3826,7 +3924,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       <div className="grid grid-cols-3 gap-1.5 pt-1">
                         <button
                           type="button"
-                          onClick={() => void upsertFinancial({ ...c, status: 'paid' })}
+                          onClick={async () => {
+                            await upsertFinancial({ ...c, status: 'paid', sayadiStatus: 'cleared' });
+                            await syncClearedFinancialToImplant(c, c.amount, c.id);
+                          }}
                           className="py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-black"
                         >
                           وصول شد
@@ -3842,7 +3943,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => void upsertFinancial({ ...c, status: 'bounced' })}
+                          onClick={() =>
+                            void upsertFinancial({ ...c, status: 'bounced', sayadiStatus: 'bounced' })
+                          }
                           className="py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black"
                         >
                           برگشت خورد
@@ -3860,13 +3963,19 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              if (!endorseRecipient.trim()) return;
+                              const targetRec = endorseRecipient.trim();
+                              if (!targetRec) return;
                               await upsertFinancial({
                                 ...c,
                                 status: 'paid',
-                                endorsedTo: endorseRecipient.trim(),
+                                endorsedTo: targetRec,
                                 spentDateKey: today,
+                                notes: c.notes
+                                  ? `${c.notes} · خرج‌شده به ${targetRec}`
+                                  : `خرج‌شده به ${targetRec}`,
                               });
+                              await syncClearedFinancialToImplant(c, c.amount, c.id);
+                              setEndorseRecipient('');
                               setEndorsingCheckId(null);
                             }}
                             className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black"
@@ -3884,7 +3993,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         setChkError('');
                         if (!patientCoverage.canReturnGuarantee) {
                           setChkError(
-                            'عودت چک ضمانت تا تأیید کامل سوابق مالی در سرور مسدود است.'
+                            `امکان عودت چک ضمانت نیست: ${formatGuaranteeReturnBlockers(patientCoverage)} هنوز تسویه نشده است.`
                           );
                           return;
                         }
@@ -3893,7 +4002,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       className="w-full py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-black flex items-center justify-center gap-1"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      عودت چک ضمانت — نیازمند بررسی سرور
+                      عودت چک ضمانت پس از تسویه
                     </button>
                   )}
                 </div>
@@ -3931,9 +4040,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     placeholder="شماره سفته"
                     className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
                   />
-                  <JalaliDatePicker modal value={promDue} onChange={setPromDue} />
+                  <JalaliDatePicker modal value={promDue} onChange={setPromDue} label="سررسید" required />
                 </div>
-                <TomanAmountInput value={promAmount} onChange={setPromAmount} placeholder="مبلغ سفته" />
+                <TomanAmountInput
+                  value={promAmount}
+                  onChange={setPromAmount}
+                  label="مبلغ سفته (تومان)"
+                  placeholder="مبلغ سفته"
+                  required
+                />
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
@@ -4073,13 +4188,19 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                      نام لابراتوار <span className="text-rose-500 font-black">*</span>
+                    </span>
                     <input
                       type="text"
+                      required
                       list="minadental-labs-list"
                       value={labName}
                       onChange={(e) => setLabName(e.target.value)}
-                      placeholder="نام لابراتوار"
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
+                      placeholder="نام لابراتوار *"
+                      className={`w-full rounded-2xl bg-slate-100 border px-3 py-2.5 text-xs font-bold ${
+                        !labName.trim() ? 'border-rose-300' : 'border-transparent'
+                      }`}
                     />
                     <datalist id="minadental-labs-list">
                       {labs.map((lb) => (
@@ -4087,23 +4208,40 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       ))}
                     </datalist>
                   </div>
-                  <input
-                    type="text"
-                    value={labWorkType}
-                    onChange={(e) => setLabWorkType(e.target.value)}
-                    placeholder="نوع کار"
-                    className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  />
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                      نوع کار <span className="text-rose-500 font-black">*</span>
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={labWorkType}
+                      onChange={(e) => setLabWorkType(e.target.value)}
+                      placeholder="نوع کار *"
+                      className={`w-full rounded-2xl bg-slate-100 border px-3 py-2.5 text-xs font-bold ${
+                        !labWorkType.trim() ? 'border-rose-300' : 'border-transparent'
+                      }`}
+                    />
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <PalmerToothPicker value={labTooth} onChange={setLabTooth} label="" accentHex="#EC4899" />
-                  <input
-                    type="text"
-                    value={labShade}
-                    onChange={(e) => setLabShade(e.target.value)}
-                    placeholder="رنگ (مثلاً A2)"
-                    className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
+                  <PalmerToothPicker
+                    value={labTooth}
+                    onChange={setLabTooth}
+                    label="شماره دندان"
+                    required
+                    accentHex="#EC4899"
                   />
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">رنگ</span>
+                    <input
+                      type="text"
+                      value={labShade}
+                      onChange={(e) => setLabShade(e.target.value)}
+                      placeholder="رنگ (مثلاً A2)"
+                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
+                    />
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -4113,7 +4251,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
                 />
                 <div className="grid grid-cols-2 gap-2">
-                  <JalaliDatePicker modal value={labDue} onChange={setLabDue} label="موعد تحویل" />
+                  <JalaliDatePicker modal value={labDue} onChange={setLabDue} label="موعد تحویل" required />
                   <TomanAmountInput value={labCost} onChange={setLabCost} placeholder="هزینه" label="هزینه لابراتوار" />
                 </div>
                 <div>
@@ -4135,21 +4273,26 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   onChange={setLabDoctorName}
                   doctors={doctors}
                   label="پزشک سفارش‌دهنده"
+                  required
                   compact
                 />
                 <button
                   type="button"
+                  disabled={!labName.trim() || !labWorkType.trim() || !labTooth.trim() || !labDoctorName.trim()}
                   onClick={async () => {
+                    if (!labName.trim() || !labWorkType.trim() || !labTooth.trim() || !labDoctorName.trim()) {
+                      return;
+                    }
                     await upsertLabOrder({
                       patientId: patient.id,
                       patientName: patient.fullName,
                       toothPalmer: labTooth,
-                      doctorName: labDoctorName || defaultDoctorNameForStaff,
-                      labName: labName.trim() || 'لابراتوار',
+                      doctorName: labDoctorName,
+                      labName: labName.trim(),
                       labType: 'fixed',
-                      workType: labWorkType.trim() || 'روکش',
+                      workType: labWorkType.trim(),
                       material: labMaterial.trim(),
-                      shade: labShade.trim() || 'A2',
+                      shade: labShade.trim(),
                       sendDateKey: today,
                       dueDateKey: labDue,
                       receivedDateKey: '',
@@ -4158,9 +4301,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       reminderDaysBefore: labReminderDays,
                       notes: labMaterial.trim(),
                     });
+                    setLabName('');
+                    setLabWorkType('');
+                    setLabMaterial('');
+                    setLabTooth('');
+                    setLabShade('');
+                    setLabCost(0);
                     setShowAddLab(false);
                   }}
-                  className="w-full py-2.5 rounded-2xl bg-pink-500 text-white text-xs font-black"
+                  className="w-full py-2.5 rounded-2xl bg-pink-500 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black"
                 >
                   ارسال به لابراتوار
                 </button>
@@ -4315,31 +4464,49 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <PalmerToothPicker value={impTooth} onChange={setImpTooth} label="" accentHex="#06B6D4" />
+                  <PalmerToothPicker
+                    value={impTooth}
+                    onChange={setImpTooth}
+                    label="شماره دندان"
+                    required
+                    accentHex="#06B6D4"
+                  />
                   <DoctorLockField
                     mode="id"
                     value={impDoctorId}
                     onChange={setImpDoctorId}
                     doctors={doctors}
                     label="جراح کاشت فیکسچر"
+                    required
                     compact
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={impBrand}
-                    onChange={(e) => setImpBrand(e.target.value)}
-                    placeholder="برند ایمپلنت (مثلاً Biotem / AnyOne)"
-                    className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  />
-                  <input
-                    type="text"
-                    value={impSize}
-                    onChange={(e) => setImpSize(e.target.value)}
-                    placeholder="سایز (4.0×10mm)"
-                    className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  />
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                      برند ایمپلنت <span className="text-rose-500 font-black">*</span>
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={impBrand}
+                      onChange={(e) => setImpBrand(e.target.value)}
+                      placeholder="برند ایمپلنت (مثلاً Biotem / AnyOne)"
+                      className={`w-full rounded-2xl bg-slate-100 border px-3 py-2.5 text-xs font-bold ${
+                        !impBrand.trim() ? 'border-rose-300' : 'border-transparent'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">سایز</span>
+                    <input
+                      type="text"
+                      value={impSize}
+                      onChange={(e) => setImpSize(e.target.value)}
+                      placeholder="سایز (4.0×10mm)"
+                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
+                    />
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   <input
@@ -4527,13 +4694,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 />
                 <button
                   type="button"
+                  disabled={!impTooth.trim() || !impBrand.trim() || !impDoctorId}
                   onClick={async () => {
-                    const surgeon = doctors.find((d) => d.id === impDoctorId) || doctors[0];
-                    const surgeonName = surgeon?.name || 'دکتر مهدی امیری';
+                    const surgeon = doctors.find((d) => d.id === impDoctorId);
+                    if (!impTooth.trim() || !impBrand.trim() || !surgeon) return;
+                    const surgeonName = surgeon.name;
                     const fixtureRow: ImplantSurgeryItem = {
                       id: `fix-${Date.now()}`,
                       category: 'fixture_surgery',
-                      title: `جراحی کاشت فیکسچر ${impBrand.trim() || 'Biotem'} (${impSize.trim() || '4.0×10mm'})`,
+                      title: `جراحی کاشت فیکسچر ${impBrand.trim()}${impSize.trim() ? ` (${impSize.trim()})` : ''}`,
                       doctorName: surgeonName,
                       patientFee: impCost,
                       materialOwnerCost: impFixtureOwnerCost,
@@ -4543,10 +4712,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     const allItems = [fixtureRow, ...impAdjunctItems];
                     const combinedTotalCost = allItems.reduce((s, r) => s + (r.patientFee || 0), 0);
                     const hasBarcode = Boolean(impBarcode.trim());
-                    let matchedInvId: string | undefined;
-                    if (hasBarcode) {
-                      const matchedInv =
-                        inventory.find(
+                    const matchedInv = hasBarcode
+                      ? inventory.find(
                           (inv) =>
                             inv.barcode &&
                             inv.barcode.replace(/\s+/g, '') === impBarcode.replace(/\s+/g, '')
@@ -4554,34 +4721,18 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         inventory.find(
                           (inv) =>
                             inv.brand &&
-                            inv.brand
-                              .toLowerCase()
-                              .includes((impBrand.trim() || 'Biotem').toLowerCase())
-                        );
-                      if (matchedInv && matchedInv.quantity > 0) {
-                        matchedInvId = matchedInv.id;
-                        try {
-                          await upsertInventory(
-                            {
-                              ...matchedInv,
-                              quantity: Math.max(0, matchedInv.quantity - 1),
-                              barcode: matchedInv.barcode || impBarcode.trim(),
-                              refCode: matchedInv.refCode || impRefCode.trim(),
-                              lotNumber: matchedInv.lotNumber || impLotNumber.trim(),
-                            },
-                            { skipConfirmation: true }
-                          );
-                        } catch {
-                          // non-blocking inventory sync
-                        }
-                      }
-                    }
+                            inv.brand.toLowerCase().includes(impBrand.trim().toLowerCase())
+                        )
+                      : undefined;
+                    const matchedInvId =
+                      matchedInv && matchedInv.quantity > 0 ? matchedInv.id : undefined;
+
                     await upsertImplant({
                       patientId: patient.id,
                       patientName: patient.fullName,
                       toothPalmer: impTooth,
                       doctorName: surgeonName,
-                      brand: impBrand.trim() || 'Biotem',
+                      brand: impBrand.trim(),
                       implantSize: impSize.trim(),
                       fixtureBarcode: impBarcode.trim() || undefined,
                       fixtureRefCode: impRefCode.trim() || undefined,
@@ -4604,11 +4755,36 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       reminderDaysBefore: impReminderDays,
                       notes: impNotes.trim(),
                     });
+                    // Deduct fixture from inventory strictly AFTER 2-step confirmation succeeds
+                    if (matchedInv && matchedInv.quantity > 0) {
+                      try {
+                        await upsertInventory(
+                          {
+                            ...matchedInv,
+                            quantity: Math.max(0, matchedInv.quantity - 1),
+                            barcode: matchedInv.barcode || impBarcode.trim(),
+                            refCode: matchedInv.refCode || impRefCode.trim(),
+                            lotNumber: matchedInv.lotNumber || impLotNumber.trim(),
+                          },
+                          { skipConfirmation: true }
+                        );
+                      } catch {
+                        // non-blocking inventory sync
+                      }
+                    }
                     setShowAddImp(false);
+                    setImpTooth('');
+                    setImpBrand('');
+                    setImpSize('');
+                    setImpBarcode('');
+                    setImpRefCode('');
+                    setImpLotNumber('');
+                    setImpCost(0);
+                    setImpFixtureOwnerCost(0);
                     setImpNotes('');
                     setImpAdjunctItems([]);
                   }}
-                  className="w-full py-2.5 rounded-2xl bg-cyan-500 text-white text-xs font-black"
+                  className="w-full py-2.5 rounded-2xl bg-cyan-500 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black"
                 >
                   ثبت ایمپلنت و یادآور مراحل
                 </button>
@@ -4705,10 +4881,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                     const nextItems = (im.surgeryItems || []).map((it) =>
                                       it.id === sItem.id ? { ...it, done: !(it.done !== false) } : it
                                     );
-                                    void upsertImplant(
-                                      { ...im, surgeryItems: nextItems },
-                                      { skipConfirmation: true }
-                                    );
+                                    void upsertImplant({ ...im, surgeryItems: nextItems });
                                   }}
                                   className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
                                     isDone
@@ -4796,10 +4969,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </button>
             </div>
 
-            {unlinkedMessageCount>0&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">پیام‌های بدون پیوند معتبر پرونده در این بخش نمایش داده نمی‌شوند؛ اصل پیام‌ها حذف نشده است.</p>}
             {pMessages.length === 0 ? (
               <p className="text-center text-xs font-bold text-slate-500 py-8">
-                پیام دارای پیوند تأییدشده برای این پرونده موجود نیست
+                پیامکی برای این بیمار ثبت نشده است
               </p>
             ) : (
               pMessages.map((m) => (
@@ -4845,23 +5017,55 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
             {showAddRem && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
-                <input
-                  type="text"
-                  value={remTitle}
-                  onChange={(e) => setRemTitle(e.target.value)}
-                  placeholder="عنوان یادآوری"
-                  className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
-                />
+                <div>
+                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    عنوان یادآوری <span className="text-rose-500 font-black">*</span>
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={remTitle}
+                    onChange={(e) => setRemTitle(e.target.value)}
+                    placeholder="عنوان یادآوری *"
+                    className={`w-full rounded-2xl bg-slate-100 border px-3.5 py-2.5 text-xs font-bold ${
+                      !remTitle.trim() ? 'border-rose-300' : 'border-transparent'
+                    }`}
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <JalaliDatePicker modal disablePast value={remDate} onChange={setRemDate} />
-                  <button
-                    type="button"
-                    onClick={() => setRemTimeModalOpen(true)}
-                    className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-black text-slate-800 flex items-center justify-between"
-                  >
-                    <span className="tabular-nums">{formatPersianTime12(remTime)}</span>
-                    <Clock className="w-4 h-4 text-rose-500" />
-                  </button>
+                  <JalaliDatePicker
+                    modal
+                    disablePast
+                    value={remDate}
+                    onChange={setRemDate}
+                    label="تاریخ یادآوری"
+                    required
+                    onAfterSelect={() => {
+                      advanceToNextRequiredStep(
+                        [
+                          { id: 'date', isFilled: true },
+                          {
+                            id: 'time',
+                            isFilled: Boolean(remTime),
+                            onActivate: () => setRemTimeModalOpen(true),
+                          },
+                        ],
+                        'date',
+                        160
+                      );
+                    }}
+                  />
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">ساعت</span>
+                    <button
+                      type="button"
+                      onClick={() => setRemTimeModalOpen(true)}
+                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-black text-slate-800 flex items-center justify-between"
+                    >
+                      <span className="tabular-nums">{formatPersianTime12(remTime)}</span>
+                      <Clock className="w-4 h-4 text-rose-500" />
+                    </button>
+                  </div>
                 </div>
                 <select
                   value={remPriority}
@@ -4994,7 +5198,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       </GlassBottomSheet>
 
       <IOSWheelPickerModal
-        open={serviceWheelOpen && inlineAction==='idle' && canWriteTreatments}
+        open={serviceWheelOpen}
         onClose={() => setServiceWheelOpen(false)}
         title="انتخاب خدمت درمانی"
         accentHex="#8B5CF6"
@@ -5008,7 +5212,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         }))}
         value={trtServiceId}
         onChange={(id) => {
-          if(!acceptsInlineInput())return;
           setTrtServiceId(id);
           const srv = services.find((s) => s.id === id);
           if (srv) {
@@ -5018,11 +5221,25 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               setTrtLabCost(srv.defaultLabCost);
             }
           }
+          if (id) {
+            advanceToNextRequiredStep(
+              [
+                { id: 'service', isFilled: true },
+                {
+                  id: 'doctor',
+                  isFilled: Boolean(trtDoctorId),
+                  onActivate: () => setDoctorWheelOpen(true),
+                },
+              ],
+              'service',
+              190
+            );
+          }
         }}
       />
 
       <IOSWheelPickerModal
-        open={doctorWheelOpen && inlineAction==='idle' && canWriteTreatments}
+        open={doctorWheelOpen}
         onClose={() => setDoctorWheelOpen(false)}
         title="انتخاب پزشک معالج"
         accentHex="#8B5CF6"
@@ -5031,7 +5248,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           label: d.name,
         }))}
         value={trtDoctorId}
-        onChange={id=>{if(acceptsInlineInput())setTrtDoctorId(id);}}
+        onChange={setTrtDoctorId}
       />
 
       <ClockTimePickerModal
@@ -5258,20 +5475,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     .toLowerCase()
                     .includes((res.brand || targetImp.brand || '').toLowerCase())
               );
-            if (!targetImp.barcodeCheckedOut && matchedInv && matchedInv.quantity > 0) {
-              void upsertInventory(
-                {
-                  ...matchedInv,
-                  quantity: Math.max(0, matchedInv.quantity - 1),
-                  barcode: matchedInv.barcode || res.barcode,
-                  refCode: matchedInv.refCode || res.refCode,
-                  lotNumber: matchedInv.lotNumber || res.lotNumber,
-                },
-                { skipConfirmation: true }
-              );
-            }
-            void upsertImplant(
-              {
+            void (async () => {
+              await upsertImplant({
                 ...targetImp,
                 fixtureBarcode: res.barcode,
                 fixtureRefCode: res.refCode || targetImp.fixtureRefCode,
@@ -5282,9 +5487,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 barcodeCheckedOutAt: `${today} ${new Date().toTimeString().slice(0, 5)}`,
                 barcodeCheckedOutBy: activeStaff.name,
                 linkedInventoryId: matchedInv?.id || targetImp.linkedInventoryId,
-              },
-              { skipConfirmation: true }
-            );
+              });
+              if (!targetImp.barcodeCheckedOut && matchedInv && matchedInv.quantity > 0) {
+                await upsertInventory(
+                  {
+                    ...matchedInv,
+                    quantity: Math.max(0, matchedInv.quantity - 1),
+                    barcode: matchedInv.barcode || res.barcode,
+                    refCode: matchedInv.refCode || res.refCode,
+                    lotNumber: matchedInv.lotNumber || res.lotNumber,
+                  },
+                  { skipConfirmation: true }
+                );
+              }
+            })();
           }
         }}
       />

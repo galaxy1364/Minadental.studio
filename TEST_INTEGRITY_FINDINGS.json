@@ -1,0 +1,26 @@
+{
+  "auditStatus": "IN_PROGRESS",
+  "findings": [
+    {
+      "findingId": "FINDING-001",
+      "category": "Test Isolation",
+      "file": "scripts/run-domain-audit-tests.ts",
+      "line": 1121,
+      "description": "MINADENTAL_NO_AUTO_START=1 is set during live HTTP integration tests, spinning up an ephemeral ephemeral http.Server on random port (0) instead of binding to production port 3000, preventing cross-test pollution."
+    },
+    {
+      "findingId": "FINDING-002",
+      "category": "Catch Blocks & Error Suppression",
+      "file": "src/db/index.ts",
+      "line": 28,
+      "description": "Transient idle database drops (e.g. 57P01, ECONNRESET) are caught and suppressed in pool 'error' event to let pg.Pool automatically reconnect, which is standard for Cloud SQL scale-to-zero but must be monitored."
+    },
+    {
+      "findingId": "FINDING-003",
+      "category": "Mocking / Simulation",
+      "file": "src/db/clinicRepo.ts",
+      "line": 910,
+      "description": "PC-POS terminal charging falls back to local simulation mode if no external TCP bridge is reachable."
+    }
+  ]
+}

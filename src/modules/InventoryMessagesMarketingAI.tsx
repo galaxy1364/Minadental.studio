@@ -116,6 +116,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     hasPermission,
     isAdminUser,
     strictAdminOnlyEdit,
+    requestTwoStepConfirmation,
   } = useClinic();
 
   const canManageInventory = hasPermission('inventory_manage');
@@ -142,23 +143,23 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [msgModalOpen, setMsgModalOpen] = useState(false);
   const [msgPriority, setMsgPriority] = useState<NonNullable<ClinicMessage['priority']>>('normal');
 
-  // Inventory form
+  // Inventory form (starts unselected)
   const [invName, setInvName] = useState('');
-  const [invCat, setInvCat] = useState('ترمیم و زیبایی');
-  const [invQty, setInvQty] = useState(5);
-  const [invMin, setInvMin] = useState(3);
-  const [invUnit, setInvUnit] = useState('عدد');
+  const [invCat, setInvCat] = useState('');
+  const [invQty, setInvQty] = useState(0);
+  const [invMin, setInvMin] = useState(0);
+  const [invUnit, setInvUnit] = useState('');
   const [invPackSize, setInvPackSize] = useState<number>(1);
-  const [invBaseUnitName, setInvBaseUnitName] = useState('عدد');
+  const [invBaseUnitName, setInvBaseUnitName] = useState('');
   const [invUnitCost, setInvUnitCost] = useState<number>(0);
-  const [invLocation, setInvLocation] = useState('انبار مرکزی');
+  const [invLocation, setInvLocation] = useState('');
   const [invLots, setInvLots] = useState<InventoryLotBatch[]>([]);
   const [newLotCode, setNewLotCode] = useState('');
   const [newLotExp, setNewLotExp] = useState('1407-01-01');
-  const [newLotQty, setNewLotQty] = useState<number>(5);
+  const [newLotQty, setNewLotQty] = useState<number>(1);
   const [newLotCost, setNewLotCost] = useState<number>(0);
   const [invExp, setInvExp] = useState('1407-01-01');
-  const [invSupplier, setInvSupplier] = useState('تامین‌کننده مطب');
+  const [invSupplier, setInvSupplier] = useState('');
   const [invBarcode, setInvBarcode] = useState('');
   const [invRefCode, setInvRefCode] = useState('');
   const [invLotNumber, setInvLotNumber] = useState('');
@@ -179,18 +180,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [kardexTypeFilter, setKardexTypeFilter] = useState<'all' | InventoryMovementType>('all');
   const [newUnitName, setNewUnitName] = useState('');
 
-  // Unit transfer modal state
+  // Unit transfer modal state (starts unselected)
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [txItemId, setTxItemId] = useState('');
-  const [txFromUnit, setTxFromUnit] = useState('انبار مرکزی');
-  const [txToUnit, setTxToUnit] = useState('یونیت ۱');
+  const [txFromUnit, setTxFromUnit] = useState('');
+  const [txToUnit, setTxToUnit] = useState('');
   const [txQty, setTxQty] = useState<number>(1);
   const [txReason, setTxReason] = useState('');
 
-  // Purchase Order modal state
+  // Purchase Order modal state (starts unselected)
   const [poModalOpen, setPoModalOpen] = useState(false);
   const [poNumber, setPoNumber] = useState('');
-  const [poSupplier, setPoSupplier] = useState('تامین‌کننده تجهیزات دندانپزشکی');
+  const [poSupplier, setPoSupplier] = useState('');
   const [poExpectedDate, setPoExpectedDate] = useState(addDaysToJalaliKey(today, 3));
   const [poNotes, setPoNotes] = useState('');
   const [poLines, setPoLines] = useState<PurchaseOrderLine[]>([]);
@@ -231,13 +232,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const valuation = useMemo(() => computeInventoryValuation(inventory), [inventory]);
 
-  // Message / Marketing form
-  const [msgTargetName, setMsgTargetName] = useState(patients[0]?.fullName ?? '');
-  const [msgTargetPhone, setMsgTargetPhone] = useState(patients[0]?.phone ?? '');
-  const [msgTitle, setMsgTitle] = useState('یادآوری نوبت کلینیک مینادنتال');
-  const [msgBody, setMsgBody] = useState(
-    'سلام بیمار گرامی، نوبت ویزیت شما در کلینیک دندانپزشکی مینادنتال ثبت شده است.'
-  );
+  // Message / Marketing form (starts unselected)
+  const [msgTargetName, setMsgTargetName] = useState('');
+  const [msgTargetPhone, setMsgTargetPhone] = useState('');
+  const [msgTitle, setMsgTitle] = useState('');
+  const [msgBody, setMsgBody] = useState('');
 
   const lowStockItems = inventory.filter((i) => i.quantity <= i.minQuantity);
   const barcodedItems = inventory.filter((i) => Boolean(i.barcode));
@@ -345,7 +344,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           },
           { id: 'settings', label: 'تنظیمات' },
         ]
-      : [{ id: 'agent', label: 'دستیار هوشمند Gemini 4 Hydro' }];
+      : [{ id: 'agent', label: 'دستیار هوشمند مینادنتال' }];
 
   const filteredInventory = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -387,21 +386,21 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const openNewInvSheet = () => {
     setEditingInvId(undefined);
     setInvName('');
-    setInvCat('ترمیم و زیبایی');
-    setInvQty(5);
-    setInvMin(3);
-    setInvUnit('عدد');
+    setInvCat('');
+    setInvQty(0);
+    setInvMin(0);
+    setInvUnit('');
     setInvPackSize(1);
-    setInvBaseUnitName('عدد');
+    setInvBaseUnitName('');
     setInvUnitCost(0);
-    setInvLocation(clinicUnits[0] || 'انبار مرکزی');
+    setInvLocation('');
     setInvLots([]);
     setNewLotCode('');
     setNewLotExp('1407-01-01');
-    setNewLotQty(5);
+    setNewLotQty(1);
     setNewLotCost(0);
     setInvExp('1407-01-01');
-    setInvSupplier('تامین‌کننده مطب');
+    setInvSupplier('');
     setInvBarcode('');
     setInvRefCode('');
     setInvLotNumber('');
@@ -553,9 +552,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const openNewPoSheet = (prefillLowStock = false) => {
     const nextOrderNum = `PO-${today.replace(/-/g, '').slice(2)}-${String(purchaseOrders.length + 1).padStart(2, '0')}`;
     setPoNumber(nextOrderNum);
-    setPoSupplier('تامین‌کننده تجهیزات دندانپزشکی');
+    setPoSupplier('');
     setPoExpectedDate(addDaysToJalaliKey(today, 3));
-    setPoNotes(prefillLowStock ? 'سفارش خودکار جبران کسری موجودی انبار' : '');
+    setPoNotes(prefillLowStock ? 'سفارش جبران کسری موجودی انبار' : '');
     if (prefillLowStock && lowStockItems.length > 0) {
       setPoLines(
         lowStockItems.map((it, idx) => ({
@@ -571,16 +570,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         }))
       );
     } else {
-      const firstItem = inventory[0];
       setPoLines([
         {
           id: `pol-${Date.now()}-0`,
-          itemId: firstItem?.id,
-          inventoryItemId: firstItem?.id,
-          itemName: firstItem?.name || '',
-          quantity: 5,
-          unit: firstItem?.unit || 'عدد',
-          unitCost: firstItem?.unitCost || 0,
+          itemId: undefined,
+          inventoryItemId: undefined,
+          itemName: '',
+          quantity: 1,
+          unit: '',
+          unitCost: 0,
           lotNumber: '',
           expiryKey: addDaysToJalaliKey(today, 365),
         },
@@ -592,12 +590,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const handleSavePo = async (e: React.FormEvent) => {
     e.preventDefault();
     const validLines = poLines.filter((l) => l.itemName.trim() && l.quantity > 0);
-    if (validLines.length === 0) return;
+    if (!poSupplier.trim() || validLines.length === 0) {
+      setFeedback('لطفاً نام تامین‌کننده و حداقل یک قلم کالا با تعداد معتبر وارد کنید.');
+      return;
+    }
     const totalAmount = validLines.reduce((s, l) => s + l.quantity * (l.unitCost || 0), 0);
     await savePurchaseOrder({
       orderNumber: poNumber.trim() || `PO-${Date.now().toString().slice(-4)}`,
-      supplier: poSupplier.trim() || 'تامین‌کننده مطب',
-      supplierName: poSupplier.trim() || 'تامین‌کننده مطب',
+      supplier: poSupplier.trim(),
+      supplierName: poSupplier.trim(),
       createdDateKey: today,
       expectedDateKey: poExpectedDate,
       status: 'ordered',
@@ -612,10 +613,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   };
 
   const openTransferSheet = (item?: InventoryItem) => {
-    const target = item || inventory[0];
-    setTxItemId(target?.id || '');
-    setTxFromUnit(clinicUnits[0] || 'انبار مرکزی');
-    setTxToUnit(clinicUnits[1] || clinicUnits[0] || 'یونیت ۱');
+    setTxItemId(item?.id || '');
+    setTxFromUnit('');
+    setTxToUnit('');
     setTxQty(1);
     setTxReason('');
     setTransferModalOpen(true);
@@ -623,7 +623,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const handleSaveTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!txItemId || txQty <= 0) return;
+    if (!txItemId || !txFromUnit || !txToUnit || txQty <= 0) {
+      setFeedback('لطفاً کالا، انبار مبدا، انبار مقصد و تعداد انتقال را انتخاب کنید.');
+      return;
+    }
+    if (txFromUnit === txToUnit) {
+      setFeedback('مبدا و مقصد انتقال نمی‌توانند یکسان باشند.');
+      return;
+    }
     try {
       await recordInventoryMovement({
         itemId: txItemId,
@@ -643,22 +650,25 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const handleSaveInventory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!invName.trim()) return;
+    if (!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation) {
+      setFeedback('لطفاً نام کالا، دسته‌بندی، واحد شمارش و محل نگهداری (انبار/یونیت) را مشخص کنید.');
+      return;
+    }
     const existingItem = editingInvId ? inventory.find((x) => x.id === editingInvId) : undefined;
     const baseDraft: Omit<InventoryItem, 'id'> & { id?: string } = {
       id: editingInvId,
       name: invName.trim(),
-      category: invCat,
+      category: invCat.trim(),
       quantity: invQty,
       minQuantity: invMin,
-      unit: invUnit,
+      unit: invUnit.trim(),
       packSize: invPackSize > 1 ? invPackSize : undefined,
-      baseUnitName: invPackSize > 1 ? invBaseUnitName.trim() || 'عدد' : undefined,
+      baseUnitName: invPackSize > 1 ? invBaseUnitName.trim() || invUnit.trim() : undefined,
       unitCost: invUnitCost > 0 ? invUnitCost : undefined,
-      location: invLocation || 'انبار مرکزی',
+      location: invLocation,
       unitStock: existingItem?.unitStock
         ? existingItem.unitStock
-        : { [invLocation || 'انبار مرکزی']: invQty },
+        : { [invLocation]: invQty },
       expiryKey: invExp,
       supplier: invSupplier.trim() || 'تامین‌کننده مطب',
       barcode: invBarcode.trim() || undefined,
@@ -674,41 +684,69 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         ? syncInventoryWithLots({ ...baseDraft, id: editingInvId || 'tmp' })
         : baseDraft;
 
-    await upsertInventory({
-      ...syncedRecord,
-      id: editingInvId,
-    });
-    if (invPurchaseCost > 0) {
-      await upsertFinancial({
-        patientId: '',
-        patientName: invSupplier.trim() || 'تامین‌کننده مطب',
-        doctorName: activeStaff?.name || 'مدیر',
-        toothPalmer: '',
-        kind: 'expense',
-        expenseCategory: 'materials',
-        title: `خرید انبار: ${invName.trim()}`,
-        amount: invPurchaseCost,
-        status: 'paid',
-        paymentMethod: 'pos',
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: 0,
-        issueDateKey: today,
-        dueDateKey: today,
-        notes: `${invSupplier.trim() || 'تامین‌کننده مطب'} · ${toPersianDigits(syncedRecord.quantity)} ${invUnit} · ثبت: ${activeStaff?.name || 'مدیر'}`,
-      });
+    try {
+      if (invPurchaseCost > 0) {
+        await requestTwoStepConfirmation({
+          kind: editingInvId ? 'update' : 'create',
+          moduleLabel: 'انبار و مالی مطب',
+          actionTitle: 'ثبت کالا در انبار و سند هزینه خرید',
+          summaryText: `${invName.trim()} · ${formatToman(invPurchaseCost)}`,
+          fields: [
+            { label: 'نام کالا', afterValue: invName.trim() },
+            { label: 'دسته‌بندی و انبار', afterValue: `${invCat.trim()} · ${invLocation}` },
+            { label: 'موجودی', afterValue: `${toPersianDigits(syncedRecord.quantity)} ${invUnit.trim()}` },
+            { label: 'هزینه کل فاکتور (مالی)', afterValue: formatToman(invPurchaseCost), isChanged: true },
+          ],
+        });
+        await upsertInventory(
+          {
+            ...syncedRecord,
+            id: editingInvId,
+          },
+          { skipConfirmation: true }
+        );
+        await upsertFinancial(
+          {
+            patientId: '',
+            patientName: invSupplier.trim() || 'تامین‌کننده مطب',
+            doctorName: activeStaff?.name || 'مدیر',
+            toothPalmer: '',
+            kind: 'expense',
+            expenseCategory: 'materials',
+            title: `خرید انبار: ${invName.trim()}`,
+            amount: invPurchaseCost,
+            status: 'paid',
+            paymentMethod: 'pos',
+            bankName: '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            issueDateKey: today,
+            dueDateKey: today,
+            notes: `${invSupplier.trim() || 'تامین‌کننده مطب'} · ${toPersianDigits(syncedRecord.quantity)} ${invUnit.trim()} · ثبت: ${activeStaff?.name || 'مدیر'}`,
+          },
+          { skipConfirmation: true }
+        );
+      } else {
+        await upsertInventory({
+          ...syncedRecord,
+          id: editingInvId,
+        });
+      }
+      setInvName('');
+      setInvPurchaseCost(0);
+      setEditingInvId(undefined);
+      setInvModalOpen(false);
+      setFeedback(
+        invPurchaseCost > 0
+          ? 'کالا ذخیره و هزینه خرید در مالی ثبت شد.'
+          : editingInvId
+          ? 'مشخصات کالای انبار ویرایش شد.'
+          : 'کالا به انبار اضافه شد.'
+      );
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      setFeedback('ذخیره کالای انبار تکمیل نشد.');
     }
-    setInvName('');
-    setInvPurchaseCost(0);
-    setEditingInvId(undefined);
-    setInvModalOpen(false);
-    setFeedback(
-      invPurchaseCost > 0
-        ? 'کالا ذخیره و هزینه خرید در مالی ثبت شد.'
-        : editingInvId
-        ? 'مشخصات کالای انبار ویرایش شد.'
-        : 'کالا به انبار اضافه شد.'
-    );
   };
 
   const handleInventoryBarcodeDetected = async (res: ScannedImplantBarcodeResult) => {
@@ -735,28 +773,25 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         (res.brand && it.name.toLowerCase().includes(res.brand.toLowerCase()))
     );
 
-    if (modeNow === 'checkout') {
-      if (existing) {
-        const nextQty = Math.max(0, existing.quantity - 1);
-        await upsertInventory(
-          {
+    try {
+      if (modeNow === 'checkout') {
+        if (existing) {
+          const nextQty = Math.max(0, existing.quantity - 1);
+          await upsertInventory({
             ...existing,
             quantity: nextQty,
             barcode: existing.barcode || res.barcode,
             refCode: existing.refCode || res.refCode,
             lotNumber: existing.lotNumber || res.lotNumber,
-          },
-          { skipConfirmation: true }
-        );
-        setFeedback(
-          `خروجی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
-        );
-      } else if (res.matchedPreset || res.brand) {
-        const newName = `فیکسچر ایمپلنت ${res.brand || res.matchedPreset?.brand} سایز ${
-          res.size || res.matchedPreset?.defaultSize || '4.0×10mm'
-        }`;
-        await upsertInventory(
-          {
+          });
+          setFeedback(
+            `خروجی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
+          );
+        } else if (res.matchedPreset || res.brand) {
+          const newName = `فیکسچر ایمپلنت ${res.brand || res.matchedPreset?.brand} سایز ${
+            res.size || res.matchedPreset?.defaultSize || '4.0×10mm'
+          }`;
+          await upsertInventory({
             name: newName,
             category: 'جراحی و ایمپلنت',
             quantity: 9,
@@ -769,40 +804,34 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             lotNumber: res.lotNumber || res.matchedPreset?.defaultLotNumber,
             brand: res.brand || res.matchedPreset?.brand,
             sizeSpec: res.size || res.matchedPreset?.defaultSize,
-          },
-          { skipConfirmation: true }
-        );
-        setFeedback(
-          `بارکد ${res.barcode} (${newName}) به صورت خودکار در انبار تعریف شد و ۱ عدد خروجی کاشت کسر گردید (موجودی باقی‌مانده: ۹ عدد).`
-        );
-      } else {
-        setFeedback(`بارکد ${res.barcode} اسکن شد، اما کالای متناظر در انبار یافت نشد.`);
+          });
+          setFeedback(
+            `بارکد ${res.barcode} (${newName}) به صورت خودکار در انبار تعریف شد و ۱ عدد خروجی کاشت کسر گردید (موجودی باقی‌مانده: ۹ عدد).`
+          );
+        } else {
+          setFeedback(`بارکد ${res.barcode} اسکن شد، اما کالای متناظر در انبار یافت نشد.`);
+        }
+        return;
       }
-      return;
-    }
 
-    if (modeNow === 'restock') {
-      if (existing) {
-        const nextQty = existing.quantity + 1;
-        await upsertInventory(
-          {
+      if (modeNow === 'restock') {
+        if (existing) {
+          const nextQty = existing.quantity + 1;
+          await upsertInventory({
             ...existing,
             quantity: nextQty,
             barcode: existing.barcode || res.barcode,
             refCode: existing.refCode || res.refCode,
             lotNumber: existing.lotNumber || res.lotNumber,
-          },
-          { skipConfirmation: true }
-        );
-        setFeedback(
-          `ورودی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
-        );
-      } else {
-        const newName = res.brand
-          ? `فیکسچر ایمپلنت ${res.brand} سایز ${res.size || '4.0×10mm'}`
-          : `فیکسچر ایمپلنت بارکد ${res.barcode}`;
-        await upsertInventory(
-          {
+          });
+          setFeedback(
+            `ورودی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
+          );
+        } else {
+          const newName = res.brand
+            ? `فیکسچر ایمپلنت ${res.brand} سایز ${res.size || '4.0×10mm'}`
+            : `فیکسچر ایمپلنت بارکد ${res.barcode}`;
+          await upsertInventory({
             name: newName,
             category: 'جراحی و ایمپلنت',
             quantity: 5,
@@ -815,34 +844,48 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             lotNumber: res.lotNumber,
             brand: res.brand,
             sizeSpec: res.size,
-          },
-          { skipConfirmation: true }
-        );
-        setFeedback(`فیکسچر جدید «${newName}» با بارکد ${res.barcode} به انبار اضافه شد.`);
+          });
+          setFeedback(`فیکسچر جدید «${newName}» با بارکد ${res.barcode} به انبار اضافه شد.`);
+        }
       }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      setFeedback('به‌روزرسانی بارکد انبار تکمیل نشد.');
     }
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!msgBody.trim()) return;
+    if (!msgTargetName.trim() || !msgTitle.trim() || !msgBody.trim()) {
+      setFeedback('لطفاً گیرنده، عنوان و متن پیام را مشخص کنید.');
+      return;
+    }
     const nowTime = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
-    await upsertMessage({
-      targetName: msgTargetName || 'کلینیک',
-      targetPhone: msgTargetPhone || '',
-      category: mode === 'marketing' ? 'campaign' : 'sms',
-      title: msgTitle.trim() || 'پیام جدید',
-      body: msgBody.trim(),
-      sentDateKey: today,
-      sentTime: nowTime,
-      senderName: activeStaff.name,
-      priority: msgPriority,
-      read: false,
-      status: 'sent',
-    });
-    setMsgModalOpen(false);
-    setFeedback(mode === 'marketing' ? 'کمپین ثبت شد.' : 'پیام ثبت شد.');
-    setActiveChip(mode === 'marketing' ? 'campaigns' : 'history');
+    try {
+      await upsertMessage({
+        targetName: msgTargetName.trim(),
+        targetPhone: msgTargetPhone || '',
+        category: mode === 'marketing' ? 'campaign' : 'sms',
+        title: msgTitle.trim(),
+        body: msgBody.trim(),
+        sentDateKey: today,
+        sentTime: nowTime,
+        senderName: activeStaff.name,
+        priority: msgPriority,
+        read: false,
+        status: 'sent',
+      });
+      setMsgTargetName('');
+      setMsgTargetPhone('');
+      setMsgTitle('');
+      setMsgBody('');
+      setMsgModalOpen(false);
+      setFeedback(mode === 'marketing' ? 'کمپین ثبت شد.' : 'پیام ثبت شد.');
+      setActiveChip(mode === 'marketing' ? 'campaigns' : 'history');
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      setFeedback('ثبت پیام تکمیل نشد.');
+    }
   };
 
   return (
@@ -891,6 +934,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             type="button"
             onClick={() => {
               triggerHaptic('selection');
+              setMsgTargetName('');
+              setMsgTargetPhone('');
+              setMsgTitle('');
+              setMsgBody('');
               setMsgModalOpen(true);
             }}
             className="w-10 h-10 rounded-full bg-sky-600 text-white flex items-center justify-center shadow-sm hover:bg-sky-700 active:scale-95 transition"
@@ -903,9 +950,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             type="button"
             onClick={() => {
               triggerHaptic('selection');
-              setMsgTargetName('همه بیماران');
+              setMsgTargetName('');
               setMsgTargetPhone('');
-              setMsgTitle('جشنواره چکاپ و جرم‌گیری');
+              setMsgTitle('');
+              setMsgBody('');
               setMsgModalOpen(true);
             }}
             className="w-10 h-10 rounded-full bg-pink-600 text-white flex items-center justify-center shadow-sm hover:bg-pink-700 active:scale-95 transition"
@@ -2433,7 +2481,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         />
       )}
 
-      {/* ==================== MINADENTAL AI ASSISTANT (GEMINI 4 HYDRO) ==================== */}
+      {/* ==================== MINADENTAL SMART CLINICAL ASSISTANT ==================== */}
       {mode === 'ai' && (
         <div className="pb-4">
           <AIAgentWorkspace compact={false} activeModule="ai" />
@@ -2518,9 +2566,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           <button
             type="submit"
             form="inv-item-form"
-            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black shadow-md"
+            disabled={!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation}
+            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
           >
-            ذخیره در انبار
+            پیش‌نمایش و ذخیره در انبار
           </button>
         }
       >
@@ -2560,14 +2609,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">نام کالا / متریال</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              نام کالا / متریال <span className="text-rose-500 font-black">*</span>
+            </label>
             <input
               type="text"
               required
               value={invName}
               onChange={(e) => setInvName(e.target.value)}
               placeholder="نام کالا..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
+                !invName.trim() ? 'border-rose-300' : 'border-slate-200'
+              }`}
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -2653,12 +2706,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">انبار / یونیت</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                انبار / یونیت <span className="text-rose-500 font-black">*</span>
+              </label>
               <select
+                required
                 value={invLocation}
                 onChange={(e) => setInvLocation(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
+                  !invLocation ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب انبار / یونیت —</option>
                 {clinicUnits.map((u) => (
                   <option key={u} value={u}>
                     {u}
@@ -2800,20 +2859,27 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           <button
             type="submit"
             form="inv-transfer-form"
-            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md"
+            disabled={!txItemId || !txFromUnit || !txToUnit || txFromUnit === txToUnit || txQty <= 0}
+            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
           >
-            ثبت انتقال و درج در کاردکس
+            پیش‌نمایش و ثبت انتقال در کاردکس
           </button>
         }
       >
         <form id="inv-transfer-form" onSubmit={handleSaveTransfer} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">کالا</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              کالا <span className="text-rose-500 font-black">*</span>
+            </label>
             <select
+              required
               value={txItemId}
               onChange={(e) => setTxItemId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+              className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
+                !txItemId ? 'border-rose-300' : 'border-slate-200'
+              }`}
             >
+              <option value="">— انتخاب کالا —</option>
               {inventory.map((it) => (
                 <option key={it.id} value={it.id}>
                   {it.name} (کل: {toPersianDigits(it.quantity)} {it.unit})
@@ -2823,12 +2889,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">از مبدا</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                از مبدا <span className="text-rose-500 font-black">*</span>
+              </label>
               <select
+                required
                 value={txFromUnit}
                 onChange={(e) => setTxFromUnit(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
+                  !txFromUnit ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب مبدا —</option>
                 {clinicUnits.map((u) => (
                   <option key={u} value={u}>
                     {u}
@@ -2837,12 +2909,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">به مقصد</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                به مقصد <span className="text-rose-500 font-black">*</span>
+              </label>
               <select
+                required
                 value={txToUnit}
                 onChange={(e) => setTxToUnit(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
+                  !txToUnit || txFromUnit === txToUnit ? 'border-rose-300' : 'border-slate-200'
+                }`}
               >
+                <option value="">— انتخاب مقصد —</option>
                 {clinicUnits.map((u) => (
                   <option key={u} value={u}>
                     {u}
@@ -2853,9 +2931,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تعداد انتقال</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تعداد انتقال <span className="text-rose-500 font-black">*</span>
+              </label>
               <input
                 type="number"
+                required
                 min={1}
                 value={txQty}
                 onChange={(e) => setTxQty(Math.max(1, Number(e.target.value) || 1))}
@@ -2910,13 +2991,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <JalaliDatePicker value={poExpectedDate} onChange={setPoExpectedDate} />
             </div>
             <div className="col-span-2">
-              <label className="block text-xs font-bold text-slate-600 mb-1">تامین‌کننده</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تامین‌کننده <span className="text-rose-500 font-black">*</span>
+              </label>
               <input
                 type="text"
                 required
                 value={poSupplier}
                 onChange={(e) => setPoSupplier(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                className={`w-full rounded-2xl border bg-white px-3 py-2 text-sm ${
+                  !poSupplier.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
           </div>
@@ -3058,7 +3143,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         <form id="autoclave-cycle-form" onSubmit={handleSaveAutoclaveLog} className="space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">شماره سیکل</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                شماره سیکل <span className="text-rose-500 font-black">*</span>
+              </label>
               <input
                 type="text"
                 required
@@ -3077,8 +3164,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ</label>
-              <JalaliDatePicker value={autoDateKey} onChange={setAutoDateKey} />
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تاریخ <span className="text-rose-500 font-black">*</span>
+              </label>
+              <JalaliDatePicker value={autoDateKey} onChange={setAutoDateKey} required />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">ساعت</label>
@@ -3240,8 +3329,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       >
         <form onSubmit={handleSendMessage} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">گیرنده</label>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              گیرنده <span className="text-rose-500 font-black">*</span>
+            </label>
             <select
+              required
+              value={
+                patients.find((x) => x.fullName === msgTargetName)?.id ||
+                msgTargetName
+              }
               onChange={(e) => {
                 const p = patients.find((x) => x.id === e.target.value);
                 if (p) {
@@ -3252,8 +3348,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   setMsgTargetPhone('');
                 }
               }}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
+                !msgTargetName ? 'border-rose-300' : 'border-slate-200'
+              }`}
             >
+              <option value="">— انتخاب گیرنده —</option>
               <option value="همه پرسنل مطب">همه پرسنل مطب</option>
               <option value="همه بیماران">همه بیماران</option>
               {patients.map((p) => (
@@ -3265,14 +3364,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2">
-              <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                عنوان <span className="text-rose-500 font-black">*</span>
+              </label>
               <input
                 type="text"
                 required
                 value={msgTitle}
                 onChange={(e) => setMsgTitle(e.target.value)}
                 placeholder="موضوع"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
+                  !msgTitle.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
             <div>
@@ -3292,7 +3395,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-bold text-slate-600">متن</label>
+              <label className="text-xs font-bold text-slate-600">
+                متن <span className="text-rose-500 font-black">*</span>
+              </label>
               <VoiceDictationButton
                 compact
                 onTranscript={(t) => setMsgBody((prev) => (prev ? `${prev} ${t}` : t))}
@@ -3304,18 +3409,21 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               value={msgBody}
               onChange={(e) => setMsgBody(e.target.value)}
               placeholder="متن پیام..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
+                !msgBody.trim() ? 'border-rose-300' : 'border-slate-200'
+              }`}
             />
           </div>
           <div className="flex items-center gap-2">
             <button
               type="submit"
-              className={`flex-1 py-3 rounded-2xl text-white text-sm font-black flex items-center justify-center gap-1.5 shadow-md ${
+              disabled={!msgTargetName.trim() || !msgTitle.trim() || !msgBody.trim()}
+              className={`flex-1 py-3 rounded-2xl disabled:opacity-50 text-white text-sm font-black flex items-center justify-center gap-1.5 shadow-md ${
                 mode === 'marketing' ? 'bg-pink-600 hover:bg-pink-700' : 'bg-sky-600 hover:bg-sky-700'
               }`}
             >
               <Send className="w-4 h-4" />
-              ثبت و ارسال
+              پیش‌نمایش و ارسال
             </button>
             {msgTargetPhone && (
               <a

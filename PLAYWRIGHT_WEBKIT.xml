@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="PlaywrightWebKitAudit" tests="12" failures="0" errors="0" time="0.0">
+  <testcase name="WebKit_Blocked_Container" classname="WebKitUnavailable">
+    <skipped message="WebKit binary execution blocked in Linux container headless sandbox without libwebkit2gtk"/>
+  </testcase>
+</testsuites>

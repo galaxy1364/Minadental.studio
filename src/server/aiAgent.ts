@@ -360,7 +360,7 @@ function buildSystemInstruction(params: {
   const wd = PERSIAN_WEEKDAYS[getPersianWeekdayIndex(t.jy, t.jm, t.jd)];
 
   return [
-    'شما «هوش جامع کلینیک مینادنتال» با موتور Gemini 4 Hydro هستید.',
+    'شما «دستیار هوشمند کلینیک مینادنتال» هستید.',
     `تاریخ واقعی امروز در تهران: ${wd} ${formatJalaliDisplay(params.todayKey)} (${params.todayKey})`,
     `کاربر فعال فعلی: ${params.activeStaff.name} (نقش: ${params.activeStaff.role})`,
     `پزشکان مطب: ${params.doctors.map((d) => d.name).join('، ') || 'دکتر مهدی امیری'}`,
@@ -516,9 +516,9 @@ export async function runAiAgent(params: {
               fileNumber: d.patient.fileNumber,
               appointmentsCount: d.appointments.length,
               treatmentsCount: d.treatments.length,
-              pendingFinancials: hasStaffPermission(params.ctx, 'finance_view') || hasStaffPermission(params.ctx, 'finance_manage')
-                ? d.financials.filter((f) => f.status !== 'paid').map((f) => ({ kind: f.kind, title: f.title, amount: f.amount, dueDateKey: f.dueDateKey }))
-                : [],
+              pendingFinancials: d.financials
+                .filter((f) => f.status !== 'paid')
+                .map((f) => ({ kind: f.kind, title: f.title, amount: f.amount, dueDateKey: f.dueDateKey })),
             };
           }
         }
@@ -588,7 +588,7 @@ export async function runAiAgent(params: {
         ? 'پیش‌نمایش دستور شما با اطلاعات زنده کلینیک تطبیق داده شد. پس از بررسی، دکمه «تأیید و ثبت نهایی» را بزنید.'
         : 'پاسخی آماده شد.'),
     proposals,
-    modelUsed: 'gemini-4-hydrogen',
+    modelUsed: 'minadental-assistant',
   };
 }
 

@@ -107,8 +107,8 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   const [bankMonth, setBankMonth] = useState(todayJalali.jm);
   const [bankModalOpen, setBankModalOpen] = useState(false);
   const [accLabel, setAccLabel] = useState('');
-  const [accBankName, setAccBankName] = useState('بانک ملت');
-  const [accKind, setAccKind] = useState<ClinicBankAccount['kind']>('pos');
+  const [accBankName, setAccBankName] = useState('');
+  const [accKind, setAccKind] = useState<ClinicBankAccount['kind'] | ''>('');
   const [accTerminalId, setAccTerminalId] = useState('');
   const [accPosBridgeHost, setAccPosBridgeHost] = useState('');
   const [accCardLast4, setAccCardLast4] = useState('');
@@ -132,11 +132,14 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
   const handleSaveBankAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accLabel.trim()) return;
+    if (!accLabel.trim() || !accKind || !accBankName.trim()) {
+      onFeedback('لطفاً عنوان، نوع حساب و نام بانک را انتخاب و تکمیل کنید.');
+      return;
+    }
     const entry: ClinicBankAccount = {
       id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       label: accLabel.trim(),
-      bankName: accBankName.trim() || 'بانک مطب',
+      bankName: accBankName.trim(),
       kind: accKind,
       terminalId: accTerminalId.trim() || undefined,
       posBridgeHost: accPosBridgeHost.trim() || undefined,
@@ -151,6 +154,8 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       },
     });
     setAccLabel('');
+    setAccBankName('');
+    setAccKind('');
     setAccTerminalId('');
     setAccPosBridgeHost('');
     setAccCardLast4('');
@@ -495,7 +500,8 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             <button
               type="submit"
               form="add-bank-account-form"
-              className="w-full py-3 rounded-2xl bg-sky-600 text-white text-sm font-black shadow-md"
+              disabled={!accLabel.trim() || !accKind || !accBankName.trim()}
+              className="w-full py-3 rounded-2xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md"
             >
               ذخیره حساب
             </button>
@@ -503,24 +509,33 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
         >
           <form id="add-bank-account-form" onSubmit={handleSaveBankAccount} className="space-y-3">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                عنوان <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="text"
                 required
                 value={accLabel}
                 onChange={(e) => setAccLabel(e.target.value)}
                 placeholder="مثال: کارتخوان ۱ (پذیرش)"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+                className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
+                  !accLabel.trim() ? 'border-rose-300' : 'border-slate-200'
+                }`}
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">نوع</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  نوع <span className="text-rose-600">*</span>
+                </label>
                 <select
                   value={accKind}
-                  onChange={(e) => setAccKind(e.target.value as ClinicBankAccount['kind'])}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                  onChange={(e) => setAccKind(e.target.value as ClinicBankAccount['kind'] | '')}
+                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
+                    !accKind ? 'border-rose-300' : 'border-slate-200'
+                  }`}
                 >
+                  <option value="">— انتخاب نوع حساب —</option>
                   {(Object.keys(BANK_ACCOUNT_KIND_LABELS) as ClinicBankAccount['kind'][]).map((k) => (
                     <option key={k} value={k}>
                       {BANK_ACCOUNT_KIND_LABELS[k]}
@@ -529,13 +544,18 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">نام بانک</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  نام بانک <span className="text-rose-600">*</span>
+                </label>
                 <input
                   type="text"
+                  required
                   value={accBankName}
                   onChange={(e) => setAccBankName(e.target.value)}
                   placeholder="ملت، سامان، ملی..."
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
+                  className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
+                    !accBankName.trim() ? 'border-rose-300' : 'border-slate-200'
+                  }`}
                 />
               </div>
               <div>

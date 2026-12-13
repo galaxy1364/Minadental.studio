@@ -162,17 +162,14 @@ export const ClinicAutoPilotPanel: React.FC<{
         smsBody,
         primaryLabel: 'رزرو جایگزین',
         execute: async () => {
-          await upsertAppointment(
-            {
-              ...candidate,
-              dateKey: slot.dateKey,
-              time: slot.time,
-              doctorName: slot.doctorName,
-              status: 'scheduled',
-              notes: `${candidate.notes ? `${candidate.notes} · ` : ''}جایگزینی خودکار نوبت کنسل‌شده`,
-            },
-            { skipConfirmation: true }
-          );
+          await upsertAppointment({
+            ...candidate,
+            dateKey: slot.dateKey,
+            time: slot.time,
+            doctorName: slot.doctorName,
+            status: 'scheduled',
+            notes: `${candidate.notes ? `${candidate.notes} · ` : ''}جایگزینی خودکار نوبت کنسل‌شده`,
+          });
           return `نوبت ${candidate.patientName} برای ${formatJalaliDisplay(slot.dateKey)} ساعت ${toPersianDigits(
             slot.time
           )} ثبت شد ✓`;
@@ -258,23 +255,20 @@ export const ClinicAutoPilotPanel: React.FC<{
         smsBody,
         primaryLabel: 'ثبت نوبت تحویل فردا',
         execute: async () => {
-          await upsertAppointment(
-            {
-              patientId: lab.patientId,
-              patientName: lab.patientName,
-              patientPhone: pat?.phone || '',
-              doctorName: lab.doctorName || activeStaff.name,
-              dateKey: tomorrow,
-              time: '16:30',
-              durationMin: 30,
-              reason: `تحویل ${lab.workType} (لابراتوار ${lab.labName})`,
-              toothPalmer: lab.toothPalmer,
-              status: 'scheduled',
-              reminderDaysBefore: 1,
-              notes: 'ایجادشده توسط موتور ۳۶۰ درجه پس از دریافت از لابراتوار',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertAppointment({
+            patientId: lab.patientId,
+            patientName: lab.patientName,
+            patientPhone: pat?.phone || '',
+            doctorName: lab.doctorName || activeStaff.name,
+            dateKey: tomorrow,
+            time: '16:30',
+            durationMin: 30,
+            reason: `تحویل ${lab.workType} (لابراتوار ${lab.labName})`,
+            toothPalmer: lab.toothPalmer,
+            status: 'scheduled',
+            reminderDaysBefore: 1,
+            notes: 'ایجادشده توسط موتور ۳۶۰ درجه پس از دریافت از لابراتوار',
+          });
           return `نوبت تحویل ${lab.workType} برای ${lab.patientName} در تاریخ ${formatJalaliDisplay(tomorrow)} ثبت شد ✓`;
         },
       });
@@ -351,23 +345,20 @@ export const ClinicAutoPilotPanel: React.FC<{
         smsBody,
         primaryLabel: 'ثبت نوبت مرحله بعد',
         execute: async () => {
-          await upsertAppointment(
-            {
-              patientId: imp.patientId,
-              patientName: imp.patientName,
-              patientPhone: pat?.phone || '',
-              doctorName: imp.doctorName || activeStaff.name,
-              dateKey: targetDate,
-              time: '17:00',
-              durationMin: 45,
-              reason: `${stageMeta.label} (${imp.brand})`,
-              toothPalmer: imp.toothPalmer,
-              status: 'scheduled',
-              reminderDaysBefore: 2,
-              notes: 'ایجادشده توسط موتور ۳۶۰ درجه چرخه ایمپلنت',
-            },
-            { skipConfirmation: true }
-          );
+          await upsertAppointment({
+            patientId: imp.patientId,
+            patientName: imp.patientName,
+            patientPhone: pat?.phone || '',
+            doctorName: imp.doctorName || activeStaff.name,
+            dateKey: targetDate,
+            time: '17:00',
+            durationMin: 45,
+            reason: `${stageMeta.label} (${imp.brand})`,
+            toothPalmer: imp.toothPalmer,
+            status: 'scheduled',
+            reminderDaysBefore: 2,
+            notes: 'ایجادشده توسط موتور ۳۶۰ درجه چرخه ایمپلنت',
+          });
           return `نوبت ${stageMeta.label} برای ${imp.patientName} در تاریخ ${formatJalaliDisplay(targetDate)} ثبت شد ✓`;
         },
       });

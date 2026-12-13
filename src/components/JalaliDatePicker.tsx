@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { advanceToNextEmptyControl } from '../utils/formAutoAdvance';
 import {
   formatJalaliDisplay,
   getIranHoliday,
@@ -19,6 +20,8 @@ interface JalaliDatePickerProps {
   value: string;
   onChange: (dateKey: string) => void;
   label?: string;
+  required?: boolean;
+  onAfterSelect?: () => void;
   compact?: boolean;
   modal?: boolean;
   disablePast?: boolean;
@@ -29,11 +32,14 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
   value,
   onChange,
   label,
+  required = false,
+  onAfterSelect,
   compact = false,
   modal = false,
   disablePast = false,
   className = '',
 }) => {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const today = useMemo(() => getTodayJalali(), []);
   const todayKey = useMemo(() => getTodayJalaliKey(), []);
   const valid = isValidJalaliKey(value);
@@ -98,6 +104,11 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
               setViewMonth(today.jm);
               onChange(todayKey);
               setOpen(false);
+              if (onAfterSelect) {
+                window.setTimeout(onAfterSelect, 140);
+              } else {
+                advanceToNextEmptyControl(triggerRef.current, 140);
+              }
             }}
             className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-50 text-[11px] font-extrabold text-sky-700 hover:bg-sky-100 transition"
           >
@@ -159,6 +170,11 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
                 if (isPast) return;
                 onChange(dKey);
                 setOpen(false);
+                if (onAfterSelect) {
+                  window.setTimeout(onAfterSelect, 140);
+                } else {
+                  advanceToNextEmptyControl(triggerRef.current, 140);
+                }
               }}
               title={isPast ? 'تاریخ گذشته (نوبت‌دهی غیرمجاز)' : holiday || undefined}
               className={`${
@@ -206,10 +222,15 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
   return (
     <div className={`relative ${className}`}>
       {label && (
-        <label className="block text-[11px] font-bold text-slate-600 mb-1">{label}</label>
+        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+          {label} {required && <span className="text-rose-500 font-black">*</span>}
+        </label>
       )}
       <button
+        ref={triggerRef}
         type="button"
+        data-required-field={required ? 'true' : undefined}
+        data-required-filled={valid ? 'true' : 'false'}
         onClick={openPicker}
         className={`w-full rounded-2xl border bg-white text-right flex items-center justify-between gap-2 transition ${
           compact ? 'px-2.5 py-2 text-xs' : 'px-3 py-2.5 text-xs sm:text-sm'

@@ -24,19 +24,20 @@ interface PatientPrescriptionTabProps {
 export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   patient,
   doctors,
-  defaultTooth = 'UR 6',
   onOpenPrint,
 }) => {
-  const { defaultDoctorNameForStaff } = useClinic();
-  const [doctorName, setDoctorName] = useState(defaultDoctorNameForStaff || doctors[0]?.name || 'دکتر مهدی امیری');
+  const { activeStaff, defaultDoctorNameForStaff } = useClinic();
+  const [doctorName, setDoctorName] = useState(
+    activeStaff.role === 'doctor' ? defaultDoctorNameForStaff : ''
+  );
   const [rxLines, setRxLines] = useState<PrescriptionLine[]>([]);
   const [selectedRads, setSelectedRads] = useState<string[]>([]);
-  const [radTooth, setRadTooth] = useState(defaultTooth);
+  const [radTooth, setRadTooth] = useState('');
   const [rxNotes, setRxNotes] = useState('');
 
   const [customDrug, setCustomDrug] = useState('');
-  const [customQty, setCustomQty] = useState('۱۰ عدد');
-  const [customInst, setCustomInst] = useState('هر ۸ ساعت یک عدد');
+  const [customQty, setCustomQty] = useState('');
+  const [customInst, setCustomInst] = useState('');
 
   const riskEvaluation = useMemo(
     () => evaluateDentalDrugInteractions(patient, rxLines),
@@ -81,10 +82,11 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   };
 
   const handlePrint = () => {
+    if (!doctorName.trim()) return;
     if (rxLines.length === 0 && selectedRads.length === 0) return;
     triggerHaptic('success');
     const formattedRads = selectedRads.map((r) =>
-      r.includes('OPG') ? r : `${r} — ناحیه دندان ${formatPalmerUnicode(radTooth)}`
+      r.includes('OPG') || !radTooth ? r : `${r} — ناحیه دندان ${formatPalmerUnicode(radTooth)}`
     );
     onOpenPrint({
       kind: 'prescription',

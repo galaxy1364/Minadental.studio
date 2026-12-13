@@ -9,8 +9,12 @@
     "build": "node scripts/generate-tooth-icons.mjs && vite build && node scripts/sign-release-packages.mjs",
     "sign:packages": "node scripts/sign-release-packages.mjs",
     "verify:platforms": "node scripts/verify-platforms.mjs",
+    "test": "npm run test:audit",
+    "test:audit": "tsx scripts/run-domain-audit-tests.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
+    "typecheck": "tsc --noEmit",
+    "lint:rules": "eslint firestore.rules",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

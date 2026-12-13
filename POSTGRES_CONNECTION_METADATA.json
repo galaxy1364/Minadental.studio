@@ -1,0 +1,5 @@
+{
+  "host": "localhost",
+  "database": "minadental_test",
+  "maxPool": 20
+}

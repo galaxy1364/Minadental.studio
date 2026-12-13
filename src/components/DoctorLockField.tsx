@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Lock, UserCheck } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import type { StaffMember } from '../types/clinic';
@@ -14,6 +14,8 @@ interface DoctorLockFieldProps {
   required?: boolean;
   /** Allow the signed-in doctor to tick a checkbox to reassign doctor (mid-treatment handoff / prior deposit / completed case) */
   allowOverrideCheckbox?: boolean;
+  /** Open the doctor picker unlocked by default (e.g. Lab / Implant / Finance where another doctor may perform the work) */
+  defaultUnlocked?: boolean;
   overrideLabel?: string;
   /** Optional custom picker button handler (used when non-locked user opens a RadioListPickerModal) */
   onOpenCustomPicker?: () => void;
@@ -30,6 +32,7 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
   label = 'پزشک معالج',
   required = false,
   allowOverrideCheckbox = true,
+  defaultUnlocked = false,
   overrideLabel = 'تغییر پزشک (حین درمان / بیعانه قبل / تکمیل‌شده)',
   onOpenCustomPicker,
   placeholder = 'انتخاب پزشک...',
@@ -39,25 +42,35 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
   const { activeStaff, isDoctorLockedAccount } = useClinic();
   const selfVal = mode === 'id' ? activeStaff.id : activeStaff.name;
 
-  // If editing a pre-existing record that already belongs to another doctor, initialize checkbox as checked
+  // If defaultUnlocked is enabled or a handed-off/existing record belongs to another doctor, keep picker unlocked
   const [overrideEnabled, setOverrideEnabled] = useState<boolean>(
-    () => Boolean(isDoctorLockedAccount && value && value !== selfVal)
+    () => Boolean(defaultUnlocked || (isDoctorLockedAccount && value && value !== selfVal))
   );
 
-  // Keep locked doctor synced automatically whenever a doctor is logged in and override is unchecked
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  // Respect external handoff/auto-fill when value is set to another doctor instead of overwriting it
   useEffect(() => {
-    if (!isDoctorLockedAccount) return;
-    if (!overrideEnabled && value !== selfVal) {
-      onChange(selfVal);
+    if (isDoctorLockedAccount && allowOverrideCheckbox && value && value !== selfVal && !overrideEnabled) {
+      setOverrideEnabled(true);
     }
-  }, [isDoctorLockedAccount, overrideEnabled, selfVal, value, onChange]);
+  }, [isDoctorLockedAccount, allowOverrideCheckbox, value, selfVal, overrideEnabled]);
+
+  // Only default-fill selfVal when value is empty and override is not enabled
+  useEffect(() => {
+    if (!isDoctorLockedAccount || !selfVal) return;
+    if (!overrideEnabled && !value) {
+      onChangeRef.current(selfVal);
+    }
+  }, [isDoctorLockedAccount, overrideEnabled, selfVal, value]);
 
   const resolvedDoctorName =
     mode === 'id'
       ? doctors.find((d) => d.id === value)?.name || (value === activeStaff.id ? activeStaff.name : '')
       : value;
 
-  const isLockedNow = isDoctorLockedAccount && !overrideEnabled;
+  const isLockedNow = isDoctorLockedAccount && !overrideEnabled && !defaultUnlocked;
 
   return (
     <div className={`space-y-1.5 ${className}`}>
@@ -106,12 +119,16 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
         </button>
       ) : (
         <select
+          required={required}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className={`w-full rounded-2xl border border-slate-200 bg-white ${
+          className={`w-full rounded-2xl border ${
+            required && !value ? 'border-rose-300' : 'border-slate-200'
+          } bg-white ${
             compact ? 'px-2.5 py-2 text-xs' : 'px-3 py-2.5 text-xs sm:text-sm'
           } font-bold text-slate-900`}
         >
+          <option value="">{placeholder}</option>
           {doctors.map((d) => (
             <option key={d.id} value={mode === 'id' ? d.id : d.name}>
               {d.name}
@@ -120,7 +137,7 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
         </select>
       )}
 
-      {isDoctorLockedAccount && allowOverrideCheckbox && (
+      {isDoctorLockedAccount && allowOverrideCheckbox && !defaultUnlocked && (
         <label className="flex items-center gap-2 cursor-pointer select-none px-1 pt-0.5">
           <input
             type="checkbox"

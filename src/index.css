@@ -602,5 +602,38 @@
   animation: ios27FastFadeIn 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* ==================== GLOBAL DESIGN SYSTEM TOKENS & ACCESSIBILITY ==================== */
+:root {
+  --md-space-1: 4px;
+  --md-space-2: 8px;
+  --md-space-3: 12px;
+  --md-space-4: 16px;
+  --md-space-6: 24px;
+  --md-space-8: 32px;
+  --md-radius-sm: 12px;
+  --md-radius-md: 16px;
+  --md-radius-lg: 22px;
+  --md-radius-xl: 28px;
+  --md-touch-min: 44px;
+  --md-canvas-bg: #eef5fb;
+  --md-surface-bg: #ffffff;
+  --md-ink-primary: #0f172a;
+  --md-ink-secondary: #475569;
+  --md-semantic-success: #059669;
+  --md-semantic-danger: #e11d48;
+  --md-semantic-warning: #d97706;
+  --md-semantic-info: #0284c7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ios27-view,
+  .animate-fluid-a,
+  .animate-fluid-b,
+  .animate-bell-swing {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 
 

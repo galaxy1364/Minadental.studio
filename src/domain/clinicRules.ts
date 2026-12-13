@@ -1,0 +1,512 @@
+/**
+ * MinaDental — Pure Isomorphic Domain Rules Engine (Single Source of Truth)
+ * Shared between PostgreSQL backend (src/db/clinicRepo.ts, server.ts) and React client (ClinicContext.tsx).
+ * Zero React / DOM / Node dependencies so all invariants can be enforced identically on client & server
+ * and verified with deterministic unit tests.
+ */
+
+export interface DomainAppointmentCandidate {
+  id: string;
+  patientId?: string;
+  patientName?: string;
+  patientPhone?: string;
+  doctorName?: string;
+  unitName?: string;
+  dateKey: string;
+  time: string;
+  durationMin?: number;
+  status?: string;
+}
+
+export type AppointmentRuleResult =
+  | { ok: true; normalizedDateKey: string; normalizedTime: string; durationMin: number }
+  | {
+      ok: false;
+      code:
+        | 'INVALID_APPOINTMENT_DATETIME'
+        | 'CONFLICT_PATIENT_SAME_DAY'
+        | 'CONFLICT_DOCTOR_OVERLAP'
+        | 'CONFLICT_UNIT_OVERLAP';
+      message: string;
+      conflictWith?: {
+        id: string;
+        patientName: string;
+        doctorName: string;
+        unitName: string;
+        time: string;
+      };
+    };
+
+export interface DomainTreatmentCandidate {
+  id?: string;
+  patientId?: string;
+  patientName?: string;
+  doctorName?: string;
+  title?: string;
+  dateKey?: string;
+  basePrice?: number;
+  discount?: number;
+  finalPrice?: number;
+  paidAmount?: number;
+  labCost?: number;
+  materialCost?: number;
+  otherCost?: number;
+}
+
+export type TreatmentRuleResult =
+  | { ok: true; computedGross: number; computedFinalPrice: number }
+  | {
+      ok: false;
+      code: 'INVALID_TREATMENT_DATA' | 'FORBIDDEN_DISCOUNT_LIMIT';
+      message: string;
+    };
+
+export interface DomainFinancialCandidate {
+  id?: string;
+  kind?: string;
+  status?: string;
+  title?: string;
+  amount?: number;
+  dueDateKey?: string;
+  sayadiId?: string;
+}
+
+export type FinancialRuleResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: 'INVALID_FINANCIAL_DATA';
+      message: string;
+    };
+
+const PERSIAN_TO_ASCII_DIGITS: Record<string, string> = {
+  '۰': '0',
+  '۱': '1',
+  '۲': '2',
+  '۳': '3',
+  '۴': '4',
+  '۵': '5',
+  '۶': '6',
+  '۷': '7',
+  '۸': '8',
+  '۹': '9',
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9',
+};
+
+export function toAsciiDigitsPure(raw: string): string {
+  return String(raw || '').replace(/[۰-۹٠-٩]/g, (ch) => PERSIAN_TO_ASCII_DIGITS[ch] ?? ch);
+}
+
+/**
+ * Canonical 10-digit suffix matcher for Iranian mobile/landline numbers.
+ * Handles 0912..., +98912..., 0098912..., and Persian/Arabic digits identically.
+ */
+export function normalizeClinicPhoneSuffix(raw?: string): string {
+  const digits = toAsciiDigitsPure(raw || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+export function normalizeJalaliDateKey(raw: string): string {
+  return toAsciiDigitsPure(String(raw || '').trim()).replace(/\//g, '-');
+}
+
+export function isLeapJalaliYearPure(jy: number): boolean {
+  const breaks = [
+    -61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394,
+    2456, 3178,
+  ];
+  let jp = breaks[0];
+  let jump = 0;
+  for (let i = 1; i < breaks.length; i += 1) {
+    const jm = breaks[i];
+    jump = jm - jp;
+    if (jy < jm) break;
+    jp = jm;
+  }
+  let n = jy - jp;
+  if (jump - n < 6) {
+    n = n - jump + Math.trunc((jump + 4) / 33) * 33;
+  }
+  let leap = (((n + 1) % 33) - 1) % 4;
+  if (leap === -1) leap = 4;
+  return leap === 0;
+}
+
+export function isValidJalaliDateKeyPure(raw: string): boolean {
+  const key = normalizeJalaliDateKey(raw);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (y < 1300 || y > 1500) return false;
+  if (mo < 1 || mo > 12) return false;
+  const maxDay = mo <= 6 ? 31 : mo <= 11 ? 30 : isLeapJalaliYearPure(y) ? 30 : 29;
+  return d >= 1 && d <= maxDay;
+}
+
+export function parseTimeToMinutesPure(raw: string): number {
+  const clean = toAsciiDigitsPure(String(raw || '').trim());
+  const m = /^(\d{2}):(\d{2})$/.exec(clean);
+  if (!m) return -1;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return -1;
+  return hh * 60 + mm;
+}
+
+export function isAppointmentActiveStatus(status?: string): boolean {
+  const s = String(status || 'scheduled').trim().toLowerCase();
+  return s !== 'cancelled' && s !== 'no_show' && s !== 'waitlist';
+}
+
+export function isSamePatientIdentity(
+  a: { patientId?: string; patientPhone?: string; patientName?: string },
+  b: { patientId?: string; patientPhone?: string; patientName?: string }
+): boolean {
+  const idA = String(a.patientId || '').trim();
+  const idB = String(b.patientId || '').trim();
+  if (idA && idB && idA === idB) return true;
+
+  const phoneA = normalizeClinicPhoneSuffix(a.patientPhone);
+  const phoneB = normalizeClinicPhoneSuffix(b.patientPhone);
+  if (phoneA.length >= 9 && phoneB.length >= 9 && phoneA === phoneB) return true;
+
+  const nameA = String(a.patientName || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const nameB = String(b.patientName || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (nameA.length >= 2 && nameB.length >= 2 && nameA === nameB) return true;
+
+  return false;
+}
+
+/**
+ * Enforces all atomic clinic scheduling invariants:
+ * 1) Valid Jalali date & HH:MM time
+ * 2) Single active appointment per patient per Jalali day (hard invariant)
+ * 3) No overlapping active appointments for the same doctor
+ * 4) No overlapping active appointments on the same dental unit
+ */
+export function checkAppointmentDomainRules(
+  candidate: DomainAppointmentCandidate,
+  sameDayExisting: DomainAppointmentCandidate[]
+): AppointmentRuleResult {
+  const normalizedDateKey = normalizeJalaliDateKey(candidate.dateKey);
+  const normalizedTime = toAsciiDigitsPure(String(candidate.time || '').trim());
+  const newStart = parseTimeToMinutesPure(normalizedTime);
+  if (!isValidJalaliDateKeyPure(normalizedDateKey) || newStart < 0) {
+    return {
+      ok: false,
+      code: 'INVALID_APPOINTMENT_DATETIME',
+      message: 'فرمت تاریخ شمسی یا ساعت نوبت نامعتبر است.',
+    };
+  }
+
+  const rawDuration = Number(candidate.durationMin);
+  const durationMin = Math.max(
+    15,
+    Math.min(240, Math.round(Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 45))
+  );
+  const newEnd = newStart + durationMin;
+
+  // Inactive statuses (cancelled / no_show / waitlist) do not reserve chair capacity or daily patient slot
+  if (!isAppointmentActiveStatus(candidate.status)) {
+    return { ok: true, normalizedDateKey, normalizedTime, durationMin };
+  }
+
+  const doctorVal = String(candidate.doctorName || '').trim();
+  const unitVal = String(candidate.unitName || '').trim();
+
+  // Pass 1: Strict single active appointment per patient per Jalali day
+  for (const existing of sameDayExisting) {
+    if (String(existing.id) === String(candidate.id)) continue;
+    if (normalizeJalaliDateKey(existing.dateKey) !== normalizedDateKey) continue;
+    if (!isAppointmentActiveStatus(existing.status)) continue;
+
+    if (isSamePatientIdentity(candidate, existing)) {
+      return {
+        ok: false,
+        code: 'CONFLICT_PATIENT_SAME_DAY',
+        message: `بیمار «${candidate.patientName || existing.patientName || ''}» در این تاریخ قبلاً ساعت ${existing.time} نزد ${existing.doctorName || 'پزشک'} نوبت فعال دارد و ثبت نوبت دوم در همان روز مجاز نیست.`,
+        conflictWith: {
+          id: existing.id,
+          patientName: existing.patientName || '',
+          doctorName: existing.doctorName || '',
+          unitName: existing.unitName || '',
+          time: existing.time,
+        },
+      };
+    }
+  }
+
+  // Pass 2: Doctor and dental unit overlap detection
+  for (const existing of sameDayExisting) {
+    if (String(existing.id) === String(candidate.id)) continue;
+    if (normalizeJalaliDateKey(existing.dateKey) !== normalizedDateKey) continue;
+    if (!isAppointmentActiveStatus(existing.status)) continue;
+
+    const exStart = parseTimeToMinutesPure(existing.time);
+    if (exStart < 0) continue;
+    const exEnd = exStart + Math.max(15, Number(existing.durationMin || 45));
+    const overlaps = newStart < exEnd && newEnd > exStart;
+    if (!overlaps) continue;
+
+    if (doctorVal && String(existing.doctorName || '').trim() === doctorVal) {
+      return {
+        ok: false,
+        code: 'CONFLICT_DOCTOR_OVERLAP',
+        message: `تداخل هم‌زمان: ${existing.doctorName} در ساعت ${existing.time} برای «${existing.patientName}» نوبت فعال دارد.`,
+        conflictWith: {
+          id: existing.id,
+          patientName: existing.patientName || '',
+          doctorName: existing.doctorName || '',
+          unitName: existing.unitName || '',
+          time: existing.time,
+        },
+      };
+    }
+
+    if (unitVal && String(existing.unitName || '').trim() === unitVal) {
+      return {
+        ok: false,
+        code: 'CONFLICT_UNIT_OVERLAP',
+        message: `تداخل یونیت: ${existing.unitName} در ساعت ${existing.time} در اختیار ${existing.doctorName} است.`,
+        conflictWith: {
+          id: existing.id,
+          patientName: existing.patientName || '',
+          doctorName: existing.doctorName || '',
+          unitName: existing.unitName || '',
+          time: existing.time,
+        },
+      };
+    }
+  }
+
+  return { ok: true, normalizedDateKey, normalizedTime, durationMin };
+}
+
+/**
+ * Validates clinical treatment pricing, non-negative bounds, and secretary discount caps.
+ */
+export function validateTreatmentDomainRules(
+  input: DomainTreatmentCandidate,
+  opts: { isAdmin: boolean; maxSecretaryDiscountPercent?: number }
+): TreatmentRuleResult {
+  const title = String(input.title || '').trim();
+  const patientName = String(input.patientName || '').trim();
+  const doctorName = String(input.doctorName || '').trim();
+  if (!title || !patientName || !doctorName) {
+    return {
+      ok: false,
+      code: 'INVALID_TREATMENT_DATA',
+      message: 'عنوان درمان، نام بیمار و نام پزشک معالج الزامی است.',
+    };
+  }
+  if (input.dateKey && !isValidJalaliDateKeyPure(input.dateKey)) {
+    return {
+      ok: false,
+      code: 'INVALID_TREATMENT_DATA',
+      message: 'تاریخ شمسی درمان نامعتبر است.',
+    };
+  }
+
+  const basePrice = Number(input.basePrice ?? 0);
+  const labCost = Number(input.labCost ?? 0);
+  const materialCost = Number(input.materialCost ?? 0);
+  const otherCost = Number(input.otherCost ?? 0);
+  const discount = Number(input.discount ?? 0);
+  const paidAmount = Number(input.paidAmount ?? 0);
+
+  const numericValues = [basePrice, labCost, materialCost, otherCost, discount, paidAmount];
+  if (numericValues.some((v) => !Number.isFinite(v) || v < 0)) {
+    return {
+      ok: false,
+      code: 'INVALID_TREATMENT_DATA',
+      message: 'مبالغ درمان، تخفیف و پرداختی نمی‌توانند منفی یا نامعتبر باشند.',
+    };
+  }
+
+  const computedGross = Math.round(basePrice + labCost + materialCost + otherCost);
+  const computedFinalPrice = Math.max(0, Math.round(computedGross - discount));
+
+  const maxPct = Math.max(0, Math.min(100, Number(opts.maxSecretaryDiscountPercent ?? 10)));
+  if (!opts.isAdmin && discount > 0 && computedGross > 0) {
+    const pct = Math.round((discount / computedGross) * 100);
+    if (pct > maxPct) {
+      return {
+        ok: false,
+        code: 'FORBIDDEN_DISCOUNT_LIMIT',
+        message: `سقف تخفیف مجاز بدون تأیید مدیر ${maxPct}٪ است.`,
+      };
+    }
+  }
+
+  return { ok: true, computedGross, computedFinalPrice };
+}
+
+const VALID_FINANCIAL_KINDS = new Set([
+  'payment',
+  'installment',
+  'check',
+  'guarantee_check',
+  'promissory_note',
+  'expense',
+  'refund',
+]);
+
+const VALID_FINANCIAL_STATUSES = new Set([
+  'paid',
+  'pending',
+  'overdue',
+  'bounced',
+  'returned',
+  'cancelled',
+  'held_guarantee',
+]);
+
+/**
+ * Validates financial item invariants (positive amount, valid kind/status, 16-digit Sayadi ID if provided).
+ */
+export function validateFinancialDomainRules(input: DomainFinancialCandidate): FinancialRuleResult {
+  const amount = Number(input.amount ?? 0);
+  if (!Number.isFinite(amount) || amount < 0) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'مبلغ سند مالی باید عدد معتبر و غیرمنفی باشد.',
+    };
+  }
+  const kind = String(input.kind || 'installment').trim();
+  if (!VALID_FINANCIAL_KINDS.has(kind)) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'نوع سند مالی نامعتبر است.',
+    };
+  }
+  const status = String(input.status || 'pending').trim();
+  if (!VALID_FINANCIAL_STATUSES.has(status)) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'وضعیت سند مالی نامعتبر است.',
+    };
+  }
+  if (input.dueDateKey && !isValidJalaliDateKeyPure(input.dueDateKey)) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'تاریخ سررسید شمسی نامعتبر است.',
+    };
+  }
+  const sayadi = toAsciiDigitsPure(String(input.sayadiId || '').trim()).replace(/[^\d]/g, '');
+  if (sayadi.length > 0 && sayadi.length !== 16) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'شناسه صیادی در صورت ثبت باید دقیقاً ۱۶ رقم باشد.',
+    };
+  }
+  return { ok: true };
+}
+
+export interface DomainInventoryCandidate {
+  name?: string;
+  quantity?: number;
+  minQuantity?: number;
+  expiryKey?: string;
+}
+
+export type InventoryRuleResult =
+  | { ok: true }
+  | { ok: false; code: 'INVALID_INVENTORY_DATA'; message: string };
+
+export function validateInventoryDomainRules(input: DomainInventoryCandidate): InventoryRuleResult {
+  const name = String(input.name || '').trim();
+  if (!name) {
+    return { ok: false, code: 'INVALID_INVENTORY_DATA', message: 'نام قلم مصرفی انبار الزامی است.' };
+  }
+  const qty = Number(input.quantity ?? 0);
+  const minQty = Number(input.minQuantity ?? 0);
+  if (!Number.isFinite(qty) || qty < 0 || !Number.isFinite(minQty) || minQty < 0) {
+    return {
+      ok: false,
+      code: 'INVALID_INVENTORY_DATA',
+      message: 'موجودی و حداقل هشدار انبار نمی‌توانند منفی یا نامعتبر باشند.',
+    };
+  }
+  if (input.expiryKey && String(input.expiryKey).trim() && !isValidJalaliDateKeyPure(input.expiryKey)) {
+    return {
+      ok: false,
+      code: 'INVALID_INVENTORY_DATA',
+      message: 'تاریخ انقضای شمسی قلم انبار نامعتبر است.',
+    };
+  }
+  return { ok: true };
+}
+
+export interface DomainLabOrderCandidate {
+  patientName?: string;
+  workType?: string;
+  cost?: number;
+  sendDateKey?: string;
+  dueDateKey?: string;
+  receivedDateKey?: string;
+}
+
+export type LabOrderRuleResult =
+  | { ok: true }
+  | { ok: false; code: 'INVALID_LAB_ORDER_DATA'; message: string };
+
+export function validateLabOrderDomainRules(input: DomainLabOrderCandidate): LabOrderRuleResult {
+  const patientName = String(input.patientName || '').trim();
+  const workType = String(input.workType || '').trim();
+  if (!patientName || !workType) {
+    return {
+      ok: false,
+      code: 'INVALID_LAB_ORDER_DATA',
+      message: 'نام بیمار و نوع کار لابراتوار الزامی است.',
+    };
+  }
+  const cost = Number(input.cost ?? 0);
+  if (!Number.isFinite(cost) || cost < 0) {
+    return {
+      ok: false,
+      code: 'INVALID_LAB_ORDER_DATA',
+      message: 'هزینه لابراتوار نمی‌تواند منفی یا نامعتبر باشد.',
+    };
+  }
+  for (const dt of [input.sendDateKey, input.dueDateKey, input.receivedDateKey]) {
+    if (dt && String(dt).trim() && !isValidJalaliDateKeyPure(dt)) {
+      return {
+        ok: false,
+        code: 'INVALID_LAB_ORDER_DATA',
+        message: 'فرمت تاریخ شمسی در سفارش لابراتوار نامعتبر است.',
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Validates client X-Idempotency-Key header format (safe ASCII token, 8..128 chars).
+ */
+export function normalizeIdempotencyKey(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(trimmed)) return null;
+  return trimmed;
+}

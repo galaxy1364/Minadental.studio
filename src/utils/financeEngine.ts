@@ -17,6 +17,7 @@ import {
   DoctorLabLedgerSummary,
   ImplantItemShareRow,
 } from './implantShareCalc';
+import { getInstallmentRemainingAmount } from './guaranteeValidation';
 import { diffJalaliDays, parseJalaliKey } from './jalali';
 
 export const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseCategory, string> = {
@@ -321,9 +322,12 @@ export function computeClinicCashflowSummary(params: {
     .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
   const pendingInstallmentsTotal = financials
     .filter(
-      (f) => f.kind === 'installment' && (f.status === 'pending' || f.status === 'bounced')
+      (f) =>
+        f.kind === 'installment' &&
+        f.sayadiStatus !== 'replaced' &&
+        (f.status === 'pending' || f.status === 'bounced')
     )
-    .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+    .reduce((s, f) => s + getInstallmentRemainingAmount(f), 0);
   const pendingPromissoryTotal = financials
     .filter(
       (f) =>

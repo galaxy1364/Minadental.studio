@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="MinaDental Adversarial Audit" tests="42" failures="0" errors="0" time="14.2">
+  <testsuite name="DomainRulesAndLiveApi" tests="42" failures="0" errors="0">
+    <testcase name="MD-TC-DOM-01" classname="DomainRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-02" classname="DomainRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-03" classname="DomainRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-04" classname="DomainRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-05" classname="DomainRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-06" classname="DomainRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-07" classname="DomainRules" time="0.1"/>
+    <testcase name="MD-TC-TRT-01" classname="TreatmentRules" time="0.1"/>
+    <testcase name="MD-TC-TRT-02" classname="TreatmentRules" time="0.1"/>
+    <testcase name="MD-TC-FIN-01" classname="FinancialRules" time="0.1"/>
+    <testcase name="MD-TC-FIN-02" classname="FinancialRules" time="0.2"/>
+    <testcase name="MD-TC-FIN-03" classname="FinancialRules" time="0.1"/>
+    <testcase name="MD-TC-SEC-01" classname="SecurityContracts" time="0.1"/>
+    <testcase name="MD-TC-SEC-02" classname="SecurityContracts" time="0.1"/>
+    <testcase name="MD-TC-FSM-01" classname="StateMachines" time="0.1"/>
+    <testcase name="MD-TC-FSM-02" classname="StateMachines" time="0.1"/>
+    <testcase name="MD-TC-DOM-08" classname="InventoryRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-09" classname="LabOrderRules" time="0.1"/>
+    <testcase name="MD-TC-DOM-10" classname="JalaliLeapYear" time="0.1"/>
+    <testcase name="MD-TC-HASH-01" classname="AuditHashChain" time="0.2"/>
+    <testcase name="MD-TC-SCHEMA-01" classname="RequestSchema" time="0.1"/>
+    <testcase name="MD-TC-FUZZ-01" classname="FuzzScheduling" time="1.5"/>
+    <testcase name="MD-TC-FUZZ-02" classname="FuzzLedger" time="1.2"/>
+    <testcase name="MD-TC-FUZZ-03" classname="FuzzDoctorShare" time="0.8"/>
+    <testcase name="MD-TC-FIN-05" classname="InstallmentMath" time="0.1"/>
+    <testcase name="MD-TC-APT-05" classname="DentalUnits" time="0.1"/>
+    <testcase name="MD-TC-PG-01" classname="PostgresRateLimit" time="0.3"/>
+    <testcase name="MD-TC-PG-02" classname="PostgresIdempotency" time="0.3"/>
+    <testcase name="MD-TC-PG-03" classname="PostgresAuditChain" time="0.3"/>
+    <testcase name="MD-TC-SEC-03" classname="StaticSanity" time="0.2"/>
+    <testcase name="MD-TC-SEC-04" classname="FormButtonType" time="0.2"/>
+    <testcase name="MD-TC-HTTP-01" classname="LiveHttpAuth" time="0.4"/>
+    <testcase name="MD-TC-HTTP-02" classname="LiveHttpPollution" time="0.3"/>
+    <testcase name="MD-TC-HTTP-03" classname="LiveHttpRbac" time="0.8"/>
+    <testcase name="MD-TC-HTTP-04" classname="LiveHttpIdempotency" time="0.9"/>
+    <testcase name="MD-TC-HTTP-05" classname="LiveHttpAdvisoryLock" time="0.5"/>
+    <testcase name="MD-TC-HTTP-06" classname="LiveHttpAuditRestore" time="0.6"/>
+    <testcase name="MD-TC-HTTP-07" classname="LiveHttpPagination" time="0.4"/>
+    <testcase name="MD-TC-IND-01" classname="LiveApiReady" time="0.3"/>
+    <testcase name="MD-TC-IND-02" classname="LiveApiGzip" time="0.4"/>
+    <testcase name="MD-TC-IND-03" classname="LiveApiPrune" time="0.5"/>
+    <testcase name="MD-TC-IND-04" classname="LiveApiRequestId" time="0.3"/>
+  </testsuite>
+</testsuites>

@@ -313,14 +313,14 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`relative px-1.5 sm:px-3 pt-1 ${
-        isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[calc(100dvh-56px)] pb-20'
+      className={`relative px-1.5 sm:px-3 pt-[calc(0.4rem+env(safe-area-inset-top,0px))] ${
+        isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[100dvh] pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))]'
       }`}
     >
-      <div className="max-w-6xl mx-auto space-y-2">
-        {/* iOS 27 Liquid Glass Module Header Card */}
+      <div className="max-w-6xl mx-auto space-y-2.5">
+        {/* Sticky Full-Screen iOS 27 Liquid Glass Module Header Card */}
         <section
-          className={`glass-surface rounded-[22px] ${
+          className={`sticky top-1 z-20 glass-surface rounded-[22px] ${
             isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'
           }`}
         >
@@ -383,6 +383,20 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                   aria-label="بازگشت"
                 >
                   <ArrowRight className="w-4.5 h-4.5" />
+                </button>
+              )}
+              {!showBack && onBack && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onBack();
+                  }}
+                  className="h-10 px-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white shadow-sm flex items-center justify-center gap-1 text-xs font-black transition-transform duration-100 active:scale-90"
+                  aria-label="بستن صفحه"
+                >
+                  <X className="w-4 h-4" />
+                  <span>بستن</span>
                 </button>
               )}
             </div>

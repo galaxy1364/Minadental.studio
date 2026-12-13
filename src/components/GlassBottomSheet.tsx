@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { triggerHaptic } from '../utils/haptics';
+import { advanceToNextEmptyControl } from '../utils/formAutoAdvance';
 
 interface GlassBottomSheetProps {
   open: boolean;
@@ -45,6 +46,9 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   const { isMobile, isKeyboardOpen, viewportHeight, viewportTop } = useMobileKeyboard();
   const isStacked = stackLevel > 0;
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -52,7 +56,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -60,7 +64,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const compactTyping = isMobile && isKeyboardOpen;
 
@@ -221,7 +225,16 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
             </div>
 
             {/* Full-Height Spacious Scrollable Body */}
-            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-5 space-y-2.5">
+            <div
+              data-auto-advance-scope="true"
+              onChangeCapture={(e) => {
+                const target = e.target;
+                if (target instanceof HTMLSelectElement && target.value !== '') {
+                  advanceToNextEmptyControl(target, 90);
+                }
+              }}
+              className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-5 space-y-2.5"
+            >
               {children}
               {footer && compactTyping && <div className="pt-2 pb-4">{footer}</div>}
             </div>

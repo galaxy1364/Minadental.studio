@@ -5,9 +5,11 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+const CONFIG_DIR = import.meta.dirname;
+
 function readPackageVersion(): { version: string; semverCode: number } {
   try {
-    const pkgPath = path.resolve(__dirname, 'package.json');
+    const pkgPath = path.resolve(CONFIG_DIR, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
     const version = pkg.version || '1.2.0';
     const [maj = 1, min = 2, pat = 0] = version.split('.').map((n) => parseInt(n, 10) || 0);
@@ -18,8 +20,8 @@ function readPackageVersion(): { version: string; semverCode: number } {
 }
 
 function getNextSyncedBuildCode(semverCode: number): number {
-  const twaPath = path.resolve(__dirname, 'twa-manifest.json');
-  const ipaPath = path.resolve(__dirname, 'ios-ipa-manifest.json');
+  const twaPath = path.resolve(CONFIG_DIR, 'twa-manifest.json');
+  const ipaPath = path.resolve(CONFIG_DIR, 'ios-ipa-manifest.json');
   const ghRun = parseInt(process.env.GITHUB_RUN_NUMBER || '0', 10) || 0;
   let maxPrev = semverCode + ghRun - 1;
   for (const filePath of [twaPath, ipaPath]) {
@@ -214,6 +216,7 @@ export default defineConfig(({ command }) => {
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2,json}'],
+          globIgnores: ['assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -263,8 +266,8 @@ export default defineConfig(({ command }) => {
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) return;
-          const distDir = path.resolve(__dirname, 'dist');
-          const publicDir = path.resolve(__dirname, 'public');
+          const distDir = path.resolve(CONFIG_DIR, 'dist');
+          const publicDir = path.resolve(CONFIG_DIR, 'public');
 
           const versionPayload = {
             version: APP_VERSION,
@@ -336,7 +339,7 @@ export default defineConfig(({ command }) => {
           };
 
           fs.writeFileSync(
-            path.resolve(__dirname, 'twa-manifest.json'),
+            path.resolve(CONFIG_DIR, 'twa-manifest.json'),
             JSON.stringify(twaManifest, null, 2)
           );
 
@@ -379,7 +382,7 @@ export default defineConfig(({ command }) => {
           };
 
           fs.writeFileSync(
-            path.resolve(__dirname, 'ios-ipa-manifest.json'),
+            path.resolve(CONFIG_DIR, 'ios-ipa-manifest.json'),
             JSON.stringify(iosIpaManifest, null, 2)
           );
 
@@ -408,7 +411,7 @@ export default defineConfig(({ command }) => {
           };
 
           fs.writeFileSync(
-            path.resolve(__dirname, 'capacitor.config.json'),
+            path.resolve(CONFIG_DIR, 'capacitor.config.json'),
             JSON.stringify(capacitorConfig, null, 2)
           );
         },
@@ -420,8 +423,8 @@ export default defineConfig(({ command }) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(CONFIG_DIR, 'dist');
+          const srcAssets = path.resolve(CONFIG_DIR, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -429,9 +432,37 @@ export default defineConfig(({ command }) => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+              return 'vendor-react';
+            }
+            if (id.includes('/@firebase/firestore') || id.includes('/firebase/firestore')) {
+              return 'vendor-firebase-db';
+            }
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+              return 'vendor-firebase-auth';
+            }
+            if (id.includes('/three/')) {
+              return 'vendor-three';
+            }
+            if (id.includes('/motion/') || id.includes('/framer-motion/')) {
+              return 'vendor-motion';
+            }
+            if (id.includes('/lucide-react/')) {
+              return 'vendor-icons';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(CONFIG_DIR, '.'),
       },
     },
     server: {

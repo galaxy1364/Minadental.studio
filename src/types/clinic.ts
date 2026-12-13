@@ -1116,7 +1116,7 @@ export interface ClinicNotification {
   subBadge?: string;
 }
 
-// ==================== GEMINI 4 HYDRO AGENTIC AI PREVIEW TYPES ====================
+// ==================== MINADENTAL SMART ASSISTANT PREVIEW TYPES ====================
 
 export type AiActionKind =
   | 'appointment'

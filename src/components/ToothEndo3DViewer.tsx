@@ -125,7 +125,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
     renderer.toneMappingExposure = 1.05;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    host.innerHTML = '';
+    host.replaceChildren();
     host.appendChild(renderer.domElement);
 
     const onContextLost = (e: Event) => {
@@ -481,7 +481,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
         }
       });
       renderer.dispose();
-      host.innerHTML = '';
+      host.replaceChildren();
     };
   }, [spec]);
 

@@ -1,23 +1,31 @@
-import { GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from './src/lib/guaranteeReleaseHold.mjs';
 import 'dotenv/config';
-import { publicReleaseMetadata } from './src/lib/publicReleaseMetadata.mjs';
-import { validateRecoveryBatch, classifyRecoveryBatch } from './src/lib/recoveryPatientPlan.mjs';
-import { canViewClinicFinance, projectTreatmentFinance } from './src/lib/treatmentAccessPolicy.mjs';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { toGregorian, toJalaali } from 'jalaali-js';
 import * as webpush from 'web-push';
 import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
-import { signStaffSessionToken, verifyStaffSessionToken, isStaffSessionToken } from './src/lib/staffSession.ts';
-import { adminAuth } from './src/lib/firebase-admin.ts';
-import { streamGrantStamp, streamGrantUnchanged } from './src/lib/staffRevocationPolicy.mjs';
+import { pool } from './src/db/index.ts';
+import { normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
+import {
+  hasPrototypePollutionKey,
+  validateEntityUpsertPayload,
+  validatePublicBookingPayload,
+} from './src/domain/requestSchemas.ts';
+import {
+  getObservabilitySnapshot,
+  recordIdempotentReplayMetric,
+  requestObservabilityMiddleware,
+} from './src/server/observability.ts';
+import { signStaffSessionToken } from './src/lib/staffSession.ts';
 import {
   assertClinicStaffAccess,
+  checkDatabaseReadinessSql,
   type ClinicEntityType,
   createConsentRequestSql,
   createPatientIntakeSql,
@@ -31,14 +39,6 @@ import {
   getClinicRevision,
   getClinicSecurityConfigSql,
   getGlobalAuditLogsSql,
-  getFinancialIntegrityAuditSql,
-  getFinancialOperationStatusSql,
-  reviewFinancialOperationSql,
-  getStandaloneInstallmentReceiptSql,
-  reviewStandaloneSettlementSql,
-  settleStandaloneInstallmentSql,
-  cancelUncommittedFinancialOperationSql,
-  validFinancialOperationId,
   getOrCreateUser,
   getPatientAuditLogsSql,
   getPatientDossierSql,
@@ -56,11 +56,13 @@ import {
   listPatientAttachmentsSql,
   listPatientConsentsSql,
   listPatientsPageSql,
-  listRecoveryIdentityMatchesSql,
   listRemindersPageSql,
   listTreatmentsPageSql,
   lookupCallerByPhoneSql,
   processIncomingSmsReplySql,
+  pruneExpiredOperationalTablesSql,
+  readIdempotencyKeySql,
+  resetRateLimitSql,
   restoreArchivedPatientSql,
   restoreSnapshotSql,
   runPostgresStressBenchmarkSql,
@@ -72,6 +74,8 @@ import {
   seedClinicIfEmpty,
   setClinicDeletePasswordSql,
   setStaffPasswordSql,
+  storeIdempotencyKeySql,
+  consumeRateLimitSql,
   submitPublicConsentSql,
   submitPublicIntakeSql,
   updateClinicCatalogsSql,
@@ -79,11 +83,10 @@ import {
   updateInventoryOpsSql,
   upsertEntitySql,
   upsertPatientAttachmentSql,
+  verifyAuditHashChainSql,
   verifyClinicDeletePasswordSql,
   verifyConsentByTrackingCodeSql,
   verifyStaffCredentialsSql,
-  isStaffSessionCurrentSql,
-  revokeStaffSessionSql,
 } from './src/db/clinicRepo.ts';
 import {
   runAiAgent,
@@ -112,6 +115,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+let isServerShuttingDown = false;
 
 function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
@@ -182,9 +186,6 @@ function verifyDeleteUnlockToken(token: string, expectedUid: string): boolean {
 interface ClinicSseClient {
   res: express.Response;
   uid: string;
-  sessionId?: string;
-  send: (frame: string) => Promise<void>;
-  close: () => void;
 }
 
 const sseClients = new Set<ClinicSseClient>();
@@ -192,19 +193,239 @@ const sseClients = new Set<ClinicSseClient>();
 function broadcastClinicRevision(
   revision: string,
   serverTime = new Date().toISOString(),
-  _actorEmail?: string
+  actorEmail?: string
 ) {
-  // Revision notifications contain no staff email or clinical payload.
-  const frame = `data: ${JSON.stringify({ type: 'revision', revision, serverTime })}\n\n`;
-  for (const client of sseClients) void client.send(frame);
+  const frame = `data: ${JSON.stringify({
+    type: 'revision',
+    revision,
+    serverTime,
+    actorEmail,
+  })}\n\n`;
+  for (const client of sseClients) {
+    try {
+      client.res.write(frame);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
 }
 
-async function startServer() {
+// Short-lived server-side idempotency cache (prevents duplicate mutations on flaky mobile retries)
+const idempotencyResponseCache = new Map<string, { expiresAt: number; status: number; body: unknown }>();
+const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+
+function readIdempotencyHit(scopeKey: string) {
+  const entry = idempotencyResponseCache.get(scopeKey);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    idempotencyResponseCache.delete(scopeKey);
+    return null;
+  }
+  return entry;
+}
+
+function storeIdempotencyResult(scopeKey: string, status: number, body: unknown) {
+  if (idempotencyResponseCache.size > 4000) {
+    const now = Date.now();
+    for (const [k, v] of idempotencyResponseCache.entries()) {
+      if (now > v.expiresAt) idempotencyResponseCache.delete(k);
+    }
+  }
+  idempotencyResponseCache.set(scopeKey, {
+    expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
+    status,
+    body,
+  });
+}
+
+async function resolveIdempotentReplay(
+  req: AuthRequest,
+  res: express.Response,
+  scopePrefix: string
+): Promise<string | null | 'REPLAYED'> {
+  const idemKey = normalizeIdempotencyKey(req.header('x-idempotency-key'));
+  if (!idemKey || !req.user?.uid) return null;
+  const scopeKey = `${scopePrefix}:${req.user.uid}:${idemKey}`;
+  let cached: { status: number; body: unknown } | null = null;
+  try {
+    cached = await readIdempotencyKeySql(scopeKey);
+  } catch {
+    cached = readIdempotencyHit(scopeKey);
+  }
+  if (!cached) {
+    cached = readIdempotencyHit(scopeKey);
+  }
+  if (cached) {
+    recordIdempotentReplayMetric();
+    res.setHeader('X-Idempotent-Replayed', 'true');
+    res.status(cached.status).json(cached.body);
+    return 'REPLAYED';
+  }
+  return scopeKey;
+}
+
+async function saveIdempotentOutcome(
+  scopeKey: string | null,
+  actorUid: string,
+  entityType: string,
+  statusCode: number,
+  body: unknown
+): Promise<void> {
+  if (!scopeKey) return;
+  storeIdempotencyResult(scopeKey, statusCode, body);
+  try {
+    await storeIdempotencyKeySql({
+      scopeKey,
+      actorUid,
+      entityType,
+      statusCode,
+      body,
+    });
+  } catch (idemErr) {
+    console.error('Persistent idempotency store warning:', idemErr);
+  }
+}
+
+function setBoundedRateBucket(
+  map: Map<string, { count: number; resetAt: number }>,
+  key: string,
+  value: { count: number; resetAt: number },
+  maxSize = 4000
+): void {
+  const now = Date.now();
+  if (map.size >= maxSize) {
+    for (const [k, v] of map.entries()) {
+      if (now >= v.resetAt) map.delete(k);
+    }
+    while (map.size >= maxSize) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, value);
+}
+
+export async function createClinicApiApp(): Promise<express.Express> {
+  isServerShuttingDown = false;
   const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (req.secure || req.header('x-forwarded-proto') === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+  app.use(['/api/sql', '/api/auth'], (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'HEAD' || req.path === '/sql/events') {
+      next();
+      return;
+    }
+    const acceptEncoding = String(req.header('accept-encoding') || '').toLowerCase();
+    if (!/\bgzip\b/.test(acceptEncoding)) {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      try {
+        if (res.headersSent || res.statusCode === 204 || res.statusCode === 304) {
+          return origJson(body);
+        }
+        const jsonText = JSON.stringify(body);
+        if (!jsonText) return origJson(body);
+        const rawBuf = Buffer.from(jsonText, 'utf8');
+        if (rawBuf.byteLength < 1024) {
+          return origJson(body);
+        }
+        const gzBuf = zlib.gzipSync(rawBuf, { level: 6 });
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.removeHeader('Content-Length');
+        res.setHeader('Content-Length', String(gzBuf.byteLength));
+        res.end(gzBuf);
+        return res;
+      } catch {
+        return origJson(body);
+      }
+    }) as typeof res.json;
+    next();
+  });
+  app.use(requestObservabilityMiddleware);
   app.use(express.json({ limit: '20mb' }));
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (
+      err instanceof SyntaxError &&
+      'status' in err &&
+      (err as { status?: number }).status === 400 &&
+      'body' in err
+    ) {
+      if (req.path.startsWith('/api')) {
+        res.status(400).json({ error: 'ساختار JSON درخواست نامعتبر است.' });
+        return;
+      }
+    }
+    next(err);
+  });
+  app.use('/api', (req, res, next) => {
+    if (req.body && typeof req.body === 'object' && hasPrototypePollutionKey(req.body)) {
+      res.status(400).json({ error: 'کلیدهای غیرمجاز در بدنه درخواست شناسایی شد.' });
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, app: 'MinaDental' });
+    res.json({
+      ok: true,
+      app: 'MinaDental',
+      architecture: 'server-authoritative-v3',
+      status: 'alive',
+      uptimeSec: Math.floor(process.uptime()),
+    });
+  });
+
+  app.get('/api/ready', async (_req, res) => {
+    if (isServerShuttingDown) {
+      res.status(503).json({
+        ok: false,
+        app: 'MinaDental',
+        status: 'draining',
+        reason: 'shutting_down',
+      });
+      return;
+    }
+    const { ok: dbOk, ...dbMetrics } = await checkDatabaseReadinessSql(2000);
+    if (!dbOk) {
+      res.status(503).json({
+        ok: false,
+        app: 'MinaDental',
+        status: 'not_ready',
+        dbOk: false,
+        ...dbMetrics,
+      });
+      return;
+    }
+    res.status(200).json({
+      ok: true,
+      app: 'MinaDental',
+      status: 'ready',
+      dbOk: true,
+      ...dbMetrics,
+    });
   });
 
   async function resolveAuthorizedStaff(req: AuthRequest, res: express.Response) {
@@ -214,13 +435,8 @@ async function startServer() {
       return null;
     }
     try {
-      const ctx = await assertClinicStaffAccess(email);
-      if (req.user.authMethod === 'staff_password' && (req.user.staffId !== ctx.staff.id || req.user.uid !== `staff:${ctx.staff.id}`)) {
-        res.status(403).json({ error: 'نشست پرسنلی دیگر معتبر نیست.' });
-        return null;
-      }
       await getOrCreateUser(req.user.uid, email, String(req.user.name || ''));
-      return ctx;
+      return await assertClinicStaffAccess(email);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'ACCESS_DENIED';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -249,55 +465,33 @@ async function startServer() {
   app.get('/api/sql/events', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.uid) return;
-    const uid = req.user.uid;
-    const email = req.user.email!.trim().toLowerCase();
-    const token = req.headers.authorization!.slice('Bearer '.length).trim();
-    const staffClaims = isStaffSessionToken(token) ? verifyStaffSessionToken(token) : null;
-    const stamp = streamGrantStamp(uid, ctx);
-    if (!stamp || (isStaffSessionToken(token) && !staffClaims)) { res.status(401).end(); return; }
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store, no-transform');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    let closed = false, checking = false;
-    let pendingFrame: string | null = null;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    const close = () => {
-      if (closed) return;
-      closed = true; pendingFrame = null;
-      if (heartbeat) clearInterval(heartbeat);
-      sseClients.delete(client);
-      if (!res.writableEnded) res.end();
-    };
-    const send = async (frame: string) => {
-      if (closed) return;
-      if (checking) { if (!frame.startsWith(':')) pendingFrame = frame; return; }
-      checking = true;
-      try {
-        if (staffClaims) {
-          if (!await isStaffSessionCurrentSql(staffClaims)) { close(); return; }
-        } else {
-          const decoded = await adminAuth.verifyIdToken(token, true);
-          if (decoded.uid !== uid || decoded.email?.trim().toLowerCase() !== email || decoded.email_verified !== true) { close(); return; }
-        }
-        const current = await assertClinicStaffAccess(email);
-        if (!streamGrantUnchanged(stamp, uid, current)) { close(); return; }
-        if (!closed && !res.writableEnded) res.write(frame);
-      } catch { close(); }
-      finally {
-        checking = false;
-        if (!closed && pendingFrame) { const next = pendingFrame; pendingFrame = null; void send(next); }
-      }
-    };
-    const client: ClinicSseClient = { res, uid, sessionId: staffClaims?.sessionId, send, close };
+    const client: ClinicSseClient = { res, uid: req.user.uid };
     sseClients.add(client);
-    res.on('close', close);
-    heartbeat = setInterval(() => { void send(': keepalive\n\n'); }, 25000);
+
     try {
       const rev = await getClinicRevision();
-      await send(`data: ${JSON.stringify({type:'connected', ...rev})}\n\n`);
-    } catch { close(); }
+      res.write(`data: ${JSON.stringify({ type: 'connected', ...rev })}\n\n`);
+    } catch {
+      res.write('data: {"type":"connected"}\n\n');
+    }
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        sseClients.delete(client);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      sseClients.delete(client);
+    });
   });
 
   app.get('/api/widget/live', requireAuth, async (req: AuthRequest, res) => {
@@ -348,7 +542,6 @@ async function startServer() {
   const staffLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 
   app.post('/api/auth/staff-login', async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
     try {
       const body = (req.body || {}) as { identifier?: string; password?: string };
       const identifier = String(body.identifier || '').trim();
@@ -361,15 +554,30 @@ async function startServer() {
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local')
         .split(',')[0]
         .trim();
-      const rateKey = `${ip}:${identifier.toLowerCase()}`;
-      const now = Date.now();
-      const entry = staffLoginAttempts.get(rateKey);
-      if (entry && entry.resetAt > now && entry.count >= 10) {
-        res.status(429).json({
-          ok: false,
-          error: 'تعداد تلاش‌های ناموفق زیاد است. لطفاً ۱۵ دقیقه دیگر دوباره امتحان کنید.',
+      const rateKey = `staff-login:${ip}:${identifier.toLowerCase()}`;
+      try {
+        const peek = await consumeRateLimitSql({
+          scopeKey: rateKey,
+          maxHits: 10,
+          windowMs: 15 * 60 * 1000,
         });
-        return;
+        if (!peek.allowed) {
+          res.status(429).json({
+            ok: false,
+            error: 'تعداد تلاش‌های ناموفق زیاد است. لطفاً ۱۵ دقیقه دیگر دوباره امتحان کنید.',
+          });
+          return;
+        }
+      } catch {
+        const now = Date.now();
+        const entry = staffLoginAttempts.get(rateKey);
+        if (entry && entry.resetAt > now && entry.count >= 10) {
+          res.status(429).json({
+            ok: false,
+            error: 'تعداد تلاش‌های ناموفق زیاد است. لطفاً ۱۵ دقیقه دیگر دوباره امتحان کنید.',
+          });
+          return;
+        }
       }
 
       let staffMember = null;
@@ -387,8 +595,13 @@ async function startServer() {
       }
 
       if (!staffMember) {
+        const now = Date.now();
+        const entry = staffLoginAttempts.get(rateKey);
         const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
-        staffLoginAttempts.set(rateKey, { count: nextCount, resetAt: now + 15 * 60 * 1000 });
+        setBoundedRateBucket(staffLoginAttempts, rateKey, {
+          count: nextCount,
+          resetAt: now + 15 * 60 * 1000,
+        });
         res.status(401).json({
           ok: false,
           error: 'ایمیل/موبایل یا رمز عبور اشتباه است یا هنوز برای این پرسنل رمز تعیین نشده.',
@@ -397,16 +610,14 @@ async function startServer() {
       }
 
       staffLoginAttempts.delete(rateKey);
+      await resetRateLimitSql(rateKey).catch(() => {});
       const signed = signStaffSessionToken({
         staffId: staffMember.id,
         email: staffMember.email,
         name: staffMember.name,
         role: staffMember.role,
-        credentialVersion: staffMember.credentialVersion,
       });
 
-      // Refuse to issue an unusable token if the reviewed revocation schema is not available.
-      if (!await isStaffSessionCurrentSql(signed.claims)) { res.status(401).json({ok:false,error:'نشست پرسنلی معتبر نیست.'}); return; }
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
@@ -427,19 +638,6 @@ async function startServer() {
         error: error instanceof Error ? error.message : 'خطا در ورود پرسنل',
       });
     }
-  });
-
-  app.post('/api/auth/staff-logout', async (req, res) => {
-    res.setHeader('Cache-Control','no-store');
-    const header=req.headers.authorization;
-    const claims=header?.startsWith('Bearer ') ? verifyStaffSessionToken(header.slice(7).trim()) : null;
-    if (!claims) { res.status(401).json({ok:false}); return; }
-    try {
-      await revokeStaffSessionSql(claims);
-      revokedDeleteUnlockBeforeMs.set(claims.uid,Date.now());
-      for(const client of sseClients) if(client.sessionId===claims.sessionId) client.close();
-      res.json({ok:true});
-    } catch { res.status(503).json({ok:false,error:'ابطال نشست در سرور تأیید نشد.'}); }
   });
 
   app.post('/api/auth/staff-password', requireAuth, async (req: AuthRequest, res) => {
@@ -502,7 +700,7 @@ async function startServer() {
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
       const canShares = admin || perms.has('doctor_shares_view');
-      const canStaffOrBackup = admin || perms.has('backup_manage');
+      const canStaffOrBackup = admin || perms.has('settings_manage') || perms.has('backup_manage');
 
       const redactedFinancials = canFinance ? rawData.financials : [];
       const redactedTotalOpenFinancials = canFinance ? rawData.totalOpenFinancials : 0;
@@ -518,7 +716,23 @@ async function startServer() {
                   monthlySalary: 0,
                 }
           );
-      const redactedTreatments = (rawData.treatments || []).map((t) => projectTreatmentFinance(ctx, t));
+      const redactedTreatments =
+        canFinance || ctx.staff.role !== 'doctor'
+          ? rawData.treatments
+          : (rawData.treatments || []).map((t) => {
+              const isOwn =
+                (t.doctorId && t.doctorId === ctx.staff.id) ||
+                (t.doctorName && t.doctorName === ctx.staff.name);
+              if (isOwn) return t;
+              return {
+                ...t,
+                basePrice: 0,
+                discount: 0,
+                finalPrice: 0,
+                paidAmount: 0,
+                labCost: 0,
+              };
+            });
       const redactedBackups = canStaffOrBackup
         ? rawData.backups
         : (rawData.backups || []).map((b) => ({ ...b, payloadJson: '' }));
@@ -537,19 +751,6 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Bootstrap error' });
     }
-  });
-
-  app.post('/api/sql/recovery/patient-preview', requireAuth, async (req: AuthRequest, res) => {
-    res.setHeader('Cache-Control','no-store');
-    const ctx=await resolveAuthorizedStaff(req,res);
-    if(!ctx)return;
-    if(ctx.isOwner!==true){res.status(403).json({error:'فقط مالک کلینیک مجاز است.'});return;}
-    const batch=req.body?.identities;
-    if(!validateRecoveryBatch(batch)){res.status(400).json({error:'شناسه‌های پیش‌نمایش نامعتبر هستند.'});return;}
-    try {
-      const rows=await listRecoveryIdentityMatchesSql(batch);
-      res.json({comparisons:classifyRecoveryBatch(batch,rows)});
-    } catch {res.status(409).json({error:'پیش‌نمایش کامل نشد؛ هیچ داده‌ای تغییر نکرد.'});}
   });
 
   app.get('/api/sql/patients/search', requireAuth, async (req: AuthRequest, res) => {
@@ -612,7 +813,7 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeDossier = { ...dossier, financials: canFinance ? dossier.financials : [], treatments: dossier.treatments.map((t) => projectTreatmentFinance(ctx, t)), balanceInputTruncation: admin ? dossier.balanceInputTruncation : null, balanceInputSnapshot: admin ? dossier.balanceInputSnapshot : null };
+      const safeDossier = canFinance ? dossier : { ...dossier, financials: [] };
       res.setHeader('Cache-Control', 'no-store');
       res.json(safeDossier);
     } catch (error) {
@@ -623,10 +824,6 @@ async function startServer() {
   app.post('/api/sql/seed', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
-    if (!ctx.isOwner) {
-      res.status(403).json({ error: 'راه‌اندازی اولیه پایگاه داده فقط برای مالک کلینیک مجاز است.' });
-      return;
-    }
     try {
       const payload = req.body as ClinicSnapshotPayload;
       const out = await seedClinicIfEmpty(payload, req.user.uid, req.user.email.toLowerCase());
@@ -640,29 +837,92 @@ async function startServer() {
     }
   });
 
+  app.get('/api/sql/observability', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'مشاهده وضعیت فنی و عملکرد سرور فقط در اختیار مدیر کلینیک است.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, ...getObservabilitySnapshot() });
+  });
+
+  app.get('/api/sql/audit/verify-chain', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'بررسی زنجیره رمزنگاری ممیزی فقط در اختیار مدیر کلینیک است.' });
+      return;
+    }
+    try {
+      const limit = Number(req.query.limit || 2000);
+      const report = await verifyAuditHashChainSql(Number.isFinite(limit) ? limit : 2000);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, ...report });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Audit verify error' });
+    }
+  });
+
   app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
-    const { entityType, record, operationId } = req.body as {
-      entityType?: ClinicEntityType;
-      record?: Record<string, unknown>;
-      operationId?: unknown;
-    };
-    if (!entityType || !VALID_ENTITY_TYPES.has(entityType) || !record || typeof record !== 'object') {
-      res.status(400).json({ error: 'نوع رکورد یا داده نامعتبر است.' });
+
+    const parsed = validateEntityUpsertPayload(req.body, VALID_ENTITY_TYPES);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
       return;
+    }
+    const entityType = parsed.data.entityType as ClinicEntityType;
+    const { record, expectedUpdatedAt } = parsed.data;
+
+    const rawIdem = req.header('x-idempotency-key');
+    const idemKey = normalizeIdempotencyKey(rawIdem);
+    const idemScope = idemKey ? `entity:${req.user.uid}:${entityType}:${idemKey}` : null;
+    if (idemScope) {
+      let cached: { status: number; body: unknown } | null = null;
+      try {
+        cached = await readIdempotencyKeySql(idemScope);
+      } catch {
+        cached = readIdempotencyHit(idemScope);
+      }
+      if (!cached) {
+        cached = readIdempotencyHit(idemScope);
+      }
+      if (cached) {
+        recordIdempotentReplayMetric();
+        res.setHeader('X-Idempotent-Replayed', 'true');
+        res.status(cached.status).json(cached.body);
+        return;
+      }
     }
     try {
       const rev = await upsertEntitySql({
         entityType,
         record,
-        operationId,
+        expectedUpdatedAt,
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
       broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
-      res.json({ ok: true, ...rev });
+      const responseBody = { ok: true, ...rev };
+      if (idemScope) {
+        storeIdempotencyResult(idemScope, 200, responseBody);
+        try {
+          await storeIdempotencyKeySql({
+            scopeKey: idemScope,
+            actorUid: req.user.uid,
+            entityType,
+            statusCode: 200,
+            body: responseBody,
+          });
+        } catch (idemErr) {
+          console.error('Persistent idempotency store warning:', idemErr);
+        }
+      }
+      res.json(responseBody);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Save error';
       if (msg === 'FORBIDDEN_ADMIN_ONLY_EDIT') {
@@ -671,32 +931,77 @@ async function startServer() {
         });
         return;
       }
-      if (msg.startsWith('FORBIDDEN_')) {
-        res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
+      if (msg === 'FORBIDDEN_OWNER_PROTECTED') {
+        res.status(403).json({
+          error: 'تغییر وضعیت فعال‌بودن یا نقش مدیر کل اصلی مطب مجاز نیست.',
+        });
         return;
       }
-      if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
-      if(msg==='INVALID_GUARANTEE_PATIENT'||msg==='INVALID_FINANCIAL_PATIENT'){res.status(400).json({error:'شناسه پرونده فعال و معتبر برای سند مالی الزامی است.',code:msg});return;}
-      if(msg==='INVALID_FINANCIAL_REFERENCE'){res.status(400).json({error:'ارتباط سند مالی با پرونده یا سند وابسته معتبر نیست.',code:msg});return;}
-      if(msg==='CONFLICT_FINANCIAL_OWNER'){res.status(409).json({error:'تغییر مالک سند مالی مجاز نیست؛ نیاز به بررسی مستقل دارد.',code:msg});return;}
-      if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ تغییر ذخیره نشد.',code:msg});return;}
-      if(msg==='INVALID_FINANCIAL_METADATA'){res.status(400).json({error:'اطلاعات وابسته سند مالی نامعتبر است.',code:msg});return;}
-      if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({error:'شناسه عملیات مالی نامعتبر است.',code:msg});return;}
-      if(msg==='CONFLICT_FINANCIAL_OPERATION_REUSE'){res.status(409).json({error:'شناسه عملیات مالی با درخواست دیگری استفاده شده است.',code:msg});return;}
-      if(msg==='CONFLICT_FINANCIAL_OPERATION_CANCELLED'){res.status(409).json({error:'این شناسه عملیات مالی مسدود شده است.',code:msg});return;}
-      if(msg==='CONFLICT_INSTALLMENT_ATOMIC_REQUIRED'){res.status(409).json({code:msg,error:'ثبت وصول قسط فقط از مسیر تسویه اتمیک مجاز است.'});return;}
-      if(msg==='CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'){res.status(409).json({code:msg,error:'سند تسویه اتمیک فقط از مسیر اصلاح حسابداری قابل تغییر است.'});return;}
-      if (msg === 'INVALID_TREATMENT_RECORD') {
-        res.status(400).json({ error: 'بیمار، پزشک و عنوان درمان الزامی هستند.' });
+      if (msg === 'FORBIDDEN_SELF_LOCKOUT') {
+        res.status(403).json({
+          error: 'نمی‌توانید حساب کاربری فعال خودتان را غیرفعال کنید.',
+        });
+        return;
+      }
+      if (msg.startsWith('FORBIDDEN_DISCOUNT_LIMIT:')) {
+        res.status(403).json({ error: msg.slice('FORBIDDEN_DISCOUNT_LIMIT:'.length) });
+        return;
+      }
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ error: 'شما مجوز انجام این تغییر را ندارید.' });
         return;
       }
       if (msg.startsWith('INVALID_APPOINTMENT_DATETIME')) {
         res.status(400).json({ error: 'فرمت تاریخ شمسی یا ساعت نوبت نامعتبر است.' });
         return;
       }
+      if (msg.startsWith('INVALID_TREATMENT_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_TREATMENT_DATA:'.length) });
+        return;
+      }
+      if (msg.startsWith('INVALID_FINANCIAL_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_FINANCIAL_DATA:'.length) });
+        return;
+      }
+      if (msg.startsWith('INVALID_LAB_ORDER_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_LAB_ORDER_DATA:'.length) });
+        return;
+      }
+      if (msg.startsWith('INVALID_INVENTORY_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_INVENTORY_DATA:'.length) });
+        return;
+      }
+      if (msg.startsWith('INVALID_REMINDER_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_REMINDER_DATA:'.length) });
+        return;
+      }
+      if (msg.startsWith('INVALID_STATE_TRANSITION:')) {
+        res.status(409).json({
+          code: 'INVALID_STATE_TRANSITION',
+          error: msg.slice('INVALID_STATE_TRANSITION:'.length) || 'تغییر وضعیت درخواستی طبق چرخه مجاز نیست.',
+        });
+        return;
+      }
+      if (msg.startsWith('CONFLICT_STALE_VERSION:')) {
+        res.status(409).json({
+          code: 'CONFLICT_STALE_VERSION',
+          serverUpdatedAt: msg.slice('CONFLICT_STALE_VERSION:'.length),
+          error: 'این رکورد لحظاتی پیش در دستگاه دیگری تغییر کرده است. لطفاً صفحه را تازه‌سازی کنید.',
+        });
+        return;
+      }
+      if (msg.startsWith('CONFLICT_PATIENT_SAME_DAY:')) {
+        const [, pat, t, doc] = msg.split(':');
+        res.status(409).json({
+          code: 'CONFLICT_PATIENT_SAME_DAY',
+          error: `بیمار «${pat}» در این روز قبلاً ساعت ${t} نزد ${doc} نوبت فعال دارد و ثبت نوبت دوم در همان روز مجاز نیست.`,
+        });
+        return;
+      }
       if (msg.startsWith('CONFLICT_DOCTOR_OVERLAP:')) {
         const [, doc, t, pat] = msg.split(':');
         res.status(409).json({
+          code: 'CONFLICT_DOCTOR_OVERLAP',
           error: `تداخل هم‌زمان در سرور: ${doc} در ساعت ${t} برای «${pat}» نوبت فعال دارد.`,
         });
         return;
@@ -704,6 +1009,7 @@ async function startServer() {
       if (msg.startsWith('CONFLICT_UNIT_OVERLAP:')) {
         const [, unit, t, doc] = msg.split(':');
         res.status(409).json({
+          code: 'CONFLICT_UNIT_OVERLAP',
           error: `تداخل یونیت در سرور: ${unit} در ساعت ${t} در اختیار ${doc} است.`,
         });
         return;
@@ -767,21 +1073,30 @@ async function startServer() {
   app.post('/api/sql/reminders', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
-    const body = req.body as Partial<CustomReminder>;
+    const body = req.body as Partial<CustomReminder> & { expectedUpdatedAt?: string };
     if (!body || typeof body !== 'object' || !body.id || !body.title || !body.dueDateKey) {
       res.status(400).json({ error: 'اطلاعات یادآور ناقص است.' });
       return;
     }
+    const idemScope = await resolveIdempotentReplay(req, res, 'reminder');
+    if (idemScope === 'REPLAYED') return;
     try {
+      const expectedUpdatedAt =
+        typeof body.expectedUpdatedAt === 'string' && body.expectedUpdatedAt.trim()
+          ? body.expectedUpdatedAt.trim().slice(0, 64)
+          : undefined;
       const rev = await upsertEntitySql({
         entityType: 'reminder',
         record: body as Record<string, unknown>,
+        expectedUpdatedAt,
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
       broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
-      res.json({ ok: true, ...rev });
+      const responseBody = { ok: true, ...rev };
+      await saveIdempotentOutcome(idemScope, req.user.uid, 'reminder', 200, responseBody);
+      res.json(responseBody);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Reminder save error';
       if (msg === 'FORBIDDEN_ADMIN_ONLY_EDIT') {
@@ -790,6 +1105,18 @@ async function startServer() {
       }
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'مجوز ثبت یا ویرایش یادآور ندارید.' });
+        return;
+      }
+      if (msg.startsWith('INVALID_REMINDER_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_REMINDER_DATA:'.length) });
+        return;
+      }
+      if (msg.startsWith('CONFLICT_STALE_VERSION:')) {
+        res.status(409).json({
+          code: 'CONFLICT_STALE_VERSION',
+          serverUpdatedAt: msg.slice('CONFLICT_STALE_VERSION:'.length),
+          error: 'این یادآور لحظاتی پیش در دستگاه دیگری تغییر کرده است.',
+        });
         return;
       }
       res.status(500).json({ error: msg });
@@ -1051,7 +1378,7 @@ async function startServer() {
     }
     try {
       const logs = await getPatientAuditLogsSql(patientId);
-      res.json({ logs: canViewClinicFinance(ctx) ? logs : logs.filter((log) => log.entityType !== 'financial') });
+      res.json({ logs });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Audit history error' });
     }
@@ -1227,6 +1554,8 @@ async function startServer() {
         return;
       }
     }
+    const idemScope = await resolveIdempotentReplay(req, res, 'consent');
+    if (idemScope === 'REPLAYED') return;
     try {
       const rawIp =
         (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'clinic-local';
@@ -1267,7 +1596,9 @@ async function startServer() {
         ctx,
       });
       broadcastClinicRevision(out.revision, out.serverTime, req.user.email.toLowerCase());
-      res.json({ ok: true, ...out });
+      const responseBody = { ok: true, ...out };
+      await saveIdempotentOutcome(idemScope, req.user.uid, 'patientConsent', 200, responseBody);
+      res.json(responseBody);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Consent create error';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -1376,17 +1707,32 @@ async function startServer() {
     }
     const rawIp =
       (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const rateKey = `${token.slice(0, 12)}:${rawIp}`;
-    const now = Date.now();
-    const bucket = consentSubmitAttempts.get(rateKey);
-    if (bucket && now < bucket.resetAt && bucket.count >= 12) {
-      res.status(429).json({ error: 'تعداد تلاش‌های احراز هویت زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
-      return;
-    }
-    if (!bucket || now >= bucket.resetAt) {
-      consentSubmitAttempts.set(rateKey, { count: 1, resetAt: now + 15 * 60 * 1000 });
-    } else {
-      bucket.count += 1;
+    const rateKey = `consent:${token.slice(0, 12)}:${rawIp}`;
+    try {
+      const rl = await consumeRateLimitSql({
+        scopeKey: rateKey,
+        maxHits: 12,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        res.status(429).json({ error: 'تعداد تلاش‌های احراز هویت زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
+        return;
+      }
+    } catch {
+      const now = Date.now();
+      const bucket = consentSubmitAttempts.get(rateKey);
+      if (bucket && now < bucket.resetAt && bucket.count >= 12) {
+        res.status(429).json({ error: 'تعداد تلاش‌های احراز هویت زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
+        return;
+      }
+      if (!bucket || now >= bucket.resetAt) {
+        setBoundedRateBucket(consentSubmitAttempts, rateKey, {
+          count: 1,
+          resetAt: now + 15 * 60 * 1000,
+        });
+      } else {
+        bucket.count += 1;
+      }
     }
 
     const body = req.body as {
@@ -1554,17 +1900,32 @@ async function startServer() {
     }
     const rawIp =
       (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const rateKey = `${token.slice(0, 12)}:${rawIp}`;
-    const now = Date.now();
-    const bucket = intakeSubmitAttempts.get(rateKey);
-    if (bucket && now < bucket.resetAt && bucket.count >= 12) {
-      res.status(429).json({ error: 'تعداد تلاش‌ها زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
-      return;
-    }
-    if (!bucket || now >= bucket.resetAt) {
-      intakeSubmitAttempts.set(rateKey, { count: 1, resetAt: now + 15 * 60 * 1000 });
-    } else {
-      bucket.count += 1;
+    const rateKey = `intake:${token.slice(0, 12)}:${rawIp}`;
+    try {
+      const rl = await consumeRateLimitSql({
+        scopeKey: rateKey,
+        maxHits: 12,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        res.status(429).json({ error: 'تعداد تلاش‌ها زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
+        return;
+      }
+    } catch {
+      const now = Date.now();
+      const bucket = intakeSubmitAttempts.get(rateKey);
+      if (bucket && now < bucket.resetAt && bucket.count >= 12) {
+        res.status(429).json({ error: 'تعداد تلاش‌ها زیاد است. چند دقیقه بعد دوباره امتحان کنید.' });
+        return;
+      }
+      if (!bucket || now >= bucket.resetAt) {
+        setBoundedRateBucket(intakeSubmitAttempts, rateKey, {
+          count: 1,
+          resetAt: now + 15 * 60 * 1000,
+        });
+      } else {
+        bucket.count += 1;
+      }
     }
 
     const body = (req.body || {}) as {
@@ -1673,7 +2034,6 @@ async function startServer() {
       const rev = await deleteEntitySql({
         entityType,
         id,
-        operationId: req.get('x-minadental-operation-id'),
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
@@ -1682,10 +2042,14 @@ async function startServer() {
       res.json({ ok: true, ...rev });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Delete error';
-      if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
-      if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ حذف انجام نشد.',code:msg});return;}
-      if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code:msg,error:'شناسه عملیات مالی نامعتبر است.'});return;}
-      if(['CONFLICT_FINANCIAL_OPERATION_CANCELLED','CONFLICT_FINANCIAL_OPERATION_REUSE','CONFLICT_FINANCIAL_DELETE_MISSING','CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'].includes(msg)){res.status(409).json({code:msg,error:'حذف سند نیازمند بررسی است.'});return;}
+      if (msg === 'FORBIDDEN_OWNER_PROTECTED') {
+        res.status(403).json({ error: 'حذف حساب کاربری مدیر کل اصلی مطب مجاز نیست.' });
+        return;
+      }
+      if (msg === 'FORBIDDEN_SELF_LOCKOUT') {
+        res.status(403).json({ error: 'نمی‌توانید حساب کاربری فعال خودتان را حذف کنید.' });
+        return;
+      }
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
         return;
@@ -1734,6 +2098,8 @@ async function startServer() {
   app.post('/api/sql/inventory/ops', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
+    const idemScope = await resolveIdempotentReplay(req, res, 'inventory-ops');
+    if (idemScope === 'REPLAYED') return;
     try {
       const { inventoryMovements, purchaseOrders, clinicUnits } = req.body as {
         inventoryMovements?: InventoryMovement[];
@@ -1749,7 +2115,9 @@ async function startServer() {
         ctx,
       });
       broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
-      res.json({ ok: true, ...rev });
+      const responseBody = { ok: true, ...rev };
+      await saveIdempotentOutcome(idemScope, req.user.uid, 'inventoryOps', 200, responseBody);
+      res.json(responseBody);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Inventory ops error';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -1772,7 +2140,14 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeTreatments = page.treatments.map((t) => projectTreatmentFinance(ctx, t));
+      const safeTreatments =
+        canFinance || ctx.staff.role !== 'doctor'
+          ? page.treatments
+          : page.treatments.map((t) =>
+              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
+                ? t
+                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
+            );
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ...page, treatments: safeTreatments });
     } catch (error) {
@@ -1789,172 +2164,17 @@ async function startServer() {
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
-      const safeRows = rows.map((t) => projectTreatmentFinance(ctx, t));
+      const safeRows =
+        canFinance || ctx.staff.role !== 'doctor'
+          ? rows
+          : rows.map((t) =>
+              (t.doctorId && t.doctorId === ctx.staff.id) || (t.doctorName && t.doctorName === ctx.staff.name)
+                ? t
+                : { ...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0 }
+            );
       res.json({ treatments: safeRows });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Treatments search error' });
-    }
-  });
-
-
-  // Admin-only diagnostic. Never use these counts as a financial release decision.
-  app.get('/api/sql/financials/integrity-audit', requireAuth, async (req: AuthRequest, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const ctx = await resolveAuthorizedStaff(req, res);
-    if (!ctx) return;
-    if (!isClinicAdmin(ctx)) {
-      res.status(403).json({ error: 'ممیزی یکپارچگی مالی فقط برای مدیر مجاز است.' });
-      return;
-    }
-    try {
-      res.json(await getFinancialIntegrityAuditSql(ctx));
-    } catch {
-      res.status(503).json({ error: 'ممیزی مالی در دسترس نیست؛ مجوز تسویه صادر نشد.', releaseAuthorized: false });
-    }
-  });
-
-  // Historical commit receipt; not a current financial state or proof of non-commit on 404.
-  app.get('/api/sql/financials/operations/:operationId', requireAuth, async (req: AuthRequest, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const ctx = await resolveAuthorizedStaff(req, res);
-    if (!ctx || !req.user?.uid) return;
-    if (!hasStaffPermission(ctx, 'finance_manage')) {
-      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'});
-      return;
-    }
-    const key = req.params.operationId;
-    if (!validFinancialOperationId(key)) {
-      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'});
-      return;
-    }
-    try {
-      const receipt = await getFinancialOperationStatusSql(key, req.user.uid, ctx);
-      if (!receipt) { res.status(404).json({status: 'unknown'}); return; }
-      res.json(receipt);
-    } catch {
-      res.status(503).json({status: 'unknown'});
-    }
-  });
-
-  const handleFinancialOperationReview = async (req: AuthRequest, res: express.Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const ctx = await resolveAuthorizedStaff(req, res);
-    if (!ctx || !req.user?.uid || !req.user.email) return;
-    if (!hasStaffPermission(ctx, 'finance_manage')) {
-      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'}); return;
-    }
-    const key = req.params.operationId;
-    if (!validFinancialOperationId(key)) {
-      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'}); return;
-    }
-    const expectedReviewToken = req.method === 'POST' ? req.body?.reviewToken : undefined;
-    if (req.method === 'POST' && (typeof expectedReviewToken !== 'string' || !/^[0-9a-f]{64}$/.test(expectedReviewToken))) {
-      res.status(400).json({error: 'ابتدا سند فعلی را بررسی کنید.'}); return;
-    }
-    try {
-      const result = await reviewFinancialOperationSql({operationId:key, actorUid:req.user.uid,
-        actorEmail:req.user.email.toLowerCase(),ctx,expectedReviewToken});
-      if (!result) { res.status(404).json({status:'unknown'}); return; }
-      res.json(result);
-    } catch (error) {
-      const code = error instanceof Error ? error.message : '';
-      if (['CONFLICT_FINANCIAL_REVIEW_CHANGED','CONFLICT_FINANCIAL_REVIEW_MISSING','CONFLICT_FINANCIAL_METADATA_REVIEW'].includes(code)) {
-        res.status(409).json({code,error:'وضعیت سند نیازمند بازبینی مجدد است؛ قفل حفظ شد.'}); return;
-      }
-      res.status(503).json({status:'unknown'});
-    }
-  };
-  app.get('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
-  app.post('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
-
-  // Explicit admin-only barrier, not a reversal, refund or proof about a different key.
-  app.post('/api/sql/financials/operations/:operationId/cancel-uncommitted', requireAuth, async (req: AuthRequest, res) => {
-    res.setHeader('Cache-Control','no-store');
-    const ctx = await resolveAuthorizedStaff(req,res);
-    if (!ctx || !req.user?.uid || !req.user.email) return;
-    if (!isClinicAdmin(ctx)) {res.status(403).json({error:'فقط مدیر مجاز به مسدودکردن عملیات معلق است.'});return;}
-    if (req.body?.confirm !== true) {res.status(400).json({error:'تأیید صریح الزامی است.'});return;}
-    try {
-      const result = await cancelUncommittedFinancialOperationSql({operationId:req.params.operationId,
-        entityId:req.body?.entityId,actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});
-      res.json(result);
-    } catch (error) {
-      const code=error instanceof Error?error.message:'';
-      if(code==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code,error:'شناسه عملیات نامعتبر است.'});return;}
-      if(code==='CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE'){res.status(409).json({code,error:'مسدودکردن این عملیات ممکن نیست؛ نیاز به بررسی دارد.'});return;}
-      res.status(503).json({status:'unknown'});
-    }
-  });
-
-  // Explicit recording of a received card payment; never charges a card.
-  app.get('/api/sql/financials/installments/:id/settlement-receipt', requireAuth, async (req: AuthRequest, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const ctx = await resolveAuthorizedStaff(req, res);
-    if (!ctx || !req.user?.uid) return;
-    if (!isClinicAdmin(ctx)) {
-      res.status(403).json({error: 'مشاهدهٔ رسید تسویه فقط برای مدیر مجاز است.'});
-      return;
-    }
-    try {
-      const receipt = await getStandaloneInstallmentReceiptSql(req.params.id, req.query.operationId, req.user.uid, ctx);
-      if (!receipt) {
-        res.status(404).json({status: 'unknown'});
-        return;
-      }
-      res.json({status: 'committed', receipt});
-    } catch (error) {
-      if (error instanceof Error && error.message === 'INVALID_INSTALLMENT_SETTLEMENT') {
-        res.status(400).json({code: error.message});
-        return;
-      }
-      res.status(503).json({status: 'unknown'});
-    }
-  });
-
-  const settlementReviewHandler=async(req:AuthRequest,res:express.Response)=>{
-    res.setHeader('Cache-Control','no-store');
-    const ctx=await resolveAuthorizedStaff(req,res);
-    if(!ctx||!req.user?.uid||!req.user.email)return;
-    if(!isClinicAdmin(ctx)){res.status(403).json({error:'فقط مدیر مجاز به تطبیق تسویه است.'});return;}
-    const operationId=req.method==='POST'?req.body?.operationId:req.query.operationId;
-    const expectedReviewToken=req.method==='POST'?req.body?.reviewToken:undefined;
-    if(!validFinancialOperationId(operationId)||(req.method==='POST'&&
-      (req.body?.confirm!==true||typeof expectedReviewToken!=='string'||!/^[0-9a-f]{64}$/.test(expectedReviewToken)))){
-      res.status(400).json({error:'شناسه عملیات و تأیید صریح تطبیق الزامی است.'});return;
-    }
-    try{
-      const result=await reviewStandaloneSettlementSql({sourceId:req.params.id,operationId,actorUid:req.user.uid,
-        actorEmail:req.user.email.toLowerCase(),ctx,expectedReviewToken});
-      if(!result){res.status(404).json({status:'unknown'});return;}
-      res.json(result);
-    }catch(error){
-      const code=error instanceof Error?error.message:'';
-      if(code.startsWith('INVALID_')){res.status(400).json({code});return;}
-      if(code.startsWith('CONFLICT_')){res.status(409).json({code});return;}
-      res.status(503).json({status:'unknown'});
-    }
-  };
-  app.get('/api/sql/financials/installments/:id/settlement-review',requireAuth,settlementReviewHandler);
-  app.post('/api/sql/financials/installments/:id/settlement-review',requireAuth,settlementReviewHandler);
-
-  app.post('/api/sql/financials/installments/:id/settle-standalone', requireAuth, async (req: AuthRequest,res) => {
-    res.setHeader('Cache-Control','no-store');
-    const ctx=await resolveAuthorizedStaff(req,res);
-    if(!ctx||!req.user?.uid||!req.user.email)return;
-    if(!isClinicAdmin(ctx)){res.status(403).json({error:'فقط مدیر مجاز به این تسویه است.'});return;}
-    if(req.body?.confirm !== true){res.status(400).json({error:'تأیید صریح وصول الزامی است.'});return;}
-    try{
-      const out=await settleStandaloneInstallmentSql({sourceId:req.params.id,operationId:req.body?.operationId,
-        expectedPatientId:req.body?.expectedPatientId,expectedAmount:req.body?.expectedAmount,
-        expectedDueDateKey:req.body?.expectedDueDateKey,dateKey:getIranNowParts().jalaliKey,
-        actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});
-      broadcastClinicRevision(out.revision,out.serverTime,req.user.email.toLowerCase());
-      res.json({ok:true,...out});
-    }catch(error){
-      const code=error instanceof Error?error.message:'';
-      if(code==='INVALID_INSTALLMENT_SETTLEMENT'||code==='INVALID_FINANCIAL_PATIENT'){res.status(400).json({code,error:'اطلاعات قسط معتبر نیست.'});return;}
-      if(code.startsWith('CONFLICT_')){res.status(409).json({code,error:'تسویه انجام نشد یا قبلاً انجام شده است؛ وضعیت قطعی سند را بررسی کنید.'});return;}
-      res.status(503).json({status:'unknown',error:'نتیجه تسویه نیازمند بررسی است.'});
     }
   });
 
@@ -2003,6 +2223,8 @@ async function startServer() {
   app.post('/api/sql/extended-ops', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
+    const idemScope = await resolveIdempotentReplay(req, res, 'extended-ops');
+    if (idemScope === 'REPLAYED') return;
     try {
       const body = (req.body || {}) as {
         staffAttendance?: StaffAttendanceLog[];
@@ -2022,7 +2244,9 @@ async function startServer() {
         ctx,
       });
       broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
-      res.json({ ok: true, ...rev });
+      const responseBody = { ok: true, ...rev };
+      await saveIdempotentOutcome(idemScope, req.user.uid, 'extendedOps', 200, responseBody);
+      res.json(responseBody);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Extended ops error';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -2086,37 +2310,41 @@ async function startServer() {
   app.post('/api/booking/public/book', async (req, res) => {
     const rawIp =
       (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const now = Date.now();
-    const bucket = publicBookingAttempts.get(rawIp);
-    if (bucket && now < bucket.resetAt && bucket.count >= 10) {
-      res.status(429).json({ error: 'تعداد درخواست‌های رزرو بیش از حد مجاز است. دقایقی دیگر تلاش کنید.' });
-      return;
-    }
-    if (!bucket || now >= bucket.resetAt) {
-      publicBookingAttempts.set(rawIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
-    } else {
-      bucket.count += 1;
+    const rateKey = `booking:${rawIp}`;
+    try {
+      const rl = await consumeRateLimitSql({
+        scopeKey: rateKey,
+        maxHits: 10,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        res.status(429).json({ error: 'تعداد درخواست‌های رزرو بیش از حد مجاز است. دقایقی دیگر تلاش کنید.' });
+        return;
+      }
+    } catch {
+      const now = Date.now();
+      const bucket = publicBookingAttempts.get(rawIp);
+      if (bucket && now < bucket.resetAt && bucket.count >= 10) {
+        res.status(429).json({ error: 'تعداد درخواست‌های رزرو بیش از حد مجاز است. دقایقی دیگر تلاش کنید.' });
+        return;
+      }
+      if (!bucket || now >= bucket.resetAt) {
+        setBoundedRateBucket(publicBookingAttempts, rawIp, {
+          count: 1,
+          resetAt: now + 15 * 60 * 1000,
+        });
+      } else {
+        bucket.count += 1;
+      }
     }
 
     try {
-      const body = (req.body || {}) as {
-        fullName?: string;
-        phone?: string;
-        doctorName?: string;
-        dateKey?: string;
-        time?: string;
-        reason?: string;
-        notes?: string;
-      };
-      const out = await createPublicBookingSql({
-        fullName: body.fullName || '',
-        phone: body.phone || '',
-        doctorName: body.doctorName || '',
-        dateKey: body.dateKey || '',
-        time: body.time || '',
-        reason: body.reason || '',
-        notes: body.notes,
-      });
+      const parsed = validatePublicBookingPayload(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ error: parsed.error });
+        return;
+      }
+      const out = await createPublicBookingSql(parsed.data);
       broadcastClinicRevision(out.revision, out.serverTime, 'public_online_booking');
       res.json(out);
     } catch (error) {
@@ -2131,6 +2359,13 @@ async function startServer() {
       }
       if (msg === 'BOOKING_INVALID_DATETIME') {
         res.status(400).json({ error: 'تاریخ و ساعت انتخابی نامعتبر است.' });
+        return;
+      }
+      if (msg === 'BOOKING_PATIENT_SAME_DAY') {
+        res.status(409).json({
+          code: 'BOOKING_PATIENT_SAME_DAY',
+          error: 'شما در این تاریخ قبلاً یک نوبت فعال دارید و امکان ثبت دو نوبت در یک روز وجود ندارد.',
+        });
         return;
       }
       if (msg === 'BOOKING_SLOT_TAKEN') {
@@ -2162,17 +2397,32 @@ async function startServer() {
   app.post('/api/lab/public/:trackingCode/handover', async (req, res) => {
     const rawIp =
       (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const rateKey = `${req.params.trackingCode}:${rawIp}`;
-    const now = Date.now();
-    const bucket = courierAttempts.get(rateKey);
-    if (bucket && now < bucket.resetAt && bucket.count >= 12) {
-      res.status(429).json({ error: 'تعداد تلاش بیش از حد مجاز است.' });
-      return;
-    }
-    if (!bucket || now >= bucket.resetAt) {
-      courierAttempts.set(rateKey, { count: 1, resetAt: now + 15 * 60 * 1000 });
-    } else {
-      bucket.count += 1;
+    const rateKey = `courier:${req.params.trackingCode}:${rawIp}`;
+    try {
+      const rl = await consumeRateLimitSql({
+        scopeKey: rateKey,
+        maxHits: 12,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        res.status(429).json({ error: 'تعداد تلاش بیش از حد مجاز است.' });
+        return;
+      }
+    } catch {
+      const now = Date.now();
+      const bucket = courierAttempts.get(rateKey);
+      if (bucket && now < bucket.resetAt && bucket.count >= 12) {
+        res.status(429).json({ error: 'تعداد تلاش بیش از حد مجاز است.' });
+        return;
+      }
+      if (!bucket || now >= bucket.resetAt) {
+        setBoundedRateBucket(courierAttempts, rateKey, {
+          count: 1,
+          resetAt: now + 15 * 60 * 1000,
+        });
+      } else {
+        bucket.count += 1;
+      }
     }
 
     try {
@@ -2324,6 +2574,8 @@ async function startServer() {
       res.status(403).json({ error: 'شما مجوز ثبت نسخه پشتیبان را ندارید.' });
       return;
     }
+    const idemScope = await resolveIdempotentReplay(req, res, 'backup');
+    if (idemScope === 'REPLAYED') return;
     try {
       const backup = req.body as ClinicBackup;
       if (!backup?.id || !backup?.payloadJson) {
@@ -2337,7 +2589,9 @@ async function startServer() {
         ctx,
       });
       broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase());
-      res.json({ ok: true, ...rev });
+      const responseBody = { ok: true, ...rev };
+      await saveIdempotentOutcome(idemScope, req.user.uid, 'backup', 200, responseBody);
+      res.json(responseBody);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Backup error';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -2355,6 +2609,8 @@ async function startServer() {
       res.status(403).json({ error: 'فقط مدیر مجاز به بازیابی نسخه پشتیبان است.' });
       return;
     }
+    const idemScope = await resolveIdempotentReplay(req, res, 'restore');
+    if (idemScope === 'REPLAYED') return;
     try {
       const { payload, preRestoreBackup } = req.body as {
         payload?: ClinicSnapshotPayload;
@@ -2372,7 +2628,9 @@ async function startServer() {
         ctx,
       });
       broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase());
-      res.json({ ok: true, ...rev });
+      const responseBody = { ok: true, ...rev };
+      await saveIdempotentOutcome(idemScope, req.user.uid, 'restore', 200, responseBody);
+      res.json(responseBody);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Restore error';
       if (msg.startsWith('FORBIDDEN_')) {
@@ -2412,11 +2670,9 @@ async function startServer() {
     const apk = readJsonSafe('twa-manifest.json');
     const ipa = readJsonSafe('ios-ipa-manifest.json');
     const capacitor = readJsonSafe('capacitor.config.json');
-    const masterSigning = publicReleaseMetadata(
+    const masterSigning =
       readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('dist/MinaDental-Master-Signing-Key.json')
-    );
-    res.setHeader('Cache-Control', 'no-store');
+      readJsonSafe('dist/MinaDental-Master-Signing-Key.json');
     res.json({
       ok: true,
       version,
@@ -2427,13 +2683,11 @@ async function startServer() {
     });
   });
 
-  app.get(['/api/platform/signing-bundle', '/MinaDental-Master-Signing-Key.json'], (_req, res) => {
-    const bundle = publicReleaseMetadata(
+  app.get('/api/platform/signing-bundle', (_req, res) => {
+    const bundle =
       readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
       readJsonSafe('dist/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('public/RELEASE_SIGNATURE.json')
-    );
-    res.setHeader('Cache-Control', 'no-store');
+      readJsonSafe('public/RELEASE_SIGNATURE.json');
     if (!bundle) {
       res.status(404).json({ error: 'Signing bundle not found' });
       return;
@@ -3501,12 +3755,14 @@ async function startServer() {
   }
 
   // Run an initial autonomous sweep 8 seconds after boot (only queries DB if devices are subscribed), then every 60 seconds 24/7
-  setTimeout(() => {
-    void runBackgroundPushSchedulerTick();
-  }, 8000);
-  setInterval(() => {
-    void runBackgroundPushSchedulerTick();
-  }, 60 * 1000);
+  if (process.env.MINADENTAL_NO_AUTO_START !== '1') {
+    setTimeout(() => {
+      void runBackgroundPushSchedulerTick();
+    }, 8000).unref();
+    setInterval(() => {
+      void runBackgroundPushSchedulerTick();
+    }, 60 * 1000).unref();
+  }
 
   app.get('/api/push/status', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
@@ -3604,9 +3860,11 @@ async function startServer() {
   }
 
   // Check once every 6 hours for autonomous 24/7 server daily backup
-  setInterval(() => {
-    void runServerAutoBackupIfDue(false);
-  }, 6 * 60 * 60 * 1000);
+  if (process.env.MINADENTAL_NO_AUTO_START !== '1') {
+    setInterval(() => {
+      void runServerAutoBackupIfDue(false);
+    }, 6 * 60 * 60 * 1000).unref();
+  }
 
   app.post('/api/sql/backups/server-auto-now', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
@@ -3885,8 +4143,8 @@ async function startServer() {
       });
       res.json(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'خطا در اجرای دستیار هوشمند Gemini 4 Hydro';
-      console.error('Gemini Agent error:', message);
+      const message = error instanceof Error ? error.message : 'خطا در اجرای دستیار هوشمند کلینیک';
+      console.error('AI Agent error:', message);
       res.status(500).json({ error: message });
     }
   });
@@ -3928,8 +4186,8 @@ async function startServer() {
       });
       res.json(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'خطا در تحلیل تصویر با Gemini 4 Hydro';
-      console.error('Gemini Vision error:', message);
+      const message = error instanceof Error ? error.message : 'خطا در تحلیل تصویر کلینیکی';
+      console.error('AI Vision error:', message);
       res.status(500).json({ error: message });
     }
   });
@@ -3961,12 +4219,32 @@ async function startServer() {
       res.json({ transcript });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'خطا در تبدیل گفتار به متن';
-      console.error('Gemini Transcribe error:', message);
+      console.error('AI Transcribe error:', message);
       res.status(500).json({ error: message });
     }
   });
 
+  app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Unhandled API error:', err instanceof Error ? err.message : err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'خطای داخلی سرور در پردازش درخواست.' });
+    }
+  });
+
+  return app;
+}
+
+async function startServer() {
+  const app = await createClinicApiApp();
   const httpServer = http.createServer(app);
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
+  httpServer.requestTimeout = 30_000;
+
+  const pruneTimer = setInterval(() => {
+    void pruneExpiredOperationalTablesSql().catch(() => {});
+  }, 30 * 60 * 1000);
+  pruneTimer.unref();
 
   if (!isProduction) {
     const disableHmr =
@@ -4018,12 +4296,74 @@ async function startServer() {
     });
   }
 
+  let shuttingDown = false;
+  const shutdownGracefully = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    isServerShuttingDown = true;
+    clearInterval(pruneTimer);
+    console.log(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'info',
+        event: 'server_shutdown',
+        signal,
+      })
+    );
+    for (const client of sseClients) {
+      try {
+        client.res.end();
+      } catch {
+        // ignore closed sockets
+      }
+    }
+    sseClients.clear();
+    httpServer.close(() => {
+      void pool
+        .end()
+        .catch(() => {})
+        .finally(() => process.exit(signal === 'uncaughtException' ? 1 : 0));
+    });
+    setTimeout(() => {
+      void pool
+        .end()
+        .catch(() => {})
+        .finally(() => process.exit(signal === 'uncaughtException' ? 1 : 0));
+    }, 5000).unref();
+  };
+
+  process.once('SIGTERM', () => shutdownGracefully('SIGTERM'));
+  process.once('SIGINT', () => shutdownGracefully('SIGINT'));
+  process.on('unhandledRejection', (reason) => {
+    console.error(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'error',
+        event: 'unhandled_rejection',
+        message: reason instanceof Error ? reason.message : String(reason),
+      })
+    );
+  });
+  process.once('uncaughtException', (err) => {
+    console.error(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'fatal',
+        event: 'uncaught_exception',
+        message: err instanceof Error ? err.message : String(err),
+      })
+    );
+    shutdownGracefully('uncaughtException');
+  });
+
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`MinaDental server running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (process.env.MINADENTAL_NO_AUTO_START !== '1') {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
