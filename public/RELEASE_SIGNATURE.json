@@ -1,8 +1,8 @@
 {
   "app": "مینادنتال (MinaDental)",
-  "version": "1.2.1",
-  "apkVersionCode": 10228,
-  "signedAt": "2026-12-14T00:00:00.000Z",
+  "version": "1.2.2",
+  "apkVersionCode": 10231,
+  "signedAt": "2026-12-14T10:11:49.125Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
     "keyAlias": "minadental-release-key",
@@ -17,16 +17,16 @@
     "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
   },
   "artifactSha256Checksums": {
-    "package.json": "7b111266049ce4f94ab5ae8af66c5aed9765f42a54b5e41230c94432bca7532d",
-    "twa-manifest.json": "ae973db964145ea9ea4e903a7aaf0863f568a2e075baa87c91fc0251283707b2",
-    "ios-ipa-manifest.json": "0b72d0e8891ddf904c96decd93dec1ae7fd29873054c025ce0b416403104bf3b",
-    "capacitor.config.json": "b610951434bc596bc075d84c580d2ba4a35af6b37e3ca267b4ccedf4c32f54a3",
-    "public/version.json": "eb5e3edaf6a969b2de45ff683c83ece13f2f84732d36105779b910bbcb6cee27",
+    "package.json": "96635c2d1c2c465b8819cc64be6b187311c8dddfa048b11e43707592d2108f1e",
+    "twa-manifest.json": "b66dc715daa20cb11f54a4ffe058452189500e30d3c3d1459de6d9d8e2a5cf91",
+    "ios-ipa-manifest.json": "2ac6cb38833abe5b70d113652145d0120a980f2c9de91ac7b96ede32e603b921",
+    "capacitor.config.json": "f60169fcb5eb697d401c20e7a83bffd77a7687b4a527e966cd21f613adc684da",
+    "public/version.json": "dd04f586e1b6c7821801bfd5e39a73bf4d7ae3a801ef503d8482e0e09a6948fa",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
-    "dist/manifest.webmanifest": "8b9becfe3096746a77f21cd2e19e47f8dc9496717c598f1b7944a343d50698f4",
-    "dist/index.html": "c538d89956cdc4a25848d3451b319dff42f1c98954092387afccaee5f338317c"
+    "dist/manifest.webmanifest": "17a1fe004ec0312ad83e806d6343c5134f82688002276e31637f00732699f84c",
+    "dist/index.html": "dd26c6371e499002bdf44d2613bdaf69617c7c450ada5ceeb749bf4934a8b00b"
   },
-  "signatureHmacSha256": "bce9c3a775e728b0cf8ef3f7dda040ec29c66a1958599cac8d8614c201273538"
+  "signatureHmacSha256": "6e4db2636a658627fc555471255e9fadfd63dc8b47f0df1db749b7cabe5d2879"
 }

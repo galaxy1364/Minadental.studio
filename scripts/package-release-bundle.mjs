@@ -95,7 +95,12 @@ npx cap open ios
 `;
 fs.writeFileSync(path.join(iosDir, 'README-IOS-IPA.md'), iosInstructions, 'utf-8');
 
-// 3. Zip bundles using python3 zipfile module
+// 3. Zip bundles using python3 zipfile module (clean old version zips first)
+for (const oldFile of fs.readdirSync(releaseDir)) {
+  if (oldFile.startsWith('MinaDental-') && oldFile.endsWith('.zip')) {
+    fs.unlinkSync(path.join(releaseDir, oldFile));
+  }
+}
 const distDir = path.resolve(root, 'dist');
 const pwaZip = path.resolve(releaseDir, `MinaDental-PWA-Web-${tag}.zip`);
 const androidZip = path.resolve(releaseDir, `MinaDental-Android-APK-Manifest-${tag}.zip`);

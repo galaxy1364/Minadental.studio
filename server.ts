@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import os from 'os';
 import 'dotenv/config';
 import crypto from 'crypto';
@@ -2718,7 +2718,10 @@ export async function createClinicApiApp(): Promise<express.Express> {
     if (!zipName) {
       // Create bundle on the fly if needed
       try {
-        execSync('node scripts/package-release-bundle.mjs', { stdio: 'pipe' });
+        execFileSync('node', ['scripts/package-release-bundle.mjs'], {
+          stdio: 'pipe',
+          cwd: __dirname,
+        });
       } catch {
         // ignore
       }
@@ -2729,11 +2732,22 @@ export async function createClinicApiApp(): Promise<express.Express> {
       res.status(404).json({ error: 'بسته zip آماده دانلود پیدا نشد. لطفاً بیلد را دوباره اجرا کنید.' });
       return;
     }
-    const fullPath = path.join(releaseDir, targetZip);
+    const fullPath = path.resolve(releaseDir, targetZip);
+    if (!fullPath.startsWith(releaseDir + path.sep)) {
+      res.status(400).json({ error: 'مسیر فایل نامعتبر است.' });
+      return;
+    }
     res.download(fullPath, targetZip);
   });
 
-  app.post('/api/github/sync-push', (req, res) => {
+  app.post('/api/github/sync-push', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'فقط مدیر کلینیک مجاز به انتشار مستقیم کد روی گیت‌هاب است.' });
+      return;
+    }
+
     const { token, owner = 'galaxy1364', repo = 'Minadental.studio' } = (req.body || {}) as {
       token?: string;
       owner?: string;
@@ -2744,25 +2758,59 @@ export async function createClinicApiApp(): Promise<express.Express> {
       return;
     }
     const cleanToken = token.trim();
-    const cleanOwner = (owner || 'galaxy1364').trim();
-    const cleanRepo = (repo || 'Minadental.studio').trim();
-    const remoteUrl = `https://x-access-token:${cleanToken}@github.com/${cleanOwner}/${cleanRepo}.git`;
+    if (!cleanToken || cleanToken.length > 256 || /[\s\r\n\0]/.test(cleanToken)) {
+      res.status(400).json({ error: 'فرمت توکن گیت‌هاب معتبر نیست.' });
+      return;
+    }
+    const cleanOwner = typeof owner === 'string' && owner.trim() ? owner.trim() : 'galaxy1364';
+    const cleanRepo = typeof repo === 'string' && repo.trim() ? repo.trim() : 'Minadental.studio';
+    const ghSlugRegex = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,98}[a-zA-Z0-9]?$/;
+    if (
+      !ghSlugRegex.test(cleanOwner) ||
+      !ghSlugRegex.test(cleanRepo) ||
+      cleanOwner.includes('..') ||
+      cleanRepo.includes('..')
+    ) {
+      res.status(400).json({ error: 'نام کاربری یا نام مخزن گیت‌هاب معتبر نیست.' });
+      return;
+    }
+
+    const remoteUrl = `https://github.com/${cleanOwner}/${cleanRepo}.git`;
+    const basicAuth = Buffer.from(`x-access-token:${cleanToken}`, 'utf-8').toString('base64');
+    const authHeaderArg = `http.extraheader=AUTHORIZATION: basic ${basicAuth}`;
+    let tmpDir: string | null = null;
 
     try {
       // 1. Ensure fresh build and release bundles
-      execSync('npm run build', { stdio: 'pipe' });
+      execFileSync('npm', ['run', 'build'], { stdio: 'pipe', cwd: __dirname });
 
-      // 2. Push master branch
-      execSync(`git push --force "${remoteUrl}" master:master`, { stdio: 'pipe' });
-      execSync(`git push --force "${remoteUrl}" master:main`, { stdio: 'pipe' });
+      // 2. Push master and main branches without exposing token in remote URL
+      execFileSync('git', ['-c', authHeaderArg, 'push', '--force', remoteUrl, 'master:master'], {
+        stdio: 'pipe',
+        cwd: __dirname,
+      });
+      execFileSync('git', ['-c', authHeaderArg, 'push', '--force', remoteUrl, 'master:main'], {
+        stdio: 'pipe',
+        cwd: __dirname,
+      });
 
       // 3. Publish compiled dist/ directly to gh-pages branch
       const distDir = path.resolve(__dirname, 'dist');
       if (fs.existsSync(distDir)) {
-        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-pages-'));
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-pages-'));
         fs.cpSync(distDir, tmpDir, { recursive: true });
-        execSync(`cd "${tmpDir}" && git init -b gh-pages && git config user.name "MinaDental Bot" && git config user.email "bot@minadental.ir" && git add -A && git commit -m "deploy: MinaDental Live PWA update" && git push --force "${remoteUrl}" gh-pages:gh-pages`, { stdio: 'pipe' });
-        fs.rmSync(tmpDir, { recursive: true, force: true });
+        execFileSync('git', ['init', '-b', 'gh-pages'], { stdio: 'pipe', cwd: tmpDir });
+        execFileSync('git', ['config', 'user.name', 'MinaDental Bot'], { stdio: 'pipe', cwd: tmpDir });
+        execFileSync('git', ['config', 'user.email', 'bot@minadental.ir'], { stdio: 'pipe', cwd: tmpDir });
+        execFileSync('git', ['add', '-A'], { stdio: 'pipe', cwd: tmpDir });
+        execFileSync('git', ['commit', '-m', 'deploy: MinaDental Live PWA update'], {
+          stdio: 'pipe',
+          cwd: tmpDir,
+        });
+        execFileSync('git', ['-c', authHeaderArg, 'push', '--force', remoteUrl, 'gh-pages:gh-pages'], {
+          stdio: 'pipe',
+          cwd: tmpDir,
+        });
       }
 
       res.json({
@@ -2770,8 +2818,17 @@ export async function createClinicApiApp(): Promise<express.Express> {
         message: 'کدهای بیلد جدید با موفقیت به شاخه‌های main و gh-pages مخزن گیت‌هاب شما ارسال شدند!',
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: `خطا در ارسال به گیت‌هاب: ${msg}` });
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeMsg = rawMsg
+        .split(cleanToken)
+        .join('[REDACTED]')
+        .split(basicAuth)
+        .join('[REDACTED]');
+      res.status(500).json({ error: `خطا در ارسال به گیت‌هاب: ${safeMsg}` });
+    } finally {
+      if (tmpDir) {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     }
   });
 
@@ -4374,7 +4431,10 @@ async function startServer() {
           if (
             filePath.endsWith('index.html') ||
             filePath.endsWith('version.json') ||
-            filePath.endsWith('sw.js')
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('pwa-sw.js') ||
+            filePath.endsWith('sw-notifications.js') ||
+            filePath.endsWith('manifest.webmanifest')
           ) {
             res.setHeader(
               'Cache-Control',

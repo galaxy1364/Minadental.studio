@@ -3,8 +3,10 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 import { applyDisplayPrefsToDom, getDisplayPrefs } from './utils/displayScale';
+import { autoSyncIfOutdated, cleanupSyncQueryParams } from './utils/pwaUpdater';
 
 applyDisplayPrefsToDom(getDisplayPrefs());
+cleanupSyncQueryParams();
 
 if (typeof window !== 'undefined') {
   const CHUNK_RELOAD_KEY = 'minadental_chunk_reload_at';
@@ -82,25 +84,48 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       .catch(() => {});
   } else {
     const baseUrl = import.meta.env.BASE_URL || './';
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let hasReloadedForController = false;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || hasReloadedForController) return;
+      hasReloadedForController = true;
+      window.location.reload();
+    });
+
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
         void updateSW(true);
       },
       onRegisteredSW(_swUrl, registration) {
-        if (registration) {
-          setInterval(() => {
-            void registration.update();
-          }, 15 * 60 * 1000);
-        }
+        const triggerCheck = () => {
+          if (registration) {
+            void registration.update().catch(() => {});
+          }
+          void autoSyncIfOutdated();
+        };
+
+        triggerCheck();
+        setInterval(triggerCheck, 2 * 60 * 1000);
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            triggerCheck();
+          }
+        });
+        window.addEventListener('focus', triggerCheck);
+        window.addEventListener('online', triggerCheck);
       },
       onRegisterError() {
         void navigator.serviceWorker
           .register(`${baseUrl}pwa-sw.js`, { scope: baseUrl })
           .catch(() => {});
+        void autoSyncIfOutdated();
       },
     });
     window.__MINADENTAL_SW_UPDATE__ = updateSW;
+    void autoSyncIfOutdated();
   }
 }
 

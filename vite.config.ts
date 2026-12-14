@@ -48,28 +48,40 @@ function getNextSyncedBuildCode(semverCode: number): number {
   return Math.max(semverCode + ghRun, maxPrev + 1);
 }
 
-function getDevBuildCode(semverCode: number): number {
+function getDevBuildInfo(semverCode: number): { versionCode: number; buildTime: string } {
   try {
     const vPath = path.resolve(CONFIG_DIR, 'public/version.json');
     if (fs.existsSync(vPath)) {
-      const v = JSON.parse(fs.readFileSync(vPath, 'utf-8')) as { versionCode?: number };
-      if (typeof v.versionCode === 'number') {
-        return Math.max(semverCode, v.versionCode);
-      }
+      const v = JSON.parse(fs.readFileSync(vPath, 'utf-8')) as {
+        versionCode?: number;
+        buildTime?: string;
+      };
+      return {
+        versionCode:
+          typeof v.versionCode === 'number' ? Math.max(semverCode, v.versionCode) : semverCode,
+        buildTime: typeof v.buildTime === 'string' && v.buildTime ? v.buildTime : new Date().toISOString(),
+      };
     }
   } catch {
     // ignore
   }
-  return semverCode;
+  return { versionCode: semverCode, buildTime: new Date().toISOString() };
 }
 
 const { version: APP_VERSION, semverCode } = readPackageVersion();
-const BUILD_TIME = process.env.SOURCE_DATE_EPOCH
+const IS_DETERMINISTIC =
+  Boolean(process.env.SOURCE_DATE_EPOCH) || process.env.DETERMINISTIC_BUILD === 'true';
+const PROD_BUILD_TIME = process.env.SOURCE_DATE_EPOCH
   ? new Date(parseInt(process.env.SOURCE_DATE_EPOCH, 10) * 1000).toISOString()
-  : (process.env.BUILD_TIME || '2026-12-14T00:00:00.000Z');
+  : IS_DETERMINISTIC
+  ? process.env.BUILD_TIME || '2026-12-14T00:00:00.000Z'
+  : process.env.BUILD_TIME || new Date().toISOString();
 
 export default defineConfig(({ command }) => {
-  const syncedBuildCode = command === 'build' ? getNextSyncedBuildCode(semverCode) : getDevBuildCode(semverCode);
+  const devInfo = command === 'build' ? null : getDevBuildInfo(semverCode);
+  const syncedBuildCode =
+    command === 'build' ? getNextSyncedBuildCode(semverCode) : devInfo!.versionCode;
+  const BUILD_TIME = command === 'build' ? PROD_BUILD_TIME : devInfo!.buildTime;
   // Use relative './' base for all production builds so the exact same dist/ bundle
   // works identically on root domains (Cloud Run / custom domain), GitHub Pages subpaths
   // (https://<user>.github.io/<repo>/), and Capacitor Android/iOS WebViews.
@@ -80,25 +92,25 @@ export default defineConfig(({ command }) => {
       name: 'ثبت نوبت جدید',
       short_name: 'نوبت جدید',
       url: `${basePath}?module=appointments`,
-      icons: [{ src: 'pwa-192x192.png?v=3', sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png?v=4', sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'پرونده بیماران و پالمر',
       short_name: 'بیماران',
       url: `${basePath}?module=patients`,
-      icons: [{ src: 'pwa-192x192.png?v=3', sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png?v=4', sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'چک، اقساط و مالی',
       short_name: 'مالی',
       url: `${basePath}?module=finance`,
-      icons: [{ src: 'pwa-192x192.png?v=3', sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png?v=4', sizes: '192x192', type: 'image/png' }],
     },
     {
       name: 'تقویم شمسی مطب',
       short_name: 'تقویم',
       url: `${basePath}?module=calendar`,
-      icons: [{ src: 'pwa-192x192.png?v=3', sizes: '192x192', type: 'image/png' }],
+      icons: [{ src: 'pwa-192x192.png?v=4', sizes: '192x192', type: 'image/png' }],
     },
   ];
 
@@ -166,19 +178,19 @@ export default defineConfig(({ command }) => {
           shortcuts: appShortcuts,
           icons: [
             {
-              src: 'pwa-192x192.png?v=3',
+              src: 'pwa-192x192.png?v=4',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'pwa-512x512.png?v=3',
+              src: 'pwa-512x512.png?v=4',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'pwa-maskable-512x512.png?v=3',
+              src: 'pwa-maskable-512x512.png?v=4',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -196,12 +208,12 @@ export default defineConfig(({ command }) => {
               type: 'application/json',
               screenshots: [
                 {
-                  src: 'tooth-happy-192x192.png?v=3',
+                  src: 'tooth-happy-192x192.png?v=4',
                   sizes: '192x192',
                   label: 'ویجت خودکار ۲×۲ مینادنتال',
                 },
               ],
-              icons: [{ src: 'pwa-192x192.png?v=3', sizes: '192x192' }],
+              icons: [{ src: 'pwa-192x192.png?v=4', sizes: '192x192' }],
               auth: false,
               update: 900,
             },
@@ -216,12 +228,12 @@ export default defineConfig(({ command }) => {
               type: 'application/json',
               screenshots: [
                 {
-                  src: 'tooth-surprised-192x192.png?v=3',
+                  src: 'tooth-surprised-192x192.png?v=4',
                   sizes: '192x192',
                   label: 'ویجت ۲×۱ نوبت و مالی',
                 },
               ],
-              icons: [{ src: 'pwa-192x192.png?v=3', sizes: '192x192' }],
+              icons: [{ src: 'pwa-192x192.png?v=4', sizes: '192x192' }],
               auth: false,
               update: 900,
             },
@@ -236,7 +248,17 @@ export default defineConfig(({ command }) => {
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2,json}'],
-          globIgnores: ['assets/aistudio/**'],
+          globIgnores: [
+            'assets/aistudio/**',
+            'version.json',
+            'RELEASE_SIGNATURE.json',
+            'MinaDental-Master-Signing-Key.json',
+            'twa-manifest.json',
+            'ios-ipa-manifest.json',
+            'capacitor.config.json',
+            'api/**',
+            '404.html',
+          ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -244,7 +266,7 @@ export default defineConfig(({ command }) => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /\/version\.json.*/i,
+              urlPattern: /\/version\.json(\?.*)?$/i,
               handler: 'NetworkOnly',
             },
             {
@@ -306,6 +328,11 @@ export default defineConfig(({ command }) => {
             );
           }
           if (fs.existsSync(distDir)) {
+            // Strip unused workspace chat attachments so dist/ and release bundles stay lean (~4-5 MB)
+            const distAistudioDir = path.join(distDir, 'assets', 'aistudio');
+            if (fs.existsSync(distAistudioDir)) {
+              fs.rmSync(distAistudioDir, { recursive: true, force: true });
+            }
             fs.writeFileSync(
               path.join(distDir, 'version.json'),
               JSON.stringify(versionPayload, null, 2)
@@ -330,8 +357,8 @@ export default defineConfig(({ command }) => {
             backgroundColor: '#F6F5FB',
             enableNotifications: true,
             startUrl: '/',
-            iconUrl: '/pwa-512x512.png?v=3',
-            maskableIconUrl: '/pwa-maskable-512x512.png?v=3',
+            iconUrl: '/pwa-512x512.png?v=4',
+            maskableIconUrl: '/pwa-maskable-512x512.png?v=4',
             splashScreenFadeOutDuration: 250,
             appVersion: APP_VERSION,
             appVersionCode: syncedBuildCode,
@@ -345,7 +372,7 @@ export default defineConfig(({ command }) => {
               name: s.name,
               shortName: s.short_name,
               url: s.url,
-              chosenIconUrl: '/pwa-192x192.png?v=3',
+              chosenIconUrl: '/pwa-192x192.png?v=4',
             })),
             androidWidgetProvider: {
               className: 'ir.minadental.app.widget.MinaDentalHomeWidgetProvider',

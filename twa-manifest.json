@@ -10,11 +10,11 @@
   "backgroundColor": "#F6F5FB",
   "enableNotifications": true,
   "startUrl": "/",
-  "iconUrl": "/pwa-512x512.png?v=3",
-  "maskableIconUrl": "/pwa-maskable-512x512.png?v=3",
+  "iconUrl": "/pwa-512x512.png?v=4",
+  "maskableIconUrl": "/pwa-maskable-512x512.png?v=4",
   "splashScreenFadeOutDuration": 250,
-  "appVersion": "1.2.1",
-  "appVersionCode": 10228,
+  "appVersion": "1.2.2",
+  "appVersionCode": 10231,
   "orientation": "portrait",
   "fallbackType": "customtabs",
   "enableSiteSettingsShortcut": true,
@@ -26,25 +26,25 @@
       "name": "ثبت نوبت جدید",
       "shortName": "نوبت جدید",
       "url": "./?module=appointments",
-      "chosenIconUrl": "/pwa-192x192.png?v=3"
+      "chosenIconUrl": "/pwa-192x192.png?v=4"
     },
     {
       "name": "پرونده بیماران و پالمر",
       "shortName": "بیماران",
       "url": "./?module=patients",
-      "chosenIconUrl": "/pwa-192x192.png?v=3"
+      "chosenIconUrl": "/pwa-192x192.png?v=4"
     },
     {
       "name": "چک، اقساط و مالی",
       "shortName": "مالی",
       "url": "./?module=finance",
-      "chosenIconUrl": "/pwa-192x192.png?v=3"
+      "chosenIconUrl": "/pwa-192x192.png?v=4"
     },
     {
       "name": "تقویم شمسی مطب",
       "shortName": "تقویم",
       "url": "./?module=calendar",
-      "chosenIconUrl": "/pwa-192x192.png?v=3"
+      "chosenIconUrl": "/pwa-192x192.png?v=4"
     }
   ],
   "androidWidgetProvider": {

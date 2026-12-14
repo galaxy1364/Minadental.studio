@@ -42,7 +42,6 @@ import {
 } from '../utils/jalali';
 import { chargePosTerminalApi } from '../utils/sqlSyncClient';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
-import { CURRENT_BUILD_INFO } from '../utils/pwaUpdater';
 
 interface DashboardAndMoreViewProps {
   mode: 'dashboard' | 'more';

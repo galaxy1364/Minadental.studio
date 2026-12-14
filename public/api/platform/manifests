@@ -1,10 +1,10 @@
 {
   "ok": true,
   "version": {
-    "version": "1.2.1",
-    "versionCode": 10228,
-    "ipaBuildNumber": 10228,
-    "buildTime": "2026-12-14T00:00:00.000Z",
+    "version": "1.2.2",
+    "versionCode": 10231,
+    "ipaBuildNumber": 10231,
+    "buildTime": "2026-12-14T10:11:49.125Z",
     "apkPackageId": "ir.minadental.app",
     "ipaBundleId": "ir.minadental.ios",
     "pwaManifestUrl": "./manifest.webmanifest"
@@ -21,11 +21,11 @@
     "backgroundColor": "#F6F5FB",
     "enableNotifications": true,
     "startUrl": "/",
-    "iconUrl": "/pwa-512x512.png?v=3",
-    "maskableIconUrl": "/pwa-maskable-512x512.png?v=3",
+    "iconUrl": "/pwa-512x512.png?v=4",
+    "maskableIconUrl": "/pwa-maskable-512x512.png?v=4",
     "splashScreenFadeOutDuration": 250,
-    "appVersion": "1.2.1",
-    "appVersionCode": 10228,
+    "appVersion": "1.2.2",
+    "appVersionCode": 10231,
     "orientation": "portrait",
     "fallbackType": "customtabs",
     "enableSiteSettingsShortcut": true,
@@ -37,25 +37,25 @@
         "name": "ثبت نوبت جدید",
         "shortName": "نوبت جدید",
         "url": "./?module=appointments",
-        "chosenIconUrl": "/pwa-192x192.png?v=3"
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
       },
       {
         "name": "پرونده بیماران و پالمر",
         "shortName": "بیماران",
         "url": "./?module=patients",
-        "chosenIconUrl": "/pwa-192x192.png?v=3"
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
       },
       {
         "name": "چک، اقساط و مالی",
         "shortName": "مالی",
         "url": "./?module=finance",
-        "chosenIconUrl": "/pwa-192x192.png?v=3"
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
       },
       {
         "name": "تقویم شمسی مطب",
         "shortName": "تقویم",
         "url": "./?module=calendar",
-        "chosenIconUrl": "/pwa-192x192.png?v=3"
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
       }
     ],
     "androidWidgetProvider": {
@@ -79,8 +79,8 @@
     "bundleId": "ir.minadental.ios",
     "appName": "مینادنتال",
     "displayName": "مینادنتال",
-    "version": "1.2.1",
-    "buildNumber": 10228,
+    "version": "1.2.2",
+    "buildNumber": 10231,
     "minimumOSVersion": "15.0",
     "targetPlatform": "iOS",
     "supportsIOS27GlassAndHaptics": true,
@@ -137,8 +137,8 @@
     },
     "android": {
       "packageId": "ir.minadental.app",
-      "versionName": "1.2.1",
-      "versionCode": 10228,
+      "versionName": "1.2.2",
+      "versionCode": 10231,
       "minWebViewVersion": 90,
       "signing": {
         "keystoreAlias": "minadental-release-key",
@@ -148,8 +148,8 @@
     },
     "ios": {
       "bundleId": "ir.minadental.ios",
-      "version": "1.2.1",
-      "buildNumber": "10228",
+      "version": "1.2.2",
+      "buildNumber": "10231",
       "contentInset": "always",
       "limitsNavigationsToAppBoundDomains": false,
       "signing": {

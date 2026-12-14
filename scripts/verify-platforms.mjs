@@ -517,8 +517,8 @@ function runRealUserDataClinicalE2ETests() {
   assert.ok(
     Array.isArray(publicManifest.display_override) &&
       publicManifest.display_override.includes('fullscreen') &&
-      indexHtmlSrc.includes('apple-touch-icon.png?v=3') &&
-      globalRemSource.includes("ASSET_VERSION = 'v=3'") &&
+      indexHtmlSrc.includes('apple-touch-icon.png?v=4') &&
+      globalRemSource.includes("ASSET_VERSION = 'v=4'") &&
       globalRemSource.includes('new URL(rel, window.location.href).href'),
     'PWA manifest must enable fullscreen display_override and cache-busted absolute icon/badge URLs'
   );

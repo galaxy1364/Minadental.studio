@@ -194,7 +194,7 @@ function run() {
       <key>Precomposed</key>
       <true/>
       <key>URL</key>
-      <string>${process.env.APP_URL || 'https://ais-pre-7tdxfha2qzudjzi2owoi4e-389192523376.europe-west2.run.app'}</string>${
+      <string>${process.env.APP_URL || 'https://galaxy1364.github.io/Minadental.studio/'}</string>${
     iconBase64
       ? `
       <key>Icon</key>
@@ -301,6 +301,7 @@ function run() {
     version: versionJson.version,
     apkVersionCode: versionJson.versionCode,
     signedAt:
+      versionJson.buildTime ||
       process.env.BUILD_TIME ||
       (process.env.SOURCE_DATE_EPOCH
         ? new Date(parseInt(process.env.SOURCE_DATE_EPOCH, 10) * 1000).toISOString()

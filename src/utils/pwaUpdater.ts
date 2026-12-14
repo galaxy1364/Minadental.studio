@@ -85,7 +85,43 @@ export async function fetchServerBuildInfo(): Promise<AppBuildInfo | null> {
   }
 }
 
-export async function forceSyncPhoneUpdate(): Promise<void> {
+const AUTO_SYNC_GUARD_KEY = 'minadental_auto_sync_target';
+
+export function cleanupSyncQueryParams(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('_sync') || url.searchParams.has('_v')) {
+      url.searchParams.delete('_sync');
+      url.searchParams.delete('_v');
+      window.history.replaceState(null, '', url.toString());
+    }
+  } catch {
+    // ignore URL manipulation issues in restricted contexts
+  }
+}
+
+export function isRemoteBuildNewer(remote: AppBuildInfo | null | undefined): boolean {
+  if (!remote) return false;
+  if (
+    typeof remote.versionCode === 'number' &&
+    remote.versionCode > CURRENT_BUILD_INFO.versionCode
+  ) {
+    return true;
+  }
+  if (
+    typeof remote.version === 'string' &&
+    remote.version.trim() !== '' &&
+    remote.version !== CURRENT_BUILD_INFO.version &&
+    (typeof remote.versionCode !== 'number' ||
+      remote.versionCode >= CURRENT_BUILD_INFO.versionCode)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export async function forceSyncPhoneUpdate(targetCode?: number): Promise<void> {
   try {
     if (typeof window !== 'undefined') {
       sessionStorage.setItem(
@@ -93,8 +129,15 @@ export async function forceSyncPhoneUpdate(): Promise<void> {
         JSON.stringify({
           at: Date.now(),
           fromCode: CURRENT_BUILD_INFO.versionCode,
+          targetCode,
         })
       );
+      if (typeof targetCode === 'number') {
+        sessionStorage.setItem(
+          AUTO_SYNC_GUARD_KEY,
+          JSON.stringify({ targetCode, at: Date.now() })
+        );
+      }
       sessionStorage.removeItem('minadental_chunk_reload_at');
     }
 
@@ -119,7 +162,62 @@ export async function forceSyncPhoneUpdate(): Promise<void> {
   if (typeof window !== 'undefined') {
     const url = new URL(window.location.href);
     url.searchParams.set('_sync', String(Date.now()));
-    window.location.href = url.toString();
+    window.location.replace(url.toString());
+  }
+}
+
+let autoSyncInFlight = false;
+
+export async function autoSyncIfOutdated(): Promise<boolean> {
+  if (typeof window === 'undefined' || import.meta.env.DEV) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  if (autoSyncInFlight) return false;
+
+  try {
+    if (window.self !== window.top) return false;
+  } catch {
+    return false;
+  }
+
+  autoSyncInFlight = true;
+  try {
+    const remote = await fetchServerBuildInfo();
+    if (!remote || !isRemoteBuildNewer(remote)) {
+      try {
+        sessionStorage.removeItem(AUTO_SYNC_GUARD_KEY);
+      } catch {
+        // ignore
+      }
+      return false;
+    }
+
+    const targetCode =
+      typeof remote.versionCode === 'number'
+        ? remote.versionCode
+        : CURRENT_BUILD_INFO.versionCode + 1;
+
+    try {
+      const rawGuard = sessionStorage.getItem(AUTO_SYNC_GUARD_KEY);
+      if (rawGuard) {
+        const parsed = JSON.parse(rawGuard) as { targetCode?: number; at?: number };
+        if (
+          parsed.targetCode === targetCode &&
+          typeof parsed.at === 'number' &&
+          Date.now() - parsed.at < 60_000
+        ) {
+          return false;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    await forceSyncPhoneUpdate(targetCode);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    autoSyncInFlight = false;
   }
 }
 
@@ -159,26 +257,23 @@ export function useLiveBuildSync() {
         void check();
       }
     };
+    const onOnline = () => {
+      void check();
+    };
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', onVis);
+    window.addEventListener('online', onOnline);
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', onVis);
+      window.removeEventListener('online', onOnline);
     };
   }, [check]);
 
-  const isUpdateAvailable = Boolean(
-    remoteBuild &&
-      typeof remoteBuild.versionCode === 'number' &&
-      remoteBuild.versionCode > CURRENT_BUILD_INFO.versionCode
-  );
+  const isUpdateAvailable = isRemoteBuildNewer(remoteBuild);
 
-  const isSynced = Boolean(
-    remoteBuild &&
-      typeof remoteBuild.versionCode === 'number' &&
-      remoteBuild.versionCode <= CURRENT_BUILD_INFO.versionCode
-  );
+  const isSynced = Boolean(remoteBuild && !isUpdateAvailable);
 
   return {
     localBuild: CURRENT_BUILD_INFO,
@@ -190,7 +285,7 @@ export function useLiveBuildSync() {
     justUpdated,
     clearJustUpdated: () => setJustUpdated(null),
     checkNow: check,
-    forceSyncNow: forceSyncPhoneUpdate,
+    forceSyncNow: () => forceSyncPhoneUpdate(remoteBuild?.versionCode),
   };
 }
 
@@ -206,11 +301,8 @@ export async function checkAndUpgradeApp(): Promise<{
   try {
     const remote = await fetchServerBuildInfo();
     if (remote) {
-      if (
-        typeof remote.versionCode === 'number' &&
-        remote.versionCode > CURRENT_BUILD_INFO.versionCode
-      ) {
-        await forceSyncPhoneUpdate();
+      if (isRemoteBuildNewer(remote)) {
+        await forceSyncPhoneUpdate(remote.versionCode);
         return {
           status: 'updated',
           remoteVersion: remote.version,
@@ -372,7 +464,11 @@ export async function runRealPlatformDiagnostics(): Promise<PlatformCheckItem[]>
     const apkValid = apkData?.packageId === 'ir.minadental.app';
     const assetLinksValid =
       Array.isArray(assetLinksData) &&
-      assetLinksData.some((entry: any) => entry?.target?.package_name === 'ir.minadental.app');
+      assetLinksData.some((entry) => {
+        if (!entry || typeof entry !== 'object') return false;
+        const target = (entry as { target?: { package_name?: string } }).target;
+        return target?.package_name === 'ir.minadental.app';
+      });
 
     checks.push({
       id: 'android-apk',

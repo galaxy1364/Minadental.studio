@@ -93,7 +93,7 @@ export async function requestGlobalNotificationPermission(): Promise<
   }
 }
 
-const ASSET_VERSION = 'v=3';
+const ASSET_VERSION = 'v=4';
 
 const getBaseUrl = () =>
   (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
