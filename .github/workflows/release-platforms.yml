@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: 'minadental-release-${{ github.ref }}'
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-sign-and-verify:
@@ -71,6 +71,10 @@ jobs:
         run: |
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
+          if grep -q '"version.json"' dist/sw.js; then
+            echo "ERROR: version.json must never be precached in dist/sw.js"
+            exit 1
+          fi
 
       - name: Publish Live Compiled PWA (dist/) to gh-pages Branch
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
@@ -86,20 +90,22 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git commit -m "deploy: MinaDental live PWA (${GITHUB_SHA:0:7})"
-          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
+          AUTH_B64="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
+          git -c "http.extraheader=AUTHORIZATION: basic ${AUTH_B64}" push --force "https://github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
           rm -rf "$PUBLISH_DIR"
 
-      - name: Auto-Switch GitHub Pages Source Branch to gh-pages
+      - name: Ensure GitHub Pages Serves gh-pages Branch
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -sS -X PUT \
+          HTTP_CODE=$(curl -sS -o /tmp/pages_resp.json -w "%{http_code}" -X PUT \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages" \
-            -d '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}' || true
+            -d '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}') || true
+          echo "GitHub Pages config sync HTTP status: ${HTTP_CODE:-unknown}"
 
       - name: Extract Version Info
         id: version-info

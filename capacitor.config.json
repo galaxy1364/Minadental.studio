@@ -9,8 +9,8 @@
   },
   "android": {
     "packageId": "ir.minadental.app",
-    "versionName": "1.2.2",
-    "versionCode": 10231,
+    "versionName": "1.3.0",
+    "versionCode": 10300,
     "minWebViewVersion": 90,
     "signing": {
       "keystoreAlias": "minadental-release-key",
@@ -20,8 +20,8 @@
   },
   "ios": {
     "bundleId": "ir.minadental.ios",
-    "version": "1.2.2",
-    "buildNumber": "10231",
+    "version": "1.3.0",
+    "buildNumber": "10300",
     "contentInset": "always",
     "limitsNavigationsToAppBoundDomains": false,
     "signing": {
