@@ -38,8 +38,6 @@ import { GlassBottomSheet } from './GlassBottomSheet';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { PWAInstallButton } from './PWAInstall';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
-import { BuildSyncModal } from './BuildSyncModal';
-import { useLiveBuildSync } from '../utils/pwaUpdater';
 
 interface TopAndBottomDockProps {
   activeModule: ModuleId;
@@ -88,15 +86,6 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   const [staffLoginBusy, setStaffLoginBusy] = useState(false);
   const [staffLoginError, setStaffLoginError] = useState('');
   const [manualStageOverride, setManualStageOverride] = useState<1 | 2 | 3 | null>(null);
-  const [buildSyncModalOpen, setBuildSyncModalOpen] = useState(false);
-  const {
-    localBuild,
-    remoteBuild,
-    isUpdateAvailable,
-    forceSyncNow,
-    justUpdated,
-    clearJustUpdated,
-  } = useLiveBuildSync();
   const [nowClock, setNowClock] = useState(() => {
     const d = new Date();
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -514,30 +503,6 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   <span className="text-sky-400">·</span>
                   <span>{formatJalaliDisplay(getTodayJalaliKey())}</span>
                 </span>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setBuildSyncModalOpen(true);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] sm:text-[10.5px] font-black leading-none transition active:scale-95 ${
-                    isUpdateAvailable
-                      ? 'bg-amber-100 text-amber-950 border border-amber-300 shadow-xs'
-                      : 'bg-emerald-50 text-emerald-950 border border-emerald-200/80 hover:bg-emerald-100'
-                  }`}
-                  title="مشاهده شماره بیلد و دریافت آخرین تغییرات و آپدیت‌ها"
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isUpdateAvailable ? 'bg-amber-500 animate-ping' : 'bg-emerald-500'
-                    }`}
-                  />
-                  <span>بیلد {toPersianDigits(localBuild.versionCode)}</span>
-                  {isUpdateAvailable && (
-                    <span className="text-amber-800 font-extrabold animate-pulse">(آپدیت)</span>
-                  )}
-                </button>
               </div>
             </div>
           </div>
@@ -620,62 +585,6 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
           </div>
         </header>
       </div>
-
-      {/* Floating Auto-Update Notice Banner when server has a higher buildCode */}
-      <AnimatePresence>
-        {isUpdateAvailable && remoteBuild && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="max-w-6xl mx-auto px-2 mt-1"
-          >
-            <div className="rounded-2xl p-2.5 sm:p-3 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white shadow-lg flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
-                <span className="font-black truncate">
-                  آپدیت جدید کلینیک (بیلد {toPersianDigits(remoteBuild.versionCode)}) در دسترس است
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => void forceSyncNow()}
-                className="px-3.5 py-1.5 rounded-xl bg-white text-amber-950 font-black text-xs shrink-0 shadow-sm hover:bg-amber-50 active:scale-95 transition"
-              >
-                نصب و همگام‌سازی فوری
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Post-Sync Confirmation Toast */}
-      <AnimatePresence>
-        {justUpdated && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="max-w-6xl mx-auto px-2 mt-1"
-          >
-            <div className="rounded-2xl p-2.5 bg-emerald-700 text-white shadow-md flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span className="font-black truncate">
-                  گوشی شما به آخرین بیلد ({toPersianDigits(localBuild.versionCode)}) همگام‌سازی و بروزرسانی شد!
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={clearJustUpdated}
-                className="px-2.5 py-1 rounded-lg bg-emerald-850 hover:bg-emerald-900 text-white text-[11px] font-black shrink-0"
-              >
-                تایید
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Unauthorized Gmail Notice Banner */}
       <AnimatePresence>
@@ -1305,26 +1214,19 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 </div>
               )}
 
-              {/* Phone Build & Update Card */}
-              <div className="rounded-2xl p-3 bg-gradient-to-r from-violet-50 to-indigo-50 border border-violet-200/80 flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-bold text-violet-700">بیلد فعال روی این گوشی:</p>
-                  <p className="text-xs font-black text-violet-950 tabular-nums">
-                    بیلد {toPersianDigits(localBuild.versionCode)} · نسخه {toPersianDigits(localBuild.version)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setAccountOpen(false);
-                    setBuildSyncModalOpen(true);
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shrink-0 transition"
-                >
-                  بررسی آپدیت
-                </button>
-              </div>
+              {/* Quick Navigation to Settings & Backup */}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setAccountOpen(false);
+                  onNavigate('settings');
+                }}
+                className="w-full rounded-2xl p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 flex items-center justify-between gap-2 text-xs font-bold text-slate-700 transition"
+              >
+                <span>تنظیمات، بیلد و پشتیبان‌گیری کلینیک</span>
+                <span className="text-slate-400">←</span>
+              </button>
 
               <div className="flex items-center gap-2 pt-1">
                 {firebaseUser && (
@@ -1382,11 +1284,6 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       </GlassBottomSheet>
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
-
-      <BuildSyncModal
-        open={buildSyncModalOpen}
-        onClose={() => setBuildSyncModalOpen(false)}
-      />
     </>
   );
 };

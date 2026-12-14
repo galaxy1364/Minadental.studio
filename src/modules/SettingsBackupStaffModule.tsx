@@ -96,6 +96,7 @@ import {
   forceSyncPhoneUpdate,
   PlatformCheckItem,
   runRealPlatformDiagnostics,
+  useLiveBuildSync,
 } from '../utils/pwaUpdater';
 import { getCapacitorRuntimeStatus } from '../utils/nativeCapacitorBridge';
 import {
@@ -571,8 +572,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         return parts[0];
       }
     }
-    return 'minadental';
+    return 'Minadental.studio';
   });
+  const {
+    remoteBuild,
+    isUpdateAvailable,
+    isSynced,
+    isChecking,
+    forceSyncNow,
+    checkNow,
+  } = useLiveBuildSync();
   const [callerPrefs, setCallerPrefs] = useState<CallerIdPrefs>(() => getCallerIdPrefs());
   const [cacheStats, setCacheStats] = useState<LocalStorageStats | null>(null);
   const [cacheBusy, setCacheBusy] = useState(false);
@@ -2377,16 +2386,29 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <div className="flex items-center gap-3">
               <ExpressiveToothMascot
                 mood={liveMood}
-                size={52}
+                size={54}
                 showSparkles={false}
                 className="shrink-0 drop-shadow-sm"
                 label="مینادنتال"
               />
               <div>
-                <h3 className="text-sm font-black text-slate-900">
-                  شناسه بیلد و نسخه همزمان مطب
-                </h3>
-                <p className="text-xs font-black text-violet-700 tabular-nums">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-black text-slate-900">
+                    شناسه بیلد و همگام‌سازی نسخه مطب
+                  </h3>
+                  {isSynced ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      همگام‌شده با سرور
+                    </span>
+                  ) : isUpdateAvailable ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-black inline-flex items-center gap-1 animate-pulse">
+                      <RefreshCw className="w-3.5 h-3.5 text-amber-600 animate-spin" />
+                      بیلد جدید ({toPersianDigits(remoteBuild?.versionCode || '')}) موجود است
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-xs font-black text-indigo-700 tabular-nums mt-0.5">
                   شماره بیلد فعال روی گوشی: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} (نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)})
                 </p>
                 <p className="text-[10.5px] font-bold text-slate-500 tabular-nums">
@@ -2400,38 +2422,30 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={checkingUpdate}
                 onClick={async () => {
-                  triggerHaptic('selection');
-                  setCheckingUpdate(true);
-                  const res = await checkAndUpgradeApp();
-                  setCheckingUpdate(false);
-                  if (res.status === 'updated') {
-                    setFeedback('نسخه جدید همگام‌سازی و اعمال شد.');
-                  } else if (res.status === 'offline') {
-                    setFeedback('در حال حاضر آفلاین هستید.');
-                  } else {
-                    setFeedback(`آخرین بیلد (${toPersianDigits(res.remoteVersionCode || CURRENT_BUILD_INFO.versionCode)}) روی گوشی شما فعال است.`);
-                  }
+                  triggerHaptic('medium');
+                  setFeedback('در حال بازنشانی کش، دریافت آخرین فایل‌ها و همگام‌سازی گوشی...');
+                  await forceSyncNow();
                 }}
-                className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-black flex items-center gap-1.5 transition"
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition"
+                title="پاکسازی کامل حافظه پنهان مرورگر و بارگذاری مجدد فایل‌های جدید سرور"
               >
-                <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                استعلام و ارتقای ۳ پلتفرم
+                <RefreshCw className="w-4 h-4" />
+                نصب و همگام‌سازی فوری
               </button>
 
               <button
                 type="button"
+                disabled={isChecking}
                 onClick={async () => {
-                  triggerHaptic('medium');
-                  setFeedback('در حال بازنشانی کش و دانلود آخرین کدهای بیلد...');
-                  await forceSyncPhoneUpdate();
+                  triggerHaptic('selection');
+                  await checkNow();
+                  setFeedback('استعلام آخرین بیلد با سرور انجام شد.');
                 }}
-                className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-black flex items-center gap-1.5 transition"
-                title="پاکسازی کامل حافظه پنهان مرورگر و بارگذاری مجدد فایل‌های جدید سرور"
+                className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-black flex items-center gap-1.5 transition"
               >
-                <RefreshCw className="w-4 h-4" />
-                همگام‌سازی اجباری و پاکسازی کش گوشی
+                <RefreshCw className={`w-4 h-4 ${isChecking ? 'animate-spin' : ''}`} />
+                استعلام بیلد سرور
               </button>
 
               <button
@@ -2507,7 +2521,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <button
                   type="button"
                   onClick={async () => {
-                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'minadental'}/`;
+                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`;
                     try {
                       await navigator.clipboard.writeText(pagesUrl);
                       setFeedback('آدرس دقیق GitHub Pages کپی شد.');
@@ -2524,7 +2538,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <button
                   type="button"
                   onClick={async () => {
-                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'minadental'}/`;
+                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`;
                     await shareClinicContent({
                       title: 'نصب مینادنتال',
                       text: pagesUrl,
@@ -2555,17 +2569,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   type="text"
                   value={ghRepo}
                   onChange={(e) => setGhRepo(e.target.value.trim())}
-                  placeholder="minadental"
+                  placeholder="Minadental.studio"
                   className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
                 />
               </div>
             </div>
             <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/70 border border-slate-800">
               <p className="text-[11px] font-mono text-emerald-300 truncate dir-ltr text-left flex-1">
-                https://{ghUser || 'galaxy1364'}.github.io/{ghRepo || 'minadental'}/
+                https://{ghUser || 'galaxy1364'}.github.io/{ghRepo || 'Minadental.studio'}/
               </p>
               <a
-                href={`https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'minadental'}/`}
+                href={`https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-[11px] text-sky-400 hover:text-sky-300 shrink-0 font-bold"
@@ -2574,7 +2588,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </a>
             </div>
             <p className="text-[10.5px] leading-relaxed text-amber-200/90 bg-amber-500/10 border border-amber-500/20 rounded-xl p-2">
-              💡 <strong>راهنمای رفع خطای ۴۰۴:</strong> آدرس گیت‌هاب حتماً باید شامل نام مخزن (<span className="font-mono dir-ltr">/{ghRepo || 'minadental'}/</span>) باشد. مراجعه به دامنه ریشه (<span className="font-mono dir-ltr">{ghUser || 'galaxy1364'}.github.io</span>) به دلیل نداشتن مخزن ریشه توسط گیت‌هاب ۴۰۴ می‌شود.
+              💡 <strong>راهنمای رفع خطای ۴۰۴:</strong> آدرس گیت‌هاب حتماً باید با نام مخزن (<span className="font-mono dir-ltr">/{ghRepo || 'Minadental.studio'}/</span>) باز شود. رفتن به آدرس خالی <span className="font-mono dir-ltr">{ghUser || 'galaxy1364'}.github.io</span> به دلیل نداشتن صفحه در ریشه ۴۰۴ می‌دهد.
             </p>
           </div>
 

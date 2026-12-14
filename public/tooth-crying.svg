@@ -40,19 +40,17 @@
     <ellipse cx="55" cy="101" rx="13.5" ry="8" fill="url(#cheek-crying)"/>
     <ellipse cx="145" cy="101" rx="13.5" ry="8" fill="url(#cheek-crying)"/>
     
-        <path d="M54 67 Q66 65 78 57" stroke="#312E81" stroke-width="5.5" stroke-linecap="round"/>
-        <path d="M146 67 Q134 65 122 57" stroke="#312E81" stroke-width="5.5" stroke-linecap="round"/>
-        <ellipse cx="73" cy="84" rx="14" ry="15.5" fill="url(#eye-crying)"/>
-        <ellipse cx="127" cy="84" rx="14" ry="15.5" fill="url(#eye-crying)"/>
-        <path d="M60 91 Q73 100 86 91" stroke="#7DD3FC" stroke-width="4.5" stroke-linecap="round"/>
-        <path d="M114 91 Q127 100 140 91" stroke="#7DD3FC" stroke-width="4.5" stroke-linecap="round"/>
-        <circle cx="68" cy="78" r="5.2" fill="#FFFFFF"/>
-        <circle cx="78" cy="88" r="2.3" fill="#E0F2FE"/>
-        <circle cx="122" cy="78" r="5.2" fill="#FFFFFF"/>
-        <circle cx="132" cy="88" r="2.3" fill="#E0F2FE"/>
-        <path d="M61 95 C61 95 51 110 51 117 C51 122.5 55.5 127 61 127 C66.5 127 71 122.5 71 117 C71 110 61 95 61 95 Z" fill="url(#tear-crying)"/>
-        <path d="M139 95 C139 95 129 110 129 117 C129 122.5 133.5 127 139 127 C144.5 127 149 122.5 149 117 C149 110 139 95 139 95 Z" fill="url(#tear-crying)"/>
-        <path d="M83 120 Q100 105 117 120" stroke="#1E1B4B" stroke-width="6" stroke-linecap="round" fill="none"/>
+        <path d="M50 70 Q66 53 84 63" stroke="#312E81" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M150 70 Q134 53 116 63" stroke="#312E81" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M90 53 Q100 49 110 53" stroke="#818CF8" stroke-width="2.5" stroke-linecap="round" opacity="0.75"/>
+        <ellipse cx="73" cy="83" rx="14" ry="15.5" fill="url(#eye-crying)"/>
+        <ellipse cx="127" cy="83" rx="14" ry="15.5" fill="url(#eye-crying)"/>
+        <circle cx="68.5" cy="78" r="5" fill="#FFFFFF"/>
+        <circle cx="77.5" cy="88" r="2.2" fill="#E0E7FF"/>
+        <circle cx="122.5" cy="78" r="5" fill="#FFFFFF"/>
+        <circle cx="131.5" cy="88" r="2.2" fill="#E0E7FF"/>
+        <path d="M83 117 Q100 107 117 117" stroke="#1E1B4B" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+        <path d="M92 121 Q100 124 108 121" stroke="#818CF8" stroke-width="2.6" stroke-linecap="round" fill="none" opacity="0.8"/>
       
   </g>
 </svg>

@@ -48,13 +48,28 @@ function getNextSyncedBuildCode(semverCode: number): number {
   return Math.max(semverCode + ghRun, maxPrev + 1);
 }
 
+function getDevBuildCode(semverCode: number): number {
+  try {
+    const vPath = path.resolve(CONFIG_DIR, 'public/version.json');
+    if (fs.existsSync(vPath)) {
+      const v = JSON.parse(fs.readFileSync(vPath, 'utf-8')) as { versionCode?: number };
+      if (typeof v.versionCode === 'number') {
+        return Math.max(semverCode, v.versionCode);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return semverCode;
+}
+
 const { version: APP_VERSION, semverCode } = readPackageVersion();
 const BUILD_TIME = process.env.SOURCE_DATE_EPOCH
   ? new Date(parseInt(process.env.SOURCE_DATE_EPOCH, 10) * 1000).toISOString()
   : (process.env.BUILD_TIME || '2026-12-14T00:00:00.000Z');
 
 export default defineConfig(({ command }) => {
-  const syncedBuildCode = command === 'build' ? getNextSyncedBuildCode(semverCode) : semverCode;
+  const syncedBuildCode = command === 'build' ? getNextSyncedBuildCode(semverCode) : getDevBuildCode(semverCode);
   // Use relative './' base for all production builds so the exact same dist/ bundle
   // works identically on root domains (Cloud Run / custom domain), GitHub Pages subpaths
   // (https://<user>.github.io/<repo>/), and Capacitor Android/iOS WebViews.

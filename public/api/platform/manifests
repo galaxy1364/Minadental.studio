@@ -2,8 +2,8 @@
   "ok": true,
   "version": {
     "version": "1.2.1",
-    "versionCode": 10225,
-    "ipaBuildNumber": 10225,
+    "versionCode": 10227,
+    "ipaBuildNumber": 10227,
     "buildTime": "2026-12-14T00:00:00.000Z",
     "apkPackageId": "ir.minadental.app",
     "ipaBundleId": "ir.minadental.ios",
@@ -25,7 +25,7 @@
     "maskableIconUrl": "/pwa-maskable-512x512.png?v=3",
     "splashScreenFadeOutDuration": 250,
     "appVersion": "1.2.1",
-    "appVersionCode": 10225,
+    "appVersionCode": 10227,
     "orientation": "portrait",
     "fallbackType": "customtabs",
     "enableSiteSettingsShortcut": true,
@@ -80,7 +80,7 @@
     "appName": "مینادنتال",
     "displayName": "مینادنتال",
     "version": "1.2.1",
-    "buildNumber": 10225,
+    "buildNumber": 10227,
     "minimumOSVersion": "15.0",
     "targetPlatform": "iOS",
     "supportsIOS27GlassAndHaptics": true,
@@ -138,7 +138,7 @@
     "android": {
       "packageId": "ir.minadental.app",
       "versionName": "1.2.1",
-      "versionCode": 10225,
+      "versionCode": 10227,
       "minWebViewVersion": 90,
       "signing": {
         "keystoreAlias": "minadental-release-key",
@@ -149,7 +149,7 @@
     "ios": {
       "bundleId": "ir.minadental.ios",
       "version": "1.2.1",
-      "buildNumber": "10225",
+      "buildNumber": "10227",
       "contentInset": "always",
       "limitsNavigationsToAppBoundDomains": false,
       "signing": {

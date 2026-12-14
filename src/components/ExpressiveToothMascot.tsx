@@ -64,10 +64,10 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
       : 1
     : 1;
 
-  // Dynamic 3D volumetric enamel palette per stage
+  // Dynamic 3D volumetric enamel palette per stage (Soft and friendly clinic colors)
   const enamelStart =
     mood === 'angry'
-      ? '#FFF1F2'
+      ? '#F8F7FF'
       : mood === 'crying'
       ? '#F5F3FF'
       : mood === 'surprised'
@@ -75,7 +75,7 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
       : '#F8F5FF';
   const enamelMid =
     mood === 'angry'
-      ? '#FECDD3'
+      ? '#E0E7FF'
       : mood === 'crying'
       ? '#DCE6FF'
       : mood === 'surprised'
@@ -83,7 +83,7 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
       : '#EAE2FF';
   const enamelEnd =
     mood === 'angry'
-      ? '#FB7185'
+      ? '#A5B4FC'
       : mood === 'crying'
       ? '#93C5FD'
       : mood === 'surprised'
@@ -91,7 +91,7 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
       : '#C0A9FD';
   const rimStroke =
     mood === 'angry'
-      ? '#E11D48'
+      ? '#6366F1'
       : mood === 'crying'
       ? '#4F46E5'
       : mood === 'surprised'
@@ -99,9 +99,9 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
       : '#7C3AED';
   const shadowColor =
     mood === 'angry'
-      ? 'rgba(225, 29, 72, 0.3)'
+      ? 'rgba(99, 102, 241, 0.22)'
       : mood === 'crying'
-      ? 'rgba(79, 70, 229, 0.25)'
+      ? 'rgba(79, 70, 229, 0.22)'
       : 'rgba(124, 58, 237, 0.22)';
 
   const svgContent = (
@@ -237,84 +237,59 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
       <ellipse cx="56" cy="102" rx="14" ry="8.5" fill={`url(#cheek-${uid})`} />
       <ellipse cx="144" cy="102" rx="14" ry="8.5" fill={`url(#cheek-${uid})`} />
 
-      {/* ==================== STAGE 2: REALISTIC HUMAN SAD FACE ==================== */}
+      {/* ==================== STAGE 2: INNOCENT / PITIFUL CONCERN FACE (مظلوم - بدون اشک) ==================== */}
       {mood === 'crying' && (
         <g>
-          {/* Animated Furrowing Worried Human Eyebrows */}
+          {/* Animated Gentle Worried/Innocent Eyebrows */}
           <g className="tooth-face-brow-sad">
             <path
-              d="M49 71 Q64 68 82 52"
+              d="M50 70 Q66 54 82 64"
               stroke="#312E81"
-              strokeWidth="6.2"
+              strokeWidth="5.5"
               strokeLinecap="round"
             />
             <path
-              d="M151 71 Q136 68 118 52"
+              d="M150 70 Q134 54 118 64"
               stroke="#312E81"
-              strokeWidth="6.2"
+              strokeWidth="5.5"
               strokeLinecap="round"
             />
             <path
-              d="M88 49 Q100 44 112 49"
-              stroke="#6366F1"
-              strokeWidth="2.8"
+              d="M88 52 Q100 48 112 52"
+              stroke="#818CF8"
+              strokeWidth="2.5"
               strokeLinecap="round"
-              opacity="0.65"
+              opacity="0.7"
             />
           </g>
 
-          {/* Blinking Human Eyes + Moving Gaze Pupils */}
+          {/* Blinking Innocent Human Eyes + Moving Gaze Pupils (Completely dry - Zero tears) */}
           <g className="tooth-face-eyes-blink">
-            <ellipse cx="73" cy="84" rx="15.5" ry="16.5" fill="#FFFFFF" stroke="#C7D2FE" strokeWidth="2" />
-            <ellipse cx="127" cy="84" rx="15.5" ry="16.5" fill="#FFFFFF" stroke="#C7D2FE" strokeWidth="2" />
+            <ellipse cx="73" cy="83" rx="15" ry="16" fill="#FFFFFF" stroke="#C7D2FE" strokeWidth="2" />
+            <ellipse cx="127" cy="83" rx="15" ry="16" fill="#FFFFFF" stroke="#C7D2FE" strokeWidth="2" />
             <g className="tooth-face-pupils-gaze">
-              <ellipse cx="73" cy="85" rx="12" ry="13.5" fill={`url(#eye-${uid})`} />
-              <ellipse cx="127" cy="85" rx="12" ry="13.5" fill={`url(#eye-${uid})`} />
-              <circle cx="68" cy="79" r="4.8" fill="#FFFFFF" />
-              <circle cx="78" cy="89" r="2.2" fill="#E0F2FE" />
-              <circle cx="122" cy="79" r="4.8" fill="#FFFFFF" />
-              <circle cx="132" cy="89" r="2.2" fill="#E0F2FE" />
+              <ellipse cx="73" cy="84" rx="12" ry="13" fill={`url(#eye-${uid})`} />
+              <ellipse cx="127" cy="84" rx="12" ry="13" fill={`url(#eye-${uid})`} />
+              <circle cx="68.5" cy="78" r="4.8" fill="#FFFFFF" />
+              <circle cx="77.5" cy="88" r="2.2" fill="#E0F2FE" />
+              <circle cx="122.5" cy="78" r="4.8" fill="#FFFFFF" />
+              <circle cx="131.5" cy="88" r="2.2" fill="#E0F2FE" />
             </g>
-            {/* Welling Tear Pools on Lower Eyelids */}
-            <path
-              d="M59 92 Q73 102 87 92"
-              stroke="#38BDF8"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-            />
-            <path
-              d="M113 92 Q127 102 141 92"
-              stroke="#38BDF8"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-            />
           </g>
 
-          {/* Animated Rolling Human Teardrops */}
-          <path
-            className="tooth-face-tear-left"
-            d="M61 96 C61 96 52 109 52 115 C52 120 56 124 61 124 C66 124 70 120 70 115 C70 109 61 96 61 96 Z"
-            fill={`url(#tear-${uid})`}
-          />
-          <path
-            className="tooth-face-tear-right"
-            d="M139 96 C139 96 130 109 130 115 C130 120 134 124 139 124 C144 124 148 120 148 115 C148 109 139 96 139 96 Z"
-            fill={`url(#tear-${uid})`}
-          />
-
-          {/* Quivering Human Sad Mouth & Lower Lip */}
+          {/* Quivering Innocent Sad/Worried Mouth (No tears) */}
           <g className="tooth-face-mouth-sad">
             <path
-              d="M78 124 Q100 99 122 124"
+              d="M82 118 Q100 106 118 118"
               stroke="#1E1B4B"
-              strokeWidth="6.2"
+              strokeWidth="5.5"
               strokeLinecap="round"
               fill="none"
             />
             <path
-              d="M91 129 Q100 123 109 129"
+              d="M91 122 Q100 126 109 122"
               stroke="#6366F1"
-              strokeWidth="3.2"
+              strokeWidth="2.8"
               strokeLinecap="round"
               fill="none"
               opacity="0.75"
@@ -323,70 +298,62 @@ export const ExpressiveToothMascot: React.FC<ExpressiveToothMascotProps> = ({
         </g>
       )}
 
-      {/* ==================== STAGE 3: REALISTIC HUMAN ANGRY FACE ==================== */}
+      {/* ==================== STAGE 3: INNOCENT / PITIFUL STRESSED FACE (مظلوم نه خطرناک - بدون اشک و دندان فشرده) ==================== */}
       {mood === 'angry' && (
         <g>
-          {/* Pulsing Temple Anger Vein */}
-          <g className="tooth-face-vein-pulse">
+          {/* Gentle Arched Innocent Puppy-Dog Eyebrows (مظلومانه) */}
+          <g className="tooth-face-brow-sad">
             <path
-              d="M135 37 Q141 44 134 45 M149 37 Q143 44 150 45 M134 52 Q141 47 136 55 M150 52 Q143 47 148 55"
-              stroke="#E11D48"
-              strokeWidth="3.8"
+              d="M50 70 Q66 53 84 63"
+              stroke="#312E81"
+              strokeWidth="5.6"
               strokeLinecap="round"
-              fill="none"
+            />
+            <path
+              d="M150 70 Q134 53 116 63"
+              stroke="#312E81"
+              strokeWidth="5.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M90 53 Q100 49 110 53"
+              stroke="#818CF8"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              opacity="0.75"
             />
           </g>
 
-          {/* Blinking & Glaring Human Eyes */}
+          {/* Large, Expressive Glossy Innocent Eyes (Dry, Peaceful, Innocent) */}
           <g className="tooth-face-eyes-blink">
-            <ellipse cx="73" cy="83" rx="15" ry="14" fill="#FFFFFF" stroke="#FECDD3" strokeWidth="2" />
-            <ellipse cx="127" cy="83" rx="15" ry="14" fill="#FFFFFF" stroke="#FECDD3" strokeWidth="2" />
+            <ellipse cx="73" cy="83" rx="15" ry="16" fill="#FFFFFF" stroke="#C7D2FE" strokeWidth="2" />
+            <ellipse cx="127" cy="83" rx="15" ry="16" fill="#FFFFFF" stroke="#C7D2FE" strokeWidth="2" />
             <g className="tooth-face-pupils-gaze">
-              <ellipse cx="73" cy="84" rx="11.5" ry="11.5" fill={`url(#eye-${uid})`} />
-              <ellipse cx="127" cy="84" rx="11.5" ry="11.5" fill={`url(#eye-${uid})`} />
-              <circle cx="70" cy="80" r="3.8" fill="#FFFFFF" />
-              <circle cx="77" cy="87" r="1.8" fill="#FECDD3" />
-              <circle cx="124" cy="80" r="3.8" fill="#FFFFFF" />
-              <circle cx="131" cy="87" r="1.8" fill="#FECDD3" />
+              <ellipse cx="73" cy="84" rx="12" ry="13" fill={`url(#eye-${uid})`} />
+              <ellipse cx="127" cy="84" rx="12" ry="13" fill={`url(#eye-${uid})`} />
+              <circle cx="68.5" cy="78" r="4.8" fill="#FFFFFF" />
+              <circle cx="77.5" cy="88" r="2.2" fill="#E0E7FF" />
+              <circle cx="122.5" cy="78" r="4.8" fill="#FFFFFF" />
+              <circle cx="131.5" cy="88" r="2.2" fill="#E0E7FF" />
             </g>
           </g>
 
-          {/* Animated Scowling Human Eyebrows pressing down */}
-          <g className="tooth-face-brow-angry">
+          {/* Cute Worried/Pouting Innocent Mouth (No Teeth Clenching, No Danger, No Tears) */}
+          <g className="tooth-face-mouth-sad">
             <path
-              d="M48 54 L88 73"
-              stroke="#4C0519"
-              strokeWidth="7.5"
+              d="M83 117 Q100 107 117 117"
+              stroke="#1E1B4B"
+              strokeWidth="5.2"
               strokeLinecap="round"
+              fill="none"
             />
             <path
-              d="M152 54 L112 73"
-              stroke="#4C0519"
-              strokeWidth="7.5"
+              d="M92 121 Q100 124 108 121"
+              stroke="#818CF8"
+              strokeWidth="2.6"
               strokeLinecap="round"
-            />
-            <path
-              d="M94 61 L97 71 M106 61 L103 71"
-              stroke="#881337"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-            />
-          </g>
-
-          {/* Animated Grinding Clenched-Teeth Human Snarl Mouth */}
-          <g className="tooth-face-mouth-angry">
-            <path
-              d="M72 122 C74 104 126 104 128 122 C116 117 84 117 72 122 Z"
-              fill="#FFFFFF"
-              stroke="#4C0519"
-              strokeWidth="4.8"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M75 114 Q100 110 125 114 M88 108 L87 119 M100 107 L100 118 M112 108 L113 119"
-              stroke="#4C0519"
-              strokeWidth="2.8"
-              strokeLinecap="round"
+              fill="none"
+              opacity="0.8"
             />
           </g>
         </g>

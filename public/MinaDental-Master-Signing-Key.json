@@ -1,7 +1,7 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.2.1",
-  "apkVersionCode": 10225,
+  "apkVersionCode": 10227,
   "signedAt": "2026-12-14T00:00:00.000Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
@@ -18,17 +18,17 @@
   },
   "artifactSha256Checksums": {
     "package.json": "7b111266049ce4f94ab5ae8af66c5aed9765f42a54b5e41230c94432bca7532d",
-    "twa-manifest.json": "e87beab2ed685079d940855b954245a372bca3ff2961b952329bca936d038030",
-    "ios-ipa-manifest.json": "d2194554496258580cb974ff335a1c310b220b0a5628a65858ea70f7f4c9a6f4",
-    "capacitor.config.json": "239c2b296edec93f0699af44a5d7f8797a6969e8628c63cf9087759f84f3cec5",
-    "public/version.json": "77fe3498bcccef4d2a712267eb3c8a7354f9d422a672c3c305d3479438400b8d",
+    "twa-manifest.json": "c88f5d261c946e8f2b24b0ad181464d147fc8b92e96cc759ef01ea2ae96b022d",
+    "ios-ipa-manifest.json": "d0c4d9e09a6056191c29916fa9c39a8d11acbeb13a47bd5162dbaeca10ca2f38",
+    "capacitor.config.json": "d71114aa898ca08cabb5936659f7bd5de9ba5166cd3f3d0f70a899b2597486cd",
+    "public/version.json": "8c62825e30124ecbdfc35627382847803e48d06747f58888fd806801de04bf5a",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "8b9becfe3096746a77f21cd2e19e47f8dc9496717c598f1b7944a343d50698f4",
-    "dist/index.html": "b394df51fe2a7440f1163ad7b7f3b18bd5d852cec595aa065235299814ab5227"
+    "dist/index.html": "b02e76ad7d93829ba43a9e754b3dbd1599d9c19c1fb5315ab314f1a5fe9f53a5"
   },
-  "signatureHmacSha256": "d8b00f9d40429dcbf08d13b4fe489c1fb051db861e2669a7a18d1b65bb1ff446",
+  "signatureHmacSha256": "0ab8c7e0dba097d639efc046179aefa1c60ddb04c576336b85bcf12fc3fc64e0",
   "masterSigningCredentials": {
     "signingSeedSecret": "ir.minadental.app:ir.minadental.ios:9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
     "defaultKeystorePassword": "MinaDentalRelease2026!",
