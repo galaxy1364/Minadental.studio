@@ -343,11 +343,6 @@ export default defineConfig(({ command }) => {
             webManifestUrl: '/manifest.webmanifest',
           };
 
-          fs.writeFileSync(
-            path.resolve(CONFIG_DIR, 'twa-manifest.json'),
-            JSON.stringify(twaManifest, null, 2)
-          );
-
           const iosIpaManifest = {
             bundleId: 'ir.minadental.ios',
             appName: 'مینادنتال',
@@ -386,11 +381,6 @@ export default defineConfig(({ command }) => {
             generatorApp: 'MinaDental-PWA-APK-IPA-Sync',
           };
 
-          fs.writeFileSync(
-            path.resolve(CONFIG_DIR, 'ios-ipa-manifest.json'),
-            JSON.stringify(iosIpaManifest, null, 2)
-          );
-
           const capacitorConfig = {
             appId: 'ir.minadental.app',
             appName: 'مینادنتال',
@@ -415,10 +405,20 @@ export default defineConfig(({ command }) => {
             },
           };
 
-          fs.writeFileSync(
-            path.resolve(CONFIG_DIR, 'capacitor.config.json'),
-            JSON.stringify(capacitorConfig, null, 2)
-          );
+          for (const [name, content] of [
+            ['twa-manifest.json', twaManifest],
+            ['ios-ipa-manifest.json', iosIpaManifest],
+            ['capacitor.config.json', capacitorConfig],
+          ] as const) {
+            const str = JSON.stringify(content, null, 2);
+            fs.writeFileSync(path.resolve(CONFIG_DIR, name), str);
+            if (fs.existsSync(publicDir)) {
+              fs.writeFileSync(path.join(publicDir, name), str);
+            }
+            if (fs.existsSync(distDir)) {
+              fs.writeFileSync(path.join(distDir, name), str);
+            }
+          }
         },
       },
       {

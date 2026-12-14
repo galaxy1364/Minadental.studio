@@ -8,6 +8,7 @@
     "start": "node server.ts",
     "build": "node scripts/generate-tooth-icons.mjs && vite build && node scripts/sign-release-packages.mjs",
     "sign:packages": "node scripts/sign-release-packages.mjs",
+    "package:release": "node scripts/package-release-bundle.mjs",
     "verify:platforms": "node scripts/verify-platforms.mjs",
     "test": "npm run test:audit",
     "test:audit": "tsx scripts/run-domain-audit-tests.ts",

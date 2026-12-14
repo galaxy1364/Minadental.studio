@@ -72,6 +72,11 @@ function run() {
     path.join(publicWellKnownDir, 'assetlinks.json'),
     JSON.stringify(assetLinksPayload, null, 2) + '\n'
   );
+  fs.writeFileSync(
+    path.resolve(root, 'public/assetlinks.json'),
+    JSON.stringify(assetLinksPayload, null, 2) + '\n'
+  );
+  fs.writeFileSync(path.resolve(root, 'public/.nojekyll'), '');
 
   const distDir = path.resolve(root, 'dist');
   if (fs.existsSync(distDir)) {
@@ -81,9 +86,16 @@ function run() {
       path.join(distWellKnownDir, 'assetlinks.json'),
       JSON.stringify(assetLinksPayload, null, 2) + '\n'
     );
+    fs.writeFileSync(
+      path.join(distDir, 'assetlinks.json'),
+      JSON.stringify(assetLinksPayload, null, 2) + '\n'
+    );
+    fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
     const aasaSrc = path.join(publicWellKnownDir, 'apple-app-site-association');
     if (fs.existsSync(aasaSrc)) {
       fs.copyFileSync(aasaSrc, path.join(distWellKnownDir, 'apple-app-site-association'));
+      fs.copyFileSync(aasaSrc, path.join(distDir, 'apple-app-site-association'));
+      fs.copyFileSync(aasaSrc, path.resolve(root, 'public/apple-app-site-association'));
     }
   }
 
@@ -138,6 +150,17 @@ function run() {
       },
     };
     fs.writeFileSync(capPath, JSON.stringify(cap, null, 2) + '\n');
+  }
+
+  // Copy platform manifests to public/ and dist/
+  for (const mFile of ['twa-manifest.json', 'ios-ipa-manifest.json', 'capacitor.config.json']) {
+    const src = path.resolve(root, mFile);
+    if (fs.existsSync(src)) {
+      fs.copyFileSync(src, path.resolve(root, 'public', mFile));
+      if (fs.existsSync(distDir)) {
+        fs.copyFileSync(src, path.resolve(distDir, mFile));
+      }
+    }
   }
 
   // 5. Generate signed iOS WebClip profile static artifact in public/ & dist/ for GitHub Pages static hosting
@@ -203,6 +226,33 @@ function run() {
   fs.writeFileSync(path.resolve(root, 'public/MinaDental-iOS-Signed.mobileconfig'), mobileconfigXml);
   if (fs.existsSync(distDir)) {
     fs.writeFileSync(path.join(distDir, 'MinaDental-iOS-Signed.mobileconfig'), mobileconfigXml);
+  }
+
+  // Create static API fallbacks in dist/ and public/ for pure static hosting (GitHub Pages)
+  const manifestsPayload = {
+    ok: true,
+    version: fs.existsSync(path.resolve(root, 'public/version.json'))
+      ? JSON.parse(fs.readFileSync(path.resolve(root, 'public/version.json'), 'utf-8'))
+      : null,
+    apk: fs.existsSync(twaPath) ? JSON.parse(fs.readFileSync(twaPath, 'utf-8')) : null,
+    ipa: fs.existsSync(ipaPath) ? JSON.parse(fs.readFileSync(ipaPath, 'utf-8')) : null,
+    capacitor: fs.existsSync(capPath) ? JSON.parse(fs.readFileSync(capPath, 'utf-8')) : null,
+  };
+
+  const pubApiDir = path.resolve(root, 'public/api/platform');
+  const pubIosDir = path.resolve(root, 'public/api/ios');
+  fs.mkdirSync(pubApiDir, { recursive: true });
+  fs.mkdirSync(pubIosDir, { recursive: true });
+  fs.writeFileSync(path.join(pubApiDir, 'manifests'), JSON.stringify(manifestsPayload, null, 2));
+  fs.writeFileSync(path.join(pubIosDir, 'webclip.mobileconfig'), mobileconfigXml);
+
+  if (fs.existsSync(distDir)) {
+    const distApiDir = path.resolve(distDir, 'api/platform');
+    const distIosDir = path.resolve(distDir, 'api/ios');
+    fs.mkdirSync(distApiDir, { recursive: true });
+    fs.mkdirSync(distIosDir, { recursive: true });
+    fs.writeFileSync(path.join(distApiDir, 'manifests'), JSON.stringify(manifestsPayload, null, 2));
+    fs.writeFileSync(path.join(distIosDir, 'webclip.mobileconfig'), mobileconfigXml);
   }
 
   // 6. Generate RELEASE_SIGNATURE.json containing SHA-256 checksums and cryptographic signatures for all platform artifacts

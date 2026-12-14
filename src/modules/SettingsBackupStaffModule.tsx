@@ -555,8 +555,24 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [diagnostics, setDiagnostics] = useState<PlatformCheckItem[] | null>(null);
   const [benchmarkBusy, setBenchmarkBusy] = useState(false);
   const [benchmarkReport, setBenchmarkReport] = useState<PostgresStressBenchmarkReport | null>(null);
-  const [ghUser, setGhUser] = useState('mehdi-amiri');
-  const [ghRepo, setGhRepo] = useState('minadental');
+  const [ghUser, setGhUser] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const host = window.location.hostname;
+      if (host.endsWith('.github.io')) {
+        return host.replace('.github.io', '');
+      }
+    }
+    return 'galaxy1364';
+  });
+  const [ghRepo, setGhRepo] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const parts = window.location.pathname.split('/').filter(Boolean);
+      if (parts.length > 0 && window.location.hostname.endsWith('.github.io')) {
+        return parts[0];
+      }
+    }
+    return 'minadental';
+  });
   const [callerPrefs, setCallerPrefs] = useState<CallerIdPrefs>(() => getCallerIdPrefs());
   const [cacheStats, setCacheStats] = useState<LocalStorageStats | null>(null);
   const [cacheBusy, setCacheBusy] = useState(false);
@@ -2487,40 +2503,78 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-black">لینک نصب مستقیم GitHub Pages</span>
-              <button
-                type="button"
-                onClick={async () => {
-                  const liveUrl = `${window.location.origin}/?install=1`;
-                  await shareClinicContent({
-                    title: 'نصب مینادنتال',
-                    text: liveUrl,
-                  });
-                  setFeedback('لینک نصب کپی شد.');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-indigo-500 text-white text-xs font-black flex items-center gap-1"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                اشتراک لینک
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'minadental'}/`;
+                    try {
+                      await navigator.clipboard.writeText(pagesUrl);
+                      setFeedback('آدرس دقیق GitHub Pages کپی شد.');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center gap-1 border border-slate-700"
+                  title="کپی آدرس"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  کپی
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'minadental'}/`;
+                    await shareClinicContent({
+                      title: 'نصب مینادنتال',
+                      text: pagesUrl,
+                    });
+                    setFeedback('لینک نصب اشتراک‌گذاری شد.');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-black flex items-center gap-1"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  اشتراک لینک
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <input
-                type="text"
-                value={ghUser}
-                onChange={(e) => setGhUser(e.target.value.trim())}
-                placeholder="GitHub User"
-                className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
-              />
-              <input
-                type="text"
-                value={ghRepo}
-                onChange={(e) => setGhRepo(e.target.value.trim())}
-                placeholder="Repo"
-                className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
-              />
+              <div>
+                <label className="text-[10px] text-slate-400 block mb-1">نام کاربری گیت‌هاب</label>
+                <input
+                  type="text"
+                  value={ghUser}
+                  onChange={(e) => setGhUser(e.target.value.trim())}
+                  placeholder="galaxy1364"
+                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 block mb-1">نام مخزن پروژه</label>
+                <input
+                  type="text"
+                  value={ghRepo}
+                  onChange={(e) => setGhRepo(e.target.value.trim())}
+                  placeholder="minadental"
+                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
+                />
+              </div>
             </div>
-            <p className="text-[11px] font-mono text-emerald-300 truncate dir-ltr text-left">
-              https://{ghUser || 'username'}.github.io/{ghRepo || 'minadental'}/?install=1
+            <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/70 border border-slate-800">
+              <p className="text-[11px] font-mono text-emerald-300 truncate dir-ltr text-left flex-1">
+                https://{ghUser || 'galaxy1364'}.github.io/{ghRepo || 'minadental'}/
+              </p>
+              <a
+                href={`https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'minadental'}/`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] text-sky-400 hover:text-sky-300 shrink-0 font-bold"
+              >
+                باز کردن ↗
+              </a>
+            </div>
+            <p className="text-[10.5px] leading-relaxed text-amber-200/90 bg-amber-500/10 border border-amber-500/20 rounded-xl p-2">
+              💡 <strong>راهنمای رفع خطای ۴۰۴:</strong> آدرس گیت‌هاب حتماً باید شامل نام مخزن (<span className="font-mono dir-ltr">/{ghRepo || 'minadental'}/</span>) باشد. مراجعه به دامنه ریشه (<span className="font-mono dir-ltr">{ghUser || 'galaxy1364'}.github.io</span>) به دلیل نداشتن مخزن ریشه توسط گیت‌هاب ۴۰۴ می‌شود.
             </p>
           </div>
 

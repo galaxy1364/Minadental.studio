@@ -49,9 +49,29 @@ export function formatBuildTimeJalali(isoString?: string): string {
   }
 }
 
+export function resolveAssetUrl(relPath: string): string {
+  if (typeof window === 'undefined') return `/${relPath.replace(/^\//, '')}`;
+  const clean = relPath.replace(/^\//, '');
+  try {
+    const loc = window.location;
+    let pathname = loc.pathname || '/';
+    if (/\.[a-zA-Z0-9]+$/.test(pathname)) {
+      pathname = pathname.substring(0, pathname.lastIndexOf('/') + 1);
+    }
+    if (!pathname.endsWith('/')) {
+      pathname += '/';
+    }
+    const resolvedBase = new URL(pathname, loc.origin).href;
+    return new URL(clean, resolvedBase).href;
+  } catch {
+    return `/${clean}`;
+  }
+}
+
 export async function fetchServerBuildInfo(): Promise<AppBuildInfo | null> {
   try {
-    const res = await fetch(`/version.json?_t=${Date.now()}&_r=${Math.random()}`, {
+    const targetUrl = resolveAssetUrl(`version.json?_t=${Date.now()}&_r=${Math.random()}`);
+    const res = await fetch(targetUrl, {
       cache: 'no-store',
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -215,7 +235,8 @@ export async function runRealPlatformDiagnostics(): Promise<PlatformCheckItem[]>
 
   // 1. Live Version & Triple-Sync Check
   try {
-    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const targetUrl = resolveAssetUrl(`version.json?t=${Date.now()}`);
+    const res = await fetch(targetUrl, { cache: 'no-store' });
     const data = res.ok ? ((await res.json()) as Partial<AppBuildInfo>) : null;
     const synced =
       !!data &&
@@ -243,7 +264,8 @@ export async function runRealPlatformDiagnostics(): Promise<PlatformCheckItem[]>
 
   // 2. Live Web App Manifest Check
   try {
-    const res = await fetch(`/manifest.webmanifest?t=${Date.now()}`, { cache: 'no-store' });
+    const targetUrl = resolveAssetUrl(`manifest.webmanifest?t=${Date.now()}`);
+    const res = await fetch(targetUrl, { cache: 'no-store' });
     const manifest = res.ok
       ? ((await res.json()) as {
           display?: string;
@@ -258,7 +280,7 @@ export async function runRealPlatformDiagnostics(): Promise<PlatformCheckItem[]>
       id: 'pwa-manifest',
       platform: 'PWA',
       title: 'مانیفست استاندارد و آیکون‌های نصب',
-      passed: Boolean(res.ok && manifest?.display === 'standalone' && hasIcons),
+      passed: Boolean(res.ok && (manifest?.display === 'standalone' || manifest?.display === 'fullscreen') && hasIcons),
       detail: manifest
         ? `نمایش ${manifest.display} · ${manifest.icons?.length ?? 0} آیکون · ${manifest.shortcuts?.length ?? 0} میانبر`
         : 'مانیفست یافت نشد',
@@ -275,7 +297,7 @@ export async function runRealPlatformDiagnostics(): Promise<PlatformCheckItem[]>
 
   // 3. Service Worker & Offline Storage Check
   try {
-    const hasSW = 'serviceWorker' in navigator;
+    const hasSW = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
     const reg = hasSW ? await navigator.serviceWorker.getRegistration() : undefined;
     const hasIDB = typeof indexedDB !== 'undefined';
     checks.push({
@@ -301,50 +323,65 @@ export async function runRealPlatformDiagnostics(): Promise<PlatformCheckItem[]>
 
   // 4. Android APK Manifest + AssetLinks Check
   try {
-    const [manifestsRes, assetLinksRes] = await Promise.all([
-      fetch(`/api/platform/manifests?t=${Date.now()}`, { cache: 'no-store' }),
-      fetch(`/.well-known/assetlinks.json?t=${Date.now()}`, { cache: 'no-store' }),
-    ]);
-    const payloads = manifestsRes.ok
-      ? ((await manifestsRes.json()) as {
-          apk?: { packageId?: string; appVersionCode?: number };
-          ipa?: { bundleId?: string; buildNumber?: number };
-        })
-      : null;
-    const assetLinks = assetLinksRes.ok ? ((await assetLinksRes.json()) as unknown[]) : null;
+    let apkData: { packageId?: string; appVersionCode?: number } | null = null;
+    let assetLinksData: unknown[] | null = null;
+
+    // Check API endpoint or static twa-manifest.json
+    try {
+      const manifestsRes = await fetch(resolveAssetUrl(`api/platform/manifests?t=${Date.now()}`), { cache: 'no-store' });
+      if (manifestsRes.ok) {
+        const json = await manifestsRes.json();
+        apkData = json?.apk ?? null;
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!apkData) {
+      try {
+        const twaRes = await fetch(resolveAssetUrl(`twa-manifest.json?t=${Date.now()}`), { cache: 'no-store' });
+        if (twaRes.ok) {
+          apkData = await twaRes.json();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // Check .well-known/assetlinks.json or fallback assetlinks.json
+    try {
+      const alRes = await fetch(resolveAssetUrl(`.well-known/assetlinks.json?t=${Date.now()}`), { cache: 'no-store' });
+      if (alRes.ok) {
+        assetLinksData = await alRes.json();
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!assetLinksData) {
+      try {
+        const alFallbackRes = await fetch(resolveAssetUrl(`assetlinks.json?t=${Date.now()}`), { cache: 'no-store' });
+        if (alFallbackRes.ok) {
+          assetLinksData = await alFallbackRes.json();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const apkValid = apkData?.packageId === 'ir.minadental.app';
+    const assetLinksValid =
+      Array.isArray(assetLinksData) &&
+      assetLinksData.some((entry: any) => entry?.target?.package_name === 'ir.minadental.app');
+
     checks.push({
       id: 'android-apk',
       platform: 'APK',
       title: 'بسته اندروید (TWA / APK) و AssetLinks',
-      passed: Boolean(
-        manifestsRes.ok &&
-          assetLinksRes.ok &&
-          Array.isArray(assetLinks) &&
-          payloads?.apk?.packageId === 'ir.minadental.app'
-      ),
-      detail: payloads?.apk
-        ? `${payloads.apk.packageId} · کد نسخه ${payloads.apk.appVersionCode}`
+      passed: Boolean(apkValid && assetLinksValid),
+      detail: apkData?.packageId
+        ? `${apkData.packageId} · کد نسخه ${apkData.appVersionCode ?? CURRENT_BUILD_INFO.versionCode}`
         : 'مانیفست APK یافت نشد',
-    });
-
-    // 5. iOS IPA Manifest + Universal Links + WebClip Check
-    const [aasaRes, webClipRes] = await Promise.all([
-      fetch(`/.well-known/apple-app-site-association?t=${Date.now()}`, { cache: 'no-store' }),
-      fetch(`/api/ios/webclip.mobileconfig?t=${Date.now()}`, { cache: 'no-store' }),
-    ]);
-    checks.push({
-      id: 'ios-ipa',
-      platform: 'IPA',
-      title: 'بسته آیفون (IPA / Universal Links / WebClip)',
-      passed: Boolean(
-        manifestsRes.ok &&
-          aasaRes.ok &&
-          webClipRes.ok &&
-          payloads?.ipa?.bundleId === 'ir.minadental.ios'
-      ),
-      detail: payloads?.ipa
-        ? `${payloads.ipa.bundleId} · بیلد ${payloads.ipa.buildNumber}`
-        : 'مانیفست IPA یافت نشد',
     });
   } catch {
     checks.push({
@@ -354,6 +391,94 @@ export async function runRealPlatformDiagnostics(): Promise<PlatformCheckItem[]>
       passed: false,
       detail: 'خطا در بررسی سرور پلتفرم',
     });
+  }
+
+  // 5. iOS IPA Manifest + Universal Links + WebClip Check
+  try {
+    let ipaData: { bundleId?: string; buildNumber?: number } | null = null;
+    let aasaOk = false;
+    let webClipOk = false;
+
+    // Check API endpoint or static ios-ipa-manifest.json
+    try {
+      const manifestsRes = await fetch(resolveAssetUrl(`api/platform/manifests?t=${Date.now()}`), { cache: 'no-store' });
+      if (manifestsRes.ok) {
+        const json = await manifestsRes.json();
+        ipaData = json?.ipa ?? null;
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!ipaData) {
+      try {
+        const ipaRes = await fetch(resolveAssetUrl(`ios-ipa-manifest.json?t=${Date.now()}`), { cache: 'no-store' });
+        if (ipaRes.ok) {
+          ipaData = await ipaRes.json();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // Check .well-known/apple-app-site-association or fallback apple-app-site-association
+    try {
+      const aasaRes = await fetch(resolveAssetUrl(`.well-known/apple-app-site-association?t=${Date.now()}`), { cache: 'no-store' });
+      if (aasaRes.ok) {
+        const aasaText = await aasaRes.text();
+        aasaOk = aasaText.includes('ir.minadental.ios');
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!aasaOk) {
+      try {
+        const aasaFallback = await fetch(resolveAssetUrl(`apple-app-site-association?t=${Date.now()}`), { cache: 'no-store' });
+        if (aasaFallback.ok) {
+          const aasaText = await aasaFallback.text();
+          aasaOk = aasaText.includes('ir.minadental.ios');
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // Check api/ios/webclip.mobileconfig or fallback MinaDental-iOS-Signed.mobileconfig
+    try {
+      const wcRes = await fetch(resolveAssetUrl(`api/ios/webclip.mobileconfig?t=${Date.now()}`), { cache: 'no-store' });
+      if (wcRes.ok) {
+        const text = await wcRes.text();
+        webClipOk = text.includes('ir.minadental.ios');
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!webClipOk) {
+      try {
+        const wcFallback = await fetch(resolveAssetUrl(`MinaDental-iOS-Signed.mobileconfig?t=${Date.now()}`), { cache: 'no-store' });
+        if (wcFallback.ok) {
+          const text = await wcFallback.text();
+          webClipOk = text.includes('ir.minadental.ios');
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const ipaValid = ipaData?.bundleId === 'ir.minadental.ios';
+
+    checks.push({
+      id: 'ios-ipa',
+      platform: 'IPA',
+      title: 'بسته آیفون (IPA / Universal Links / WebClip)',
+      passed: Boolean(ipaValid && aasaOk && webClipOk),
+      detail: ipaData?.bundleId
+        ? `${ipaData.bundleId} · بیلد ${ipaData.buildNumber ?? CURRENT_BUILD_INFO.ipaBuildNumber}`
+        : 'مانیفست IPA یافت نشد',
+    });
+  } catch {
     checks.push({
       id: 'ios-ipa',
       platform: 'IPA',
