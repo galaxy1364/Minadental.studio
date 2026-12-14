@@ -42,6 +42,7 @@ import {
 } from '../utils/jalali';
 import { chargePosTerminalApi } from '../utils/sqlSyncClient';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
+import { CURRENT_BUILD_INFO } from '../utils/pwaUpdater';
 
 interface DashboardAndMoreViewProps {
   mode: 'dashboard' | 'more';
@@ -2007,6 +2008,25 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
             </div>
           </div>
         )}
+
+        <div className="pt-3 pb-4 text-center">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white/80 border border-slate-200/90 text-[11px] font-bold text-slate-600 shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span>مینادنتال نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)}</span>
+            <span className="text-slate-300">·</span>
+            <span className="font-black text-violet-850">
+              شماره بیلد فعال روی گوشی: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)}
+            </span>
+            <span className="text-slate-300">·</span>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="font-black text-indigo-600 hover:text-indigo-800 underline underline-offset-2 transition"
+            >
+              تنظیمات و آپدیت مطب
+            </button>
+          </div>
+        </div>
       </section>
 
       {/* ==================== FULL-SCREEN COMMAND CARD OVERLAYS (PORTALED TO VIEWPORT) ==================== */}

@@ -92,6 +92,8 @@ import { formatJalaliDisplay, formatToman, toPersianDigits } from '../utils/jala
 import {
   checkAndUpgradeApp,
   CURRENT_BUILD_INFO,
+  formatBuildTimeJalali,
+  forceSyncPhoneUpdate,
   PlatformCheckItem,
   runRealPlatformDiagnostics,
 } from '../utils/pwaUpdater';
@@ -2366,10 +2368,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               />
               <div>
                 <h3 className="text-sm font-black text-slate-900">
-                  نسخه همزمان PWA، APK و IPA
+                  شناسه بیلد و نسخه همزمان مطب
                 </h3>
-                <p className="text-[11px] font-bold text-slate-400 tabular-nums">
-                  v{toPersianDigits(CURRENT_BUILD_INFO.version)} · APK:{' '}
+                <p className="text-xs font-black text-violet-700 tabular-nums">
+                  شماره بیلد فعال روی گوشی: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} (نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)})
+                </p>
+                <p className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+                  تاریخ انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)} · APK:{' '}
                   {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} · IPA:{' '}
                   {toPersianDigits(CURRENT_BUILD_INFO.ipaBuildNumber)}
                 </p>
@@ -2390,13 +2395,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   } else if (res.status === 'offline') {
                     setFeedback('در حال حاضر آفلاین هستید.');
                   } else {
-                    setFeedback(`آخرین نسخه (${toPersianDigits(res.remoteVersion || CURRENT_BUILD_INFO.version)}) فعال است.`);
+                    setFeedback(`آخرین بیلد (${toPersianDigits(res.remoteVersionCode || CURRENT_BUILD_INFO.versionCode)}) روی گوشی شما فعال است.`);
                   }
                 }}
-                className="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-black flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-black flex items-center gap-1.5 transition"
               >
                 <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                ارتقای ۳ پلتفرم
+                استعلام و ارتقای ۳ پلتفرم
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  triggerHaptic('medium');
+                  setFeedback('در حال بازنشانی کش و دانلود آخرین کدهای بیلد...');
+                  await forceSyncPhoneUpdate();
+                }}
+                className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-black flex items-center gap-1.5 transition"
+                title="پاکسازی کامل حافظه پنهان مرورگر و بارگذاری مجدد فایل‌های جدید سرور"
+              >
+                <RefreshCw className="w-4 h-4" />
+                همگام‌سازی اجباری و پاکسازی کش گوشی
               </button>
 
               <button

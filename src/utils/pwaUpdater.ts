@@ -1,3 +1,7 @@
+import { toJalaali } from 'jalaali-js';
+import { useCallback, useEffect, useState } from 'react';
+import { toPersianDigits, PERSIAN_MONTHS } from './jalali';
+
 export interface AppBuildInfo {
   version: string;
   versionCode: number;
@@ -25,10 +29,150 @@ export const CURRENT_BUILD_INFO: AppBuildInfo = {
   version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0',
   versionCode: typeof __APP_VERSION_CODE__ !== 'undefined' ? __APP_VERSION_CODE__ : 10200,
   ipaBuildNumber: typeof __APP_IPA_BUILD__ !== 'undefined' ? __APP_IPA_BUILD__ : 10200,
-  buildTime: typeof __APP_BUILD_TIME__ !== 'undefined' ? __APP_BUILD_TIME__ : new Date().toISOString(),
+  buildTime: typeof __APP_BUILD_TIME__ !== 'undefined' ? __APP_BUILD_TIME__ : '2026-12-14T00:00:00.000Z',
   apkPackageId: 'ir.minadental.app',
   ipaBundleId: 'ir.minadental.ios',
 };
+
+export function formatBuildTimeJalali(isoString?: string): string {
+  if (!isoString) return '—';
+  try {
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return isoString;
+    const j = toJalaali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const monthName = PERSIAN_MONTHS[j.jm - 1] || '';
+    return `${toPersianDigits(j.jd)} ${monthName} ${toPersianDigits(j.jy)} — ساعت ${toPersianDigits(`${hours}:${minutes}`)}`;
+  } catch {
+    return isoString;
+  }
+}
+
+export async function fetchServerBuildInfo(): Promise<AppBuildInfo | null> {
+  try {
+    const res = await fetch(`/version.json?_t=${Date.now()}&_r=${Math.random()}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as AppBuildInfo;
+  } catch {
+    return null;
+  }
+}
+
+export async function forceSyncPhoneUpdate(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(
+        'minadental_just_force_updated',
+        JSON.stringify({
+          at: Date.now(),
+          fromCode: CURRENT_BUILD_INFO.versionCode,
+        })
+      );
+      sessionStorage.removeItem('minadental_chunk_reload_at');
+    }
+
+    // 1. Unregister all existing service workers
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      for (const reg of registrations) {
+        await reg.unregister();
+      }
+    }
+
+    // 2. Clear all browser CacheStorage caches
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const cacheNames = await caches.keys();
+      await Promise.all(cacheNames.map((name) => caches.delete(name)));
+    }
+  } catch {
+    // continue to reload
+  }
+
+  // 3. Force hard reload with timestamp query param to bypass mobile browser disk cache
+  if (typeof window !== 'undefined') {
+    const url = new URL(window.location.href);
+    url.searchParams.set('_sync', String(Date.now()));
+    window.location.href = url.toString();
+  }
+}
+
+export function useLiveBuildSync() {
+  const [remoteBuild, setRemoteBuild] = useState<AppBuildInfo | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
+  const [justUpdated, setJustUpdated] = useState<{ fromCode: number; at: number } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('minadental_just_force_updated');
+      if (raw) {
+        sessionStorage.removeItem('minadental_just_force_updated');
+        return JSON.parse(raw);
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
+  const check = useCallback(async () => {
+    setIsChecking(true);
+    const remote = await fetchServerBuildInfo();
+    if (remote) {
+      setRemoteBuild(remote);
+      setLastChecked(new Date());
+    }
+    setIsChecking(false);
+  }, []);
+
+  useEffect(() => {
+    void check();
+    const timer = setInterval(() => void check(), 30_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void check();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
+  }, [check]);
+
+  const isUpdateAvailable = Boolean(
+    remoteBuild &&
+      typeof remoteBuild.versionCode === 'number' &&
+      remoteBuild.versionCode > CURRENT_BUILD_INFO.versionCode
+  );
+
+  const isSynced = Boolean(
+    remoteBuild &&
+      typeof remoteBuild.versionCode === 'number' &&
+      remoteBuild.versionCode <= CURRENT_BUILD_INFO.versionCode
+  );
+
+  return {
+    localBuild: CURRENT_BUILD_INFO,
+    remoteBuild,
+    isChecking,
+    isUpdateAvailable,
+    isSynced,
+    lastChecked,
+    justUpdated,
+    clearJustUpdated: () => setJustUpdated(null),
+    checkNow: check,
+    forceSyncNow: forceSyncPhoneUpdate,
+  };
+}
 
 export async function checkAndUpgradeApp(): Promise<{
   status: 'updated' | 'latest' | 'offline';
@@ -40,26 +184,18 @@ export async function checkAndUpgradeApp(): Promise<{
   }
 
   try {
-    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const remote = (await res.json()) as Partial<AppBuildInfo>;
+    const remote = await fetchServerBuildInfo();
+    if (remote) {
       if (
         typeof remote.versionCode === 'number' &&
         remote.versionCode > CURRENT_BUILD_INFO.versionCode
       ) {
-        if (window.__MINADENTAL_SW_UPDATE__) {
-          await window.__MINADENTAL_SW_UPDATE__(true);
-        } else {
-          window.location.reload();
-        }
+        await forceSyncPhoneUpdate();
         return {
           status: 'updated',
           remoteVersion: remote.version,
           remoteVersionCode: remote.versionCode,
         };
-      }
-      if (window.__MINADENTAL_SW_UPDATE__) {
-        await window.__MINADENTAL_SW_UPDATE__(false);
       }
       return {
         status: 'latest',
@@ -71,9 +207,6 @@ export async function checkAndUpgradeApp(): Promise<{
     // ignore fetch failures cleanly
   }
 
-  if (window.__MINADENTAL_SW_UPDATE__) {
-    await window.__MINADENTAL_SW_UPDATE__(true);
-  }
   return { status: 'latest', remoteVersion: CURRENT_BUILD_INFO.version };
 }
 

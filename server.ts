@@ -2665,6 +2665,18 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.json(aasa);
   });
 
+  app.get(['/version.json', '/api/platform/version'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    const version = readJsonSafe('public/version.json') ?? readJsonSafe('dist/version.json');
+    if (!version) {
+      res.status(404).json({ error: 'version.json not found' });
+      return;
+    }
+    res.json(version);
+  });
+
   app.get('/api/platform/manifests', (_req, res) => {
     const version = readJsonSafe('public/version.json') ?? readJsonSafe('dist/version.json');
     const apk = readJsonSafe('twa-manifest.json');
@@ -4290,8 +4302,31 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          if (
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('version.json') ||
+            filePath.endsWith('sw.js')
+          ) {
+            res.setHeader(
+              'Cache-Control',
+              'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0'
+            );
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader(
+        'Cache-Control',
+        'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0'
+      );
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
