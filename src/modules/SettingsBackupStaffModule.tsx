@@ -582,6 +582,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     forceSyncNow,
     checkNow,
   } = useLiveBuildSync();
+  const [ghToken, setGhToken] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('minadental_gh_pat') || '' : ''));
+  const [pushingGit, setPushingGit] = useState(false);
   const [callerPrefs, setCallerPrefs] = useState<CallerIdPrefs>(() => getCallerIdPrefs());
   const [cacheStats, setCacheStats] = useState<LocalStorageStats | null>(null);
   const [cacheBusy, setCacheBusy] = useState(false);
@@ -2590,6 +2592,77 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <p className="text-[10.5px] leading-relaxed text-amber-200/90 bg-amber-500/10 border border-amber-500/20 rounded-xl p-2">
               💡 <strong>راهنمای رفع خطای ۴۰۴:</strong> آدرس گیت‌هاب حتماً باید با نام مخزن (<span className="font-mono dir-ltr">/{ghRepo || 'Minadental.studio'}/</span>) باز شود. رفتن به آدرس خالی <span className="font-mono dir-ltr">{ghUser || 'galaxy1364'}.github.io</span> به دلیل نداشتن صفحه در ریشه ۴۰۴ می‌دهد.
             </p>
+          </div>
+
+          {/* Direct One-Click GitHub Sync & Release Bundle Download */}
+          <div className="rounded-2xl bg-indigo-950 text-white p-3.5 space-y-3 border border-indigo-800">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FolderSync className="w-4 h-4 text-indigo-400" />
+                <h4 className="text-xs font-black">انتشار و ارسال مستقیم آخرین تغییرات به گیت‌هاب</h4>
+              </div>
+              <a
+                href="/api/platform/download-pwa-zip"
+                download="MinaDental-Web-Release.zip"
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-800 hover:bg-indigo-700 text-indigo-200 text-xs font-bold flex items-center gap-1 border border-indigo-700 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                دانلود Zip وب
+              </a>
+            </div>
+
+            <p className="text-[11px] text-indigo-200 leading-relaxed">
+              برای بروزرسانی فوری مخزن و گیت‌هاب پیجز، می‌توانید Personal Access Token گیت‌هاب خود را وارد کرده و دکمه زیر را لمس کنید تا شاخه‌های main و gh-pages مستقیماً آپدیت شوند:
+            </p>
+
+            <div className="space-y-2">
+              <input
+                type="password"
+                value={ghToken}
+                onChange={(e) => {
+                  const val = e.target.value.trim();
+                  setGhToken(val);
+                  if (typeof window !== 'undefined') localStorage.setItem('minadental_gh_pat', val);
+                }}
+                placeholder="github_pat_... یا ghp_... (توکن گیت‌هاب)"
+                className="w-full rounded-xl bg-indigo-900/80 border border-indigo-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left placeholder:text-indigo-400/70"
+              />
+
+              <button
+                type="button"
+                disabled={pushingGit || !ghToken}
+                onClick={async () => {
+                  triggerHaptic('medium');
+                  setPushingGit(true);
+                  setFeedback('در حال بیلد، ایجاد پکیج و ارسال مستقیم به مخزن گیت‌هاب...');
+                  try {
+                    const res = await fetch('/api/github/sync-push', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        token: ghToken,
+                        owner: ghUser || 'galaxy1364',
+                        repo: ghRepo || 'Minadental.studio',
+                      }),
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.ok) {
+                      setFeedback(data.message || 'ارسال به گیت‌هاب با موفقیت انجام شد!');
+                    } else {
+                      setFeedback(data.error || 'خطا در ارسال به گیت‌هاب');
+                    }
+                  } catch (err: unknown) {
+                    setFeedback(err instanceof Error ? err.message : 'خطای شبکه در ارسال');
+                  } finally {
+                    setPushingGit(false);
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 transition active:scale-98"
+              >
+                <Upload className={`w-4 h-4 ${pushingGit ? 'animate-bounce' : ''}`} />
+                {pushingGit ? 'در حال ارسال کدهای بیلد به گیت‌هاب...' : 'ارسال مستقیم و بروزرسانی گیت‌هاب پیجز (Push to GitHub)'}
+              </button>
+            </div>
           </div>
 
           {/* Real PostgreSQL Stress Benchmark & Capacitor Native Readiness */}

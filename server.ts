@@ -1,3 +1,5 @@
+import { execSync } from 'child_process';
+import os from 'os';
 import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
@@ -2707,6 +2709,70 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="MinaDental-Master-Signing-Key.json"');
     res.send(JSON.stringify(bundle, null, 2));
+  });
+
+  app.get('/api/platform/download-pwa-zip', (_req, res) => {
+    const releaseDir = path.resolve(__dirname, 'release-bundle');
+    const files = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
+    const zipName = files.find((f) => f.startsWith('MinaDental-PWA-Web-') && f.endsWith('.zip'));
+    if (!zipName) {
+      // Create bundle on the fly if needed
+      try {
+        execSync('node scripts/package-release-bundle.mjs', { stdio: 'pipe' });
+      } catch {
+        // ignore
+      }
+    }
+    const finalFiles = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
+    const targetZip = finalFiles.find((f) => f.startsWith('MinaDental-PWA-Web-') && f.endsWith('.zip'));
+    if (!targetZip) {
+      res.status(404).json({ error: 'بسته zip آماده دانلود پیدا نشد. لطفاً بیلد را دوباره اجرا کنید.' });
+      return;
+    }
+    const fullPath = path.join(releaseDir, targetZip);
+    res.download(fullPath, targetZip);
+  });
+
+  app.post('/api/github/sync-push', (req, res) => {
+    const { token, owner = 'galaxy1364', repo = 'Minadental.studio' } = (req.body || {}) as {
+      token?: string;
+      owner?: string;
+      repo?: string;
+    };
+    if (!token || typeof token !== 'string') {
+      res.status(400).json({ error: 'توکن دسترسی شخصی گیت‌هاب (GitHub Personal Access Token) الزامی است.' });
+      return;
+    }
+    const cleanToken = token.trim();
+    const cleanOwner = (owner || 'galaxy1364').trim();
+    const cleanRepo = (repo || 'Minadental.studio').trim();
+    const remoteUrl = `https://x-access-token:${cleanToken}@github.com/${cleanOwner}/${cleanRepo}.git`;
+
+    try {
+      // 1. Ensure fresh build and release bundles
+      execSync('npm run build', { stdio: 'pipe' });
+
+      // 2. Push master branch
+      execSync(`git push --force "${remoteUrl}" master:master`, { stdio: 'pipe' });
+      execSync(`git push --force "${remoteUrl}" master:main`, { stdio: 'pipe' });
+
+      // 3. Publish compiled dist/ directly to gh-pages branch
+      const distDir = path.resolve(__dirname, 'dist');
+      if (fs.existsSync(distDir)) {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-pages-'));
+        fs.cpSync(distDir, tmpDir, { recursive: true });
+        execSync(`cd "${tmpDir}" && git init -b gh-pages && git config user.name "MinaDental Bot" && git config user.email "bot@minadental.ir" && git add -A && git commit -m "deploy: MinaDental Live PWA update" && git push --force "${remoteUrl}" gh-pages:gh-pages`, { stdio: 'pipe' });
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+
+      res.json({
+        ok: true,
+        message: 'کدهای بیلد جدید با موفقیت به شاخه‌های main و gh-pages مخزن گیت‌هاب شما ارسال شدند!',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: `خطا در ارسال به گیت‌هاب: ${msg}` });
+    }
   });
 
   app.get('/api/ios/webclip.mobileconfig', (req, res) => {

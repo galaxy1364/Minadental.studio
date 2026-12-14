@@ -1973,7 +1973,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth gap-3 pb-1"
             >
               {/* Slide 1: Tiles 1..4 */}
-              <div className="w-full shrink-0 snap-center grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="w-full min-w-full max-w-full shrink-0 snap-center grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                 {primaryTiles.slice(0, 4).map(({ id, badge }, idx) => {
                   const theme = MODULE_THEMES[id];
                   return (
@@ -1990,7 +1990,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               </div>
 
               {/* Slide 2: Tiles 5..8 */}
-              <div className="w-full shrink-0 snap-center grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="w-full min-w-full max-w-full shrink-0 snap-center grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                 {primaryTiles.slice(4, 8).map(({ id, badge }, idx) => {
                   const theme = MODULE_THEMES[id];
                   return (
@@ -2012,18 +2012,14 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
         <div className="pt-3 pb-4 text-center">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white/80 border border-slate-200/90 text-[11px] font-bold text-slate-600 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>مینادنتال نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)}</span>
-            <span className="text-slate-300">·</span>
-            <span className="font-black text-violet-850">
-              شماره بیلد فعال روی گوشی: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)}
-            </span>
+            <span>مینادنتال — مدیریت یکپارچه کلینیک</span>
             <span className="text-slate-300">·</span>
             <button
               type="button"
               onClick={() => onNavigate('settings')}
               className="font-black text-indigo-600 hover:text-indigo-800 underline underline-offset-2 transition"
             >
-              تنظیمات و آپدیت مطب
+              تنظیمات و نسخه
             </button>
           </div>
         </div>

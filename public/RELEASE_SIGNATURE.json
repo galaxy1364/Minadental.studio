@@ -1,7 +1,7 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.2.1",
-  "apkVersionCode": 10227,
+  "apkVersionCode": 10228,
   "signedAt": "2026-12-14T00:00:00.000Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
@@ -18,15 +18,15 @@
   },
   "artifactSha256Checksums": {
     "package.json": "7b111266049ce4f94ab5ae8af66c5aed9765f42a54b5e41230c94432bca7532d",
-    "twa-manifest.json": "c88f5d261c946e8f2b24b0ad181464d147fc8b92e96cc759ef01ea2ae96b022d",
-    "ios-ipa-manifest.json": "d0c4d9e09a6056191c29916fa9c39a8d11acbeb13a47bd5162dbaeca10ca2f38",
-    "capacitor.config.json": "d71114aa898ca08cabb5936659f7bd5de9ba5166cd3f3d0f70a899b2597486cd",
-    "public/version.json": "8c62825e30124ecbdfc35627382847803e48d06747f58888fd806801de04bf5a",
+    "twa-manifest.json": "ae973db964145ea9ea4e903a7aaf0863f568a2e075baa87c91fc0251283707b2",
+    "ios-ipa-manifest.json": "0b72d0e8891ddf904c96decd93dec1ae7fd29873054c025ce0b416403104bf3b",
+    "capacitor.config.json": "b610951434bc596bc075d84c580d2ba4a35af6b37e3ca267b4ccedf4c32f54a3",
+    "public/version.json": "eb5e3edaf6a969b2de45ff683c83ece13f2f84732d36105779b910bbcb6cee27",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "8b9becfe3096746a77f21cd2e19e47f8dc9496717c598f1b7944a343d50698f4",
-    "dist/index.html": "b02e76ad7d93829ba43a9e754b3dbd1599d9c19c1fb5315ab314f1a5fe9f53a5"
+    "dist/index.html": "c538d89956cdc4a25848d3451b319dff42f1c98954092387afccaee5f338317c"
   },
-  "signatureHmacSha256": "0ab8c7e0dba097d639efc046179aefa1c60ddb04c576336b85bcf12fc3fc64e0"
+  "signatureHmacSha256": "bce9c3a775e728b0cf8ef3f7dda040ec29c66a1958599cac8d8614c201273538"
 }
