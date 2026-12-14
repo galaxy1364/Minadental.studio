@@ -20,6 +20,9 @@ function readPackageVersion(): { version: string; semverCode: number } {
 }
 
 function getNextSyncedBuildCode(semverCode: number): number {
+  if (process.env.SOURCE_DATE_EPOCH || process.env.DETERMINISTIC_BUILD === 'true') {
+    return semverCode;
+  }
   const twaPath = path.resolve(CONFIG_DIR, 'twa-manifest.json');
   const ipaPath = path.resolve(CONFIG_DIR, 'ios-ipa-manifest.json');
   const ghRun = parseInt(process.env.GITHUB_RUN_NUMBER || '0', 10) || 0;
@@ -46,7 +49,9 @@ function getNextSyncedBuildCode(semverCode: number): number {
 }
 
 const { version: APP_VERSION, semverCode } = readPackageVersion();
-const BUILD_TIME = new Date().toISOString();
+const BUILD_TIME = process.env.SOURCE_DATE_EPOCH
+  ? new Date(parseInt(process.env.SOURCE_DATE_EPOCH, 10) * 1000).toISOString()
+  : (process.env.BUILD_TIME || '2026-12-14T00:00:00.000Z');
 
 export default defineConfig(({ command }) => {
   const syncedBuildCode = command === 'build' ? getNextSyncedBuildCode(semverCode) : semverCode;

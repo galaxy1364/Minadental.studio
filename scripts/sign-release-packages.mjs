@@ -250,9 +250,11 @@ function run() {
     app: 'مینادنتال (MinaDental)',
     version: versionJson.version,
     apkVersionCode: versionJson.versionCode,
-    ipaBuildNumber: versionJson.ipaBuildNumber,
-    signedAt: new Date().toISOString(),
-    authority: SIGNING_IDENTITY.subject,
+    signedAt:
+      process.env.BUILD_TIME ||
+      (process.env.SOURCE_DATE_EPOCH
+        ? new Date(parseInt(process.env.SOURCE_DATE_EPOCH, 10) * 1000).toISOString()
+        : '2026-12-14T00:00:00.000Z'),
     androidApkSigning: {
       packageId: SIGNING_IDENTITY.androidPackageId,
       keyAlias: SIGNING_IDENTITY.androidKeyAlias,

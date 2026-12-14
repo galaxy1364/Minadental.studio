@@ -994,7 +994,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         const [, pat, t, doc] = msg.split(':');
         res.status(409).json({
           code: 'CONFLICT_PATIENT_SAME_DAY',
-          error: `بیمار «${pat}» در این روز قبلاً ساعت ${t} نزد ${doc} نوبت فعال دارد و ثبت نوبت دوم در همان روز مجاز نیست.`,
+          error: `تداخل نوبت هم‌روز: بیمار «${pat}» در این تاریخ قبلاً ساعت ${t} نزد ${doc} نوبت فعال دارد و ثبت نوبت دوم در همان روز مجاز نیست.`,
         });
         return;
       }

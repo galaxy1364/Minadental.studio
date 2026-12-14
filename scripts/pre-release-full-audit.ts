@@ -688,7 +688,12 @@ async function main() {
       await waitForServerReady(BASE_URL, 25000);
       passCheck();
 
-      // 3A) LIVE Atomic 409 CONFLICT_DOCTOR_OVERLAP against real apt-1 (1405-09-11 10:30 دکتر مهدی امیری)
+      const apt1Row = (
+        await pool.query('SELECT date_key, time, doctor_name, unit_name FROM appointments WHERE id = $1', ['apt-1'])
+      ).rows[0] as { date_key?: string; time?: string; doctor_name?: string; unit_name?: string } | undefined;
+      const targetDateKey = apt1Row?.date_key || '1405-09-20';
+
+      // 3A) LIVE Atomic 409 CONFLICT_DOCTOR_OVERLAP against real apt-1 (targetDateKey 10:30 دکتر مهدی امیری)
       const docConflictRes = await fetch(`${BASE_URL}/api/sql/entity`, {
         method: 'POST',
         headers: authHeaders(adminToken),
@@ -696,11 +701,12 @@ async function main() {
           entityType: 'appointment',
           record: {
             id: `conflict-doc-${TEST_RUN_ID}`,
-            patientId: 'pat-1',
-            patientName: 'تست تداخل پزشک',
+            patientId: 'pat-3',
+            patientName: 'بهرام شریفی',
+            patientPhone: '09195551234',
             doctorName: 'دکتر مهدی امیری',
-            unitName: 'یونیت ۲ (اندو و ترمیمی)',
-            dateKey: '1405-09-11',
+            unitName: 'یونیت ۱ (جراحی و ایمپلنت)',
+            dateKey: targetDateKey,
             time: '10:45',
             durationMin: 30,
             status: 'scheduled',
@@ -712,7 +718,7 @@ async function main() {
       assert.ok(String(docConflictBody.error || '').includes('تداخل'), '409 body must include Persian conflict message');
       passCheck();
 
-      // 3B) LIVE Atomic 409 CONFLICT_UNIT_OVERLAP against real apt-1 (1405-09-11 10:30 یونیت ۳ (پروتز و زیبایی))
+      // 3B) LIVE Atomic 409 CONFLICT_UNIT_OVERLAP against real apt-1 (targetDateKey 10:30 یونیت ۳ (پروتز و زیبایی))
       const unitConflictRes = await fetch(`${BASE_URL}/api/sql/entity`, {
         method: 'POST',
         headers: authHeaders(adminToken),
@@ -720,11 +726,12 @@ async function main() {
           entityType: 'appointment',
           record: {
             id: `conflict-unit-${TEST_RUN_ID}`,
-            patientId: 'pat-1',
-            patientName: 'تست تداخل یونیت',
-            doctorName: 'دکتر سارا کریمی',
+            patientId: 'pat-guest-unit',
+            patientName: 'مهسا کاظمی',
+            patientPhone: '09351112233',
+            doctorName: 'دکتر علیرضا کاظمی',
             unitName: 'یونیت ۳ (پروتز و زیبایی)',
-            dateKey: '1405-09-11',
+            dateKey: targetDateKey,
             time: '10:45',
             durationMin: 30,
             status: 'scheduled',
@@ -867,7 +874,7 @@ async function main() {
         { url: '/api/sql/treatments/page?limit=50', token: doctorToken },
         { url: '/api/sql/financials/page?limit=50', token: adminToken },
         { url: '/api/sql/analytics', token: adminToken },
-        { url: '/api/reminders/digest', token: assistantToken },
+        { url: '/api/reminders/digest', token: secretaryToken },
         { url: '/api/widget/live', token: doctorToken },
         { url: '/api/sql/reminders/summary', token: secretaryToken },
         { url: '/api/sql/security/status', token: adminToken },
@@ -882,8 +889,11 @@ async function main() {
           const res = await fetch(`${BASE_URL}${t.url}`, {
             headers: t.token ? authHeaders(t.token) : {},
           });
-          await res.text();
+          const text = await res.text();
           latencies.push(performance.now() - tReq);
+          if (res.status !== 200) {
+            console.error(`P4 request failed: idx=${idx} url=${t.url} status=${res.status} body=${text.slice(0, 100)}`);
+          }
           return res.status;
         })
       );

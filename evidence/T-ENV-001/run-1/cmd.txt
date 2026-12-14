@@ -1,0 +1,1 @@
+npx tsx scripts/test-env-001-reproducible-build.ts
