@@ -5282,16 +5282,50 @@ async function startServer() {
       })
     );
   });
-  process.once('uncaughtException', (err) => {
+  process.on('uncaughtException', (err: NodeJS.ErrnoException) => {
+    const code = String(err?.code || '');
+    const msg = err instanceof Error ? err.message : String(err);
+    const isBenignSocketDrop =
+      code === 'EPIPE' ||
+      code === 'ECONNRESET' ||
+      code === 'ECONNABORTED' ||
+      code === 'ERR_STREAM_PREMATURE_CLOSE' ||
+      code === 'ERR_STREAM_WRITE_AFTER_END' ||
+      /write EPIPE|read ECONNRESET/i.test(msg);
+    if (isBenignSocketDrop) {
+      console.warn(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: 'warn',
+          event: 'benign_socket_disconnect',
+          code,
+          message: msg,
+        })
+      );
+      return;
+    }
     console.error(
       JSON.stringify({
         ts: new Date().toISOString(),
         level: 'fatal',
         event: 'uncaught_exception',
-        message: err instanceof Error ? err.message : String(err),
+        code,
+        message: msg,
       })
     );
     shutdownGracefully('uncaughtException');
+  });
+
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'error',
+        event: 'http_server_error',
+        code: err?.code || '',
+        message: err instanceof Error ? err.message : String(err),
+      })
+    );
   });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
