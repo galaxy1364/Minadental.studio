@@ -162,6 +162,7 @@ export function useLiveBuildVersion() {
     const baseUrl = import.meta.env.BASE_URL || '/';
 
     const checkRemoteBuild = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       try {
         const res = await fetch(`${baseUrl}version.json?t=${Date.now()}`, {
           cache: 'no-store',

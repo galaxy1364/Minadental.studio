@@ -6,16 +6,9 @@ import type { CallerBookPrefill } from './components/IncomingCallModal';
 import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
 import { TopAndBottomDock } from './components/TopAndBottomDock';
 import { ClinicProvider, useClinic } from './context/ClinicContext';
+import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
 import { ModuleId } from './types/clinic';
-import {
-  CallerLifecycleEvent,
-  emitCallerLifecycleEvent,
-  initCallerIdBridge,
-  subscribeCallerLifecycle,
-} from './utils/callerIdBridge';
-import { isAlwaysOnKeepaliveEnabled } from './utils/globalReminders';
-import { requestClinicWakeLock } from './utils/iosCapabilities';
-import { initNativeCapacitorBridge } from './utils/nativeCapacitorBridge';
+import type { CallerLifecycleEvent } from './utils/callerIdBridge';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   importer: () => Promise<{ default: T }>,
@@ -38,7 +31,11 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
         }
       }
     }
-    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      typeof sessionStorage !== 'undefined' &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
       const alreadyReloaded = sessionStorage.getItem(reloadFlagKey);
       if (!alreadyReloaded) {
         sessionStorage.setItem(reloadFlagKey, '1');
@@ -71,10 +68,6 @@ const loadPatientsModule = () =>
   import('./modules/PatientsAndTreatmentsModule').then((m) => ({
     default: m.PatientsAndTreatmentsModule,
   }));
-const loadDashboardModule = () =>
-  import('./modules/DashboardAndMoreView').then((m) => ({
-    default: m.DashboardAndMoreView,
-  }));
 const loadSettingsModule = () =>
   import('./modules/SettingsBackupStaffModule').then((m) => ({
     default: m.SettingsBackupStaffModule,
@@ -94,10 +87,10 @@ function getModuleGroupKey(mod: ModuleId): string {
 
 function prefetchModule(mod: ModuleId): void {
   const group = getModuleGroupKey(mod);
+  if (group === 'dashboard') return;
   if (prefetchedModuleGroups.has(group)) return;
   prefetchedModuleGroups.add(group);
   const loaderMap: Record<string, () => Promise<unknown>> = {
-    dashboard: loadDashboardModule,
     patients: loadPatientsModule,
     appointments: loadAppointmentsModule,
     lab: loadLabModule,
@@ -118,7 +111,6 @@ const FinanceAndRemindersModule = lazyWithRetry(loadFinanceModule, 'finance');
 const InventoryMessagesMarketingAI = lazyWithRetry(loadInventoryModule, 'inventory');
 const LabAndImplantModule = lazyWithRetry(loadLabModule, 'lab');
 const PatientsAndTreatmentsModule = lazyWithRetry(loadPatientsModule, 'patients');
-const DashboardAndMoreView = lazyWithRetry(loadDashboardModule, 'dashboard');
 const IncomingCallModal = lazyWithRetry(
   () =>
     import('./components/IncomingCallModal').then((m) => ({
@@ -199,47 +191,76 @@ const MinaDentalShell: React.FC = () => {
   const [appointmentPrefill, setAppointmentPrefill] = useState<CallerBookPrefill | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Initialize global Caller ID bridge & Capacitor native bridge
+  // Initialize global Caller ID bridge & Capacitor native bridge after mount
   useEffect(() => {
-    const teardownBridge = initCallerIdBridge();
-    const teardownNative = initNativeCapacitorBridge({
-      onIncomingPhone: (phone) => {
-        emitCallerLifecycleEvent({ type: 'ringing', phone, direction: 'incoming' });
-      },
+    let active = true;
+    let unsub: (() => void) | undefined;
+    let teardownBridge: (() => void) | undefined;
+    let teardownNative: (() => void) | undefined;
+
+    void Promise.all([
+      import('./utils/callerIdBridge'),
+      import('./utils/nativeCapacitorBridge'),
+    ]).then(([callerMod, capMod]) => {
+      if (!active) return;
+      teardownBridge = callerMod.initCallerIdBridge();
+      teardownNative = capMod.initNativeCapacitorBridge({
+        onIncomingPhone: (phone) => {
+          callerMod.emitCallerLifecycleEvent({
+            type: 'ringing',
+            phone,
+            direction: 'incoming',
+          });
+        },
+      });
+      unsub = callerMod.subscribeCallerLifecycle((ev) => {
+        setIncomingCallEvent(ev);
+        setIncomingCallOpen(true);
+      });
     });
-    const unsub = subscribeCallerLifecycle((ev) => {
-      setIncomingCallEvent(ev);
-      setIncomingCallOpen(true);
-    });
+
     return () => {
-      unsub();
-      teardownBridge();
-      teardownNative();
+      active = false;
+      unsub?.();
+      teardownBridge?.();
+      teardownNative?.();
     };
   }, []);
 
   useEffect(() => {
+    let active = true;
     let releaseLock: (() => void) | null = null;
     const syncWakeLock = () => {
-      if (!isAlwaysOnKeepaliveEnabled()) {
-        releaseLock?.();
-        releaseLock = null;
-        return;
-      }
-      if (document.visibilityState === 'visible') {
-        void requestClinicWakeLock().then((rel) => {
-          if (rel) {
-            releaseLock?.();
-            releaseLock = rel;
-          }
-        });
-      }
+      void Promise.all([
+        import('./utils/globalReminders'),
+        import('./utils/iosCapabilities'),
+      ]).then(([remMod, iosMod]) => {
+        if (!active) return;
+        if (!remMod.isAlwaysOnKeepaliveEnabled()) {
+          releaseLock?.();
+          releaseLock = null;
+          return;
+        }
+        if (document.visibilityState === 'visible') {
+          void iosMod.requestClinicWakeLock().then((rel) => {
+            if (!active) {
+              rel?.();
+              return;
+            }
+            if (rel) {
+              releaseLock?.();
+              releaseLock = rel;
+            }
+          });
+        }
+      });
     };
     syncWakeLock();
     document.addEventListener('visibilitychange', syncWakeLock);
     window.addEventListener('focus', syncWakeLock);
     window.addEventListener('minadental:always-on-changed', syncWakeLock);
     return () => {
+      active = false;
       document.removeEventListener('visibilitychange', syncWakeLock);
       window.removeEventListener('focus', syncWakeLock);
       window.removeEventListener('minadental:always-on-changed', syncWakeLock);
@@ -363,18 +384,14 @@ const MinaDentalShell: React.FC = () => {
             isFullScreenModuleOpen ? 'pointer-events-none select-none' : ''
           }`}
         >
-          {firebaseUser && (
-            <Suspense fallback={<ModuleLoadingSkeleton />}>
-              <DashboardAndMoreView
-                mode={activeModule === 'more' ? 'more' : activeModule === 'dashboard' ? 'dashboard' : previousMenu}
-                onNavigate={navigate}
-                onOpenIncomingCall={() => {
-                  setIncomingCallEvent(null);
-                  setIncomingCallOpen(true);
-                }}
-              />
-            </Suspense>
-          )}
+          <DashboardAndMoreView
+            mode={activeModule === 'more' ? 'more' : activeModule === 'dashboard' ? 'dashboard' : previousMenu}
+            onNavigate={navigate}
+            onOpenIncomingCall={() => {
+              setIncomingCallEvent(null);
+              setIncomingCallOpen(true);
+            }}
+          />
         </div>
 
         {/* Full-Screen Focused Module Overlay covering previous menu without clutter (no transform trap) */}

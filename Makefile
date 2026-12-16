@@ -1,4 +1,4 @@
-.PHONY: test build-reproducible phase0-gates phase0-verify phase1-verify phase2-verify phase3-verify phase4-verify phase5-verify phase6-verify phase7-verify phase8-verify
+.PHONY: test build-reproducible phase0-gates phase0-verify phase1-verify phase2-verify phase3-verify phase4-verify phase5-verify phase6-verify phase7-verify phase8-verify phase9-verify phase10-verify
 
 export TZ := Asia/Tehran
 export TEST_SEED ?= 20261214
@@ -113,6 +113,27 @@ phase8-verify:
 	bash tools/run_test.sh T-PRF-005 "npx tsx scripts/phase8/test-prf-005-lighthouse-bundle-cwv.ts"
 	bash tools/run_test.sh T-PRF-006 "npx tsx scripts/phase8/test-prf-006-fps-mid-low-mobile.ts"
 	bash tools/run_test.sh T-PRF-007 "npx tsx scripts/phase8/test-prf-007-heavy-migration-no-lock.ts"
+
+phase9-verify:
+	bash tools/run_test.sh T-RES-001 "npx tsx scripts/phase9/test-res-001-network-2g-loss.ts"
+	bash tools/run_test.sh T-RES-002 "npx tsx scripts/phase9/test-res-002-process-death.ts"
+	bash tools/run_test.sh T-RES-003 "npx tsx scripts/phase9/test-res-003-clock-skew.ts"
+	bash tools/run_test.sh T-RES-004 "npx tsx scripts/phase9/test-res-004-db-cut-tx.ts"
+	bash tools/run_test.sh T-RES-005 "npx tsx scripts/phase9/test-res-005-restart-idempotency.ts"
+	bash tools/run_test.sh T-RES-006 "npx tsx scripts/phase9/test-res-006-outbox-1000-replay.ts"
+	bash tools/run_test.sh T-RES-007 "npx tsx scripts/phase9/test-res-007-supabase-restore.ts"
+	bash tools/run_test.sh T-RES-008 "npx tsx scripts/phase9/test-res-008-dr-drill-rpo-rto.ts"
+	bash tools/run_test.sh T-RES-009 "npx tsx scripts/phase9/test-res-009-iran-blackout-local.ts"
+	bash tools/run_test.sh T-RES-010 "npx tsx scripts/phase9/test-res-010-lost-phone-wipe.ts"
+
+phase10-verify:
+	bash tools/run_test.sh T-DAT-001 "npx tsx scripts/phase10/test-dat-001-independent-reconciliation.ts"
+	bash tools/run_test.sh T-DAT-002 "npx tsx scripts/phase10/test-dat-002-migration-dry-run.ts"
+	bash tools/run_test.sh T-DAT-003 "npx tsx scripts/phase10/test-dat-003-anti-dup-near-dup.ts"
+	bash tools/run_test.sh T-DAT-004 "npx tsx scripts/phase10/test-dat-004-idempotent-rollback-sha256.ts"
+	bash tools/run_test.sh T-DAT-005 "npx tsx scripts/phase10/test-dat-005-parallel-run-14-days.ts"
+	bash tools/run_test.sh T-DAT-006 "npx tsx scripts/phase10/test-dat-006-persian-rtl-pdf-excel.ts"
+	bash tools/run_test.sh T-DAT-007 "npx tsx scripts/phase10/test-dat-007-moadian-ledger-reconcile.ts"
 
 test:
 	npm run lint

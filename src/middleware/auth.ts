@@ -1,7 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { isStaffSessionToken, verifyStaffSessionToken } from '../lib/staffSession.ts';
+import {
+  isStaffSessionToken,
+  isStaffSessionTokenRevoked,
+  verifyStaffSessionToken,
+} from '../lib/staffSession.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken & { authMethod?: 'firebase' | 'staff_password'; staffId?: string };
@@ -48,7 +52,11 @@ export const requireAuth = async (
   if (isStaffSessionToken(token)) {
     const claims = verifyStaffSessionToken(token);
     if (!claims) {
-      res.status(401).json({ error: 'نشست پرسنلی منقضی شده است؛ لطفاً دوباره وارد شوید.' });
+      const revoked = isStaffSessionTokenRevoked(token);
+      res.status(401).json({
+        error: 'نشست پرسنلی منقضی شده است؛ لطفاً دوباره وارد شوید.',
+        ...(revoked ? { code: 'SESSION_REVOKED_WIPE_REQUIRED' } : {}),
+      });
       return;
     }
     req.user = {

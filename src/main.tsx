@@ -12,6 +12,9 @@ if (typeof window !== 'undefined') {
   const CHUNK_RELOAD_KEY = 'minadental_chunk_reload_at';
   const attemptChunkRecovery = () => {
     try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
       const lastReload = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
       if (!Number.isFinite(lastReload) || Date.now() - lastReload > 30_000) {
         window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
@@ -89,6 +92,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || hasReloadedForController) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       hasReloadedForController = true;
       window.location.reload();
     });

@@ -67,6 +67,7 @@ import {
   idbReadBackups,
   idbReadConflicts,
   idbReadOutbox,
+  idbRemoteWipeAll,
   idbRemoveConflict,
   idbRemoveOutboxItem,
   idbReadSnapshot,
@@ -103,6 +104,7 @@ import {
   fetchSqlBootstrap,
   fetchSqlRevision,
   fetchTreatmentsPageSql,
+  fetchWipeStatusSqlApi,
   getRecordedEntityUpdatedAt,
   lockSqlDelete,
   lookupCallerByPhoneSqlApi,
@@ -118,6 +120,8 @@ import {
   SqlConflictError,
   SqlDeleteLockedError,
   SqlForbiddenError,
+  SqlSessionRevokedError,
+  syncServerClockFromHealth,
   unlockSqlDelete,
   updateClinicExtendedOpsSqlApi,
   updateInventoryOpsSqlApi,
@@ -152,12 +156,17 @@ import {
 } from '../utils/jalali';
 import { syncAppIconBadge } from '../utils/iosCapabilities';
 import { formatPalmerUnicode } from '../components/PalmerBadge';
-import {
+import type {
   CommittedMutationNotice,
   PendingMutationPreview,
   PreviewFieldItem,
-  TwoStepConfirmModal,
 } from '../components/TwoStepConfirmModal';
+
+const TwoStepConfirmModal = React.lazy(() =>
+  import('../components/TwoStepConfirmModal').then((m) => ({
+    default: m.TwoStepConfirmModal,
+  }))
+);
 
 const LEGACY_STORAGE_KEY = 'minadental_clinic_state_v1';
 const LEGACY_BACKUP_KEY = 'minadental_backups_v1';
@@ -1876,84 +1885,103 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [applySqlBootstrap]
   );
 
+  const flushingOutboxPromiseRef = useRef<Promise<void> | null>(null);
+
   const flushOfflineOutboxToSql = useCallback(async () => {
-    const queued = await idbReadOutbox();
-    setPendingOutboxCount(queued.length);
-    if (!queued.length) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (flushingOutboxPromiseRef.current) {
+      return flushingOutboxPromiseRef.current;
+    }
+    const runFlush = (async () => {
+      const queued = await idbReadOutbox();
+      setPendingOutboxCount(queued.length);
+      if (!queued.length) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-    // Always process UPSERT and CATALOGS before DELETE so a locked deletion never stalls offline saves
-    const ordered = [...queued].sort((a, b) => {
-      const aDel = a.method === 'DELETE' ? 1 : 0;
-      const bDel = b.method === 'DELETE' ? 1 : 0;
-      if (aDel !== bDel) return aDel - bDel;
-      return a.createdAt - b.createdAt;
-    });
+      // Always process UPSERT and CATALOGS before DELETE so a locked deletion never stalls offline saves
+      const ordered = [...queued].sort((a, b) => {
+        const aDel = a.method === 'DELETE' ? 1 : 0;
+        const bDel = b.method === 'DELETE' ? 1 : 0;
+        if (aDel !== bDel) return aDel - bDel;
+        return a.createdAt - b.createdAt;
+      });
 
-    let flushedAny = false;
-    for (const item of ordered) {
-      try {
-        if (item.method === 'UPSERT' && item.entityType) {
-          await upsertSqlEntity(
-            item.entityType as Parameters<typeof upsertSqlEntity>[0],
-            item.payload,
-            undefined,
-            item.expectedUpdatedAt
-          );
-        } else if (item.method === 'CATALOGS') {
-          await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0]);
-        } else if (item.method === 'INVENTORY_OPS') {
-          await updateInventoryOpsSqlApi(
-            item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0]
-          );
-        } else if (item.method === 'EXTENDED_OPS') {
-          await updateClinicExtendedOpsSqlApi(
-            item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0]
-          );
-        } else if (item.method === 'ATTACHMENT_CREATE') {
-          await upsertPatientAttachmentSqlApi(
-            item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0]
-          );
-        } else if (item.method === 'CONSENT_CREATE') {
-          await createConsentRequestSqlApi(
-            item.payload as Parameters<typeof createConsentRequestSqlApi>[0]
-          );
-        } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
-          await deleteSqlEntity(item.entityType, item.entityId);
-        }
-        await idbRemoveOutboxItem(item.id);
-        flushedAny = true;
-      } catch (err) {
-        if (err instanceof SqlConflictError) {
-          const conflictItem = await buildConflictRecord({
-            entityType: item.entityType || 'entity',
-            entityId: item.entityId || item.id,
-            localPayload:
-              item.payload && typeof item.payload === 'object'
-                ? (item.payload as Record<string, unknown>)
-                : { id: item.entityId || item.id },
-            localExpectedUpdatedAt: item.expectedUpdatedAt,
-            err,
-          });
-          await idbUpsertConflict(conflictItem);
-          const allConflicts = await idbReadConflicts();
-          setSyncConflicts(allConflicts);
+      let flushedAny = false;
+      for (const item of ordered) {
+        const idemKey = item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`;
+        try {
+          if (item.method === 'UPSERT' && item.entityType) {
+            await upsertSqlEntity(
+              item.entityType as Parameters<typeof upsertSqlEntity>[0],
+              item.payload,
+              idemKey,
+              item.expectedUpdatedAt
+            );
+          } else if (item.method === 'CATALOGS') {
+            await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0], idemKey);
+          } else if (item.method === 'INVENTORY_OPS') {
+            await updateInventoryOpsSqlApi(
+              item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0],
+              idemKey
+            );
+          } else if (item.method === 'EXTENDED_OPS') {
+            await updateClinicExtendedOpsSqlApi(
+              item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0],
+              idemKey
+            );
+          } else if (item.method === 'ATTACHMENT_CREATE') {
+            await upsertPatientAttachmentSqlApi(
+              item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0],
+              idemKey
+            );
+          } else if (item.method === 'CONSENT_CREATE') {
+            await createConsentRequestSqlApi(
+              item.payload as Parameters<typeof createConsentRequestSqlApi>[0],
+              idemKey
+            );
+          } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
+            await deleteSqlEntity(item.entityType, item.entityId, undefined, idemKey);
+          }
           await idbRemoveOutboxItem(item.id);
           flushedAny = true;
-          showSecurityAlert('تعارض همگام‌سازی آفلاین ثبت شد — صندوق تعارض را بررسی کنید.');
-        } else if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
-          await idbRemoveOutboxItem(item.id);
-          flushedAny = true;
-          showSecurityAlert(err.message);
-        } else {
-          break;
+        } catch (err) {
+          if (err instanceof SqlConflictError) {
+            const conflictItem = await buildConflictRecord({
+              entityType: item.entityType || 'entity',
+              entityId: item.entityId || item.id,
+              localPayload:
+                item.payload && typeof item.payload === 'object'
+                  ? (item.payload as Record<string, unknown>)
+                  : { id: item.entityId || item.id },
+              localExpectedUpdatedAt: item.expectedUpdatedAt,
+              err,
+            });
+            await idbUpsertConflict(conflictItem);
+            const allConflicts = await idbReadConflicts();
+            setSyncConflicts(allConflicts);
+            await idbRemoveOutboxItem(item.id);
+            flushedAny = true;
+            showSecurityAlert('تعارض همگام‌سازی آفلاین ثبت شد — صندوق تعارض را بررسی کنید.');
+          } else if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
+            await idbRemoveOutboxItem(item.id);
+            flushedAny = true;
+            showSecurityAlert(err.message);
+          } else {
+            break;
+          }
         }
       }
-    }
-    const remaining = await idbReadOutbox();
-    setPendingOutboxCount(remaining.length);
-    if (flushedAny) {
-      syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
+      const remaining = await idbReadOutbox();
+      setPendingOutboxCount(remaining.length);
+      if (flushedAny) {
+        syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
+      }
+    })();
+
+    flushingOutboxPromiseRef.current = runFlush;
+    try {
+      await runFlush;
+    } finally {
+      flushingOutboxPromiseRef.current = null;
     }
   }, [showSecurityAlert, buildConflictRecord]);
 
@@ -1978,7 +2006,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (rt) await rt.fs.waitForPendingWrites(rt.db).catch(() => {});
       }
     } catch (err) {
-      if (err instanceof SqlForbiddenError) {
+      if (err instanceof SqlSessionRevokedError) {
+        await idbRemoteWipeAll();
+        setAuthDeniedMessage(err.message);
+        await signOutClinic();
+      } else if (err instanceof SqlForbiddenError) {
         setAuthDeniedMessage(err.message);
         await signOutClinic();
       }
@@ -1998,8 +2030,34 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let sseRetryTimer: number | null = null;
     let sseBackoffMs = 1500;
 
+    const executeLocalRemoteWipe = async (reasonMsg?: string) => {
+      await idbRemoteWipeAll();
+      if (!cancelled) {
+        setAuthDeniedMessage(reasonMsg || 'این دستگاه توسط مدیر کلینیک از راه دور ابطال و پاک‌سازی شد.');
+        await signOutClinic();
+      }
+    };
+
+    const enforceRemoteWipeIfNeeded = async (): Promise<boolean> => {
+      try {
+        const wipeStatus = await fetchWipeStatusSqlApi();
+        if (wipeStatus.wipeRequired) {
+          await executeLocalRemoteWipe();
+          return true;
+        }
+      } catch (err) {
+        if (err instanceof SqlSessionRevokedError) {
+          await executeLocalRemoteWipe(err.message);
+          return true;
+        }
+      }
+      return false;
+    };
+
     const initSqlSync = async () => {
       try {
+        void syncServerClockFromHealth();
+        if (await enforceRemoteWipeIfNeeded()) return;
         await flushOfflineOutboxToSql();
         const pending = await idbReadOutbox();
         let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
@@ -2012,7 +2070,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         applySqlBootstrap(boot, pending);
       } catch (err) {
-        if (err instanceof SqlForbiddenError) {
+        if (err instanceof SqlSessionRevokedError) {
+          await executeLocalRemoteWipe(err.message);
+        } else if (err instanceof SqlForbiddenError) {
           setAuthDeniedMessage(err.message);
           await signOutClinic();
         }
@@ -2024,6 +2084,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const pollSync = async () => {
       if (cancelled || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
       try {
+        if (await enforceRemoteWipeIfNeeded()) return;
         await flushOfflineOutboxToSql();
         const rev = await fetchSqlRevision();
         if (cancelled) return;
@@ -2037,7 +2098,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (!cancelled) applySqlBootstrap(boot, pending);
         }
       } catch (err) {
-        if (err instanceof SqlForbiddenError) {
+        if (err instanceof SqlSessionRevokedError) {
+          await executeLocalRemoteWipe(err.message);
+        } else if (err instanceof SqlForbiddenError) {
           setAuthDeniedMessage(err.message);
           await signOutClinic();
         }
@@ -2065,6 +2128,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           signal: sseAbort.signal,
           cache: 'no-store',
         });
+        if (res.status === 401) {
+          const errData = (await res.json().catch(() => ({}))) as { code?: string; error?: string };
+          if (errData.code === 'SESSION_REVOKED_WIPE_REQUIRED') {
+            await executeLocalRemoteWipe(errData.error);
+            return;
+          }
+        }
         if (!res.ok || !res.body) {
           throw new Error(`SSE status ${res.status}`);
         }
@@ -2086,9 +2156,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             try {
               const evt = JSON.parse(dataLine.slice(5).trim()) as {
                 type?: string;
+                target?: string;
                 revision?: string;
               };
-              if (evt.revision && evt.revision !== lastSqlRevisionRef.current) {
+              if (evt.type === 'remote_wipe') {
+                const staffSessionUser = getStaffPasswordSessionUser();
+                const currentStaffId = staffSessionUser?.staffId || '';
+                if (evt.target === 'all' || !currentStaffId || evt.target === `staff:${currentStaffId}`) {
+                  await executeLocalRemoteWipe();
+                  return;
+                }
+              } else if (evt.revision && evt.revision !== lastSqlRevisionRef.current) {
                 void pollSync();
               }
             } catch {
@@ -7149,13 +7227,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   return (
     <ClinicContext.Provider value={value}>
       {children}
-      <TwoStepConfirmModal
-        pending={pendingPreview}
-        committedNotice={committedNotice}
-        onDismissNotice={() => setCommittedNotice(null)}
-        securityAlertMessage={securityAlertMessage}
-        onDismissSecurityAlert={clearSecurityAlert}
-      />
+      {(pendingPreview || committedNotice || securityAlertMessage) && (
+        <React.Suspense fallback={null}>
+          <TwoStepConfirmModal
+            pending={pendingPreview}
+            committedNotice={committedNotice}
+            onDismissNotice={() => setCommittedNotice(null)}
+            securityAlertMessage={securityAlertMessage}
+            onDismissSecurityAlert={clearSecurityAlert}
+          />
+        </React.Suspense>
+      )}
     </ClinicContext.Provider>
   );
 };

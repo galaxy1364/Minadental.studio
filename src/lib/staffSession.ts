@@ -188,10 +188,39 @@ export function revokeStaffSessionToken(token: string): {
   return { revoked: true, jti: claims.jti, staffId: claims.staffId };
 }
 
-export function revokeAllSessionsForStaff(staffId: string): number {
-  const cutoffMs = Date.now();
-  revokedStaffBeforeMs.set(staffId, cutoffMs);
-  return cutoffMs;
+export function revokeAllSessionsForStaff(staffId: string, cutoffMsOverride?: number): number {
+  const cutoffMs =
+    typeof cutoffMsOverride === 'number' && Number.isFinite(cutoffMsOverride)
+      ? cutoffMsOverride
+      : Date.now();
+  const prev = revokedStaffBeforeMs.get(staffId) ?? 0;
+  const effective = Math.max(prev, cutoffMs);
+  revokedStaffBeforeMs.set(staffId, effective);
+  return effective;
+}
+
+export function isStaffSessionTokenRevoked(token: string): boolean {
+  if (!isStaffSessionToken(token)) return false;
+  const segments = token.slice(TOKEN_PREFIX.length).split('.');
+  if (segments.length !== 2) return false;
+  try {
+    const parsed = JSON.parse(fromBase64Url(segments[0]).toString('utf8')) as Partial<StaffSessionClaims>;
+    if (!parsed?.staffId || typeof parsed.iat !== 'number') return false;
+    return isStaffSessionRevoked({
+      uid: parsed.uid || `staff:${parsed.staffId}`,
+      email: parsed.email || '',
+      staffId: parsed.staffId,
+      name: parsed.name || '',
+      role: parsed.role || '',
+      jti: parsed.jti || '',
+      kid: parsed.kid || activeKeyState.kid,
+      iat: parsed.iat,
+      iatMs: typeof parsed.iatMs === 'number' ? parsed.iatMs : parsed.iat * 1000,
+      exp: typeof parsed.exp === 'number' ? parsed.exp : 0,
+    });
+  } catch {
+    return false;
+  }
 }
 
 export function verifyStaffSessionToken(token: string): StaffSessionClaims | null {

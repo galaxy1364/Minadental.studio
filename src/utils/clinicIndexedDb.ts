@@ -23,6 +23,7 @@ export interface EncryptedLocalEnvelope {
 
 export interface OutboxMutation {
   id: string;
+  idempotencyKey?: string;
   method:
     | 'UPSERT'
     | 'DELETE'
@@ -683,15 +684,55 @@ export async function idbEnqueueOutbox(item: OutboxMutation): Promise<void> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
-    const enc = await encryptLocalRecordAesGcm(item, key);
+    const enriched: OutboxMutation = {
+      ...item,
+      idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
+    };
+    const enc = await encryptLocalRecordAesGcm(enriched, key);
     await new Promise<void>((resolve) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).put({ id: item.id, ...enc });
+      tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
   } catch {
     // ignore
+  }
+}
+
+export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<number> {
+  if (!items.length) return 0;
+  try {
+    const db = await openClinicDb();
+    const key = await getOrCreateDeviceCryptoKey(db);
+    const encryptedEntries: Array<{ id: string } & EncryptedLocalEnvelope> = [];
+    const chunkSize = 100;
+    for (let i = 0; i < items.length; i += chunkSize) {
+      const chunk = items.slice(i, i + chunkSize);
+      const encChunk = await Promise.all(
+        chunk.map(async (item) => {
+          const enriched: OutboxMutation = {
+            ...item,
+            idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
+          };
+          const enc = await encryptLocalRecordAesGcm(enriched, key);
+          return { id: enriched.id, ...enc };
+        })
+      );
+      encryptedEntries.push(...encChunk);
+    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      const store = tx.objectStore(OUTBOX_STORE);
+      for (const entry of encryptedEntries) {
+        store.put(entry);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Outbox batch enqueue failed'));
+    });
+    return encryptedEntries.length;
+  } catch {
+    return 0;
   }
 }
 

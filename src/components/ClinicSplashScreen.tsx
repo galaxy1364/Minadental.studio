@@ -19,7 +19,8 @@ export const ClinicSplashScreen: React.FC = () => {
 
   const [visible, setVisible] = useState(() => {
     if (typeof window === 'undefined') return false;
-    // Show smooth splash once per tab boot
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('splash') !== '1') return false;
     if (sessionStorage.getItem('minadental_splash_shown_v1') === '1') return false;
     return true;
   });

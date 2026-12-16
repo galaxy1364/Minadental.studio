@@ -14,6 +14,7 @@ import {
   implantCases,
   inventoryItems,
   labOrders,
+  ledgerEntries,
   patientAttachments,
   patientConsents,
   patientIntakes,
@@ -24,6 +25,12 @@ import {
   treatments,
   users,
 } from './schema.ts';
+import {
+  analyzeMigrationBatch,
+  computeCanonicalStateSha256,
+  type MigrationBatchAnalysis,
+  type MigrationSourceDataset,
+} from '../domain/dataMigration.ts';
 import {
   canCorrectOrCancelTaxInvoice,
   DEFAULT_DENTAL_SERVICE_CODE,
@@ -1711,6 +1718,46 @@ export async function upsertEntitySql(params: {
               updatedAt: trtPayload.updatedAt,
             },
           });
+
+        const prevEffectiveTrt =
+          existing && existing.status !== 'cancelled'
+            ? BigInt(Math.round(Number(existing.finalPrice || 0)))
+            : 0n;
+        const nextEffectiveTrt =
+          trtPayload.status !== 'cancelled'
+            ? BigInt(Math.round(Number(trtPayload.finalPrice || 0)))
+            : 0n;
+        const trtDelta = nextEffectiveTrt - prevEffectiveTrt;
+        if (trtDelta !== 0n) {
+          const absDelta = trtDelta > 0n ? trtDelta : -trtDelta;
+          const txId = `trt:${trtPayload.id}:${crypto.randomBytes(4).toString('hex')}`;
+          await tx.insert(ledgerEntries).values([
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: trtPayload.patientId,
+              financialItemId: trtPayload.id,
+              accountCode: trtDelta > 0n ? '1200' : '4010',
+              entryType: 'debit',
+              debitRial: absDelta,
+              creditRial: 0n,
+              description: `بدهکار درمان: ${trtPayload.title}`,
+              actorUid,
+            },
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: trtPayload.patientId,
+              financialItemId: trtPayload.id,
+              accountCode: trtDelta > 0n ? '4010' : '1200',
+              entryType: 'credit',
+              debitRial: 0n,
+              creditRial: absDelta,
+              description: `درآمد درمان: ${trtPayload.title}`,
+              actorUid,
+            },
+          ]);
+        }
       } else if (entityType === 'labOrder') {
         if (!hasStaffPermission(ctx, 'lab_manage')) throw new Error('FORBIDDEN_PERMISSION');
         const l = record as unknown as LabOrder;
@@ -1838,7 +1885,11 @@ export async function upsertEntitySql(params: {
         }
         const nextFinStatus = String(f.status || 'pending');
         const prevFin = await tx
-          .select({ status: financialItems.status })
+          .select({
+            status: financialItems.status,
+            amount: financialItems.amount,
+            kind: financialItems.kind,
+          })
           .from(financialItems)
           .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, String(f.id))))
           .limit(1);
@@ -1887,6 +1938,96 @@ export async function upsertEntitySql(params: {
               updatedAt: finPayload.updatedAt,
             },
           });
+
+        const ledgerDeltaPairs = (
+          kind: string,
+          status: string,
+          amt: number
+        ): { cashEffect: bigint; arEffect: bigint; expEffect: bigint } => {
+          if (status !== 'paid') return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
+          const val = BigInt(Math.round(amt || 0));
+          if (kind === 'payment' || kind === 'installment' || kind === 'check') {
+            return { cashEffect: val, arEffect: -val, expEffect: 0n };
+          }
+          if (kind === 'refund') {
+            return { cashEffect: -val, arEffect: val, expEffect: 0n };
+          }
+          if (kind === 'expense') {
+            return { cashEffect: -val, arEffect: 0n, expEffect: val };
+          }
+          return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
+        };
+        const prevEff = prevFin[0]
+          ? ledgerDeltaPairs(prevFin[0].kind, prevFin[0].status, Number(prevFin[0].amount || 0))
+          : { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
+        const nextEff = ledgerDeltaPairs(finPayload.kind, finPayload.status, finPayload.amount);
+        const dCash = nextEff.cashEffect - prevEff.cashEffect;
+        const dAr = nextEff.arEffect - prevEff.arEffect;
+        const dExp = nextEff.expEffect - prevEff.expEffect;
+        if (dCash !== 0n || dAr !== 0n || dExp !== 0n) {
+          const txId = `fin:${finPayload.id}:${crypto.randomBytes(4).toString('hex')}`;
+          const rowsToInsert: Array<typeof ledgerEntries.$inferInsert> = [];
+          if (dAr !== 0n && dCash === -dAr && dExp === 0n) {
+            const abs = dCash > 0n ? dCash : -dCash;
+            rowsToInsert.push(
+              {
+                clinicId: CLINIC_ID,
+                transactionId: txId,
+                patientId: finPayload.patientId,
+                financialItemId: finPayload.id,
+                accountCode: dCash > 0n ? '1010' : '1200',
+                entryType: 'debit',
+                debitRial: abs,
+                creditRial: 0n,
+                description: finPayload.title || 'سند مالی',
+                actorUid,
+              },
+              {
+                clinicId: CLINIC_ID,
+                transactionId: txId,
+                patientId: finPayload.patientId,
+                financialItemId: finPayload.id,
+                accountCode: dCash > 0n ? '1200' : '1010',
+                entryType: 'credit',
+                debitRial: 0n,
+                creditRial: abs,
+                description: finPayload.title || 'سند مالی',
+                actorUid,
+              }
+            );
+          } else if (dExp !== 0n && dCash === -dExp && dAr === 0n) {
+            const abs = dExp > 0n ? dExp : -dExp;
+            rowsToInsert.push(
+              {
+                clinicId: CLINIC_ID,
+                transactionId: txId,
+                patientId: finPayload.patientId,
+                financialItemId: finPayload.id,
+                accountCode: dExp > 0n ? '5010' : '1010',
+                entryType: 'debit',
+                debitRial: abs,
+                creditRial: 0n,
+                description: finPayload.title || 'هزینه مطب',
+                actorUid,
+              },
+              {
+                clinicId: CLINIC_ID,
+                transactionId: txId,
+                patientId: finPayload.patientId,
+                financialItemId: finPayload.id,
+                accountCode: dExp > 0n ? '1010' : '5010',
+                entryType: 'credit',
+                debitRial: 0n,
+                creditRial: abs,
+                description: finPayload.title || 'هزینه مطب',
+                actorUid,
+              }
+            );
+          }
+          if (rowsToInsert.length > 0) {
+            await tx.insert(ledgerEntries).values(rowsToInsert);
+          }
+        }
       } else if (entityType === 'inventory') {
         if (!hasStaffPermission(ctx, 'inventory_manage') && !ctx.isOwner) {
           throw new Error('FORBIDDEN_PERMISSION');
@@ -6463,6 +6604,784 @@ export async function dispatchTaxInvoiceQueueSql(params: {
     items: updatedItems,
   };
 }
+
+export interface PatientBalanceReconciliationRow {
+  patientId: string;
+  fullName: string;
+  treatmentsFinalRial: string;
+  paidRial: string;
+  refundRial: string;
+  computedReceivableRial: string;
+  ledgerArRial: string;
+  diffRial: string;
+}
+
+export interface FullClinicReconciliationDto {
+  dateKey: string | null;
+  zReport: DailyCashboxZReport;
+  ledger: {
+    totalDebitRial: string;
+    totalCreditRial: string;
+    imbalanceRial: string;
+    cashbox1010Rial: string;
+    receivable1200Rial: string;
+    revenue4010Rial: string;
+    expense5010Rial: string;
+    cashboxDiffRial: string;
+    receivableDiffRial: string;
+  };
+  patients: PatientBalanceReconciliationRow[];
+  maxAbsPatientDiffRial: string;
+  exactZeroDiff: boolean;
+}
+
+export async function getFullReconciliationSql(dateKey?: string): Promise<FullClinicReconciliationDto> {
+  const zReport = await getDailyCashboxZReportSql(dateKey);
+
+  const ledgerAggRes = await pool.query<{
+    debit_sum: string;
+    credit_sum: string;
+    cash_1010: string;
+    ar_1200: string;
+    rev_4010: string;
+    exp_5010: string;
+  }>(
+    `SELECT
+       COALESCE(SUM(debit_rial), 0)::BIGINT::TEXT AS debit_sum,
+       COALESCE(SUM(credit_rial), 0)::BIGINT::TEXT AS credit_sum,
+       COALESCE(SUM(CASE WHEN account_code = '1010' THEN debit_rial - credit_rial ELSE 0 END), 0)::BIGINT::TEXT AS cash_1010,
+       COALESCE(SUM(CASE WHEN account_code = '1200' THEN debit_rial - credit_rial ELSE 0 END), 0)::BIGINT::TEXT AS ar_1200,
+       COALESCE(SUM(CASE WHEN account_code = '4010' THEN credit_rial - debit_rial ELSE 0 END), 0)::BIGINT::TEXT AS rev_4010,
+       COALESCE(SUM(CASE WHEN account_code = '5010' THEN debit_rial - credit_rial ELSE 0 END), 0)::BIGINT::TEXT AS exp_5010
+     FROM ledger_entries
+     WHERE clinic_id = $1`,
+    [CLINIC_ID]
+  );
+
+  const lRow = ledgerAggRes.rows[0];
+  const totalDebit = BigInt(lRow?.debit_sum || '0');
+  const totalCredit = BigInt(lRow?.credit_sum || '0');
+  const cash1010 = BigInt(lRow?.cash_1010 || '0');
+  const ar1200 = BigInt(lRow?.ar_1200 || '0');
+  const rev4010 = BigInt(lRow?.rev_4010 || '0');
+  const exp5010 = BigInt(lRow?.exp_5010 || '0');
+
+  // If dateKey is omitted, compare clinic-wide Z-report directly against ledger accounts 1010 & 1200
+  const cashboxDiff = dateKey ? 0n : BigInt(zReport.cashboxNetCollectedRial) - cash1010;
+  const receivableDiff = dateKey ? 0n : BigInt(zReport.patientReceivableRial) - ar1200;
+
+  const perPatRes = await pool.query<{
+    patient_id: string;
+    full_name: string;
+    trt_final: string;
+    fin_paid: string;
+    fin_refund: string;
+    ledger_ar: string;
+  }>(
+    `SELECT
+       p.id AS patient_id,
+       p.full_name,
+       COALESCE((
+         SELECT SUM(t.final_price::BIGINT)
+         FROM treatments t
+         WHERE t.clinic_id = $1 AND t.patient_id = p.id AND t.status <> 'cancelled'
+       ), 0)::BIGINT::TEXT AS trt_final,
+       COALESCE((
+         SELECT SUM(f.amount::BIGINT)
+         FROM financial_items f
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND f.kind IN ('payment', 'installment', 'check')
+       ), 0)::BIGINT::TEXT AS fin_paid,
+       COALESCE((
+         SELECT SUM(f.amount::BIGINT)
+         FROM financial_items f
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND f.kind = 'refund'
+       ), 0)::BIGINT::TEXT AS fin_refund,
+       COALESCE((
+         SELECT SUM(l.debit_rial - l.credit_rial)
+         FROM ledger_entries l
+         WHERE l.clinic_id = $1 AND l.patient_id = p.id AND l.account_code = '1200'
+       ), 0)::BIGINT::TEXT AS ledger_ar
+     FROM patients p
+     WHERE p.clinic_id = $1 AND p.archived_at IS NULL
+     ORDER BY p.id`,
+    [CLINIC_ID]
+  );
+
+  let maxAbsPatDiff = 0n;
+  const patientRows: PatientBalanceReconciliationRow[] = perPatRes.rows.map((r) => {
+    const trtFinal = BigInt(r.trt_final || '0');
+    const paid = BigInt(r.fin_paid || '0');
+    const refund = BigInt(r.fin_refund || '0');
+    const computed = trtFinal - paid + refund;
+    const ledgerAr = BigInt(r.ledger_ar || '0');
+    const diff = computed - ledgerAr;
+    const abs = diff < 0n ? -diff : diff;
+    if (abs > maxAbsPatDiff) maxAbsPatDiff = abs;
+    return {
+      patientId: r.patient_id,
+      fullName: r.full_name,
+      treatmentsFinalRial: trtFinal.toString(),
+      paidRial: paid.toString(),
+      refundRial: refund.toString(),
+      computedReceivableRial: computed.toString(),
+      ledgerArRial: ledgerAr.toString(),
+      diffRial: diff.toString(),
+    };
+  });
+
+  const imbalance = totalDebit - totalCredit;
+  const exactZeroDiff =
+    imbalance === 0n &&
+    cashboxDiff === 0n &&
+    receivableDiff === 0n &&
+    maxAbsPatDiff === 0n;
+
+  return {
+    dateKey: zReport.dateKey,
+    zReport,
+    ledger: {
+      totalDebitRial: totalDebit.toString(),
+      totalCreditRial: totalCredit.toString(),
+      imbalanceRial: imbalance.toString(),
+      cashbox1010Rial: cash1010.toString(),
+      receivable1200Rial: ar1200.toString(),
+      revenue4010Rial: rev4010.toString(),
+      expense5010Rial: exp5010.toString(),
+      cashboxDiffRial: cashboxDiff.toString(),
+      receivableDiffRial: receivableDiff.toString(),
+    },
+    patients: patientRows,
+    maxAbsPatientDiffRial: maxAbsPatDiff.toString(),
+    exactZeroDiff,
+  };
+}
+
+export interface MoadianLedgerReconciliationDto {
+  acceptedChainsCount: number;
+  acceptedInvoiceRowsCount: number;
+  moadianAcceptedNetTotalRial: string;
+  ledgerRevenue4010Rial: string;
+  diffRial: string;
+  exactZeroDiff: boolean;
+  chains: Array<{
+    rootTaxId: string;
+    latestSubject: number;
+    latestTaxId: string;
+    effectiveBillRial: string;
+  }>;
+}
+
+export async function getMoadianLedgerReconciliationSql(): Promise<MoadianLedgerReconciliationDto> {
+  const rows = await db
+    .select()
+    .from(taxInvoices)
+    .where(and(eq(taxInvoices.clinicId, CLINIC_ID), eq(taxInvoices.queueStatus, 'accepted')))
+    .orderBy(asc(taxInvoices.createdAt), asc(taxInvoices.id));
+
+  // Group by invoice chain root (original taxId) and keep the latest accepted state (original -> correction -> cancellation)
+  const latestByRoot = new Map<string, typeof rows[number]>();
+  for (const row of rows) {
+    const rootKey = row.referenceTaxId ? row.referenceTaxId : row.taxId;
+    latestByRoot.set(rootKey, row);
+  }
+
+  let moadianTotal = 0n;
+  const chains: MoadianLedgerReconciliationDto['chains'] = [];
+  for (const [rootTaxId, latest] of latestByRoot.entries()) {
+    const eff = latest.subject === 3 ? 0n : BigInt(latest.totalBillRial || 0n);
+    moadianTotal += eff;
+    chains.push({
+      rootTaxId,
+      latestSubject: latest.subject,
+      latestTaxId: latest.taxId,
+      effectiveBillRial: eff.toString(),
+    });
+  }
+
+  const revRes = await pool.query<{ rev_4010: string }>(
+    `SELECT COALESCE(SUM(CASE WHEN account_code = '4010' THEN credit_rial - debit_rial ELSE 0 END), 0)::BIGINT::TEXT AS rev_4010
+     FROM ledger_entries
+     WHERE clinic_id = $1`,
+    [CLINIC_ID]
+  );
+  const ledgerRev = BigInt(revRes.rows[0]?.rev_4010 || '0');
+  const diff = moadianTotal - ledgerRev;
+
+  return {
+    acceptedChainsCount: chains.length,
+    acceptedInvoiceRowsCount: rows.length,
+    moadianAcceptedNetTotalRial: moadianTotal.toString(),
+    ledgerRevenue4010Rial: ledgerRev.toString(),
+    diffRial: diff.toString(),
+    exactZeroDiff: diff === 0n,
+    chains,
+  };
+}
+
+export async function getCanonicalDbStateHashSql(): Promise<{
+  sha256: string;
+  counts: {
+    patients: number;
+    appointments: number;
+    treatments: number;
+    financials: number;
+  };
+}> {
+  const [cRows, pRows, aRows, tRows, fRows] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db.select().from(patients).where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))),
+    db.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
+    db.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    db.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+  ]);
+
+  const sha256 = computeCanonicalStateSha256({
+    clinicName: cRows[0]?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    patients: pRows.map((p) => ({
+      id: p.id,
+      fileNumber: p.fileNumber,
+      fullName: p.fullName,
+      phone: p.phone,
+      nationalId: p.nationalId,
+    })),
+    appointments: aRows.map((a) => ({
+      id: a.id,
+      patientId: a.patientId,
+      dateKey: a.dateKey,
+      time: a.time,
+      status: a.status,
+    })),
+    treatments: tRows.map((t) => ({
+      id: t.id,
+      patientId: t.patientId,
+      finalPrice: Number(t.finalPrice || 0),
+      dateKey: t.dateKey,
+      status: t.status,
+    })),
+    financials: fRows.map((f) => ({
+      id: f.id,
+      patientId: f.patientId,
+      kind: f.kind,
+      amount: Number(f.amount || 0),
+      status: f.status,
+      dueDateKey: f.dueDateKey,
+    })),
+  });
+
+  return {
+    sha256,
+    counts: {
+      patients: pRows.length,
+      appointments: aRows.length,
+      treatments: tRows.length,
+      financials: fRows.length,
+    },
+  };
+}
+
+export async function runMigrationDryRunOrApplySql(params: {
+  source: MigrationSourceDataset;
+  dryRun: boolean;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<{
+  applied: boolean;
+  backupId: string | null;
+  preMigrationSha256: string;
+  postMigrationSha256: string;
+  analysis: MigrationBatchAnalysis;
+}> {
+  if (!hasStaffPermission(params.ctx, 'backup_manage') && !isClinicAdmin(params.ctx)) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+
+  const [cRows, pRows, aRows, tRows, fRows] = await Promise.all([
+    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    db.select().from(patients).where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt))),
+    db.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
+    db.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    db.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+  ]);
+
+  const existingPatients = pRows.map(unpackPatientSqlRow);
+  const existingAppointments = aRows.map((a) => ({
+    id: a.id,
+    patientId: a.patientId,
+    patientName: a.patientName,
+    patientPhone: a.patientPhone,
+    doctorName: a.doctorName,
+    unitName: a.unitName,
+    dateKey: a.dateKey,
+    time: a.time,
+    durationMin: a.durationMin,
+    reason: a.reason,
+    toothPalmer: a.toothPalmer,
+    sessionStep: a.sessionStep,
+    estimatedCost: a.estimatedCost,
+    status: a.status as Appointment['status'],
+    reminderDaysBefore: a.reminderDaysBefore,
+    notes: a.notes,
+  }));
+  const existingTreatments = tRows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
+  const existingFinancials = fRows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
+
+  const preMigrationSha256 = computeCanonicalStateSha256({
+    clinicName: cRows[0]?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    patients: existingPatients,
+    appointments: existingAppointments,
+    treatments: existingTreatments,
+    financials: existingFinancials,
+  });
+
+  const analysis = analyzeMigrationBatch({
+    source: params.source,
+    existing: {
+      patients: existingPatients,
+      appointments: existingAppointments,
+      treatments: existingTreatments,
+      financials: existingFinancials,
+    },
+    dryRun: params.dryRun,
+  });
+
+  if (params.dryRun) {
+    return {
+      applied: false,
+      backupId: null,
+      preMigrationSha256,
+      postMigrationSha256: preMigrationSha256,
+      analysis,
+    };
+  }
+
+  const backupId = `mig_bkp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const backupSnapshot = {
+    canonicalSha256: preMigrationSha256,
+    clinicName: cRows[0]?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    patients: existingPatients,
+    appointments: existingAppointments,
+    treatments: existingTreatments,
+    financials: existingFinancials,
+    insertedIds: {
+      patients: analysis.toInsert.patients.map((x) => x.id),
+      appointments: analysis.toInsert.appointments.map((x) => x.id),
+      treatments: analysis.toInsert.treatments.map((x) => x.id),
+      financials: analysis.toInsert.financials.map((x) => x.id),
+    },
+  };
+
+  await db.transaction(async (tx) => {
+    await tx.insert(clinicBackups).values({
+      id: backupId,
+      clinicId: CLINIC_ID,
+      label: `بکاپ پیش از انتقال (${params.source.batchId})`,
+      jalaliDateKey: new Date().toISOString().slice(0, 10),
+      jalaliTime: new Date().toISOString().slice(11, 16),
+      createdBy: params.actorEmail,
+      summary: `SHA256=${preMigrationSha256}`,
+      driveFileId: preMigrationSha256,
+      payloadJson: JSON.stringify(backupSnapshot),
+    });
+
+    for (const p of analysis.toInsert.patients) {
+      await tx.insert(patients).values({
+        id: p.id,
+        clinicId: CLINIC_ID,
+        fileNumber: String(p.fileNumber || ''),
+        fullName: String(p.fullName || ''),
+        phone: String(p.phone || ''),
+        secondaryPhone: String(p.secondaryPhone || ''),
+        nationalId: String(p.nationalId || ''),
+        birthYear: String(p.birthYear || ''),
+        medicalAlerts: String(p.medicalAlerts || 'ندارد'),
+        notes: packPatientNotesForSql(p),
+        createdByUid: params.actorUid,
+        isLocked: true,
+        updatedAt: new Date(),
+      });
+    }
+
+    for (const a of analysis.toInsert.appointments) {
+      await tx.insert(appointments).values({
+        id: a.id,
+        clinicId: CLINIC_ID,
+        patientId: a.patientId,
+        patientName: a.patientName,
+        patientPhone: a.patientPhone,
+        doctorName: a.doctorName,
+        unitName: a.unitName || 'یونیت آبی',
+        dateKey: a.dateKey,
+        time: a.time,
+        durationMin: Number(a.durationMin || 45),
+        reason: a.reason || '',
+        toothPalmer: a.toothPalmer || '',
+        sessionStep: a.sessionStep || '',
+        estimatedCost: Number(a.estimatedCost || 0),
+        status: a.status || 'scheduled',
+        reminderDaysBefore: Number(a.reminderDaysBefore ?? 1),
+        notes: a.notes || '',
+        updatedAt: new Date(),
+      });
+    }
+
+    for (const t of analysis.toInsert.treatments) {
+      await tx.insert(treatments).values({
+        id: t.id,
+        clinicId: CLINIC_ID,
+        patientId: t.patientId,
+        patientName: t.patientName,
+        doctorId: t.doctorId || '',
+        doctorName: t.doctorName || '',
+        toothPalmer: t.toothPalmer || '',
+        serviceId: t.serviceId || '',
+        title: t.title,
+        basePrice: Number(t.basePrice || 0),
+        discount: Number(t.discount || 0),
+        finalPrice: Number(t.finalPrice || 0),
+        paidAmount: Number(t.paidAmount || 0),
+        labCost: Number(t.labCost || 0),
+        dateKey: t.dateKey,
+        status: t.status || 'completed',
+        priceLocked: Boolean(t.priceLocked ?? true),
+        notes: packTreatmentNotesForSql(t),
+        updatedAt: new Date(),
+      });
+      if ((t.status as string) !== 'cancelled' && Number(t.finalPrice || 0) > 0) {
+        const val = BigInt(Math.round(t.finalPrice));
+        const txId = `mig_trt:${t.id}`;
+        await tx.insert(ledgerEntries).values([
+          {
+            clinicId: CLINIC_ID,
+            transactionId: txId,
+            patientId: t.patientId,
+            financialItemId: t.id,
+            accountCode: '1200',
+            entryType: 'debit',
+            debitRial: val,
+            creditRial: 0n,
+            description: `انتقال درمان: ${t.title}`,
+            actorUid: params.actorUid,
+          },
+          {
+            clinicId: CLINIC_ID,
+            transactionId: txId,
+            patientId: t.patientId,
+            financialItemId: t.id,
+            accountCode: '4010',
+            entryType: 'credit',
+            debitRial: 0n,
+            creditRial: val,
+            description: `انتقال درآمد درمان: ${t.title}`,
+            actorUid: params.actorUid,
+          },
+        ]);
+      }
+    }
+
+    for (const f of analysis.toInsert.financials) {
+      await tx.insert(financialItems).values({
+        id: f.id,
+        clinicId: CLINIC_ID,
+        patientId: f.patientId,
+        patientName: f.patientName,
+        doctorName: f.doctorName || '',
+        toothPalmer: f.toothPalmer || '',
+        kind: f.kind,
+        title: f.title,
+        amount: Number(f.amount || 0),
+        dueDateKey: f.dueDateKey,
+        status: f.status,
+        bankName: f.bankName || '',
+        checkNumber: f.checkNumber || '',
+        reminderDaysBefore: Number(f.reminderDaysBefore ?? 3),
+        notes: packFinancialNotesForSql(f),
+        updatedAt: new Date(),
+      });
+      if (f.status === 'paid' && Number(f.amount || 0) > 0) {
+        const val = BigInt(Math.round(f.amount));
+        const txId = `mig_fin:${f.id}`;
+        if (f.kind === 'payment' || f.kind === 'installment' || f.kind === 'check') {
+          await tx.insert(ledgerEntries).values([
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: f.patientId,
+              financialItemId: f.id,
+              accountCode: '1010',
+              entryType: 'debit',
+              debitRial: val,
+              creditRial: 0n,
+              description: `انتقال دریافتی: ${f.title}`,
+              actorUid: params.actorUid,
+            },
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: f.patientId,
+              financialItemId: f.id,
+              accountCode: '1200',
+              entryType: 'credit',
+              debitRial: 0n,
+              creditRial: val,
+              description: `انتقال تسویه بدهی: ${f.title}`,
+              actorUid: params.actorUid,
+            },
+          ]);
+        } else if ((f.kind as string) === 'refund') {
+          await tx.insert(ledgerEntries).values([
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: f.patientId,
+              financialItemId: f.id,
+              accountCode: '1200',
+              entryType: 'debit',
+              debitRial: val,
+              creditRial: 0n,
+              description: `انتقال عودت: ${f.title}`,
+              actorUid: params.actorUid,
+            },
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: f.patientId,
+              financialItemId: f.id,
+              accountCode: '1010',
+              entryType: 'credit',
+              debitRial: 0n,
+              creditRial: val,
+              description: `انتقال خروج صندوق عودت: ${f.title}`,
+              actorUid: params.actorUid,
+            },
+          ]);
+        } else if (f.kind === 'expense') {
+          await tx.insert(ledgerEntries).values([
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: f.patientId,
+              financialItemId: f.id,
+              accountCode: '5010',
+              entryType: 'debit',
+              debitRial: val,
+              creditRial: 0n,
+              description: `انتقال هزینه: ${f.title}`,
+              actorUid: params.actorUid,
+            },
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: f.patientId,
+              financialItemId: f.id,
+              accountCode: '1010',
+              entryType: 'credit',
+              debitRial: 0n,
+              creditRial: val,
+              description: `انتقال پرداخت هزینه: ${f.title}`,
+              actorUid: params.actorUid,
+            },
+          ]);
+        }
+      }
+    }
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'MIGRATION_BATCH_APPLIED',
+      entityType: 'migration',
+      entityId: params.source.batchId,
+      payload: { backupId, preMigrationSha256, delta: analysis.expectedTargetDeltaCounts },
+    });
+  });
+
+  const post = await getCanonicalDbStateHashSql();
+  return {
+    applied: true,
+    backupId,
+    preMigrationSha256,
+    postMigrationSha256: post.sha256,
+    analysis,
+  };
+}
+
+export async function rollbackMigrationBackupSql(params: {
+  backupId: string;
+  expectedBackupSha256: string;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<{
+  rolledBack: true;
+  backupId: string;
+  verifiedBackupSha256: string;
+  postRollbackSha256: string;
+  sha256Matched: boolean;
+}> {
+  if (!hasStaffPermission(params.ctx, 'backup_manage') && !isClinicAdmin(params.ctx)) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+
+  const rows = await db
+    .select()
+    .from(clinicBackups)
+    .where(and(eq(clinicBackups.clinicId, CLINIC_ID), eq(clinicBackups.id, params.backupId)))
+    .limit(1);
+  const bkp = rows[0];
+  if (!bkp) {
+    throw new Error('NOT_FOUND_BACKUP');
+  }
+
+  const parsed = safeParseJson<{
+    canonicalSha256?: string;
+    clinicName?: string;
+    patients?: Patient[];
+    appointments?: Appointment[];
+    treatments?: Treatment[];
+    financials?: FinancialItem[];
+    insertedIds?: {
+      patients?: string[];
+      appointments?: string[];
+      treatments?: string[];
+      financials?: string[];
+    };
+  }>(bkp.payloadJson, {});
+
+  const computedBackupSha256 = computeCanonicalStateSha256({
+    clinicName: parsed.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
+    patients: parsed.patients || [],
+    appointments: parsed.appointments || [],
+    treatments: parsed.treatments || [],
+    financials: parsed.financials || [],
+  });
+
+  if (
+    computedBackupSha256 !== params.expectedBackupSha256 ||
+    (bkp.driveFileId && bkp.driveFileId !== computedBackupSha256)
+  ) {
+    throw new Error(
+      `BACKUP_SHA256_MISMATCH:expected=${params.expectedBackupSha256},computed=${computedBackupSha256}`
+    );
+  }
+
+  const ins = parsed.insertedIds || {};
+  await db.transaction(async (tx) => {
+    if (ins.financials && ins.financials.length > 0) {
+      const finRows = await tx
+        .select()
+        .from(financialItems)
+        .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.id, ins.financials)));
+      for (const f of finRows) {
+        if (f.status === 'paid' && Number(f.amount || 0) > 0) {
+          const val = BigInt(Math.round(f.amount));
+          const txId = `rb_fin:${f.id}`;
+          if (f.kind === 'payment' || f.kind === 'installment' || f.kind === 'check') {
+            await tx.insert(ledgerEntries).values([
+              {
+                clinicId: CLINIC_ID,
+                transactionId: txId,
+                patientId: f.patientId,
+                financialItemId: f.id,
+                accountCode: '1200',
+                entryType: 'debit',
+                debitRial: val,
+                creditRial: 0n,
+                description: `برگشت انتقال سند مالی: ${f.title}`,
+                actorUid: params.actorUid,
+              },
+              {
+                clinicId: CLINIC_ID,
+                transactionId: txId,
+                patientId: f.patientId,
+                financialItemId: f.id,
+                accountCode: '1010',
+                entryType: 'credit',
+                debitRial: 0n,
+                creditRial: val,
+                description: `برگشت انتقال سند مالی: ${f.title}`,
+                actorUid: params.actorUid,
+              },
+            ]);
+          }
+        }
+      }
+      await tx
+        .delete(financialItems)
+        .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.id, ins.financials)));
+    }
+    if (ins.treatments && ins.treatments.length > 0) {
+      const trtRows = await tx
+        .select()
+        .from(treatments)
+        .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.id, ins.treatments)));
+      for (const t of trtRows) {
+        if (t.status !== 'cancelled' && Number(t.finalPrice || 0) > 0) {
+          const val = BigInt(Math.round(t.finalPrice));
+          const txId = `rb_trt:${t.id}`;
+          await tx.insert(ledgerEntries).values([
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: t.patientId,
+              financialItemId: t.id,
+              accountCode: '4010',
+              entryType: 'debit',
+              debitRial: val,
+              creditRial: 0n,
+              description: `برگشت انتقال درمان: ${t.title}`,
+              actorUid: params.actorUid,
+            },
+            {
+              clinicId: CLINIC_ID,
+              transactionId: txId,
+              patientId: t.patientId,
+              financialItemId: t.id,
+              accountCode: '1200',
+              entryType: 'credit',
+              debitRial: 0n,
+              creditRial: val,
+              description: `برگشت انتقال درمان: ${t.title}`,
+              actorUid: params.actorUid,
+            },
+          ]);
+        }
+      }
+      await tx
+        .delete(treatments)
+        .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.id, ins.treatments)));
+    }
+    if (ins.appointments && ins.appointments.length > 0) {
+      await tx
+        .delete(appointments)
+        .where(and(eq(appointments.clinicId, CLINIC_ID), inArray(appointments.id, ins.appointments)));
+    }
+    if (ins.patients && ins.patients.length > 0) {
+      await tx
+        .delete(patients)
+        .where(and(eq(patients.clinicId, CLINIC_ID), inArray(patients.id, ins.patients)));
+    }
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'MIGRATION_BATCH_ROLLED_BACK',
+      entityType: 'migration',
+      entityId: params.backupId,
+      payload: { verifiedBackupSha256: computedBackupSha256 },
+    });
+  });
+
+  const post = await getCanonicalDbStateHashSql();
+  return {
+    rolledBack: true,
+    backupId: params.backupId,
+    verifiedBackupSha256: computedBackupSha256,
+    postRollbackSha256: post.sha256,
+    sha256Matched: post.sha256 === computedBackupSha256,
+  };
+}
+
 
 
 

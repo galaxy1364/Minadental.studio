@@ -1,8 +1,8 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.3.0",
-  "apkVersionCode": 10531,
-  "signedAt": "2026-12-16T19:44:36.699Z",
+  "apkVersionCode": 10538,
+  "signedAt": "2026-12-16T22:27:50.903Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
     "keyAlias": "minadental-release-key",
@@ -18,15 +18,15 @@
   },
   "artifactSha256Checksums": {
     "package.json": "9190ce53a8fc7b32292879c4ba2fdb379c9c4fb20db6226c8e0edec995157302",
-    "twa-manifest.json": "ccd369092ff8a7abed9345c97b73c92b601de91408854d386a7687b41401cb6d",
-    "ios-ipa-manifest.json": "13022521da9e829c390d023b74d7469fe24ecec2c3d294c0d3726a83a4bd4a8d",
-    "capacitor.config.json": "72f289f0ed487c121ba51ff6b0ab435effd2fac7d02a7ad639391cf2261e6a05",
-    "public/version.json": "6e102da8b09a1035c2c85ca46867753b368a447468aaca5d8cff35e2ecf49f4c",
+    "twa-manifest.json": "4510b46d4da64aac26ae6849d39ef343f55fb084b584855a8409b8293057b4cf",
+    "ios-ipa-manifest.json": "609943fc4891b9bda20259c7ccdc2306016fd5515268f77e26593d52d5e2e387",
+    "capacitor.config.json": "8689c793377a7e05c746763760c8dd61231094ab0ca0e238eb8e074b74778fec",
+    "public/version.json": "ff14101079a4b7dc979cb810d7c56b5f1578a9d73babd2bc9469062619ad9ed4",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "17a1fe004ec0312ad83e806d6343c5134f82688002276e31637f00732699f84c",
-    "dist/index.html": "c8ef312512bb870c5a6d71510a4214f0dc14d6302211148a33a98d5fd659d252"
+    "dist/index.html": "efd1172ea1dfd3263a95eeb8a6928840b0480aa261dfbf26fe1d4b0dc2d8eac9"
   },
-  "signatureHmacSha256": "774aee78c0d10ff6d2f51912c121761259e1a3ba6e0d29abb25c4517638b5113"
+  "signatureHmacSha256": "a75fc40a74e341e81c6b839e7e98d11491f259e878ae87e41015d7c2bd01ee69"
 }

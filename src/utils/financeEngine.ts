@@ -18,7 +18,7 @@ import {
   ImplantItemShareRow,
 } from './implantShareCalc';
 import { getInstallmentRemainingAmount } from './guaranteeValidation';
-import { diffJalaliDays, parseJalaliKey } from './jalali';
+import { diffJalaliDays, parseJalaliKey, toPersianDigits } from './jalali';
 
 export const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseCategory, string> = {
   rent: 'اجاره و شارژ',
@@ -1397,7 +1397,7 @@ export function downloadFinanceCsvExcel(
   rows: (string | number)[][]
 ): void {
   const esc = (v: string | number): string => {
-    const s = String(v ?? '').replace(/"/g, '""');
+    const s = toPersianDigits(String(v ?? '—')).replace(/"/g, '""');
     return `"${s}"`;
   };
   const csvBody = [

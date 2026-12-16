@@ -5,6 +5,7 @@ import {
   toGregorian,
   toJalaali,
 } from 'jalaali-js';
+import { getServerNowDate } from './serverClock';
 
 export interface JalaliDate {
   jy: number;
@@ -346,9 +347,9 @@ export function getJalaliKeyInTehran(date: Date | number | string = new Date()):
   return jalaliToKey(j.jy, j.jm, j.jd);
 }
 
-/** Always returns current Iran/Tehran wall-clock Jalali date (auto-syncs with live date) */
+/** Always returns current Iran/Tehran wall-clock Jalali date (calibrated to server time) */
 export function getTodayJalali(): JalaliDate {
-  return getJalaliInTehran(new Date());
+  return getJalaliInTehran(getServerNowDate());
 }
 
 export function getTodayJalaliKey(): string {

@@ -1,5 +1,6 @@
 import { getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
+import { calibrateServerClock, getServerNowIso } from './serverClock';
 import type {
   AiAgentResponse,
   AiVisionResponse,
@@ -46,6 +47,15 @@ export class SqlConflictError extends Error {
   }
 }
 
+export class SqlSessionRevokedError extends Error {
+  wipeRequired: boolean;
+  constructor(message: string, wipeRequired = true) {
+    super(message);
+    this.name = 'SqlSessionRevokedError';
+    this.wipeRequired = wipeRequired;
+  }
+}
+
 const entityUpdatedAtCache = new Map<string, string>();
 
 export function recordEntityUpdatedAt(entityType: string, id: string, updatedAtIso?: string) {
@@ -75,11 +85,17 @@ async function fetchWithTimeout(
   const timer = setTimeout(() => {
     controller.abort(new Error('REQUEST_TIMEOUT'));
   }, timeoutMs);
+  const startedAtMs = Date.now();
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       ...init,
       signal: controller.signal,
     });
+    const dateHdr = response.headers?.get?.('date');
+    if (dateHdr) {
+      calibrateServerClock(dateHdr, Date.now() - startedAtMs);
+    }
+    return response;
   } catch (err) {
     if (controller.signal.aborted && !externalSignal?.aborted) {
       throw new Error('پاسخ سرور در زمان مجاز دریافت نشد. لطفاً اتصال اینترنت را بررسی و مجدداً تلاش کنید.');
@@ -170,6 +186,16 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
       data.serverUpdatedAt
     );
   }
+  if (res.status === 401) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (data.code === 'SESSION_REVOKED_WIPE_REQUIRED') {
+      throw new SqlSessionRevokedError(
+        data.error || 'این دستگاه از راه دور ابطال و پاک‌سازی شده است.',
+        true
+      );
+    }
+    throw new Error(data.error || 'Request failed (401)');
+  }
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     const reqId = res.headers.get('x-request-id');
@@ -178,7 +204,15 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
       reqId && (res.status >= 500 || !data.error) ? `${baseMsg} (کد پیگیری: ${reqId})` : baseMsg;
     throw new Error(withCorrelation);
   }
-  return (await res.json()) as T;
+  const reqStartedMs = Date.now();
+  const data = (await res.json()) as T;
+  if (data && typeof data === 'object' && 'serverTime' in data) {
+    const srvTime = (data as { serverTime?: unknown }).serverTime;
+    if (typeof srvTime === 'string' && srvTime.trim()) {
+      calibrateServerClock(srvTime, Date.now() - reqStartedMs);
+    }
+  }
+  return data;
 }
 
 export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
@@ -413,32 +447,36 @@ export async function searchRemindersSqlApi(q: string): Promise<CustomReminder[]
 export async function deleteSqlEntity(
   entityType: string,
   id: string,
-  unlockTokenOverride?: string
+  unlockTokenOverride?: string,
+  idempotencyKey?: string
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
+  const headers: Record<string, string> = {};
+  if (unlockToken) headers['X-MinaDental-Delete-Unlock'] = unlockToken;
+  if (idempotencyKey) headers['X-Idempotency-Key'] = idempotencyKey;
   const res = await sqlFetch<{ ok: boolean; revision: string; serverTime: string }>(
     `/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`,
     {
       method: 'DELETE',
-      headers: unlockToken
-        ? {
-            'X-MinaDental-Delete-Unlock': unlockToken,
-          }
-        : undefined,
+      headers: Object.keys(headers).length ? headers : undefined,
     }
   );
   entityUpdatedAtCache.delete(`${entityType}:${id}`);
   return res;
 }
 
-export async function updateSqlCatalogs(patch: {
-  clinicName?: string;
-  services?: unknown[];
-  labs?: unknown[];
-  reminderPrefs?: unknown;
-}): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+export async function updateSqlCatalogs(
+  patch: {
+    clinicName?: string;
+    services?: unknown[];
+    labs?: unknown[];
+    reminderPrefs?: unknown;
+  },
+  idempotencyKey?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   return sqlFetch('/api/sql/catalogs', {
     method: 'PUT',
+    headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : undefined,
     body: JSON.stringify(patch),
   });
 }
@@ -513,10 +551,12 @@ export async function fetchPatientAttachmentsSql(
 }
 
 export async function upsertPatientAttachmentSqlApi(
-  attachment: import('../types/clinic').PatientAttachment
+  attachment: import('../types/clinic').PatientAttachment,
+  idempotencyKey?: string
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   return sqlFetch(`/api/sql/patients/${encodeURIComponent(attachment.patientId)}/attachments`, {
     method: 'POST',
+    headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : undefined,
     body: JSON.stringify(attachment),
   });
 }
@@ -542,38 +582,41 @@ export async function fetchPatientConsentsSql(
   return res.consents ?? [];
 }
 
-export async function createConsentRequestSqlApi(payload: {
-  id?: string;
-  patientId: string;
-  patientName: string;
-  fileNumber: string;
-  nationalId: string;
-  patientPhone: string;
-  doctorName: string;
-  medicalCouncilCode?: string;
-  templateId: import('../types/clinic').PatientConsentTemplateId;
-  title: string;
-  toothPalmer?: string;
-  treatmentTitle?: string;
-  estimatedCost?: number;
-  legalClauses: string[];
-  requirePhoto: boolean;
-  requireOtp?: boolean;
-  createdDateKey: string;
-  ttlHours?: number;
-  inPersonSubmission?: {
-    signedDateKey: string;
-    signedTime: string;
-    signerFullName: string;
-    signerFatherName?: string;
-    signerNationalId: string;
-    signerRole: 'patient' | 'guardian';
-    guardianRelation?: string;
-    witnessName?: string;
-    signatureDataUrl: string;
-    photoDataUrl?: string;
-  };
-}): Promise<{
+export async function createConsentRequestSqlApi(
+  payload: {
+    id?: string;
+    patientId: string;
+    patientName: string;
+    fileNumber: string;
+    nationalId: string;
+    patientPhone: string;
+    doctorName: string;
+    medicalCouncilCode?: string;
+    templateId: import('../types/clinic').PatientConsentTemplateId;
+    title: string;
+    toothPalmer?: string;
+    treatmentTitle?: string;
+    estimatedCost?: number;
+    legalClauses: string[];
+    requirePhoto: boolean;
+    requireOtp?: boolean;
+    createdDateKey: string;
+    ttlHours?: number;
+    inPersonSubmission?: {
+      signedDateKey: string;
+      signedTime: string;
+      signerFullName: string;
+      signerFatherName?: string;
+      signerNationalId: string;
+      signerRole: 'patient' | 'guardian';
+      guardianRelation?: string;
+      witnessName?: string;
+      signatureDataUrl: string;
+      photoDataUrl?: string;
+    };
+  },
+  idempotencyKey?: string
+): Promise<{
   ok: boolean;
   consent: import('../types/clinic').PatientConsent;
   revision: string;
@@ -581,7 +624,9 @@ export async function createConsentRequestSqlApi(payload: {
 }> {
   return sqlFetch('/api/sql/consents', {
     method: 'POST',
-    headers: { 'X-Idempotency-Key': makeClientIdemKey(`con-${payload.patientId.slice(0, 24)}`) },
+    headers: {
+      'X-Idempotency-Key': idempotencyKey || makeClientIdemKey(`con-${payload.patientId.slice(0, 24)}`),
+    },
     body: JSON.stringify(payload),
   });
 }
@@ -677,7 +722,7 @@ export async function submitPublicConsentByToken(
   }
   return {
     ok: true,
-    signedAtIso: data.signedAtIso || new Date().toISOString(),
+    signedAtIso: data.signedAtIso || getServerNowIso(),
     trackingCode: data.trackingCode,
     documentSha256: data.documentSha256,
   };
@@ -762,18 +807,21 @@ export async function submitPublicIntakeByToken(
     ok: true,
     patientId: data.patientId || '',
     fileNumber: data.fileNumber || '',
-    submittedAtIso: data.submittedAtIso || new Date().toISOString(),
+    submittedAtIso: data.submittedAtIso || getServerNowIso(),
   };
 }
 
-export async function updateInventoryOpsSqlApi(payload: {
-  inventoryMovements?: InventoryMovement[];
-  purchaseOrders?: InventoryPurchaseOrder[];
-  clinicUnits?: string[];
-}): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+export async function updateInventoryOpsSqlApi(
+  payload: {
+    inventoryMovements?: InventoryMovement[];
+    purchaseOrders?: InventoryPurchaseOrder[];
+    clinicUnits?: string[];
+  },
+  idempotencyKey?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   return sqlFetch('/api/sql/inventory/ops', {
     method: 'POST',
-    headers: { 'X-Idempotency-Key': makeClientIdemKey('inv-ops') },
+    headers: { 'X-Idempotency-Key': idempotencyKey || makeClientIdemKey('inv-ops') },
     body: JSON.stringify(payload),
   });
 }
@@ -872,16 +920,19 @@ export async function searchFinancialsSqlApi(term: string, limit = 80): Promise<
 
 // ==================== EXTENDED CLINIC OPS & REAL BENCHMARK ====================
 
-export async function updateClinicExtendedOpsSqlApi(payload: {
-  staffAttendance?: import('../types/clinic').StaffAttendanceLog[];
-  stocktakes?: import('../types/clinic').InventoryStocktakeSession[];
-  campaigns?: import('../types/clinic').ClinicCampaignRecord[];
-  intradayBlocks?: import('../types/clinic').DoctorIntradayBlock[];
-  publicBooking?: import('../types/clinic').ClinicBookingSettings;
-}): Promise<{ ok: boolean; revision: string; serverTime: string }> {
+export async function updateClinicExtendedOpsSqlApi(
+  payload: {
+    staffAttendance?: import('../types/clinic').StaffAttendanceLog[];
+    stocktakes?: import('../types/clinic').InventoryStocktakeSession[];
+    campaigns?: import('../types/clinic').ClinicCampaignRecord[];
+    intradayBlocks?: import('../types/clinic').DoctorIntradayBlock[];
+    publicBooking?: import('../types/clinic').ClinicBookingSettings;
+  },
+  idempotencyKey?: string
+): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   return sqlFetch('/api/sql/extended-ops', {
     method: 'POST',
-    headers: { 'X-Idempotency-Key': makeClientIdemKey('ext-ops') },
+    headers: { 'X-Idempotency-Key': idempotencyKey || makeClientIdemKey('ext-ops') },
     body: JSON.stringify(payload),
   });
 }
@@ -1139,6 +1190,55 @@ export async function verifyAuditHashChainApi(limit = 2000): Promise<AuditChainV
     cache: 'no-store',
   });
 }
+
+export async function syncServerClockFromHealth(baseUrl = ''): Promise<number> {
+  try {
+    const t0 = Date.now();
+    const res = await fetchWithTimeout(`${baseUrl}/api/health`, { cache: 'no-store' }, 5000);
+    if (!res.ok) return 0;
+    const data = (await res.json().catch(() => ({}))) as { serverTime?: string };
+    if (data.serverTime) {
+      return calibrateServerClock(data.serverTime, Date.now() - t0);
+    }
+    const hdr = res.headers.get('date');
+    if (hdr) {
+      return calibrateServerClock(hdr, Date.now() - t0);
+    }
+  } catch {
+    // ignore when completely offline
+  }
+  return 0;
+}
+
+export interface WipeStatusResponse {
+  ok: boolean;
+  wipeRequired: boolean;
+  wipeEpochIso: string | null;
+  reason: string | null;
+  activeKeyKid?: string;
+}
+
+export async function fetchWipeStatusSqlApi(): Promise<WipeStatusResponse> {
+  return sqlFetch<WipeStatusResponse>('/api/security/wipe-status', { cache: 'no-store' });
+}
+
+export async function triggerRemoteWipeSqlApi(payload: {
+  targetStaffId?: string;
+  scope?: 'staff' | 'all';
+  reason?: string;
+}): Promise<{
+  ok: boolean;
+  target: string;
+  wipeEpochIso: string;
+  revokedSessionsBeforeMs: number | null;
+  reason: string;
+}> {
+  return sqlFetch('/api/security/remote-wipe', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 
 
 

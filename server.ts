@@ -17,6 +17,7 @@ import {
   requireAuth,
   STAFF_SESSION_COOKIE_NAME,
 } from './src/middleware/auth.ts';
+import { and, desc, eq } from 'drizzle-orm';
 import { db, pool } from './src/db/index.ts';
 import { auditLogs } from './src/db/schema.ts';
 import { normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
@@ -54,7 +55,10 @@ import {
   createPublicBookingSql,
   createTaxInvoiceSql,
   dispatchTaxInvoiceQueueSql,
+  getCanonicalDbStateHashSql,
   getDailyCashboxZReportSql,
+  getFullReconciliationSql,
+  getMoadianLedgerReconciliationSql,
   listTaxInvoicesSql,
   patientExistsInClinicSql,
   deleteEntitySql,
@@ -92,6 +96,8 @@ import {
   resetRateLimitSql,
   restoreArchivedPatientSql,
   restoreSnapshotSql,
+  rollbackMigrationBackupSql,
+  runMigrationDryRunOrApplySql,
   runPostgresStressBenchmarkSql,
   saveBackupSql,
   searchFinancialsSql,
@@ -115,6 +121,13 @@ import {
   verifyConsentByTrackingCodeSql,
   verifyStaffCredentialsSql,
 } from './src/db/clinicRepo.ts';
+import {
+  buildPersianRtlCsv,
+  buildPersianRtlPrintHtml,
+  compareParallelRunDays,
+  type LegacyDailyCashboxRecord,
+  type MigrationSourceDataset,
+} from './src/domain/dataMigration.ts';
 import {
   runAiAgent,
   runVisionAnalysisWithGemini,
@@ -227,6 +240,22 @@ function broadcastClinicRevision(
     revision,
     serverTime,
     actorEmail,
+  })}\n\n`;
+  for (const client of sseClients) {
+    try {
+      client.res.write(frame);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}
+
+function broadcastRemoteWipe(target: string, wipeEpochIso: string, reason: string) {
+  const frame = `data: ${JSON.stringify({
+    type: 'remote_wipe',
+    target,
+    wipeEpochIso,
+    reason,
   })}\n\n`;
   for (const client of sseClients) {
     try {
@@ -482,11 +511,14 @@ export async function createClinicApiApp(): Promise<express.Express> {
   });
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       app: 'MinaDental',
       architecture: 'server-authoritative-v3',
       status: 'alive',
+      serverTime: new Date().toISOString(),
+      tz: 'Asia/Tehran',
       uptimeSec: Math.floor(process.uptime()),
     });
   });
@@ -815,14 +847,69 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.json({ ok: true, revoked: revokedTokens.length > 0 });
   });
 
-  // Server-side remote wipe registry & leaked-key rotation controls (T-SEC-009 & T-SEC-011)
+  // Server-side remote wipe registry & leaked-key rotation controls (T-SEC-009, T-SEC-011, T-RES-010)
   const remoteWipeEpochs = new Map<string, { epochIso: string; reason: string; issuedBy: string }>();
+
+  try {
+    const persistedWipes = await db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.clinicId, CLINIC_ID), eq(auditLogs.action, 'REMOTE_WIPE_ISSUED')))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(100);
+    for (const row of persistedWipes) {
+      if (!remoteWipeEpochs.has(row.entityId)) {
+        const epochMs = row.createdAt instanceof Date ? row.createdAt.getTime() : Date.now();
+        remoteWipeEpochs.set(row.entityId, {
+          epochIso: new Date(epochMs).toISOString(),
+          reason: 'persisted_remote_wipe',
+          issuedBy: row.actorEmail,
+        });
+        if (row.entityId.startsWith('staff:')) {
+          const targetId = row.entityId.slice('staff:'.length);
+          if (targetId) revokeAllSessionsForStaff(targetId, epochMs);
+        }
+      }
+    }
+  } catch {
+    // non-fatal if database is unavailable during minimal boot
+  }
 
   app.get('/api/security/wipe-status', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
-    const staffWipe = remoteWipeEpochs.get(`staff:${ctx.staff.id}`);
-    const globalWipe = remoteWipeEpochs.get('all');
+    let staffWipe = remoteWipeEpochs.get(`staff:${ctx.staff.id}`);
+    let globalWipe = remoteWipeEpochs.get('all');
+    if (!staffWipe && !globalWipe) {
+      try {
+        const rows = await db
+          .select()
+          .from(auditLogs)
+          .where(and(eq(auditLogs.clinicId, CLINIC_ID), eq(auditLogs.action, 'REMOTE_WIPE_ISSUED')))
+          .orderBy(desc(auditLogs.createdAt))
+          .limit(50);
+        for (const row of rows) {
+          const epochMs = row.createdAt instanceof Date ? row.createdAt.getTime() : Date.now();
+          if (row.entityId === `staff:${ctx.staff.id}` && !staffWipe) {
+            staffWipe = {
+              epochIso: new Date(epochMs).toISOString(),
+              reason: 'persisted_remote_wipe',
+              issuedBy: row.actorEmail,
+            };
+            remoteWipeEpochs.set(row.entityId, staffWipe);
+          } else if (row.entityId === 'all' && !globalWipe) {
+            globalWipe = {
+              epochIso: new Date(epochMs).toISOString(),
+              reason: 'persisted_remote_wipe',
+              issuedBy: row.actorEmail,
+            };
+            remoteWipeEpochs.set('all', globalWipe);
+          }
+        }
+      } catch {
+        // non-fatal
+      }
+    }
     const effective = staffWipe || globalWipe || null;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -831,6 +918,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       wipeEpochIso: effective?.epochIso || null,
       reason: effective?.reason || null,
       activeKeyKid: getActiveSessionKeyMeta().kid,
+      serverTime: new Date().toISOString(),
     });
   });
 
@@ -848,7 +936,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
       res.status(400).json({ ok: false, error: 'شناسه پرسنل هدف برای ابطال از راه دور الزامی است.' });
       return;
     }
-    const epochIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const epochIso = new Date(nowMs).toISOString();
     const reason = String(body.reason || 'lost_or_revoked_device').slice(0, 120);
     const key = scope === 'all' ? 'all' : `staff:${targetStaffId}`;
     remoteWipeEpochs.set(key, {
@@ -858,7 +947,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     });
     let revokedBeforeMs: number | null = null;
     if (scope === 'staff') {
-      revokedBeforeMs = revokeAllSessionsForStaff(targetStaffId);
+      revokedBeforeMs = revokeAllSessionsForStaff(targetStaffId, nowMs);
     }
     try {
       await db.insert(auditLogs).values({
@@ -872,6 +961,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     } catch {
       // non-fatal if audit table unavailable in minimal test
     }
+    broadcastRemoteWipe(key, epochIso, reason);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
@@ -879,6 +969,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       wipeEpochIso: epochIso,
       revokedSessionsBeforeMs: revokedBeforeMs,
       reason,
+      serverTime: epochIso,
     });
   });
 
@@ -2937,6 +3028,240 @@ export async function createClinicApiApp(): Promise<express.Express> {
       res.json({ ok: true, ...report });
     } catch (error) {
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Tax queue dispatch error' });
+    }
+  });
+
+  // Phase 10: Independent Full Reconciliation (Cashbox + Per-Patient Receivables + Double-Entry Ledger)
+  app.get('/api/sql/reconciliation/full', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_view') && !hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({ error: 'دسترسی به تطابق مالی در سطح دسترسی شما نیست.' });
+      return;
+    }
+    try {
+      const dateKey = typeof req.query.dateKey === 'string' ? req.query.dateKey.trim() : undefined;
+      if (dateKey && !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+        res.status(400).json({ error: 'فرمت تاریخ شمسی باید YYYY-MM-DD باشد.' });
+        return;
+      }
+      const reconciliation = await getFullReconciliationSql(dateKey);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, reconciliation });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Full reconciliation error' });
+    }
+  });
+
+  // Phase 10: Moadian Accepted Invoices vs Ledger Clinical Revenue Parity
+  app.get('/api/sql/reconciliation/moadian', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_view') && !hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({ error: 'دسترسی به تطابق مودیان در سطح دسترسی شما نیست.' });
+      return;
+    }
+    try {
+      const report = await getMoadianLedgerReconciliationSql();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, report });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Moadian reconciliation error' });
+    }
+  });
+
+  // Phase 10: 14-Day Parallel Run Comparison (Legacy System Daily Totals vs Live SQL Z-Reports)
+  app.post('/api/sql/reconciliation/parallel-run', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_view') && !hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({ error: 'دسترسی به مقایسه اجرای موازی صندوق در سطح دسترسی شما نیست.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as { days?: LegacyDailyCashboxRecord[] };
+      if (!Array.isArray(body.days) || body.days.length === 0) {
+        res.status(400).json({ error: 'فهرست روزهای سیستم قبلی الزامی است.' });
+        return;
+      }
+      const pairs = await Promise.all(
+        body.days.map(async (legacy) => {
+          const z = await getDailyCashboxZReportSql(legacy.dateKey);
+          return {
+            legacy,
+            mina: {
+              dateKey: legacy.dateKey,
+              financialPaidRial: z.financialPaidRial,
+              financialRefundRial: z.financialRefundRial,
+              financialExpenseRial: z.financialExpenseRial,
+              cashboxNetCollectedRial: z.cashboxNetCollectedRial,
+            },
+          };
+        })
+      );
+      const summary = compareParallelRunDays(pairs);
+      res.json({ ok: true, summary });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Parallel run comparison error' });
+    }
+  });
+
+  // Phase 10: Data Migration (State Hash, Dry-Run, Idempotent Apply + Backup SHA-256, Verified Rollback)
+  app.get('/api/sql/migration/state-hash', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'backup_manage')) {
+      res.status(403).json({ error: 'مشاهده وضعیت انتقال داده فقط برای مدیر یا پشتیبان مجاز است.' });
+      return;
+    }
+    try {
+      const state = await getCanonicalDbStateHashSql();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, ...state });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'State hash error' });
+    }
+  });
+
+  app.post('/api/sql/migration/dry-run', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'backup_manage')) {
+      res.status(403).json({ error: 'اجرای آزمایشی انتقال داده فقط برای مدیر یا پشتیبان مجاز است.' });
+      return;
+    }
+    try {
+      const source = req.body as MigrationSourceDataset;
+      if (!source?.batchId || !Array.isArray(source.patients)) {
+        res.status(400).json({ error: 'ساختار دسته انتقال داده نامعتبر است.' });
+        return;
+      }
+      const result = await runMigrationDryRunOrApplySql({
+        source,
+        dryRun: true,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Migration dry-run error' });
+    }
+  });
+
+  app.post('/api/sql/migration/apply', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'backup_manage')) {
+      res.status(403).json({ error: 'اجرای انتقال داده فقط برای مدیر یا پشتیبان مجاز است.' });
+      return;
+    }
+    const idemScope = await resolveIdempotentReplay(req, res, 'migration-apply');
+    if (idemScope === 'REPLAYED') return;
+    try {
+      const source = req.body as MigrationSourceDataset;
+      if (!source?.batchId || !Array.isArray(source.patients)) {
+        res.status(400).json({ error: 'ساختار دسته انتقال داده نامعتبر است.' });
+        return;
+      }
+      const result = await runMigrationDryRunOrApplySql({
+        source,
+        dryRun: false,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      const responseBody = { ok: true, ...result };
+      await saveIdempotentOutcome(idemScope, req.user.uid, 'migration', 200, responseBody);
+      res.json(responseBody);
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Migration apply error' });
+    }
+  });
+
+  app.post('/api/sql/migration/rollback', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'backup_manage')) {
+      res.status(403).json({ error: 'بازگشت انتقال داده فقط برای مدیر یا پشتیبان مجاز است.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as { backupId?: string; expectedBackupSha256?: string };
+      if (!body.backupId || !body.expectedBackupSha256) {
+        res.status(400).json({ error: 'شناسه بکاپ و هش SHA-256 برای بازگشت الزامی است.' });
+        return;
+      }
+      const result = await rollbackMigrationBackupSql({
+        backupId: String(body.backupId),
+        expectedBackupSha256: String(body.expectedBackupSha256),
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        ctx,
+      });
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Migration rollback error';
+      if (msg.startsWith('BACKUP_SHA256_MISMATCH')) {
+        res.status(409).json({ ok: false, code: 'BACKUP_SHA256_MISMATCH', error: msg });
+        return;
+      }
+      if (msg === 'NOT_FOUND_BACKUP') {
+        res.status(404).json({ ok: false, error: 'بکاپ انتقال یافت نشد.' });
+        return;
+      }
+      res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
+  // Phase 10: Persian RTL CSV/Excel and Printable HTML-for-PDF Report Export
+  app.get('/api/sql/exports/financial-report', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_view') && !hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({ error: 'خروجی گزارش مالی در سطح دسترسی شما فعال نیست.' });
+      return;
+    }
+    try {
+      const format = req.query.format === 'html' ? 'html' : 'csv';
+      const dateKey = typeof req.query.dateKey === 'string' ? req.query.dateKey.trim() : undefined;
+      const [recon, items] = await Promise.all([
+        getFullReconciliationSql(dateKey),
+        listFinancialsPageSql({ limit: 200 }),
+      ]);
+      const headers = ['شناسه سند', 'نام بیمار', 'نوع سند', 'عنوان', 'مبلغ (ریال)', 'تاریخ سررسید', 'وضعیت'];
+      const rows = items.financials.map((f) => [
+        f.id,
+        f.patientName || '—',
+        f.kind,
+        f.title || '—',
+        Math.round(f.amount || 0).toLocaleString('en-US'),
+        f.dueDateKey || '—',
+        f.status,
+      ]);
+      if (format === 'html') {
+        const html = buildPersianRtlPrintHtml({
+          title: 'گزارش جامع مالی و تراز صندوق کلینیک مینادنتال',
+          subtitle: 'خروجی رسمی راست‌به‌چپ با ارقام فارسی',
+          generatedDateKey: dateKey || new Date().toISOString().slice(0, 10),
+          headers,
+          rows,
+          summaryPairs: [
+            { label: 'جمع دریافتی نقد و کارتخوان', value: `${Number(recon.zReport.financialPaidRial).toLocaleString('en-US')} ریال` },
+            { label: 'خالص صندوق کلینیک', value: `${Number(recon.zReport.cashboxNetCollectedRial).toLocaleString('en-US')} ریال` },
+            { label: 'مانده بدهی بیماران', value: `${Number(recon.zReport.patientReceivableRial).toLocaleString('en-US')} ریال` },
+          ],
+        });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(html);
+        return;
+      }
+      const csv = buildPersianRtlCsv(headers, rows, { convertDigitsToPersian: true });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="minadental-financial-rtl.csv"');
+      res.send(csv);
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Export error' });
     }
   });
 

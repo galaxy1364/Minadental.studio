@@ -1,0 +1,39 @@
+             db             |  pg_host  | pg_port |                                                         pg_version                                                          
+----------------------------+-----------+---------+-----------------------------------------------------------------------------------------------------------------------------
+ phase4_api_010_tax_invoice | 127.0.0.1 |    5433 | PostgreSQL 15.20 (Debian 15.20-0+deb12u1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+(1 row)
+
+     table_name      | row_count 
+---------------------+-----------
+ appointments        |         0
+ audit_hash_chain    |         0
+ audit_logs          |         3
+ clinic_backups      |         0
+ clinic_messages     |         0
+ clinics             |         1
+ financial_items     |         0
+ idempotency_keys    |         1
+ implant_cases       |         0
+ inventory_items     |         0
+ lab_orders          |         0
+ ledger_entries      |         0
+ patient_attachments |         0
+ patient_consents    |         0
+ patient_intakes     |         0
+ patients            |         0
+ rate_limits         |         0
+ reminders           |         0
+ staff_members       |         4
+ storage_objects     |         0
+ tax_invoices        |         3
+ treatments          |         0
+ users               |         1
+(23 rows)
+
+           id           |         tax_id         |    reference_tax_id    | subject | total_bill_rial | queue_status | retry_count | moadian_ref_uid 
+------------------------+------------------------+------------------------+---------+-----------------+--------------+-------------+-----------------
+ tax_c7a6abd0c433       | A1B2C305143EFB93231F81 |                        |       1 |        13500000 | accepted     |           2 | MOADIAN-REF-1
+ tax_correct_8836ed844a | A1B2C3051434F18DE85A25 | A1B2C305143EFB93231F81 |       2 |        13000000 | accepted     |           2 | MOADIAN-REF-2
+ tax_cancel_54863bb93d  | A1B2C305143047F705DBB0 | A1B2C305143EFB93231F81 |       3 |               0 | accepted     |           2 | MOADIAN-REF-3
+(3 rows)
+

@@ -36,8 +36,11 @@ import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { PWAInstallButton } from './PWAInstall';
-import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
+import type { SmartSmsTarget } from './SmartSmsModal';
 
+const SmartSmsModal = lazy(() =>
+  import('./SmartSmsModal').then((m) => ({ default: m.SmartSmsModal }))
+);
 const AIAgentWorkspace = lazy(() =>
   import('./AIAgentWorkspace').then((m) => ({ default: m.AIAgentWorkspace }))
 );
@@ -1493,7 +1496,11 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </GlassBottomSheet>
 
-      <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
+      {smsTarget && (
+        <Suspense fallback={null}>
+          <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
+        </Suspense>
+      )}
     </>
   );
 };
