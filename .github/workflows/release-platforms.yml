@@ -34,7 +34,7 @@ jobs:
           node-version: '22'
 
       - name: Install dependencies reliably
-        run: npm install --no-audit --no-fund --legacy-peer-deps
+        run: npm install --no-audit --no-fund
 
       - name: Phase 0 Anti-Cheat Gates (Banned Patterns, Test Count & Threshold Ratchet, TZ/Seed)
         run: |

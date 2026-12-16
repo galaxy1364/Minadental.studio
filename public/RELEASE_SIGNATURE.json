@@ -1,8 +1,8 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.3.0",
-  "apkVersionCode": 10317,
-  "signedAt": "2026-12-16T12:55:58.292Z",
+  "apkVersionCode": 10531,
+  "signedAt": "2026-12-16T19:44:36.699Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
     "keyAlias": "minadental-release-key",
@@ -17,16 +17,16 @@
     "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
   },
   "artifactSha256Checksums": {
-    "package.json": "c966b7e7c4ef0ef05b3e1eb814d4df422793cdb7dc5ed63e8a84a88a2b218e52",
-    "twa-manifest.json": "62a7951fbbe5930d2d041f55590d0b3869602a067ee46fc2a16d0ba0f803f396",
-    "ios-ipa-manifest.json": "a383cae0fd4f7c388a8c57d073bbe9b6eb07a127ce4b731cbbad8f34ca6784a0",
-    "capacitor.config.json": "b9f515a6759f60cc7fddbc6aa1c6cb118399db23a6fbf6ba8f2722f402aada79",
-    "public/version.json": "47f1c412dc5b72ccbc9d031d96185ef75387f10f5151183e907b5475c314d99c",
+    "package.json": "9190ce53a8fc7b32292879c4ba2fdb379c9c4fb20db6226c8e0edec995157302",
+    "twa-manifest.json": "ccd369092ff8a7abed9345c97b73c92b601de91408854d386a7687b41401cb6d",
+    "ios-ipa-manifest.json": "13022521da9e829c390d023b74d7469fe24ecec2c3d294c0d3726a83a4bd4a8d",
+    "capacitor.config.json": "72f289f0ed487c121ba51ff6b0ab435effd2fac7d02a7ad639391cf2261e6a05",
+    "public/version.json": "6e102da8b09a1035c2c85ca46867753b368a447468aaca5d8cff35e2ecf49f4c",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "17a1fe004ec0312ad83e806d6343c5134f82688002276e31637f00732699f84c",
-    "dist/index.html": "1caa14ec54bcba197b5747d4c61a9b2c2d562364c39c0bc98c2a435a926c8ed0"
+    "dist/index.html": "c8ef312512bb870c5a6d71510a4214f0dc14d6302211148a33a98d5fd659d252"
   },
-  "signatureHmacSha256": "b61e1e3baa954ec08614e6d3ddf7d7ee12c6770542c43bfe9f3643b4aaaf9b33"
+  "signatureHmacSha256": "774aee78c0d10ff6d2f51912c121761259e1a3ba6e0d29abb25c4517638b5113"
 }
