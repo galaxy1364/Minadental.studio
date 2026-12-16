@@ -526,7 +526,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                                       }
                                     }}
                                     placeholder="رمز قفل حذف مدیر..."
-                                    className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-right"
+                                    className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-right"
                                   />
                                   <button
                                     type="button"

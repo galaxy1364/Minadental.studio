@@ -431,19 +431,32 @@ export default defineConfig(({ command }) => {
             server: {
               androidScheme: 'https',
               iosScheme: 'https',
+              cleartext: false,
             },
             android: {
               packageId: 'ir.minadental.app',
               versionName: APP_VERSION,
               versionCode: syncedBuildCode,
               minWebViewVersion: 90,
+              allowMixedContent: false,
+              webContentsDebuggingEnabled: false,
+              allowBackup: false,
+              cleartextTrafficPermitted: false,
             },
             ios: {
               bundleId: 'ir.minadental.ios',
               version: APP_VERSION,
               buildNumber: String(syncedBuildCode),
               contentInset: 'always',
-              limitsNavigationsToAppBoundDomains: false,
+              limitsNavigationsToAppBoundDomains: true,
+              allowsLinkPreview: false,
+              atsAllowsArbitraryLoads: false,
+            },
+            security: {
+              masvsLevel: 'L2',
+              encryptedLocalStorage: 'AES-256-GCM',
+              remoteWipeSupported: true,
+              tlsMinVersion: '1.2',
             },
           };
 
@@ -512,9 +525,40 @@ export default defineConfig(({ command }) => {
         '@': path.resolve(CONFIG_DIR, '.'),
       },
     },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'motion/react',
+        'jalaali-js',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'qrcode',
+        '@zxing/browser',
+        '@zxing/library',
+        'three',
+        'three/examples/jsm/controls/OrbitControls.js',
+        'three/examples/jsm/environments/RoomEnvironment.js',
+      ],
+    },
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch:
+        process.env.DISABLE_HMR === 'true'
+          ? null
+          : {
+              ignored: [
+                '**/evidence/**',
+                '**/public/assets/**',
+                '**/docs/**',
+                '**/MUTATION_EVIDENCE/**',
+              ],
+            },
     },
   };
 });

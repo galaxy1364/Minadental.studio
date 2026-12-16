@@ -1354,7 +1354,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
               max={100}
               value={discountCapDraft}
               onChange={(e) => setDiscountCapDraft(Number(e.target.value))}
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black tabular-nums"
+              className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black tabular-nums"
             />
             <span className="text-xs font-black text-slate-600">درصد</span>
             <button

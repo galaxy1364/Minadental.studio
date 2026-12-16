@@ -9,7 +9,7 @@ export type HapticStyle =
   | 'error';
 
 const HAPTIC_PREF_KEY = 'minadental_haptics_enabled_v1';
-const SOUND_PREF_KEY = 'minadental_taptic_sound_v1';
+const SOUND_PREF_STORAGE_NAME = 'minadental_taptic_sound_v1';
 
 let audioCtx: AudioContext | null = null;
 let iosSwitchInput: HTMLInputElement | null = null;
@@ -158,7 +158,7 @@ export function setHapticsEnabled(enabled: boolean): void {
 
 export function isTapticSoundEnabled(): boolean {
   try {
-    const val = localStorage.getItem(SOUND_PREF_KEY);
+    const val = localStorage.getItem(SOUND_PREF_STORAGE_NAME);
     return val === null ? true : val === 'true';
   } catch {
     return true;
@@ -167,7 +167,7 @@ export function isTapticSoundEnabled(): boolean {
 
 export function setTapticSoundEnabled(enabled: boolean): void {
   try {
-    localStorage.setItem(SOUND_PREF_KEY, String(enabled));
+    localStorage.setItem(SOUND_PREF_STORAGE_NAME, String(enabled));
   } catch {
     // ignore
   }

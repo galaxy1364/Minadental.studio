@@ -84,6 +84,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     upsertFinancial,
     upsertPatient,
     requestTwoStepConfirmation,
+    canAccessModule,
   } = useClinic();
 
   const today = getTodayJalaliKey();
@@ -904,29 +905,33 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     }
   };
 
-  // 8 Distinct Core QBank Tiles on Primary Dashboard
-  const primaryTiles: Array<{ id: ModuleId; badge?: number }> = [
-    { id: 'appointments', badge: todayAppointments.length },
-    { id: 'treatments', badge: treatments.length },
-    {
-      id: 'finance',
-      badge: canViewFinance ? (totalOpenFinancials ?? pendingFinancials.length) : undefined,
-    },
-    { id: 'lab', badge: activeLabOrders.length },
-    { id: 'implant', badge: activeImplants.length },
-    { id: 'reminders', badge: notifications.length },
-    { id: 'patients', badge: totalCloudPatients ?? patients.length },
-    { id: 'calendar', badge: todayAppointments.length },
-  ];
+  // Core QBank Tiles on Primary Dashboard filtered by active staff role permissions
+  const primaryTiles: Array<{ id: ModuleId; badge?: number }> = (
+    [
+      { id: 'appointments' as ModuleId, badge: todayAppointments.length },
+      { id: 'treatments' as ModuleId, badge: treatments.length },
+      {
+        id: 'finance' as ModuleId,
+        badge: canViewFinance ? (totalOpenFinancials ?? pendingFinancials.length) : undefined,
+      },
+      { id: 'lab' as ModuleId, badge: activeLabOrders.length },
+      { id: 'implant' as ModuleId, badge: activeImplants.length },
+      { id: 'reminders' as ModuleId, badge: notifications.length },
+      { id: 'patients' as ModuleId, badge: totalCloudPatients ?? patients.length },
+      { id: 'calendar' as ModuleId, badge: todayAppointments.length },
+    ] as Array<{ id: ModuleId; badge?: number }>
+  ).filter((t) => canAccessModule(t.id));
 
-  const allTiles: Array<{ id: ModuleId; badge?: number }> = [
-    ...primaryTiles,
-    { id: 'inventory', badge: lowStockItems.length },
-    { id: 'ai' },
-    { id: 'messages', badge: messages.length },
-    { id: 'marketing', badge: patients.length },
-    { id: 'settings', badge: staff.length },
-  ];
+  const allTiles: Array<{ id: ModuleId; badge?: number }> = (
+    [
+      ...primaryTiles,
+      { id: 'inventory' as ModuleId, badge: lowStockItems.length },
+      { id: 'ai' as ModuleId },
+      { id: 'messages' as ModuleId, badge: messages.length },
+      { id: 'marketing' as ModuleId, badge: patients.length },
+      { id: 'settings' as ModuleId, badge: staff.length },
+    ] as Array<{ id: ModuleId; badge?: number }>
+  ).filter((t) => canAccessModule(t.id));
 
   const latestTreatment = treatments[0] || null;
   const nextAppointment = todayAppointments.find((a) => a.status !== 'completed') || null;
@@ -2012,14 +2017,18 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white/80 border border-slate-200/90 text-[11px] font-bold text-slate-600 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>مینادنتال — مدیریت یکپارچه کلینیک</span>
-            <span className="text-slate-300">·</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('settings')}
-              className="font-black text-indigo-600 hover:text-indigo-800 underline underline-offset-2 transition"
-            >
-              تنظیمات و نسخه
-            </button>
+            {canAccessModule('settings') && (
+              <>
+                <span className="text-slate-300">·</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="font-black text-indigo-600 hover:text-indigo-800 underline underline-offset-2 transition"
+                >
+                  تنظیمات و نسخه
+                </button>
+              </>
+            )}
           </div>
         </div>
       </section>

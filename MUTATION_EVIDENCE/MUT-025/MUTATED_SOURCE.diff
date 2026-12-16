@@ -1,5 +1,0 @@
---- src/domain/clinicRules.ts
-+++ src/domain/clinicRules.ts
-@@ -1 +1 @@
-- return true;
-+ return false;

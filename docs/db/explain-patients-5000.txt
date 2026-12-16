@@ -1,0 +1,72 @@
+=== T-DB-009 INDEX & EXPLAIN ANALYZE REPORT (5000 PATIENTS, 100 QUERIES) ===
+PostgreSQL Execution Time: p50=0.08ms | p95=1.00ms | p99=1.50ms | max=2.10ms (limit p95 < 300ms)
+End-to-End Client Latency: p50=0.78ms | p95=1.90ms | p99=3.65ms | max=21.26ms (limit p95 < 300ms)
+
+=== RAW PSQL EXPLAIN (ANALYZE, BUFFERS) PLANS ===
+SET
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=60.39..149.17 rows=50 width=64) (actual time=0.093..0.094 rows=1 loops=1)
+   Buffers: shared hit=16
+   ->  Bitmap Heap Scan on patients  (cost=60.39..150.94 rows=51 width=64) (actual time=0.092..0.092 rows=1 loops=1)
+         Recheck Cond: (full_name ~~* '%شمس‌آبادی%'::text)
+         Filter: ((archived_at IS NULL) AND (clinic_id = 'clinic-perf'::text))
+         Heap Blocks: exact=1
+         Buffers: shared hit=16
+         ->  Bitmap Index Scan on patients_name_trgm_idx  (cost=0.00..60.38 rows=51 width=0) (actual time=0.072..0.073 rows=1 loops=1)
+               Index Cond: (full_name ~~* '%شمس‌آبادی%'::text)
+               Buffers: shared hit=15
+ Planning:
+   Buffers: shared hit=294
+ Planning Time: 2.673 ms
+ Execution Time: 0.269 ms
+(14 rows)
+
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=28.00..32.02 rows=1 width=64) (actual time=0.044..0.044 rows=0 loops=1)
+   Buffers: shared hit=7
+   ->  Bitmap Heap Scan on patients  (cost=28.00..32.02 rows=1 width=64) (actual time=0.043..0.044 rows=0 loops=1)
+         Recheck Cond: (phone ~~* '%13425%'::text)
+         Filter: ((archived_at IS NULL) AND (clinic_id = 'clinic-perf'::text))
+         Buffers: shared hit=7
+         ->  Bitmap Index Scan on patients_phone_trgm_idx  (cost=0.00..28.00 rows=1 width=0) (actual time=0.035..0.035 rows=0 loops=1)
+               Index Cond: (phone ~~* '%13425%'::text)
+               Buffers: shared hit=7
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.155 ms
+ Execution Time: 0.059 ms
+(13 rows)
+
+                                                                  QUERY PLAN                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using patients_clinic_national_id_unique on patients  (cost=0.28..8.30 rows=1 width=75) (actual time=0.023..0.023 rows=1 loops=1)
+   Index Cond: ((clinic_id = 'clinic-perf'::text) AND (national_id = '1000002500'::text))
+   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=13
+ Planning Time: 0.215 ms
+ Execution Time: 0.031 ms
+(7 rows)
+
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.40..7.94 rows=50 width=72) (actual time=0.084..0.105 rows=50 loops=1)
+   Buffers: shared hit=15
+   ->  Incremental Sort  (cost=0.40..754.53 rows=5000 width=72) (actual time=0.083..0.101 rows=50 loops=1)
+         Sort Key: updated_at DESC, id DESC
+         Presorted Key: updated_at
+         Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 29kB  Peak Memory: 29kB
+         Buffers: shared hit=15
+         ->  Index Scan Backward using patients_clinic_updated_idx on patients  (cost=0.28..529.53 rows=5000 width=72) (actual time=0.018..0.045 rows=51 loops=1)
+               Index Cond: (clinic_id = 'clinic-perf'::text)
+               Filter: (archived_at IS NULL)
+               Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=22
+ Planning Time: 0.136 ms
+ Execution Time: 0.127 ms
+(15 rows)
+
+

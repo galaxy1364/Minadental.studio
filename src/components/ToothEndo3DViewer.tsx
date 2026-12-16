@@ -616,7 +616,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
                 step={0.04}
                 value={enamelOpacity}
                 onChange={(e) => setEnamelOpacity(parseFloat(e.target.value))}
-                className="flex-1 accent-purple-500"
+                className="flex-1 min-w-0 accent-purple-500"
               />
             </div>
           </div>

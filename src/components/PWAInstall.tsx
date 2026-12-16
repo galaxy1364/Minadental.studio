@@ -818,14 +818,18 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             setShowGuide(true);
           }
         }}
-        className={`flex items-center gap-1.5 rounded-2xl font-semibold transition active:scale-95 whitespace-nowrap shrink-0 ${
+        aria-label={compact ? 'نصب برنامه' : undefined}
+        title="نصب برنامه مینادنتال"
+        className={`flex items-center justify-center gap-1.5 rounded-2xl font-semibold transition active:scale-95 whitespace-nowrap shrink-0 ${
           compact
-            ? 'bg-violet-100 text-violet-800 hover:bg-violet-200 px-3 py-2 text-xs min-h-[40px]'
+            ? 'bg-violet-100 text-violet-800 hover:bg-violet-200 w-[44px] sm:w-auto sm:px-3 min-w-[44px] min-h-[44px] text-xs'
             : 'bg-violet-600 text-white hover:bg-violet-700 px-4 py-2.5 text-sm shadow-sm min-h-[44px]'
         }`}
       >
-        <Download className="w-3.5 h-3.5 shrink-0" />
-        <span>{compact ? 'نصب' : isInstallable ? 'نصب فوری اپ' : isIOS ? 'نصب روی آیفون' : 'نصب روی گوشی'}</span>
+        <Download className="w-4 h-4 shrink-0" />
+        <span className={compact ? 'hidden sm:inline' : ''}>
+          {compact ? 'نصب' : isInstallable ? 'نصب فوری اپ' : isIOS ? 'نصب روی آیفون' : 'نصب روی گوشی'}
+        </span>
       </button>
 
       {showGuide && (

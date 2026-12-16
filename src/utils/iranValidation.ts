@@ -9,7 +9,11 @@ export function toAsciiDigits(input: string): string {
  * Rejects repeated digits (e.g. 0000000000, 1111111111) and bad check digits.
  */
 export function isValidIranianNationalId(raw: string): boolean {
-  const code = toAsciiDigits(raw).replace(/\D/g, '');
+  const ascii = toAsciiDigits(String(raw ?? '')).trim();
+  if (!ascii) return false;
+  // Reject any embedded letters, emojis, or invalid symbols; only digits, spaces, and hyphens are allowed
+  if (!/^[\d\s-]+$/.test(ascii)) return false;
+  const code = ascii.replace(/[\s-]/g, '');
   if (!/^\d{10}$/.test(code)) return false;
   if (/^(\d)\1{9}$/.test(code)) return false;
 

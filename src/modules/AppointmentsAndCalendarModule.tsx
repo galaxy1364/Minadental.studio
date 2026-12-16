@@ -64,6 +64,7 @@ import {
 } from '../components/StepConfirmPopup';
 import { DoctorLockField } from '../components/DoctorLockField';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { MinaCard } from '../components/UnifiedRecordCard';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import { computeSinglePatientAging } from '../utils/financeEngine';
@@ -2422,94 +2423,47 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     const unitShort = resolveAppointmentUnit(a, clinicUnitOptions).split(' (')[0];
     const nextStepInfo = STEP_PROGRESSION_MAP[a.status];
 
+    const aptStatusTone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' =
+      a.status === 'completed'
+        ? 'success'
+        : a.status === 'cancelled' || a.status === 'no_show'
+        ? 'danger'
+        : a.status === 'in_progress' || a.status === 'arrived'
+        ? 'warning'
+        : 'info';
+
     return (
-      <div
+      <MinaCard
         key={a.id}
-        className="rounded-[20px] border transition-all overflow-hidden"
-        style={{ backgroundColor: style.bg, borderColor: style.border }}
+        moduleId="appointments"
+        patientId={a.patientId}
+        patientName={a.patientName}
+        patientPhone={a.patientPhone || pat?.phone}
+        fileNumber={pat?.fileNumber}
+        recordTitle={a.reason}
+        toothPalmer={a.toothPalmer}
+        statusLabel={APT_STATUS_LABELS[a.status]}
+        statusTone={aptStatusTone}
+        doctorName={a.doctorName}
+        dateLabel="ساعت"
+        dateText={
+          showDateBadge
+            ? `${formatJalaliDisplay(a.dateKey)} · ${toPersianDigits(a.time)}`
+            : toPersianDigits(a.time)
+        }
+        amountLabel="مدت / یونیت"
+        amountText={`${toPersianDigits(a.durationMin || 45)}د · ${unitShort}`}
+        balanceLabel="مانده"
+        balanceText={pBalance > 0 ? formatToman(pBalance) : 'تسویه'}
+        balanceTone={pBalance > 0 ? 'danger' : 'success'}
+        accentHex={style.accent}
+        smsContextHint="appointment"
+        onOpenSmartSms={(target) => setSmsTarget(target)}
+        collapsible
+        expanded={isExpanded}
+        onToggleExpand={() => setExpandedAptId(isExpanded ? null : a.id)}
       >
-        {/* Main Scannable Pastel Row matching reference mobile layout */}
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            setExpandedAptId(isExpanded ? null : a.id);
-          }}
-          className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-right active:scale-[0.992] transition-transform"
-        >
-          {/* Right (RTL Start): Compact Pastel Icon + Full Unclipped Patient Name & Status */}
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div
-              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-              style={{ backgroundColor: style.iconBg }}
-            >
-              <ToothSilhouetteIcon color={style.accent} variant={style.iconType} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <p className="text-[13px] font-black text-slate-900 truncate leading-tight">
-                  {a.patientName}
-                </p>
-                {a.toothPalmer && (
-                  <span className="text-[10px] font-black text-slate-700 bg-white/85 px-1.5 py-0.5 rounded shrink-0 inline-flex items-center leading-none">
-                    <PalmerInline code={a.toothPalmer} className="min-w-[16px]" />
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] font-bold text-slate-600 truncate mt-0.5 leading-tight">
-                {a.reason}
-                {showDateBadge ? ` · ${formatJalaliDisplay(a.dateKey)}` : ''}
-              </p>
-              {(pBalance > 0 || a.status !== 'scheduled') && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-extrabold leading-none">
-                  <span className={`px-1.5 py-0.5 rounded-md whitespace-nowrap ${style.statusBg}`}>
-                    {APT_STATUS_LABELS[a.status]}
-                  </span>
-                  {pBalance > 0 && (
-                    <span className="text-rose-700 tabular-nums whitespace-nowrap">
-                      مانده {formatToman(pBalance)}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Hairline Vertical Divider */}
-          <div className="w-px self-stretch bg-slate-900/10 my-0.5 shrink-0" />
-
-          {/* Left (RTL End): Colored Time + Duration + Expand Chevron */}
-          <div className="flex items-center gap-1 shrink-0">
-            <div className="text-left min-w-[46px]">
-              <p
-                className="text-[13.5px] font-black tabular-nums leading-tight"
-                style={{ color: style.accent }}
-              >
-                {toPersianDigits(a.time)}
-              </p>
-              <p className="text-[10px] font-bold text-slate-500 tabular-nums mt-0.5 whitespace-nowrap leading-none">
-                {toPersianDigits(a.durationMin || 45)} دقیقه
-              </p>
-            </div>
-            <ChevronLeft
-              className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
-                isExpanded ? '-rotate-90 text-slate-700' : ''
-              }`}
-            />
-          </div>
-        </button>
-
-        {/* Clean Expandable Action Drawer (Appears Smoothly on Card Tap) */}
-        <AnimatePresence initial={false}>
-          {isExpanded && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="overflow-hidden border-t border-slate-900/8 bg-white/92"
-            >
-              <div className="p-3 space-y-2.5">
+        <div className="space-y-2.5">
                 {/* Concise Metadata Line + Deposit indicator if recorded */}
                 {(() => {
                   const paidDeposit = financials
@@ -2693,10 +2647,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   </button>
                 </div>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+      </MinaCard>
     );
   };
 
@@ -5006,8 +4957,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           {/* Compact Single-Line Utility Row (View Switch · Filter · Tomorrow SMS) — Uncluttered */}
           {(activeChip === 'today' || activeChip === 'all') && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {activeChip === 'today' && (
                     <div className="rounded-xl bg-white/90 p-0.5 border border-slate-200/80 flex items-center">
                       <button
@@ -5062,7 +5013,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {

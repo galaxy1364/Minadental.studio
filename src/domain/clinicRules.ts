@@ -298,8 +298,72 @@ export function checkAppointmentDomainRules(
   return { ok: true, normalizedDateKey, normalizedTime, durationMin };
 }
 
+export const MAX_CLINICAL_TEXT_LENGTH = 500;
+export const MAX_POSTGRES_BIGINT = 9223372036854775807n;
+
 /**
- * Validates clinical treatment pricing, non-negative bounds, and secretary discount caps.
+ * Validates signed 64-bit PostgreSQL BIGINT non-negative monetary amount (in Rial/Toman minor units).
+ */
+export function validateBigIntMoneyAmount(
+  value: bigint
+): { ok: true; amount: bigint } | { ok: false; code: 'INVALID_BIGINT_MONEY'; message: string } {
+  if (typeof value !== 'bigint') {
+    return {
+      ok: false,
+      code: 'INVALID_BIGINT_MONEY',
+      message: 'مبلغ پولی باید از نوع عدد صحیح دقیق (BigInt) باشد.',
+    };
+  }
+  if (value < 0n || value > MAX_POSTGRES_BIGINT) {
+    return {
+      ok: false,
+      code: 'INVALID_BIGINT_MONEY',
+      message: 'مبلغ پولی خارج از بازه مجاز BIGINT غیرمنفی است.',
+    };
+  }
+  return { ok: true, amount: value };
+}
+
+/**
+ * Exact BigInt addition with explicit PostgreSQL BIGINT overflow protection.
+ */
+export function addMoneyBigInt(amounts: readonly bigint[]): bigint {
+  let sum = 0n;
+  for (const amt of amounts) {
+    const check = validateBigIntMoneyAmount(amt);
+    if (!check.ok) {
+      throw new RangeError(check.message);
+    }
+    if (MAX_POSTGRES_BIGINT - sum < amt) {
+      throw new RangeError('سرریز سقف BIGINT در جمع مبالغ مالی رخ داد.');
+    }
+    sum += amt;
+  }
+  return sum;
+}
+
+/**
+ * Exact integer-only installment splitter (zero floating-point arithmetic).
+ * Distributes remainder (+1) across the earliest installments so sum(parts) === totalAmount ALWAYS holds.
+ */
+export function splitInstallmentsExact(totalAmount: number, count: number): number[] {
+  if (!Number.isSafeInteger(totalAmount) || totalAmount < 0) {
+    throw new RangeError('مبلغ کل تقسیط باید عدد صحیح غیرمنفی و ایمن باشد.');
+  }
+  if (!Number.isSafeInteger(count) || count < 1 || count > 120) {
+    throw new RangeError('تعداد اقساط باید عدد صحیح بین ۱ تا ۱۲۰ باشد.');
+  }
+  const base = Math.floor(totalAmount / count);
+  const remainder = totalAmount - base * count;
+  const parts: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    parts.push(i < remainder ? base + 1 : base);
+  }
+  return parts;
+}
+
+/**
+ * Validates clinical treatment pricing, non-negative bounds, >100% discount rejection, and secretary discount caps.
  */
 export function validateTreatmentDomainRules(
   input: DomainTreatmentCandidate,
@@ -313,6 +377,17 @@ export function validateTreatmentDomainRules(
       ok: false,
       code: 'INVALID_TREATMENT_DATA',
       message: 'عنوان درمان، نام بیمار و نام پزشک معالج الزامی است.',
+    };
+  }
+  if (
+    title.length > MAX_CLINICAL_TEXT_LENGTH ||
+    patientName.length > MAX_CLINICAL_TEXT_LENGTH ||
+    doctorName.length > MAX_CLINICAL_TEXT_LENGTH
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_TREATMENT_DATA',
+      message: 'طول متن عنوان درمان یا نام بیمار/پزشک از حد مجاز بیشتر است.',
     };
   }
   if (input.dateKey && !isValidJalaliDateKeyPure(input.dateKey)) {
@@ -331,15 +406,36 @@ export function validateTreatmentDomainRules(
   const paidAmount = Number(input.paidAmount ?? 0);
 
   const numericValues = [basePrice, labCost, materialCost, otherCost, discount, paidAmount];
-  if (numericValues.some((v) => !Number.isFinite(v) || v < 0)) {
+  if (
+    numericValues.some(
+      (v) => !Number.isFinite(v) || v < 0 || v > Number.MAX_SAFE_INTEGER
+    )
+  ) {
     return {
       ok: false,
       code: 'INVALID_TREATMENT_DATA',
-      message: 'مبالغ درمان، تخفیف و پرداختی نمی‌توانند منفی یا نامعتبر باشند.',
+      message: 'مبالغ درمان، تخفیف و پرداختی نمی‌توانند منفی، نامعتبر یا خارج از محدوده ایمن باشند.',
     };
   }
 
-  const computedGross = Math.round(basePrice + labCost + materialCost + otherCost);
+  const rawGross = basePrice + labCost + materialCost + otherCost;
+  if (!Number.isFinite(rawGross) || rawGross > Number.MAX_SAFE_INTEGER) {
+    return {
+      ok: false,
+      code: 'INVALID_TREATMENT_DATA',
+      message: 'جمع مبلغ کل درمان از سقف عدد ایمن فراتر رفته است.',
+    };
+  }
+
+  const computedGross = Math.round(rawGross);
+  if (discount > computedGross) {
+    return {
+      ok: false,
+      code: 'INVALID_TREATMENT_DATA',
+      message: 'مبلغ تخفیف نمی‌تواند از مبلغ کل درمان (۱۰۰٪) بیشتر باشد.',
+    };
+  }
+
   const computedFinalPrice = Math.max(0, Math.round(computedGross - discount));
 
   const maxPct = Math.max(0, Math.min(100, Number(opts.maxSecretaryDiscountPercent ?? 10)));
@@ -378,15 +474,23 @@ const VALID_FINANCIAL_STATUSES = new Set([
 ]);
 
 /**
- * Validates financial item invariants (positive amount, valid kind/status, 16-digit Sayadi ID if provided).
+ * Validates financial item invariants (positive safe amount, valid kind/status, 16-digit Sayadi ID if provided).
  */
 export function validateFinancialDomainRules(input: DomainFinancialCandidate): FinancialRuleResult {
-  const amount = Number(input.amount ?? 0);
-  if (!Number.isFinite(amount) || amount < 0) {
+  const title = String(input.title || '');
+  if (title.length > MAX_CLINICAL_TEXT_LENGTH) {
     return {
       ok: false,
       code: 'INVALID_FINANCIAL_DATA',
-      message: 'مبلغ سند مالی باید عدد معتبر و غیرمنفی باشد.',
+      message: 'طول عنوان سند مالی از حد مجاز بیشتر است.',
+    };
+  }
+  const amount = Number(input.amount ?? 0);
+  if (!Number.isFinite(amount) || amount < 0 || amount > Number.MAX_SAFE_INTEGER) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'مبلغ سند مالی باید عدد معتبر، غیرمنفی و در محدوده ایمن باشد.',
     };
   }
   const kind = String(input.kind || 'installment').trim();

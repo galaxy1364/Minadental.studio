@@ -6,13 +6,13 @@ import { requestClinicWakeLock } from './iosCapabilities';
 import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from './jalali';
 
 const GLOBAL_REMINDERS_PREF_KEY = 'minadental_global_reminders_enabled_v1';
-const SENT_LOG_KEY = 'minadental_global_reminders_sent_v1';
+const SENT_LOG_STORAGE_NAME = 'minadental_global_reminders_sent_v1';
 export const PHONE_SETUP_DONE_KEY = 'minadental_phone_setup_done_v1';
-const ALWAYS_ON_PREF_KEY = 'minadental_always_on_keepalive_v1';
+const ALWAYS_ON_STORAGE_NAME = 'minadental_always_on_keepalive_v1';
 
 export function isAlwaysOnKeepaliveEnabled(): boolean {
   try {
-    const val = localStorage.getItem(ALWAYS_ON_PREF_KEY);
+    const val = localStorage.getItem(ALWAYS_ON_STORAGE_NAME);
     return val === null ? true : val === 'true';
   } catch {
     return true;
@@ -21,7 +21,7 @@ export function isAlwaysOnKeepaliveEnabled(): boolean {
 
 export function setAlwaysOnKeepaliveEnabled(enabled: boolean): void {
   try {
-    localStorage.setItem(ALWAYS_ON_PREF_KEY, String(enabled));
+    localStorage.setItem(ALWAYS_ON_STORAGE_NAME, String(enabled));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('minadental:always-on-changed', { detail: { enabled } })
@@ -132,7 +132,8 @@ export async function ensureNotificationServiceWorker(): Promise<ServiceWorkerRe
   try {
     let reg = await navigator.serviceWorker.getRegistration();
     if (!reg) {
-      reg = await navigator.serviceWorker.register(`${getBaseUrl()}pwa-sw.js`, {
+      const swScript = import.meta.env.DEV ? 'pwa-sw.js' : 'sw.js';
+      reg = await navigator.serviceWorker.register(`${getBaseUrl()}${swScript}`, {
         scope: getBaseUrl(),
       });
     }
@@ -244,7 +245,7 @@ async function showSystemNotification(
 
 function getSentTodaySet(todayKey: string): Set<string> {
   try {
-    const raw = localStorage.getItem(SENT_LOG_KEY);
+    const raw = localStorage.getItem(SENT_LOG_STORAGE_NAME);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw) as { dateKey?: string; ids?: string[] };
     if (parsed.dateKey !== todayKey || !Array.isArray(parsed.ids)) {
@@ -259,7 +260,7 @@ function getSentTodaySet(todayKey: string): Set<string> {
 function saveSentTodaySet(todayKey: string, set: Set<string>): void {
   try {
     localStorage.setItem(
-      SENT_LOG_KEY,
+      SENT_LOG_STORAGE_NAME,
       JSON.stringify({
         dateKey: todayKey,
         ids: Array.from(set).slice(-300),
@@ -628,10 +629,16 @@ export async function triggerServerPushSweepNow(): Promise<ServerSweepResult | n
 
 export async function hasActivePushSubscription(): Promise<boolean> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return false;
+  if (getNotificationPermissionState() !== 'granted') return false;
+  const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+    Promise.race([
+      p,
+      new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+    ]);
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
+    const reg = await withTimeout(navigator.serviceWorker.getRegistration(), 700, undefined);
     if (!reg?.pushManager) return false;
-    const sub = await reg.pushManager.getSubscription();
+    const sub = await withTimeout(reg.pushManager.getSubscription(), 700, null);
     return Boolean(sub?.endpoint);
   } catch {
     return false;

@@ -1,1 +1,0 @@
-PASS_CANDIDATE: Execution succeeded with exit code 0

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -33,10 +33,13 @@ import {
 import { AIAgentWorkspace } from '../components/AIAgentWorkspace';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
-import {
-  LiveBarcodeScannerModal,
-  ScannedImplantBarcodeResult,
-} from '../components/LiveBarcodeScannerModal';
+import type { ScannedImplantBarcodeResult } from '../components/LiveBarcodeScannerModal';
+
+const LiveBarcodeScannerModal = lazy(() =>
+  import('../components/LiveBarcodeScannerModal').then((m) => ({
+    default: m.LiveBarcodeScannerModal,
+  }))
+);
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge } from '../components/PalmerBadge';
@@ -2526,7 +2529,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 value={newUnitName}
                 onChange={(e) => setNewUnitName(e.target.value)}
                 placeholder="نام یونیت یا انبار جدید (مثلاً: اتاق جراحی)"
-                className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
               />
               <button
                 type="button"
@@ -3272,7 +3275,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 value={autoNewPackCode}
                 onChange={(e) => setAutoNewPackCode(e.target.value)}
                 placeholder="افزودن کد پک دستی..."
-                className="flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
               />
               <button
                 type="button"
@@ -3303,21 +3306,25 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
 
-      <LiveBarcodeScannerModal
-        open={invScannerMode !== null}
-        onClose={() => setInvScannerMode(null)}
-        title={
-          invScannerMode === 'checkout'
-            ? 'خروج فیکسچر (-۱)'
-            : invScannerMode === 'restock'
-            ? 'ورود فیکسچر (+۱)'
-            : 'اسکن بارکد فیکسچر'
-        }
-        subtitle="بارکد جعبه ایمپلنت را اسکن یا وارد کنید"
-        onDetected={(res) => {
-          void handleInventoryBarcodeDetected(res);
-        }}
-      />
+      {invScannerMode !== null && (
+        <Suspense fallback={null}>
+          <LiveBarcodeScannerModal
+            open
+            onClose={() => setInvScannerMode(null)}
+            title={
+              invScannerMode === 'checkout'
+                ? 'خروج فیکسچر (-۱)'
+                : invScannerMode === 'restock'
+                ? 'ورود فیکسچر (+۱)'
+                : 'اسکن بارکد فیکسچر'
+            }
+            subtitle="بارکد جعبه ایمپلنت را اسکن یا وارد کنید"
+            onDetected={(res) => {
+              void handleInventoryBarcodeDetected(res);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* ==================== NEW MESSAGE / CAMPAIGN MODAL SHEET ==================== */}
       <GlassBottomSheet

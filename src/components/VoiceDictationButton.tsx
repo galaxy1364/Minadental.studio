@@ -43,6 +43,12 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
 
   useEffect(() => {
+    if (!errorMsg) return;
+    const t = window.setTimeout(() => setErrorMsg(''), 4000);
+    return () => window.clearTimeout(t);
+  }, [errorMsg]);
+
+  useEffect(() => {
     return () => {
       try {
         if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
@@ -187,14 +193,14 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
     : 'h-7 px-2 text-[10px]';
 
   return (
-    <div className={`inline-flex items-center gap-1 ${className}`}>
+    <div className={`relative inline-flex items-center shrink-0 ${className}`}>
       <button
         type="button"
         disabled={transcribing}
         onClick={() => void handleToggle()}
         title={errorMsg || title}
         aria-label={title}
-        className={`${sizeCls} rounded-xl font-black inline-flex items-center gap-1 transition shrink-0 border ${
+        className={`${sizeCls} rounded-xl font-black inline-flex items-center gap-1 whitespace-nowrap transition shrink-0 border ${
           recording
             ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
             : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-200/80'
@@ -209,7 +215,14 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
         )}
         <span>{transcribing ? 'تبدیل...' : recording ? 'توقف' : 'صوتی'}</span>
       </button>
-      {errorMsg && <span className="text-[9.5px] font-bold text-rose-600">{errorMsg}</span>}
+      {errorMsg && (
+        <span
+          role="status"
+          className="absolute top-full left-0 mt-1 z-30 min-w-max max-w-[200px] rounded-xl bg-rose-50 border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 shadow-md leading-snug pointer-events-none"
+        >
+          {errorMsg}
+        </span>
+      )}
     </div>
   );
 };

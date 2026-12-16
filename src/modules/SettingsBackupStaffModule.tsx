@@ -26,6 +26,7 @@ import {
   Smartphone,
   Stamp,
   Stethoscope,
+  Sun,
   Trash2,
   Type,
   Unlock,
@@ -71,6 +72,7 @@ import {
 } from '../utils/clinicIndexedDb';
 import { getSavedToothMood, ToothMood } from '../utils/clinicMood';
 import {
+  COLOR_SCHEME_OPTIONS,
   DEFAULT_DISPLAY_PREFS,
   DisplayScalePrefs,
   FONT_FAMILY_OPTIONS,
@@ -1262,7 +1264,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     setSecError('');
                   }}
                   placeholder="وارد کردن رمز مدیر برای باز کردن موقت قفل حذف..."
-                  className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold"
+                  className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold"
                 />
                 <button
                   type="button"
@@ -1743,7 +1745,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 value={backupLabel}
                 onChange={(e) => setBackupLabel(e.target.value)}
                 placeholder="عنوان نقطه بازیابی..."
-                className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm"
+                className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm"
               />
               <button
                 type="button"
@@ -2013,13 +2015,14 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </span>
               {(displayPrefs.fontScale !== DEFAULT_DISPLAY_PREFS.fontScale ||
                 displayPrefs.iconScale !== DEFAULT_DISPLAY_PREFS.iconScale ||
-                displayPrefs.fontFamily !== DEFAULT_DISPLAY_PREFS.fontFamily) && (
+                displayPrefs.fontFamily !== DEFAULT_DISPLAY_PREFS.fontFamily ||
+                displayPrefs.colorScheme !== DEFAULT_DISPLAY_PREFS.colorScheme) && (
                 <button
                   type="button"
                   onClick={() => {
                     triggerHaptic('selection');
                     setDisplayPrefs(resetDisplayPrefs());
-                    setFeedback('اندازه فونت و آیکون‌ها به حالت استاندارد عکس‌ها بازگشت.');
+                    setFeedback('اندازه فونت، تم و آیکون‌ها به حالت استاندارد بازگشت.');
                   }}
                   className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black flex items-center gap-1 shrink-0"
                 >
@@ -2027,6 +2030,45 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   پیش‌فرض
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* 0. Light / Dark Color Scheme */}
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+            <div className="flex items-center gap-2">
+              <div className="w-8.5 h-8.5 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                <Sun className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs sm:text-sm font-black text-slate-900">حالت نمایش (روشن / تاریک)</h3>
+                <p className="text-[10.5px] font-bold text-slate-600">
+                  تم استاندارد با کنتراست WCAG AA برای کار در نور روز یا محیط کم‌نور
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {COLOR_SCHEME_OPTIONS.map((opt) => {
+                const active = displayPrefs.colorScheme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-theme-choice={opt.id}
+                    onClick={() => updateDisplayPrefs({ colorScheme: opt.id })}
+                    className={`min-h-[44px] rounded-2xl p-2.5 text-right border transition ${
+                      active
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-950 shadow-xs'
+                        : 'bg-slate-50/80 border-slate-200 text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-black">{opt.label}</span>
+                      {active && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                    </div>
+                    <p className="text-[10.5px] font-bold text-slate-600 mt-0.5">{opt.subtitle}</p>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

@@ -61,13 +61,32 @@ export function getObservabilitySnapshot() {
 }
 
 /**
+ * Redacts PII (Iranian mobile phones, national IDs, emails, 16-digit cards/Sayadi, tokens) from any log string.
+ */
+export function redactPiiText(raw: string): string {
+  return String(raw || '')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED_TOKEN]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
+    .replace(/(?:\+?98|0)9\d{9}\b/g, '[REDACTED_PHONE]')
+    .replace(/\b\d{16}\b/g, '[REDACTED_CARD16]')
+    .replace(/\b\d{10}\b/g, '[REDACTED_NID]')
+    .replace(/\/[a-f0-9]{24,}\b/gi, '/[REDACTED_TOKEN]');
+}
+
+/**
  * Redacts query strings and potential PII segments before logging request paths.
  */
-function sanitizeLogPath(rawUrl: string): string {
-  const pathOnly = rawUrl.split('?')[0] || '/';
-  return pathOnly
-    .replace(/\/09\d{9}\b/g, '/[REDACTED_PHONE]')
-    .replace(/\/[a-f0-9]{24,}\b/gi, '/[REDACTED_TOKEN]');
+export function sanitizeLogPath(rawUrl: string): string {
+  const pathOnly = (rawUrl || '/').split('?')[0] || '/';
+  let decoded = pathOnly;
+  try {
+    decoded = decodeURIComponent(pathOnly);
+  } catch {
+    decoded = pathOnly;
+  }
+  return redactPiiText(decoded)
+    .replace(/\/[a-f0-9]{16,}\b/gi, '/[REDACTED_TOKEN]')
+    .replace(/\/[\u0600-\u06FF\s]{3,}/g, '/[REDACTED_TEXT]');
 }
 
 export function requestObservabilityMiddleware(

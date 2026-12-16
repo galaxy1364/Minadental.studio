@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -80,6 +81,9 @@ export const patients = pgTable(
     index('patients_clinic_phone_idx').on(table.clinicId, table.phone),
     index('patients_clinic_sec_phone_idx').on(table.clinicId, table.secondaryPhone),
     index('patients_clinic_national_idx').on(table.clinicId, table.nationalId),
+    uniqueIndex('patients_clinic_national_id_unique')
+      .on(table.clinicId, table.nationalId)
+      .where(sql`${table.nationalId} <> '' AND ${table.archivedAt} IS NULL`),
     index('patients_clinic_name_idx').on(table.clinicId, table.fullName),
     index('patients_name_trgm_idx').using('gin', sql`${table.fullName} gin_trgm_ops`),
     index('patients_phone_trgm_idx').using('gin', sql`${table.phone} gin_trgm_ops`),
@@ -506,4 +510,87 @@ export const rateLimits = pgTable(
   (table) => [index('rate_limits_reset_at_idx').on(table.resetAt)]
 );
 
+// Append-only double-entry financial ledger (BIGINT Rials; direct UPDATE/DELETE prohibited by DB trigger)
+export const ledgerEntries = pgTable(
+  'ledger_entries',
+  {
+    id: serial('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    transactionId: text('transaction_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    financialItemId: text('financial_item_id').default('').notNull(),
+    accountCode: text('account_code').notNull(),
+    entryType: text('entry_type').notNull(),
+    debitRial: bigint('debit_rial', { mode: 'bigint' }).default(sql`0`).notNull(),
+    creditRial: bigint('credit_rial', { mode: 'bigint' }).default(sql`0`).notNull(),
+    description: text('description').default('').notNull(),
+    actorUid: text('actor_uid').notNull(),
+    occurredAt: timestamp('occurred_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('ledger_clinic_patient_idx').on(table.clinicId, table.patientId, table.occurredAt),
+    index('ledger_clinic_tx_idx').on(table.clinicId, table.transactionId),
+  ]
+);
+
+// Tenant-isolated clinic storage object registry (OPG, RVG, CBCT, signed consents, receipts)
+export const storageObjects = pgTable(
+  'storage_objects',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    bucketId: text('bucket_id').default('clinic-media').notNull(),
+    objectPath: text('object_path').notNull(),
+    patientId: text('patient_id').default('').notNull(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: bigint('byte_size', { mode: 'bigint' }).default(sql`0`).notNull(),
+    sha256Hex: text('sha256_hex').notNull(),
+    uploadedByUid: text('uploaded_by_uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('storage_bucket_path_unique').on(table.bucketId, table.objectPath),
+    index('storage_clinic_patient_idx').on(table.clinicId, table.patientId),
+  ]
+);
+
+// Iranian Tax Administration (Moadian / سامانه مودیان) electronic tax invoices & outbound submission queue
+export const taxInvoices = pgTable(
+  'tax_invoices',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    treatmentId: text('treatment_id').default('').notNull(),
+    taxId: text('tax_id').notNull().unique(),
+    referenceTaxId: text('reference_tax_id').default('').notNull(),
+    invoiceType: integer('invoice_type').default(1).notNull(),
+    subject: integer('subject').default(1).notNull(), // 1=اصلی, 2=اصلاحی, 3=ابطالی, 4=برگشت
+    buyerNationalId: text('buyer_national_id').default('').notNull(),
+    buyerName: text('buyer_name').notNull(),
+    serviceCode: text('service_code').notNull(),
+    serviceTitle: text('service_title').notNull(),
+    grossRial: bigint('gross_rial', { mode: 'bigint' }).default(sql`0`).notNull(),
+    discountRial: bigint('discount_rial', { mode: 'bigint' }).default(sql`0`).notNull(),
+    netRial: bigint('net_rial', { mode: 'bigint' }).default(sql`0`).notNull(),
+    vatRatePct: integer('vat_rate_pct').default(0).notNull(),
+    vatRial: bigint('vat_rial', { mode: 'bigint' }).default(sql`0`).notNull(),
+    totalBillRial: bigint('total_bill_rial', { mode: 'bigint' }).default(sql`0`).notNull(),
+    payloadJson: text('payload_json').notNull(),
+    queueStatus: text('queue_status').default('queued').notNull(), // queued | sending | accepted | retry_scheduled | failed_permanent
+    retryCount: integer('retry_count').default(0).notNull(),
+    lastError: text('last_error').default('').notNull(),
+    moadianRefUid: text('moadian_ref_uid').default('').notNull(),
+    issuedAtMs: bigint('issued_at_ms', { mode: 'bigint' }).default(sql`0`).notNull(),
+    createdByUid: text('created_by_uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('tax_invoices_clinic_status_idx').on(table.clinicId, table.queueStatus),
+    index('tax_invoices_clinic_patient_idx').on(table.clinicId, table.patientId),
+    index('tax_invoices_ref_idx').on(table.clinicId, table.referenceTaxId),
+  ]
+);
 

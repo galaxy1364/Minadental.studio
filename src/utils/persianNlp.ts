@@ -102,13 +102,43 @@ const CARDINAL_WORDS: Record<string, number> = {
   صد: 100,
 };
 
+/**
+ * Canonical Persian normalizer:
+ * - Arabic Yeh/Alef-Maksura (ي, ى) -> Persian ی
+ * - Arabic/Swash Kaf (ك, ڪ) -> Persian ک
+ * - Persian (۰-۹) & Arabic-Indic (٠-٩) digits -> ASCII 0-9
+ * - Strips Arabic tatweel (\u0640) and harakat diacritics (\u064B-\u065F, \u0670)
+ * - Handles ZWNJ (\u200c): preserves single canonical ZWNJ inside words when preserveZwnj=true,
+ *   or converts to space for search/phrase matching when preserveZwnj=false.
+ */
+export function normalizePersianText(
+  input: string,
+  opts?: { preserveZwnj?: boolean }
+): string {
+  const preserveZwnj = opts?.preserveZwnj ?? false;
+  let out = toEnglishDigits(String(input ?? ''))
+    .replace(/[\u064A\u0649]/g, 'ی')
+    .replace(/[\u0643\u06AA]/g, 'ک')
+    .replace(/[\u0640\u064B-\u065F\u0670]/g, '');
+
+  if (preserveZwnj) {
+    out = out
+      .replace(/\u200c+/g, '\u200c')
+      .replace(/\s*\u200c\s*/g, (m) => (/\s/.test(m) ? ' ' : '\u200c'))
+      .replace(/^\u200c+|\u200c+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  } else {
+    out = out
+      .replace(/\u200c+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return out;
+}
+
 export function normalizePersianPhrase(input: string): string {
-  return toEnglishDigits(input)
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .replace(/\u200c/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizePersianText(input, { preserveZwnj: false });
 }
 
 export function parsePersianNumberWords(input: string): number | null {

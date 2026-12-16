@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -101,10 +101,11 @@ import { ClockTimePickerModal, formatPersianTime12 } from './ClockTimePickerModa
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { IOSWheelPickerModal } from './IOSWheelPickerModal';
 import { JalaliDatePicker } from './JalaliDatePicker';
-import {
-  LiveBarcodeScannerModal,
-  ScannedImplantBarcodeResult,
-} from './LiveBarcodeScannerModal';
+import type { ScannedImplantBarcodeResult } from './LiveBarcodeScannerModal';
+
+const LiveBarcodeScannerModal = lazy(() =>
+  import('./LiveBarcodeScannerModal').then((m) => ({ default: m.LiveBarcodeScannerModal }))
+);
 import { formatPalmerUnicode, PalmerBadge, PalmerInline, PalmerToothPicker } from './PalmerBadge';
 import {
   inferToothClinicalCategory,
@@ -2485,7 +2486,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     value={trtNotes}
                     onChange={(e) => setTrtNotes(e.target.value)}
                     placeholder="یادداشت درمان..."
-                    className="flex-1 rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
+                    className="flex-1 min-w-0 rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
                   />
                   <VoiceDictationButton
                     compact
@@ -3958,7 +3959,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             value={endorseRecipient}
                             onChange={(e) => setEndorseRecipient(e.target.value)}
                             placeholder="نام گیرنده (لابراتوار / تجهیزاتی)..."
-                            className="flex-1 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold"
+                            className="flex-1 min-w-0 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold"
                           />
                           <button
                             type="button"
@@ -5434,76 +5435,80 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         );
       })()}
 
-      <LiveBarcodeScannerModal
-        open={impScannerTarget !== null}
-        onClose={() => setImpScannerTarget(null)}
-        title={
-          impScannerTarget === 'form'
-            ? 'اسکن زنده بارکد جعبه فیکسچر ایمپلنت'
-            : 'اسکن بارکد و ثبت خروجی فیکسچر بعد از کاشت'
-        }
-        subtitle="دوربین را مقابل بارکد جعبه فیکسچر (Biotem / AnyOne / Osstem / SIC / B&B) بگیرید یا کد را دستی وارد کنید"
-        onDetected={(res: ScannedImplantBarcodeResult) => {
-          const target = impScannerTarget;
-          setImpScannerTarget(null);
-          if (target === 'form') {
-            setImpBarcode(res.barcode);
-            if (res.refCode) setImpRefCode(res.refCode);
-            if (res.lotNumber) setImpLotNumber(res.lotNumber);
-            if (res.brand) setImpBrand(res.brand);
-            if (res.size) setImpSize(res.size);
-            if (res.matchedPreset?.defaultSurgeryPatientFee) {
-              setImpCost(res.matchedPreset.defaultSurgeryPatientFee);
+      {impScannerTarget !== null && (
+        <Suspense fallback={null}>
+          <LiveBarcodeScannerModal
+            open
+            onClose={() => setImpScannerTarget(null)}
+            title={
+              impScannerTarget === 'form'
+                ? 'اسکن زنده بارکد جعبه فیکسچر ایمپلنت'
+                : 'اسکن بارکد و ثبت خروجی فیکسچر بعد از کاشت'
             }
-            if (res.matchedPreset?.defaultFixtureOwnerCost) {
-              setImpFixtureOwnerCost(res.matchedPreset.defaultFixtureOwnerCost);
-            }
-            return;
-          }
-          const targetImp = pImplants.find((x) => x.id === target);
-          if (targetImp) {
-            const matchedInv =
-              inventory.find(
-                (inv) =>
-                  inv.barcode &&
-                  inv.barcode.replace(/\s+/g, '') === res.barcode.replace(/\s+/g, '')
-              ) ||
-              inventory.find(
-                (inv) =>
-                  inv.brand &&
-                  inv.brand
-                    .toLowerCase()
-                    .includes((res.brand || targetImp.brand || '').toLowerCase())
-              );
-            void (async () => {
-              await upsertImplant({
-                ...targetImp,
-                fixtureBarcode: res.barcode,
-                fixtureRefCode: res.refCode || targetImp.fixtureRefCode,
-                fixtureLotNumber: res.lotNumber || targetImp.fixtureLotNumber,
-                brand: res.brand || targetImp.brand,
-                implantSize: res.size || targetImp.implantSize,
-                barcodeCheckedOut: true,
-                barcodeCheckedOutAt: `${today} ${new Date().toTimeString().slice(0, 5)}`,
-                barcodeCheckedOutBy: activeStaff.name,
-                linkedInventoryId: matchedInv?.id || targetImp.linkedInventoryId,
-              });
-              if (!targetImp.barcodeCheckedOut && matchedInv && matchedInv.quantity > 0) {
-                await upsertInventory(
-                  {
-                    ...matchedInv,
-                    quantity: Math.max(0, matchedInv.quantity - 1),
-                    barcode: matchedInv.barcode || res.barcode,
-                    refCode: matchedInv.refCode || res.refCode,
-                    lotNumber: matchedInv.lotNumber || res.lotNumber,
-                  },
-                  { skipConfirmation: true }
-                );
+            subtitle="دوربین را مقابل بارکد جعبه فیکسچر (Biotem / AnyOne / Osstem / SIC / B&B) بگیرید یا کد را دستی وارد کنید"
+            onDetected={(res: ScannedImplantBarcodeResult) => {
+              const target = impScannerTarget;
+              setImpScannerTarget(null);
+              if (target === 'form') {
+                setImpBarcode(res.barcode);
+                if (res.refCode) setImpRefCode(res.refCode);
+                if (res.lotNumber) setImpLotNumber(res.lotNumber);
+                if (res.brand) setImpBrand(res.brand);
+                if (res.size) setImpSize(res.size);
+                if (res.matchedPreset?.defaultSurgeryPatientFee) {
+                  setImpCost(res.matchedPreset.defaultSurgeryPatientFee);
+                }
+                if (res.matchedPreset?.defaultFixtureOwnerCost) {
+                  setImpFixtureOwnerCost(res.matchedPreset.defaultFixtureOwnerCost);
+                }
+                return;
               }
-            })();
-          }
-        }}
-      />
+              const targetImp = pImplants.find((x) => x.id === target);
+              if (targetImp) {
+                const matchedInv =
+                  inventory.find(
+                    (inv) =>
+                      inv.barcode &&
+                      inv.barcode.replace(/\s+/g, '') === res.barcode.replace(/\s+/g, '')
+                  ) ||
+                  inventory.find(
+                    (inv) =>
+                      inv.brand &&
+                      inv.brand
+                        .toLowerCase()
+                        .includes((res.brand || targetImp.brand || '').toLowerCase())
+                  );
+                void (async () => {
+                  await upsertImplant({
+                    ...targetImp,
+                    fixtureBarcode: res.barcode,
+                    fixtureRefCode: res.refCode || targetImp.fixtureRefCode,
+                    fixtureLotNumber: res.lotNumber || targetImp.fixtureLotNumber,
+                    brand: res.brand || targetImp.brand,
+                    implantSize: res.size || targetImp.implantSize,
+                    barcodeCheckedOut: true,
+                    barcodeCheckedOutAt: `${today} ${new Date().toTimeString().slice(0, 5)}`,
+                    barcodeCheckedOutBy: activeStaff.name,
+                    linkedInventoryId: matchedInv?.id || targetImp.linkedInventoryId,
+                  });
+                  if (!targetImp.barcodeCheckedOut && matchedInv && matchedInv.quantity > 0) {
+                    await upsertInventory(
+                      {
+                        ...matchedInv,
+                        quantity: Math.max(0, matchedInv.quantity - 1),
+                        barcode: matchedInv.barcode || res.barcode,
+                        refCode: matchedInv.refCode || res.refCode,
+                        lotNumber: matchedInv.lotNumber || res.lotNumber,
+                      },
+                      { skipConfirmation: true }
+                    );
+                  }
+                })();
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />

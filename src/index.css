@@ -1,4 +1,5 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../src");
+@source "../index.html";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
@@ -8,10 +9,9 @@
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     direction: rtl;
-    height: auto;
-    min-height: 100dvh;
-    overflow-x: clip;
-    overflow-y: auto;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
     -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
@@ -107,13 +107,31 @@
   }
 
   body {
-    min-height: 100dvh;
-    height: auto;
-    overflow-x: clip;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
     touch-action: pan-y pinch-zoom;
-    overscroll-behavior-y: auto;
+    overscroll-behavior-y: none;
     padding-top: env(safe-area-inset-top);
     background-color: #eef5fb;
+  }
+
+  #root {
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+  }
+
+  /* Prevent intrinsic HTML form-control widths and CSS grid items from overflowing narrow mobile columns */
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .grid > * {
+    min-width: 0;
   }
 
   .tabular-nums {
@@ -358,7 +376,11 @@
     margin: 10mm;
   }
   html,
-  body {
+  body,
+  #root {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     background: #ffffff !important;
     color: #0f172a !important;
     -webkit-print-color-adjust: exact !important;
@@ -637,3 +659,113 @@
 
 
 
+
+/* ==================== WCAG AA HIGH-CONTRAST DARK MODE ==================== */
+html.dark {
+  background-color: #0b1220;
+  color: #f1f5f9;
+  --md-canvas-bg: #0b1220;
+  --md-surface-bg: #111c30;
+  --md-ink-primary: #f8fafc;
+  --md-ink-secondary: #cbd5e1;
+}
+
+html.dark body {
+  background-color: #0b1220;
+  color: #f1f5f9;
+}
+
+html.dark .minadental-canvas {
+  background: linear-gradient(180deg, #0b1220 0%, #0f172a 55%, #111827 100%);
+  color: #f1f5f9;
+}
+
+html.dark .glass-surface,
+html.dark .glass-card-pure,
+html.dark .ios27-glass {
+  background: linear-gradient(160deg, rgba(17, 28, 48, 0.98) 0%, rgba(15, 23, 42, 0.96) 100%);
+  border-color: rgba(71, 85, 105, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(148, 163, 184, 0.14),
+    0 3px 0 rgba(2, 6, 23, 0.72),
+    0 8px 18px rgba(0, 0, 0, 0.4);
+  color: #f1f5f9;
+}
+
+html.dark .glass-top-bar,
+html.dark .glass-dock-pill,
+html.dark .ios27-dock-glass {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.98) 0%, rgba(11, 18, 32, 0.97) 100%);
+  border-color: rgba(71, 85, 105, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(148, 163, 184, 0.16),
+    0 4px 0 rgba(2, 6, 23, 0.78),
+    0 10px 22px rgba(0, 0, 0, 0.45);
+}
+
+html.dark .ios27-chip-track {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 41, 59, 0.88) 100%);
+  border-color: rgba(71, 85, 105, 0.6);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+html.dark .ios27-active-pill {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+}
+
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/85,
+html.dark .bg-white\/80 {
+  background-color: #111c30 !important;
+  color: #f1f5f9;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/90,
+html.dark .bg-slate-50\/85,
+html.dark .bg-slate-100,
+html.dark .bg-slate-100\/90 {
+  background-color: #1e293b !important;
+  color: #f1f5f9;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: #e2e8f0 !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-200\/75,
+html.dark .border-slate-100,
+html.dark .ring-slate-200\/75 {
+  border-color: rgba(71, 85, 105, 0.7) !important;
+  --tw-ring-color: rgba(71, 85, 105, 0.7) !important;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-color: #475569;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #94a3b8;
+}

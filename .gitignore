@@ -13,4 +13,11 @@ release-bundle/
 *.jks
 *.p12
 .minadental-runtime/
-
+evidence/
+public/assets/aistudio/
+.aistudio/
+dev-dist/
+MUTATION_EVIDENCE/
+playwright-report/
+test-results/
+*.tar.gz

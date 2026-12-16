@@ -1,0 +1,17 @@
+# OWASP ZAP Baseline & Active Scan Rules for MinaDental Staging
+# Format: <RuleID>\t<ACTION: FAIL|WARN|IGNORE>\t<Rationale>
+10020	IGNORE	AI Studio iframe preview requires omitting X-Frame-Options on HTML; API routes enforce CSP frame-ancestors none
+10038	FAIL	Content-Security-Policy header must be present
+10021	FAIL	X-Content-Type-Options nosniff must be present
+10035	FAIL	Strict-Transport-Security must be present on HTTPS
+10010	FAIL	Cookie without HttpOnly flag must fail
+10011	FAIL	Cookie without Secure flag on HTTPS must fail
+10054	FAIL	Cookie without SameSite attribute must fail
+10036	FAIL	Server/X-Powered-By version leak must fail
+40012	FAIL	Reflected XSS must fail
+40014	FAIL	Persistent XSS must fail
+40018	FAIL	SQL Injection must fail
+40019	FAIL	SQL Injection PostgreSQL must fail
+6	FAIL	Path Traversal must fail
+90019	FAIL	Server Side Code Injection must fail
+90020	FAIL	Remote OS Command Injection must fail

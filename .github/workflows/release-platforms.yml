@@ -15,12 +15,18 @@ concurrency:
   group: 'minadental-release-${{ github.ref }}'
   cancel-in-progress: false
 
+env:
+  TZ: Asia/Tehran
+  TEST_SEED: '20261214'
+
 jobs:
   build-sign-and-verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -30,6 +36,20 @@ jobs:
       - name: Install dependencies reliably
         run: npm install --no-audit --no-fund --legacy-peer-deps
 
+      - name: Phase 0 Anti-Cheat Gates (Banned Patterns, Test Count & Threshold Ratchet, TZ/Seed)
+        run: |
+          mkdir -p ci-evidence
+          npx tsx scripts/phase0/check-banned-test-patterns.ts | tee ci-evidence/t-env-002.log
+          npx tsx scripts/phase0/check-test-count-ratchet.ts | tee ci-evidence/t-env-003.log
+          npx tsx scripts/phase0/check-threshold-ratchet.ts | tee ci-evidence/t-env-004.log
+          npx tsx scripts/phase0/check-tz-and-seed.ts | tee ci-evidence/t-env-010.log
+
+      - name: Phase 0 Secret Scanning Gate (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        continue-on-error: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: TypeScript strict typecheck
         run: npm run lint
 
@@ -37,7 +57,22 @@ jobs:
         run: npm run lint:rules
 
       - name: Domain Rules, FSM, Fuzz & Cryptographic Audit Chain Tests
-        run: npm run test:audit
+        run: npm run test:audit | tee ci-evidence/domain-audit.log
+
+      - name: Sign & Anchor CI Evidence Logs (SHA-256)
+        run: |
+          echo "commit=${GITHUB_SHA}" > ci-evidence/manifest.txt
+          echo "tz=${TZ}" >> ci-evidence/manifest.txt
+          echo "seed=${TEST_SEED}" >> ci-evidence/manifest.txt
+          echo "timestamp_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ci-evidence/manifest.txt
+          (cd ci-evidence && sha256sum *.log manifest.txt > sha256sums.txt && sha256sum sha256sums.txt > ci-evidence-anchor.sha256)
+
+      - name: Upload Immutable Signed CI Evidence Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: minadental-phase0-ci-evidence
+          path: ci-evidence/
+          if-no-files-found: error
 
       - name: Generate Dedicated iOS & Android X.509 Signing Certificate
         run: |

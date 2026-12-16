@@ -1,12 +1,11 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, startTransition, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ClinicSplashScreen } from './components/ClinicSplashScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { CallerBookPrefill, IncomingCallModal } from './components/IncomingCallModal';
+import type { CallerBookPrefill } from './components/IncomingCallModal';
 import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
 import { TopAndBottomDock } from './components/TopAndBottomDock';
-import { ClinicProvider } from './context/ClinicContext';
-import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
+import { ClinicProvider, useClinic } from './context/ClinicContext';
 import { ModuleId } from './types/clinic';
 import {
   CallerLifecycleEvent,
@@ -18,36 +17,144 @@ import { isAlwaysOnKeepaliveEnabled } from './utils/globalReminders';
 import { requestClinicWakeLock } from './utils/iosCapabilities';
 import { initNativeCapacitorBridge } from './utils/nativeCapacitorBridge';
 
-const AppointmentsAndCalendarModule = lazy(() =>
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  importer: () => Promise<{ default: T }>,
+  moduleKey: string
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    const reloadFlagKey = `minadental_chunk_retry_${moduleKey}`;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const mod = await importer();
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem(reloadFlagKey);
+        }
+        return mod;
+      } catch (err) {
+        lastError = err;
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    }
+    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      const alreadyReloaded = sessionStorage.getItem(reloadFlagKey);
+      if (!alreadyReloaded) {
+        sessionStorage.setItem(reloadFlagKey, '1');
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
+      }
+      sessionStorage.removeItem(reloadFlagKey);
+    }
+    throw lastError;
+  });
+}
+
+const loadAppointmentsModule = () =>
   import('./modules/AppointmentsAndCalendarModule').then((m) => ({
     default: m.AppointmentsAndCalendarModule,
-  }))
-);
-const FinanceAndRemindersModule = lazy(() =>
+  }));
+const loadFinanceModule = () =>
   import('./modules/FinanceAndRemindersModule').then((m) => ({
     default: m.FinanceAndRemindersModule,
-  }))
-);
-const InventoryMessagesMarketingAI = lazy(() =>
+  }));
+const loadInventoryModule = () =>
   import('./modules/InventoryMessagesMarketingAI').then((m) => ({
     default: m.InventoryMessagesMarketingAI,
-  }))
-);
-const LabAndImplantModule = lazy(() =>
+  }));
+const loadLabModule = () =>
   import('./modules/LabAndImplantModule').then((m) => ({
     default: m.LabAndImplantModule,
-  }))
-);
-const PatientsAndTreatmentsModule = lazy(() =>
+  }));
+const loadPatientsModule = () =>
   import('./modules/PatientsAndTreatmentsModule').then((m) => ({
     default: m.PatientsAndTreatmentsModule,
-  }))
-);
-const SettingsBackupStaffModule = lazy(() =>
+  }));
+const loadDashboardModule = () =>
+  import('./modules/DashboardAndMoreView').then((m) => ({
+    default: m.DashboardAndMoreView,
+  }));
+const loadSettingsModule = () =>
   import('./modules/SettingsBackupStaffModule').then((m) => ({
     default: m.SettingsBackupStaffModule,
-  }))
+  }));
+
+const prefetchedModuleGroups = new Set<string>();
+
+function getModuleGroupKey(mod: ModuleId): string {
+  if (mod === 'dashboard' || mod === 'more') return 'dashboard';
+  if (mod === 'patients' || mod === 'treatments') return 'patients';
+  if (mod === 'appointments' || mod === 'calendar') return 'appointments';
+  if (mod === 'lab' || mod === 'implant') return 'lab';
+  if (mod === 'finance' || mod === 'reminders') return 'finance';
+  if (mod === 'settings') return 'settings';
+  return 'inventory';
+}
+
+function prefetchModule(mod: ModuleId): void {
+  const group = getModuleGroupKey(mod);
+  if (prefetchedModuleGroups.has(group)) return;
+  prefetchedModuleGroups.add(group);
+  const loaderMap: Record<string, () => Promise<unknown>> = {
+    dashboard: loadDashboardModule,
+    patients: loadPatientsModule,
+    appointments: loadAppointmentsModule,
+    lab: loadLabModule,
+    finance: loadFinanceModule,
+    inventory: loadInventoryModule,
+    settings: loadSettingsModule,
+  };
+  const loader = loaderMap[group];
+  if (loader) {
+    void loader().catch(() => {
+      prefetchedModuleGroups.delete(group);
+    });
+  }
+}
+
+const AppointmentsAndCalendarModule = lazyWithRetry(loadAppointmentsModule, 'appointments');
+const FinanceAndRemindersModule = lazyWithRetry(loadFinanceModule, 'finance');
+const InventoryMessagesMarketingAI = lazyWithRetry(loadInventoryModule, 'inventory');
+const LabAndImplantModule = lazyWithRetry(loadLabModule, 'lab');
+const PatientsAndTreatmentsModule = lazyWithRetry(loadPatientsModule, 'patients');
+const DashboardAndMoreView = lazyWithRetry(loadDashboardModule, 'dashboard');
+const IncomingCallModal = lazyWithRetry(
+  () =>
+    import('./components/IncomingCallModal').then((m) => ({
+      default: m.IncomingCallModal,
+    })),
+  'incoming_call'
 );
+const PatientConsentPortal = lazyWithRetry(
+  () =>
+    import('./components/PatientConsentPortal').then((m) => ({
+      default: m.PatientConsentPortal,
+    })),
+  'consent_portal'
+);
+const PatientIntakePortal = lazyWithRetry(
+  () =>
+    import('./components/PatientIntakePortal').then((m) => ({
+      default: m.PatientIntakePortal,
+    })),
+  'intake_portal'
+);
+const PublicBookingPortal = lazyWithRetry(
+  () =>
+    import('./components/PublicBookingPortal').then((m) => ({
+      default: m.PublicBookingPortal,
+    })),
+  'booking_portal'
+);
+const PublicCourierQrPortal = lazyWithRetry(
+  () =>
+    import('./components/PublicCourierQrPortal').then((m) => ({
+      default: m.PublicCourierQrPortal,
+    })),
+  'courier_portal'
+);
+const SettingsBackupStaffModule = lazyWithRetry(loadSettingsModule, 'settings');
 
 const ModuleLoadingSkeleton: React.FC = () => (
   <div dir="rtl" className="mx-auto max-w-2xl px-4 pt-20 pb-28 space-y-4 animate-pulse">
@@ -83,12 +190,14 @@ function getInitialModule(): ModuleId {
 }
 
 const MinaDentalShell: React.FC = () => {
+  const { canAccessModule, firebaseUser } = useClinic();
   const [activeModule, setActiveModule] = useState<ModuleId>(() => getInitialModule());
   const [previousMenu, setPreviousMenu] = useState<'dashboard' | 'more'>('dashboard');
   const [navStack, setNavStack] = useState<ModuleId[]>([]);
   const [incomingCallOpen, setIncomingCallOpen] = useState(false);
   const [incomingCallEvent, setIncomingCallEvent] = useState<CallerLifecycleEvent | null>(null);
   const [appointmentPrefill, setAppointmentPrefill] = useState<CallerBookPrefill | null>(null);
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Initialize global Caller ID bridge & Capacitor native bridge
   useEffect(() => {
@@ -153,6 +262,37 @@ const MinaDentalShell: React.FC = () => {
     return () => window.removeEventListener('popstate', syncFromUrl);
   }, []);
 
+  // Warm up primary module chunks during idle time AFTER authentication so switching tabs is instant
+  useEffect(() => {
+    if (!firebaseUser || typeof window === 'undefined') return;
+    const warmModules: ModuleId[] = ['appointments', 'patients', 'finance', 'lab'];
+    let cancelled = false;
+    const timers: number[] = [];
+    const scheduleWarm = () => {
+      warmModules.forEach((mod, index) => {
+        const id = window.setTimeout(() => {
+          if (!cancelled) prefetchModule(mod);
+        }, 1800 + index * 450);
+        timers.push(id);
+      });
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    let idleId: number | null = null;
+    if (typeof ric === 'function') {
+      idleId = ric(scheduleWarm, { timeout: 2500 });
+    } else {
+      timers.push(window.setTimeout(scheduleWarm, 1200));
+    }
+    return () => {
+      cancelled = true;
+      timers.forEach((t) => window.clearTimeout(t));
+      const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      if (idleId !== null && typeof cic === 'function') {
+        cic(idleId);
+      }
+    };
+  }, [firebaseUser]);
+
   const syncModuleUrl = (mod: ModuleId, mode: 'push' | 'replace' = 'push') => {
     if (typeof window === 'undefined') return;
     try {
@@ -175,142 +315,188 @@ const MinaDentalShell: React.FC = () => {
 
   const navigate = (mod: ModuleId) => {
     setAppointmentPrefill(null);
-    if (mod === 'dashboard' || mod === 'more') {
-      setPreviousMenu(mod);
-      setNavStack([]);
-    } else if (mod !== activeModule) {
-      setNavStack((prev) => [...prev.slice(-6), activeModule]);
-    }
-    setActiveModule(mod);
+    startTransition(() => {
+      if (mod === 'dashboard' || mod === 'more') {
+        setPreviousMenu(mod);
+        setNavStack([]);
+      } else if (mod !== activeModule) {
+        setNavStack((prev) => [...prev.slice(-6), activeModule]);
+      }
+      setActiveModule(mod);
+    });
     syncModuleUrl(mod, mod === activeModule ? 'replace' : 'push');
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const closeCurrentModule = () => {
     setAppointmentPrefill(null);
-    if (navStack.length > 0) {
-      const nextMod = navStack[navStack.length - 1];
-      setNavStack((prev) => prev.slice(0, -1));
-      setActiveModule(nextMod);
-      syncModuleUrl(nextMod, 'replace');
-    } else {
-      setActiveModule(previousMenu);
-      syncModuleUrl(previousMenu, 'replace');
-    }
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    startTransition(() => {
+      if (navStack.length > 0) {
+        const nextMod = navStack[navStack.length - 1];
+        setNavStack((prev) => prev.slice(0, -1));
+        setActiveModule(nextMod);
+        syncModuleUrl(nextMod, 'replace');
+      } else {
+        setActiveModule(previousMenu);
+        syncModuleUrl(previousMenu, 'replace');
+      }
+    });
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const isFullScreenModuleOpen = activeModule !== 'dashboard' && activeModule !== 'more';
 
   return (
-    <div className="min-h-[100dvh] overflow-x-clip minadental-canvas text-slate-900">
+    <div className="h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col minadental-canvas text-slate-900 dark:text-slate-100">
       <TopAndBottomDock
         activeModule={activeModule}
         onNavigate={navigate}
+        onPrefetch={prefetchModule}
       />
 
-      <main>
+      <main className="flex-1 min-h-0 overflow-hidden relative">
         {/* Background Menu (Dashboard or More) stays mounted underneath opened full-screen modules */}
-        <div className={isFullScreenModuleOpen ? 'pointer-events-none select-none' : ''}>
-          <DashboardAndMoreView
-            mode={activeModule === 'more' ? 'more' : activeModule === 'dashboard' ? 'dashboard' : previousMenu}
-            onNavigate={navigate}
-            onOpenIncomingCall={() => {
-              setIncomingCallEvent(null);
-              setIncomingCallOpen(true);
-            }}
-          />
+        <div
+          ref={mainScrollRef}
+          aria-hidden={isFullScreenModuleOpen || undefined}
+          className={`h-full overflow-y-auto overscroll-contain ${
+            isFullScreenModuleOpen ? 'pointer-events-none select-none' : ''
+          }`}
+        >
+          {firebaseUser && (
+            <Suspense fallback={<ModuleLoadingSkeleton />}>
+              <DashboardAndMoreView
+                mode={activeModule === 'more' ? 'more' : activeModule === 'dashboard' ? 'dashboard' : previousMenu}
+                onNavigate={navigate}
+                onOpenIncomingCall={() => {
+                  setIncomingCallEvent(null);
+                  setIncomingCallOpen(true);
+                }}
+              />
+            </Suspense>
+          )}
         </div>
 
         {/* Full-Screen Focused Module Overlay covering previous menu without clutter (no transform trap) */}
         {isFullScreenModuleOpen && (
           <div
-            key={activeModule}
+            key={getModuleGroupKey(activeModule)}
             className="fixed inset-0 z-[45] overflow-y-auto overscroll-contain minadental-canvas"
           >
-            <Suspense fallback={<ModuleLoadingSkeleton />}>
-              {(activeModule === 'patients' || activeModule === 'treatments') && (
-                <PatientsAndTreatmentsModule
-                  mode={activeModule}
-                  onBack={closeCurrentModule}
-                  onNavigate={navigate}
-                />
-              )}
+            {!canAccessModule(activeModule) ? (
+              <div
+                dir="rtl"
+                data-testid="module-forbidden-403"
+                className="mx-auto max-w-lg px-4 pt-24 pb-28"
+              >
+                <div className="rounded-3xl bg-white border border-rose-200 shadow-lg p-6 text-center space-y-4">
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 font-black text-xl">
+                    ۴۰۳
+                  </div>
+                  <h2 className="text-lg font-black text-slate-900">
+                    ۴۰۳ — دسترسی غیرمجاز به این بخش
+                  </h2>
+                  <p className="text-xs font-semibold text-slate-600">
+                    نقش کاربری فعلی شما مجوز مشاهده یا تغییر در ماژول «{activeModule}» را ندارد.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate('dashboard')}
+                    className="px-5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black hover:bg-slate-800"
+                  >
+                    بازگشت به داشبورد
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <Suspense fallback={<ModuleLoadingSkeleton />}>
+                {(activeModule === 'patients' || activeModule === 'treatments') && (
+                  <PatientsAndTreatmentsModule
+                    mode={activeModule}
+                    onBack={closeCurrentModule}
+                    onNavigate={navigate}
+                  />
+                )}
 
-              {(activeModule === 'appointments' || activeModule === 'calendar') && (
-                <AppointmentsAndCalendarModule
-                  mode={activeModule}
-                  onBack={closeCurrentModule}
-                  onNavigate={navigate}
-                  prefillAppointment={appointmentPrefill}
-                />
-              )}
+                {(activeModule === 'appointments' || activeModule === 'calendar') && (
+                  <AppointmentsAndCalendarModule
+                    mode={activeModule}
+                    onBack={closeCurrentModule}
+                    onNavigate={navigate}
+                    prefillAppointment={appointmentPrefill}
+                  />
+                )}
 
-              {(activeModule === 'lab' || activeModule === 'implant') && (
-                <LabAndImplantModule
-                  mode={activeModule}
-                  onBack={closeCurrentModule}
-                  onNavigate={navigate}
-                  onQuickBookAppointment={(prefill) => {
-                    setAppointmentPrefill(prefill);
-                    setNavStack((prev) => [...prev.slice(-6), activeModule]);
-                    setActiveModule('appointments');
-                    window.scrollTo({ top: 0, behavior: 'auto' });
-                  }}
-                />
-              )}
+                {(activeModule === 'lab' || activeModule === 'implant') && (
+                  <LabAndImplantModule
+                    mode={activeModule}
+                    onBack={closeCurrentModule}
+                    onNavigate={navigate}
+                    onQuickBookAppointment={(prefill) => {
+                      setAppointmentPrefill(prefill);
+                      setNavStack((prev) => [...prev.slice(-6), activeModule]);
+                      setActiveModule('appointments');
+                      window.scrollTo({ top: 0, behavior: 'auto' });
+                    }}
+                  />
+                )}
 
-              {(activeModule === 'finance' || activeModule === 'reminders') && (
-                <FinanceAndRemindersModule
-                  mode={activeModule}
-                  onBack={closeCurrentModule}
-                  onNavigate={navigate}
-                />
-              )}
+                {(activeModule === 'finance' || activeModule === 'reminders') && (
+                  <FinanceAndRemindersModule
+                    mode={activeModule}
+                    onBack={closeCurrentModule}
+                    onNavigate={navigate}
+                  />
+                )}
 
-              {(activeModule === 'inventory' ||
-                activeModule === 'messages' ||
-                activeModule === 'marketing' ||
-                activeModule === 'ai') && (
-                <InventoryMessagesMarketingAI
-                  mode={activeModule}
-                  onBack={closeCurrentModule}
-                />
-              )}
+                {(activeModule === 'inventory' ||
+                  activeModule === 'messages' ||
+                  activeModule === 'marketing' ||
+                  activeModule === 'ai') && (
+                  <InventoryMessagesMarketingAI
+                    mode={activeModule}
+                    onBack={closeCurrentModule}
+                  />
+                )}
 
-              {activeModule === 'settings' && (
-                <SettingsBackupStaffModule onBack={closeCurrentModule} />
-              )}
-            </Suspense>
+                {activeModule === 'settings' && (
+                  <SettingsBackupStaffModule onBack={closeCurrentModule} />
+                )}
+              </Suspense>
+            )}
           </div>
         )}
       </main>
 
-      <IncomingCallModal
-        open={incomingCallOpen}
-        initialEvent={incomingCallEvent}
-        onClose={() => {
-          setIncomingCallOpen(false);
-          setIncomingCallEvent(null);
-        }}
-        onQuickBook={(prefill) => {
-          setAppointmentPrefill(prefill);
-          setActiveModule('appointments');
-        }}
-        onOpenPatientDossier={(patientId, patientName) => {
-          sessionStorage.setItem(
-            'minadental_focus_patient_module',
-            JSON.stringify({
-              patientId,
-              patientName,
-              targetModule: 'patients',
-              openDossier: true,
-              initialTab: 'info',
-            })
-          );
-          setActiveModule('patients');
-        }}
-      />
+      {incomingCallOpen && (
+        <Suspense fallback={null}>
+          <IncomingCallModal
+            open={incomingCallOpen}
+            initialEvent={incomingCallEvent}
+            onClose={() => {
+              setIncomingCallOpen(false);
+              setIncomingCallEvent(null);
+            }}
+            onQuickBook={(prefill) => {
+              setAppointmentPrefill(prefill);
+              setActiveModule('appointments');
+            }}
+            onOpenPatientDossier={(patientId, patientName) => {
+              sessionStorage.setItem(
+                'minadental_focus_patient_module',
+                JSON.stringify({
+                  patientId,
+                  patientName,
+                  targetModule: 'patients',
+                  openDossier: true,
+                  initialTab: 'info',
+                })
+              );
+              setActiveModule('patients');
+            }}
+          />
+        </Suspense>
+      )}
 
       <ClinicSplashScreen />
       <PWAInstallAutoModal />
@@ -318,11 +504,6 @@ const MinaDentalShell: React.FC = () => {
     </div>
   );
 };
-
-import { PatientConsentPortal } from './components/PatientConsentPortal';
-import { PatientIntakePortal } from './components/PatientIntakePortal';
-import { PublicBookingPortal } from './components/PublicBookingPortal';
-import { PublicCourierQrPortal } from './components/PublicCourierQrPortal';
 
 export default function App() {
   const searchParams =
@@ -336,7 +517,9 @@ export default function App() {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
-          <PatientConsentPortal token={consentToken} />
+          <Suspense fallback={<ModuleLoadingSkeleton />}>
+            <PatientConsentPortal token={consentToken} />
+          </Suspense>
         </ErrorBoundary>
       </MotionConfig>
     );
@@ -346,7 +529,9 @@ export default function App() {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
-          <PatientIntakePortal token={intakeToken} />
+          <Suspense fallback={<ModuleLoadingSkeleton />}>
+            <PatientIntakePortal token={intakeToken} />
+          </Suspense>
         </ErrorBoundary>
       </MotionConfig>
     );
@@ -356,7 +541,9 @@ export default function App() {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
-          <PublicBookingPortal />
+          <Suspense fallback={<ModuleLoadingSkeleton />}>
+            <PublicBookingPortal />
+          </Suspense>
         </ErrorBoundary>
       </MotionConfig>
     );
@@ -366,7 +553,9 @@ export default function App() {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
-          <PublicCourierQrPortal trackingCode={courierCode} />
+          <Suspense fallback={<ModuleLoadingSkeleton />}>
+            <PublicCourierQrPortal trackingCode={courierCode} />
+          </Suspense>
         </ErrorBoundary>
       </MotionConfig>
     );

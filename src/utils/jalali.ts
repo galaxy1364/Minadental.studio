@@ -315,15 +315,19 @@ export function parseJalaliKey(key: string): JalaliDate {
   return getTodayJalali();
 }
 
-/** Always returns current Iran/Tehran wall-clock Jalali date (auto-syncs with live date) */
-export function getTodayJalali(): JalaliDate {
+/** Converts any Date / UTC timestamp to exact Iran/Tehran wall-clock Jalali date */
+export function getJalaliInTehran(date: Date | number | string = new Date()): JalaliDate {
+  const instant = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(instant.getTime())) {
+    throw new RangeError('Invalid date passed to getJalaliInTehran');
+  }
   try {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: 'Asia/Tehran',
       year: 'numeric',
       month: 'numeric',
       day: 'numeric',
-    }).formatToParts(new Date());
+    }).formatToParts(instant);
     const gy = Number(parts.find((p) => p.type === 'year')?.value);
     const gm = Number(parts.find((p) => p.type === 'month')?.value);
     const gd = Number(parts.find((p) => p.type === 'day')?.value);
@@ -333,8 +337,18 @@ export function getTodayJalali(): JalaliDate {
   } catch {
     // Fallback to local clock if Asia/Tehran tz is unavailable
   }
-  const now = new Date();
-  return gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  return gregorianToJalali(instant.getFullYear(), instant.getMonth() + 1, instant.getDate());
+}
+
+/** Converts any Date / UTC timestamp to canonical YYYY-MM-DD Jalali key in Asia/Tehran */
+export function getJalaliKeyInTehran(date: Date | number | string = new Date()): string {
+  const j = getJalaliInTehran(date);
+  return jalaliToKey(j.jy, j.jm, j.jd);
+}
+
+/** Always returns current Iran/Tehran wall-clock Jalali date (auto-syncs with live date) */
+export function getTodayJalali(): JalaliDate {
+  return getJalaliInTehran(new Date());
 }
 
 export function getTodayJalaliKey(): string {

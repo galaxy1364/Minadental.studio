@@ -60,6 +60,7 @@ const PatientDetailSheet = lazy(() =>
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { ToothSurfaceEndoPanel } from '../components/ToothSurfaceEndoPanel';
+import { MinaCard } from '../components/UnifiedRecordCard';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -1678,184 +1679,125 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   (p.tags && p.tags.length > 0)
               );
 
+              const latestTrt = pTreatments[0];
+              const summaryTitle = latestTrt?.title
+                ? latestTrt.title
+                : pTreatments.length > 0
+                ? `${toPersianDigits(pTreatments.length)} درمان ثبت‌شده`
+                : 'پرونده بیمار';
+
               return (
-                <div
+                <MinaCard
                   key={p.id}
-                  className="rounded-[20px] bg-white/95 border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.035)] overflow-hidden transition"
+                  moduleId="patients"
+                  patientId={p.id}
+                  patientName={p.fullName}
+                  patientPhone={p.phone}
+                  fileNumber={p.fileNumber}
+                  recordTitle={summaryTitle}
+                  toothPalmer={latestTrt?.toothPalmer}
+                  statusLabel={balance > 0 ? 'بدهکار' : 'تسویه'}
+                  statusTone={balance > 0 ? 'danger' : 'success'}
+                  doctorName={latestTrt?.doctorName || ''}
+                  dateLabel="پرونده"
+                  dateText={p.fileNumber ? `${toPersianDigits(p.fileNumber)}${ageVal !== null ? ` · ${toPersianDigits(ageVal)}س` : ''}` : '—'}
+                  amountLabel="هزینه کل"
+                  amountText={shortToman(totalFee)}
+                  balanceLabel="مانده"
+                  balanceText={balance > 0 ? shortToman(balance) : 'تسویه'}
+                  balanceTone={balance > 0 ? 'danger' : 'success'}
+                  accentHex="#0EA5E9"
+                  smsContextHint="general"
+                  onOpenSmartSms={(t) => setSmsTarget(t)}
+                  onClick={() => {
+                    setActiveDetailTab('info');
+                    setActiveDetailPatientId(p.id);
+                  }}
+                  collapsible
+                  expanded={isExpanded}
+                  onToggleExpand={() =>
+                    setExpandedCards((prev) => ({ ...prev, [p.id]: !isExpanded }))
+                  }
                 >
-                  <div className="px-3 py-2.5 flex items-start gap-2.5">
-                    {/* Fixed Right Anchor: Compact Squircle Avatar */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setActiveDetailTab('info');
-                        setActiveDetailPatientId(p.id);
-                      }}
-                      className={`w-10 h-10 rounded-[14px] ${avatarColor} text-white font-black text-base flex items-center justify-center shrink-0 shadow-xs mt-0.5`}
-                      aria-label={p.fullName}
-                    >
-                      {p.fullName.trim().slice(0, 1)}
-                    </button>
-
-                    {/* Fixed Center + Left 2-Line Compact Body (Zero Overlap, Zero Truncation) */}
-                    <div className="min-w-0 flex-1">
-                      {/* LINE 1: Full Patient Name (Right) | Balance + Chevron (Left) */}
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('selection');
-                            setActiveDetailTab('info');
-                            setActiveDetailPatientId(p.id);
-                          }}
-                          className="min-w-0 flex-1 text-right"
-                        >
-                          <h3 className="text-[13.5px] font-black text-slate-900 leading-tight break-words">
-                            {p.fullName}
-                          </h3>
-                        </button>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('selection');
-                              setActiveDetailTab('info');
-                              setActiveDetailPatientId(p.id);
-                            }}
-                            className={`text-[12px] sm:text-[13px] font-black tabular-nums whitespace-nowrap leading-tight ${
-                              balance > 0 ? 'text-rose-600' : 'text-emerald-600'
-                            }`}
-                          >
-                            {balance > 0 ? shortToman(balance) : 'تسویه'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedCards((prev) => ({ ...prev, [p.id]: !isExpanded }))
-                            }
-                            className="w-6.5 h-6.5 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 shrink-0"
-                            aria-label="جزئیات سریع"
-                          >
-                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* LINE 2: File # · Age · Phone (Right) | Treatment Count (Left) */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setActiveDetailTab('info');
-                          setActiveDetailPatientId(p.id);
-                        }}
-                        className="w-full mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 text-right leading-tight"
-                      >
-                        <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold text-slate-500 tabular-nums">
-                          <span className="text-slate-400">
-                            {toPersianDigits(p.fileNumber)}
-                            {ageVal !== null ? ` · ${toPersianDigits(ageVal)}س` : ''}
+                  {/* Expanded Patient Card Drawer: Badges, Inactive Re-invite, Treatments, Live Progress & Cross-Module Navigation */}
+                  <div className="space-y-2.5">
+                    {hasStatusBadges && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] font-extrabold leading-tight">
+                        {hasAlert && (
+                          <span className="inline-flex items-center gap-0.5 text-rose-700">
+                            <AlertCircle className="w-3 h-3 shrink-0" />
+                            <span>حساسیت</span>
                           </span>
-                          <span className="inline-flex items-center gap-0.5 dir-ltr text-slate-600">
-                            <Phone className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-                            {toPersianDigits(p.phone)}
+                        )}
+                        {isRecallDue && <span className="text-indigo-700">چکاپ دوره‌ای</span>}
+                        {p.familyRelation && <span className="text-teal-700">{p.familyRelation}</span>}
+                        {pInstallments.length > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-blue-700 tabular-nums">
+                            <CreditCard className="w-3 h-3 shrink-0" />
+                            <span>اقساط ({toPersianDigits(pInstallments.length)})</span>
                           </span>
-                        </div>
-                        <span className="text-[10px] font-bold text-slate-400 tabular-nums whitespace-nowrap shrink-0">
-                          {toPersianDigits(pTreatments.length)} درمان
-                        </span>
-                      </button>
-
-                      {/* LINE 3 (Optional Ultra-Slim Micro Badges — Zero Extra Borders/Padding) */}
-                      {hasStatusBadges && (
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-extrabold leading-tight">
-                          {hasAlert && (
-                            <span className="inline-flex items-center gap-0.5 text-rose-600">
-                              <AlertCircle className="w-3 h-3 shrink-0" />
-                              <span>حساسیت</span>
-                            </span>
-                          )}
-                          {isRecallDue && (
-                            <span className="text-indigo-600">چکاپ دوره‌ای</span>
-                          )}
-                          {p.familyRelation && (
-                            <span className="text-teal-700">{p.familyRelation}</span>
-                          )}
-                          {pInstallments.length > 0 && (
-                            <span className="inline-flex items-center gap-0.5 text-blue-600 tabular-nums">
-                              <CreditCard className="w-3 h-3 shrink-0" />
-                              <span>اقساط ({toPersianDigits(pInstallments.length)})</span>
-                            </span>
-                          )}
-                          {pChecks.length > 0 && (
-                            <span className="inline-flex items-center gap-0.5 text-amber-600 tabular-nums">
-                              <ScrollText className="w-3 h-3 shrink-0" />
-                              <span>چک ({toPersianDigits(pChecks.length)})</span>
-                            </span>
-                          )}
-                          {(p.tags || []).map((tid) => {
-                            const meta = getPatientTagMeta(tid);
-                            if (!meta) return null;
-                            return (
-                              <span
-                                key={tid}
-                                className={`px-1.5 py-0 rounded-md border text-[9.5px] font-black ${meta.chipCls}`}
-                              >
-                                {meta.shortLabel}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Optional Inactive 6m Re-invite Banner */}
-                      {patientListFilter === 'inactive_6m' && (() => {
-                        const visitInfo = getPatientLastVisitInfo({
-                          patient: p,
-                          treatments,
-                          appointments,
-                        });
-                        const monthsAgo =
-                          visitInfo.daysSinceLastVisit !== null
-                            ? Math.max(6, Math.round(visitInfo.daysSinceLastVisit / 30))
-                            : 6;
-                        return (
-                          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-orange-50/90 border border-orange-200/80 px-2 py-1">
-                            <span className="text-[10px] font-bold text-orange-800 tabular-nums">
-                              آخرین مراجعه: حدود {toPersianDigits(monthsAgo)} ماه پیش
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                triggerHaptic('selection');
-                                setSmsTarget({
-                                  patientId: p.id,
-                                  patientName: p.fullName,
-                                  patientPhone: p.phone,
-                                  fileNumber: p.fileNumber,
-                                  preferredContext: 'followup',
-                                  customTitle: 'دعوت مجدد برای معاینه دوره‌ای',
-                                  customMessage: `${p.fullName} عزیز، مدتی است از آخرین مراجعه شما می‌گذرد. برای حفظ سلامت دندان‌ها و چکاپ دوره‌ای رایگان/تخصصی، با پذیرش کلینیک تماس بگیرید.`,
-                                });
-                              }}
-                              className="px-2 py-0.5 rounded-lg bg-orange-600 text-white text-[10px] font-black flex items-center gap-1 shrink-0"
+                        )}
+                        {pChecks.length > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-amber-800 tabular-nums">
+                            <ScrollText className="w-3 h-3 shrink-0" />
+                            <span>چک ({toPersianDigits(pChecks.length)})</span>
+                          </span>
+                        )}
+                        {(p.tags || []).map((tid) => {
+                          const meta = getPatientTagMeta(tid);
+                          if (!meta) return null;
+                          return (
+                            <span
+                              key={tid}
+                              className={`px-1.5 py-0 rounded-md border text-[9.5px] font-black ${meta.chipCls}`}
                             >
-                              <Send className="w-2.5 h-2.5 shrink-0" />
-                              <span>دعوت مجدد</span>
-                            </button>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
+                              {meta.shortLabel}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                  {/* Expanded Patient Card Drawer: Treatments, Live Progress & Cross-Module Navigation */}
-                  {isExpanded && (
-                    <div className="px-3.5 pb-3.5 pt-2.5 border-t border-slate-100 space-y-2.5 bg-slate-50/70">
-                      <div className="rounded-xl bg-white border border-slate-200/70 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
+                    {patientListFilter === 'inactive_6m' && (() => {
+                      const visitInfo = getPatientLastVisitInfo({
+                        patient: p,
+                        treatments,
+                        appointments,
+                      });
+                      const monthsAgo =
+                        visitInfo.daysSinceLastVisit !== null
+                          ? Math.max(6, Math.round(visitInfo.daysSinceLastVisit / 30))
+                          : 6;
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-orange-50/90 border border-orange-200/80 px-2 py-1">
+                          <span className="text-[10px] font-bold text-orange-800 tabular-nums">
+                            آخرین مراجعه: حدود {toPersianDigits(monthsAgo)} ماه پیش
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              triggerHaptic('selection');
+                              setSmsTarget({
+                                patientId: p.id,
+                                patientName: p.fullName,
+                                patientPhone: p.phone,
+                                fileNumber: p.fileNumber,
+                                preferredContext: 'followup',
+                                customTitle: 'دعوت مجدد برای معاینه دوره‌ای',
+                                customMessage: `${p.fullName} عزیز، مدتی است از آخرین مراجعه شما می‌گذرد. برای حفظ سلامت دندان‌ها و چکاپ دوره‌ای رایگان/تخصصی، با پذیرش کلینیک تماس بگیرید.`,
+                              });
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-orange-600 text-white text-[10px] font-black flex items-center gap-1 shrink-0"
+                          >
+                            <Send className="w-2.5 h-2.5 shrink-0" />
+                            <span>دعوت مجدد</span>
+                          </button>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
                         <div className="flex items-center justify-between">
                           <span className="text-slate-500">هزینه کل</span>
                           <span className="font-black text-cyan-700">{shortToman(totalFee)}</span>
@@ -2074,8 +2016,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         </a>
                       </div>
                     </div>
-                  )}
-                </div>
+                </MinaCard>
               );
             }}
           />
@@ -2614,88 +2555,46 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               const isOpen = expandedCards[t.id] ?? false;
               const stMeta = TRT_STATUS_META[t.status] ?? TRT_STATUS_META.planned;
 
+              const det = formatTreatmentInvoiceDetail(t);
               return (
-                <div
+                <MinaCard
                   key={t.id}
-                  className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
+                  moduleId="treatments"
+                  patientId={t.patientId}
+                  patientName={t.patientName}
+                  recordTitle={det.fullTitle}
+                  toothPalmer={t.toothPalmer}
+                  statusLabel={stMeta.label}
+                  statusTone={
+                    t.status === 'completed'
+                      ? 'success'
+                      : t.status === 'in_progress'
+                      ? 'warning'
+                      : 'info'
+                  }
+                  doctorName={t.doctorName}
+                  dateLabel="تاریخ"
+                  dateText={formatJalaliDisplay(t.dateKey)}
+                  amountLabel="هزینه کل"
+                  amountText={shortToman(t.finalPrice)}
+                  balanceLabel="مانده"
+                  balanceText={remaining > 0 ? shortToman(remaining) : 'تسویه'}
+                  balanceTone={remaining > 0 ? 'danger' : 'success'}
+                  accentHex="#7C3AED"
+                  smsContextHint="followup"
+                  onOpenSmartSms={(target) => setSmsTarget(target)}
+                  collapsible
+                  expanded={isOpen}
+                  onToggleExpand={() =>
+                    setExpandedCards((prev) => ({ ...prev, [t.id]: !isOpen }))
+                  }
                 >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedCards((prev) => ({ ...prev, [t.id]: !isOpen }))
-                    }
-                    className="w-full px-3 py-2.5 text-right space-y-1.5"
-                  >
-                    {/* COMPACT ROW 1: Icon | Full Name + Date/Doctor | Status + Chevron */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2 min-w-0 flex-1">
-                        <div className="w-9 h-9 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center shrink-0 mt-0.5">
-                          <Stethoscope className="w-4.5 h-4.5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-[13.5px] font-black text-slate-900 leading-tight break-words">
-                            {t.patientName}
-                          </h3>
-                          <p className="text-[10.5px] font-bold text-slate-400 tabular-nums leading-tight break-words mt-0.5">
-                            {formatJalaliDisplay(t.dateKey)} · {t.doctorName}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap ${stMeta.cls}`}>
-                          {stMeta.label}
-                        </span>
-                        <span className="w-6.5 h-6.5 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
-                          {isOpen ? (
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          )}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Tooth + Complete Procedure Detail + Vertical Colored Prices */}
-                    <div className="pt-1.5 border-t border-slate-100/80 space-y-1.5">
-                      {(() => {
-                        const det = formatTreatmentInvoiceDetail(t);
-                        return (
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-1.5 min-w-0 text-[11.5px]">
-                              <PalmerBadge code={t.toothPalmer} accentHex="#7C3AED" size="xs" />
-                              <span className="font-black text-slate-800 leading-tight break-words min-w-0">
-                                {det.fullTitle}
-                              </span>
-                            </div>
-                            {det.detailSubtitle && (
-                              <p className="text-[10.5px] font-semibold text-slate-500 leading-snug pr-1">
-                                {det.detailSubtitle}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })()}
-                      <div className="space-y-0.5 text-[11px] font-bold tabular-nums">
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500">هزینه کل</span>
-                          <span className="font-black text-cyan-700">{shortToman(t.finalPrice)}</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500">دریافتی</span>
-                          <span className="font-black text-emerald-600">{shortToman(t.paidAmount)}</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500">مانده</span>
-                          <span className={`font-black ${remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                            {remaining > 0 ? shortToman(remaining) : 'تسویه'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </button>
-
-                  {isOpen && (
-                    <div className="px-3.5 pb-3.5 space-y-3 border-t border-slate-100 pt-3 bg-slate-50/50">
+                  <div className="space-y-3">
+                    {det.detailSubtitle && (
+                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-snug">
+                        {det.detailSubtitle}
+                      </p>
+                    )}
                       {/* Cost Breakdown Box */}
                       <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
                         <span className="block font-black text-slate-800 mb-1">تفکیک هزینه‌ها</span>
@@ -2884,8 +2783,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
+                </MinaCard>
               );
             }}
           />
@@ -3413,7 +3311,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       value={medicalAlerts}
                       onChange={(e) => setMedicalAlerts(e.target.value)}
                       placeholder="حساسیت دارویی یا غذایی..."
-                      className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                      className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                     />
                     <VoiceDictationButton
                       compact
@@ -3723,17 +3621,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">تشخیص</label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={trtDiagnosis}
-                  onChange={(e) => setTrtDiagnosis(e.target.value)}
-                  placeholder="تشخیص..."
-                  className="flex-1 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
-                />
+          <div className="grid grid-cols-2 gap-2.5 items-end">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label className="text-[11px] font-bold text-slate-600 truncate">تشخیص</label>
                 <VoiceDictationButton
                   compact
                   onTranscript={(txt) =>
@@ -3741,15 +3632,22 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   }
                 />
               </div>
+              <input
+                type="text"
+                value={trtDiagnosis}
+                onChange={(e) => setTrtDiagnosis(e.target.value)}
+                placeholder="تشخیص..."
+                className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+              />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-600 mb-1">وضعیت</label>
               <select
                 value={trtStatus}
                 onChange={(e) =>
                   setTrtStatus(e.target.value as 'planned' | 'in_progress' | 'completed')
                 }
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
               >
                 <option value="planned">برنامه‌ریزی</option>
                 <option value="in_progress">در حال انجام</option>
@@ -4251,7 +4149,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               value={trtNotes}
               onChange={(e) => setTrtNotes(e.target.value)}
               placeholder="یادداشت..."
-              className="flex-1 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
             />
             <VoiceDictationButton
               compact

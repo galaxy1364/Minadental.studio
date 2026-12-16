@@ -20,9 +20,19 @@ import {
   patients,
   rateLimits,
   staffMembers,
+  taxInvoices,
   treatments,
   users,
 } from './schema.ts';
+import {
+  canCorrectOrCancelTaxInvoice,
+  DEFAULT_DENTAL_SERVICE_CODE,
+  validateAndBuildMoadianPayload,
+  type TaxInvoiceSubject,
+  type TaxInvoiceType,
+} from '../domain/taxInvoice.ts';
+import { invokeExternalProviderContract } from '../server/externalContracts.ts';
+import { redactPiiText } from '../server/observability.ts';
 import {
   AUDIT_CHAIN_GENESIS_HASH,
   computeAuditEntryHash,
@@ -1455,6 +1465,10 @@ export async function upsertEntitySql(params: {
         staff: staffMembers,
       } as const;
       const tbl = tableMap[entityType];
+      // Serialize concurrent mutations to the exact same entity ID so optimistic locking never suffers TOCTOU silent overwrites
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:entity:${CLINIC_ID}:${entityType}:${id}`}))`
+      );
       const existingMetaRows = await tx
         .select({ id: tbl.id, updatedAt: tbl.updatedAt })
         .from(tbl)
@@ -2075,7 +2089,15 @@ export async function upsertEntitySql(params: {
     ) {
       throw error;
     }
-    console.error('Database upsertEntity failed:', error);
+    const pgCause =
+      error && typeof error === 'object' && 'cause' in error
+        ? (error as { cause?: { code?: string; constraint?: string } }).cause
+        : undefined;
+    if (pgCause?.code === '23505' && pgCause?.constraint === 'patients_clinic_national_id_unique') {
+      throw new Error('CONFLICT_DUPLICATE_NATIONAL_ID:بیمار دیگری با این کد ملی در کلینیک ثبت شده است.');
+    }
+    const errText = error instanceof Error ? error.message : String(error);
+    console.error('Database upsertEntity failed:', redactPiiText(errText));
     throw new Error('خطا در ذخیره اطلاعات در پایگاه داده ابری', { cause: error });
   }
 }
@@ -5932,39 +5954,514 @@ export async function consumeRateLimitSql(params: {
   maxHits: number;
   windowMs: number;
 }): Promise<{ allowed: boolean; hits: number; remaining: number; resetAtMs: number }> {
-  const now = new Date();
-  const nextReset = new Date(now.getTime() + params.windowMs);
-  const rows = await db
-    .insert(rateLimits)
-    .values({
-      scopeKey: params.scopeKey,
-      hits: 1,
-      resetAt: nextReset,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: rateLimits.scopeKey,
-      set: {
-        hits: sql`CASE WHEN ${rateLimits.resetAt} <= NOW() THEN 1 ELSE ${rateLimits.hits} + 1 END`,
-        resetAt: sql`CASE WHEN ${rateLimits.resetAt} <= NOW() THEN ${nextReset} ELSE ${rateLimits.resetAt} END`,
-        updatedAt: now,
-      },
-    })
-    .returning();
+  const windowSec = Math.max(1, Math.ceil(params.windowMs / 1000));
+  const res = await pool.query<{ hits: number; remaining_ms: number }>(
+    `INSERT INTO rate_limits (scope_key, hits, reset_at, updated_at)
+     VALUES ($1, 1, LOCALTIMESTAMP + ($2::INT * INTERVAL '1 second'), LOCALTIMESTAMP)
+     ON CONFLICT (scope_key) DO UPDATE SET
+       hits = CASE WHEN rate_limits.reset_at <= LOCALTIMESTAMP THEN 1 ELSE rate_limits.hits + 1 END,
+       reset_at = CASE WHEN rate_limits.reset_at <= LOCALTIMESTAMP THEN LOCALTIMESTAMP + ($2::INT * INTERVAL '1 second') ELSE rate_limits.reset_at END,
+       updated_at = LOCALTIMESTAMP
+     RETURNING hits, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (reset_at - LOCALTIMESTAMP)) * 1000))::INT AS remaining_ms`,
+    [params.scopeKey, windowSec]
+  );
 
-  const row = rows[0];
-  const hits = row?.hits ?? 1;
-  const resetAtMs = row?.resetAt?.getTime() ?? nextReset.getTime();
+  const row = res.rows[0];
+  const hits = Number(row?.hits ?? 1);
+  const remainingMs = Number(row?.remaining_ms ?? params.windowMs);
   return {
     allowed: hits <= params.maxHits,
     hits,
     remaining: Math.max(0, params.maxHits - hits),
-    resetAtMs,
+    resetAtMs: Date.now() + remainingMs,
   };
 }
 
 export async function resetRateLimitSql(scopeKey: string): Promise<void> {
   await db.delete(rateLimits).where(eq(rateLimits.scopeKey, scopeKey));
+}
+
+export async function patientExistsInClinicSql(patientId: string): Promise<boolean> {
+  const cleanId = String(patientId || '').trim();
+  if (!cleanId) return false;
+  const rows = await db
+    .select({ id: patients.id })
+    .from(patients)
+    .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, cleanId), isNull(patients.archivedAt)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+export interface DailyCashboxZReport {
+  clinicId: string;
+  dateKey: string | null;
+  generatedAtIso: string;
+  currency: 'IRR';
+  treatmentCount: number;
+  financialItemCount: number;
+  treatmentsGrossRial: string;
+  treatmentsDiscountRial: string;
+  treatmentsFinalRial: string;
+  financialPaidRial: string;
+  financialRefundRial: string;
+  financialExpenseRial: string;
+  financialPendingRial: string;
+  financialGuaranteeHeldRial: string;
+  cashboxNetCollectedRial: string;
+  patientReceivableRial: string;
+}
+
+/**
+ * Exact BIGINT server-authoritative Cashbox Z-Report (zero floating-point math).
+ * Matches independent PostgreSQL ledger queries to 0 Rials.
+ */
+export async function getDailyCashboxZReportSql(dateKey?: string): Promise<DailyCashboxZReport> {
+  const cleanDate = dateKey && String(dateKey).trim() ? String(dateKey).trim() : null;
+
+  const trtRes = await pool.query<{
+    cnt: string;
+    gross_rial: string;
+    discount_rial: string;
+    final_rial: string;
+  }>(
+    `SELECT
+       COUNT(*)::BIGINT::TEXT AS cnt,
+       COALESCE(SUM(base_price::BIGINT), 0)::BIGINT::TEXT AS gross_rial,
+       COALESCE(SUM(discount::BIGINT), 0)::BIGINT::TEXT AS discount_rial,
+       COALESCE(SUM(final_price::BIGINT), 0)::BIGINT::TEXT AS final_rial
+     FROM treatments
+     WHERE clinic_id = $1
+       AND status <> 'cancelled'
+       AND ($2::TEXT IS NULL OR date_key = $2)`,
+    [CLINIC_ID, cleanDate]
+  );
+
+  const finRes = await pool.query<{
+    cnt: string;
+    paid_rial: string;
+    refund_rial: string;
+    expense_rial: string;
+    pending_rial: string;
+    guarantee_rial: string;
+  }>(
+    `SELECT
+       COUNT(*)::BIGINT::TEXT AS cnt,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'refund' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS refund_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'expense' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS expense_rial,
+       COALESCE(SUM(CASE WHEN status IN ('pending', 'overdue') AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS pending_rial,
+       COALESCE(SUM(CASE WHEN status = 'held_guarantee' AND kind IN ('guarantee_check', 'promissory_note') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS guarantee_rial
+     FROM financial_items
+     WHERE clinic_id = $1
+       AND ($2::TEXT IS NULL OR due_date_key = $2)`,
+    [CLINIC_ID, cleanDate]
+  );
+
+  const trt = trtRes.rows[0];
+  const fin = finRes.rows[0];
+
+  const treatmentsGross = BigInt(trt?.gross_rial || '0');
+  const treatmentsDiscount = BigInt(trt?.discount_rial || '0');
+  const treatmentsFinal = BigInt(trt?.final_rial || '0');
+  const financialPaid = BigInt(fin?.paid_rial || '0');
+  const financialRefund = BigInt(fin?.refund_rial || '0');
+  const financialExpense = BigInt(fin?.expense_rial || '0');
+  const financialPending = BigInt(fin?.pending_rial || '0');
+  const financialGuaranteeHeld = BigInt(fin?.guarantee_rial || '0');
+
+  const cashboxNetCollected = financialPaid - financialRefund - financialExpense;
+  const patientReceivable = treatmentsFinal - financialPaid + financialRefund;
+
+  return {
+    clinicId: CLINIC_ID,
+    dateKey: cleanDate,
+    generatedAtIso: new Date().toISOString(),
+    currency: 'IRR',
+    treatmentCount: Number(trt?.cnt || '0'),
+    financialItemCount: Number(fin?.cnt || '0'),
+    treatmentsGrossRial: treatmentsGross.toString(),
+    treatmentsDiscountRial: treatmentsDiscount.toString(),
+    treatmentsFinalRial: treatmentsFinal.toString(),
+    financialPaidRial: financialPaid.toString(),
+    financialRefundRial: financialRefund.toString(),
+    financialExpenseRial: financialExpense.toString(),
+    financialPendingRial: financialPending.toString(),
+    financialGuaranteeHeldRial: financialGuaranteeHeld.toString(),
+    cashboxNetCollectedRial: cashboxNetCollected.toString(),
+    patientReceivableRial: patientReceivable.toString(),
+  };
+}
+
+const TAX_INVOICE_MAX_ATTEMPTS = 3;
+
+export interface TaxInvoiceRecordDto {
+  id: string;
+  clinicId: string;
+  taxId: string;
+  referenceTaxId: string;
+  invoiceType: number;
+  subject: number;
+  patientId: string;
+  treatmentId: string;
+  buyerName: string;
+  buyerNationalId: string;
+  serviceCode: string;
+  serviceTitle: string;
+  grossRial: string;
+  discountRial: string;
+  netRial: string;
+  vatRatePct: number;
+  vatRial: string;
+  totalBillRial: string;
+  queueStatus: string;
+  retryCount: number;
+  maxAttempts: number;
+  lastError: string;
+  moadianRefUid: string;
+  wirePayload: Record<string, unknown>;
+  issuedAtMs: string;
+  createdByUid: string;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+function mapTaxInvoiceRow(row: typeof taxInvoices.$inferSelect): TaxInvoiceRecordDto {
+  return {
+    id: row.id,
+    clinicId: row.clinicId,
+    taxId: row.taxId,
+    referenceTaxId: row.referenceTaxId,
+    invoiceType: row.invoiceType,
+    subject: row.subject,
+    patientId: row.patientId,
+    treatmentId: row.treatmentId,
+    buyerName: row.buyerName,
+    buyerNationalId: row.buyerNationalId,
+    serviceCode: row.serviceCode,
+    serviceTitle: row.serviceTitle,
+    grossRial: String(row.grossRial),
+    discountRial: String(row.discountRial),
+    netRial: String(row.netRial),
+    vatRatePct: row.vatRatePct,
+    vatRial: String(row.vatRial),
+    totalBillRial: String(row.totalBillRial),
+    queueStatus: row.queueStatus,
+    retryCount: row.retryCount,
+    maxAttempts: TAX_INVOICE_MAX_ATTEMPTS,
+    lastError: row.lastError,
+    moadianRefUid: row.moadianRefUid,
+    wirePayload: safeParseJson<Record<string, unknown>>(row.payloadJson, {}),
+    issuedAtMs: String(row.issuedAtMs),
+    createdByUid: row.createdByUid,
+    createdAtIso: row.createdAt.toISOString(),
+    updatedAtIso: row.updatedAt.toISOString(),
+  };
+}
+
+export async function listTaxInvoicesSql(limit = 100): Promise<TaxInvoiceRecordDto[]> {
+  const rows = await db
+    .select()
+    .from(taxInvoices)
+    .where(eq(taxInvoices.clinicId, CLINIC_ID))
+    .orderBy(desc(taxInvoices.createdAt))
+    .limit(clampLimit(limit, 100, 1, 500));
+  return rows.map(mapTaxInvoiceRow);
+}
+
+export async function createTaxInvoiceSql(params: {
+  id?: string;
+  patientId?: string;
+  treatmentId?: string;
+  buyerName: string;
+  buyerNationalId?: string;
+  invoiceType?: TaxInvoiceType;
+  serviceCode?: string;
+  serviceTitle: string;
+  grossRial: string | number | bigint;
+  discountRial?: string | number | bigint;
+  vatRatePct?: number;
+  clinicMemoryId?: string;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<TaxInvoiceRecordDto> {
+  const id = String(params.id || `tax_${crypto.randomBytes(6).toString('hex')}`).trim();
+  const serial = BigInt(`0x${crypto.randomBytes(5).toString('hex')}`);
+  const issuedAt = new Date();
+  const issuedAtMs = BigInt(issuedAt.getTime());
+  const grossRial = BigInt(String(params.grossRial ?? '0'));
+  const discountRial = BigInt(String(params.discountRial ?? '0'));
+  const invoiceType: TaxInvoiceType = params.invoiceType === 2 ? 2 : 1;
+
+  const built = validateAndBuildMoadianPayload({
+    clinicMemoryId: params.clinicMemoryId || process.env.MOADIAN_MEMORY_ID || 'A1B2C3',
+    serialNumber: serial,
+    issuedAtMs,
+    invoiceType,
+    subject: 1,
+    buyerNationalId: params.buyerNationalId,
+    buyerName: params.buyerName,
+    serviceCode: params.serviceCode || DEFAULT_DENTAL_SERVICE_CODE,
+    serviceTitle: params.serviceTitle,
+    grossRial,
+    discountRial,
+    vatRatePct: params.vatRatePct ?? 0,
+  });
+
+  if (!built.ok) {
+    throw new Error(`INVALID_TAX_INVOICE:${built.code}:${built.error}`);
+  }
+
+  const [inserted] = await db
+    .insert(taxInvoices)
+    .values({
+      id,
+      clinicId: CLINIC_ID,
+      patientId: String(params.patientId || '').trim(),
+      treatmentId: String(params.treatmentId || '').trim(),
+      taxId: built.taxId,
+      referenceTaxId: '',
+      invoiceType,
+      subject: 1,
+      buyerNationalId: String(params.buyerNationalId || '').trim(),
+      buyerName: String(params.buyerName).trim(),
+      serviceCode: String(params.serviceCode || DEFAULT_DENTAL_SERVICE_CODE).trim(),
+      serviceTitle: String(params.serviceTitle).trim(),
+      grossRial,
+      discountRial,
+      netRial: built.netRial,
+      vatRatePct: built.payload.body[0].vra,
+      vatRial: built.vatRial,
+      totalBillRial: built.totalBillRial,
+      payloadJson: JSON.stringify(built.payload),
+      queueStatus: 'queued',
+      retryCount: 0,
+      lastError: '',
+      moadianRefUid: '',
+      issuedAtMs,
+      createdByUid: params.actorUid,
+      createdAt: issuedAt,
+      updatedAt: issuedAt,
+    })
+    .returning();
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail.toLowerCase(),
+    action: 'TAX_INVOICE_CREATED',
+    entityType: 'tax_invoice',
+    entityId: inserted.id,
+  });
+
+  return mapTaxInvoiceRow(inserted);
+}
+
+export async function correctOrCancelTaxInvoiceSql(params: {
+  originalId: string;
+  mode: 'correct' | 'cancel';
+  grossRial?: string | number | bigint;
+  discountRial?: string | number | bigint;
+  serviceTitle?: string;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<TaxInvoiceRecordDto> {
+  const existingRows = await db
+    .select()
+    .from(taxInvoices)
+    .where(and(eq(taxInvoices.clinicId, CLINIC_ID), eq(taxInvoices.id, params.originalId)))
+    .limit(1);
+  const original = existingRows[0];
+  if (!original) {
+    throw new Error('NOT_FOUND_TAX_INVOICE');
+  }
+
+  const cancelRows = await db
+    .select({ id: taxInvoices.id })
+    .from(taxInvoices)
+    .where(
+      and(
+        eq(taxInvoices.clinicId, CLINIC_ID),
+        eq(taxInvoices.referenceTaxId, original.taxId),
+        eq(taxInvoices.subject, 3)
+      )
+    )
+    .limit(1);
+
+  const check = canCorrectOrCancelTaxInvoice({
+    originalSubject: original.subject,
+    alreadyCancelled: cancelRows.length > 0,
+  });
+  if (!check.ok) {
+    throw new Error(`CONFLICT_TAX_INVOICE_STATE:${check.error}`);
+  }
+
+  const subject: TaxInvoiceSubject = params.mode === 'cancel' ? 3 : 2;
+  const nextGross = params.mode === 'cancel'
+    ? 0n
+    : BigInt(String(params.grossRial ?? original.grossRial));
+  const nextDiscount = params.mode === 'cancel'
+    ? 0n
+    : BigInt(String(params.discountRial ?? original.discountRial));
+  const nextTitle = params.serviceTitle ? String(params.serviceTitle).trim() : original.serviceTitle;
+  const serial = BigInt(`0x${crypto.randomBytes(5).toString('hex')}`);
+  const issuedAt = new Date();
+  const issuedAtMs = BigInt(issuedAt.getTime());
+  const invoiceType: TaxInvoiceType = original.invoiceType === 2 ? 2 : 1;
+
+  const built = validateAndBuildMoadianPayload({
+    clinicMemoryId: process.env.MOADIAN_MEMORY_ID || 'A1B2C3',
+    serialNumber: serial,
+    issuedAtMs,
+    invoiceType,
+    subject,
+    referenceTaxId: original.taxId,
+    buyerNationalId: original.buyerNationalId || undefined,
+    buyerName: original.buyerName,
+    serviceCode: original.serviceCode,
+    serviceTitle: nextTitle,
+    grossRial: nextGross,
+    discountRial: nextDiscount,
+    vatRatePct: original.vatRatePct,
+  });
+
+  if (!built.ok) {
+    throw new Error(`INVALID_TAX_INVOICE:${built.code}:${built.error}`);
+  }
+
+  const newId = `tax_${params.mode}_${crypto.randomBytes(5).toString('hex')}`;
+  const [inserted] = await db
+    .insert(taxInvoices)
+    .values({
+      id: newId,
+      clinicId: CLINIC_ID,
+      patientId: original.patientId,
+      treatmentId: original.treatmentId,
+      taxId: built.taxId,
+      referenceTaxId: original.taxId,
+      invoiceType,
+      subject,
+      buyerNationalId: original.buyerNationalId,
+      buyerName: original.buyerName,
+      serviceCode: original.serviceCode,
+      serviceTitle: nextTitle,
+      grossRial: nextGross,
+      discountRial: nextDiscount,
+      netRial: built.netRial,
+      vatRatePct: built.payload.body[0].vra,
+      vatRial: built.vatRial,
+      totalBillRial: built.totalBillRial,
+      payloadJson: JSON.stringify(built.payload),
+      queueStatus: 'queued',
+      retryCount: 0,
+      lastError: '',
+      moadianRefUid: '',
+      issuedAtMs,
+      createdByUid: params.actorUid,
+      createdAt: issuedAt,
+      updatedAt: issuedAt,
+    })
+    .returning();
+
+  await db.insert(auditLogs).values({
+    clinicId: CLINIC_ID,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail.toLowerCase(),
+    action: params.mode === 'cancel' ? 'TAX_INVOICE_CANCELLED' : 'TAX_INVOICE_CORRECTED',
+    entityType: 'tax_invoice',
+    entityId: inserted.id,
+  });
+
+  return mapTaxInvoiceRow(inserted);
+}
+
+export async function dispatchTaxInvoiceQueueSql(params: {
+  endpointUrl: string;
+  allowLoopbackSandbox?: boolean;
+  timeoutMs?: number;
+  maxRetriesPerItem?: number;
+  limit?: number;
+}): Promise<{
+  processed: number;
+  accepted: number;
+  retryScheduled: number;
+  failedPermanent: number;
+  items: TaxInvoiceRecordDto[];
+}> {
+  const pending = await db
+    .select()
+    .from(taxInvoices)
+    .where(
+      and(
+        eq(taxInvoices.clinicId, CLINIC_ID),
+        inArray(taxInvoices.queueStatus, ['queued', 'retry_scheduled'])
+      )
+    )
+    .orderBy(asc(taxInvoices.createdAt))
+    .limit(clampLimit(params.limit, 25, 1, 100));
+
+  let accepted = 0;
+  let retryScheduled = 0;
+  let failedPermanent = 0;
+  const updatedItems: TaxInvoiceRecordDto[] = [];
+
+  for (const row of pending) {
+    const wirePayload = safeParseJson<Record<string, unknown>>(row.payloadJson, {});
+    const res = await invokeExternalProviderContract({
+      provider: 'moadian',
+      endpointUrl: params.endpointUrl,
+      payload: wirePayload,
+      idempotencyKey: row.taxId,
+      timeoutMs: params.timeoutMs ?? 2000,
+      maxRetries: params.maxRetriesPerItem ?? 0,
+      allowLoopbackSandbox: params.allowLoopbackSandbox,
+    });
+
+    const nextAttempts = row.retryCount + Math.max(1, res.attemptsUsed);
+    let nextStatus = 'retry_scheduled';
+    let refUid = row.moadianRefUid;
+    let lastError = '';
+
+    if (res.ok && res.data) {
+      nextStatus = 'accepted';
+      refUid = String(res.data.uid || '');
+      accepted += 1;
+    } else if (
+      (res.statusCode !== null && res.statusCode >= 400 && res.statusCode < 500 && res.statusCode !== 429) ||
+      nextAttempts >= TAX_INVOICE_MAX_ATTEMPTS
+    ) {
+      nextStatus = 'failed_permanent';
+      lastError = res.errorCode || res.errorMessage || 'DISPATCH_FAILED';
+      failedPermanent += 1;
+    } else {
+      nextStatus = 'retry_scheduled';
+      lastError = res.errorCode || res.errorMessage || 'DISPATCH_RETRY';
+      retryScheduled += 1;
+    }
+
+    const [updated] = await db
+      .update(taxInvoices)
+      .set({
+        queueStatus: nextStatus,
+        retryCount: nextAttempts,
+        lastError,
+        moadianRefUid: refUid,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(taxInvoices.clinicId, CLINIC_ID), eq(taxInvoices.id, row.id)))
+      .returning();
+
+    if (updated) {
+      updatedItems.push(mapTaxInvoiceRow(updated));
+    }
+  }
+
+  return {
+    processed: pending.length,
+    accepted,
+    retryScheduled,
+    failedPermanent,
+    items: updatedItems,
+  };
 }
 
 

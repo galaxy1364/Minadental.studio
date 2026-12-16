@@ -1,11 +1,13 @@
 export type FontScaleId = 'compact' | 'standard' | 'large' | 'xlarge';
 export type IconScaleId = 'compact' | 'standard' | 'large';
 export type FontFamilyId = 'vazirmatn' | 'vazirmatn_crisp' | 'system';
+export type ColorSchemeId = 'light' | 'dark';
 
 export interface DisplayScalePrefs {
   fontScale: FontScaleId;
   iconScale: IconScaleId;
   fontFamily: FontFamilyId;
+  colorScheme: ColorSchemeId;
 }
 
 export const DISPLAY_PREFS_STORAGE_KEY = 'minadental_display_prefs_v1';
@@ -14,6 +16,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayScalePrefs = {
   fontScale: 'compact',
   iconScale: 'compact',
   fontFamily: 'vazirmatn',
+  colorScheme: 'light',
 };
 
 export const FONT_SCALE_OPTIONS: {
@@ -49,9 +52,19 @@ export const FONT_FAMILY_OPTIONS: {
   { id: 'system', label: 'فونت بومی دستگاه', subtitle: 'فونت سیستم آیفون و اندروید' },
 ];
 
+export const COLOR_SCHEME_OPTIONS: {
+  id: ColorSchemeId;
+  label: string;
+  subtitle: string;
+}[] = [
+  { id: 'light', label: 'حالت روشن', subtitle: 'نمای استاندارد روز با کنتراست بالا' },
+  { id: 'dark', label: 'حالت تاریک', subtitle: 'نمای شبانه کم‌نور با کنتراست استاندارد WCAG' },
+];
+
 const VALID_FONT_SCALES = new Set<FontScaleId>(['compact', 'standard', 'large', 'xlarge']);
 const VALID_ICON_SCALES = new Set<IconScaleId>(['compact', 'standard', 'large']);
 const VALID_FONT_FAMILIES = new Set<FontFamilyId>(['vazirmatn', 'vazirmatn_crisp', 'system']);
+const VALID_COLOR_SCHEMES = new Set<ColorSchemeId>(['light', 'dark']);
 
 export function normalizeDisplayPrefs(input?: Partial<DisplayScalePrefs> | null): DisplayScalePrefs {
   return {
@@ -67,6 +80,10 @@ export function normalizeDisplayPrefs(input?: Partial<DisplayScalePrefs> | null)
       input?.fontFamily && VALID_FONT_FAMILIES.has(input.fontFamily)
         ? input.fontFamily
         : DEFAULT_DISPLAY_PREFS.fontFamily,
+    colorScheme:
+      input?.colorScheme && VALID_COLOR_SCHEMES.has(input.colorScheme)
+        ? input.colorScheme
+        : DEFAULT_DISPLAY_PREFS.colorScheme,
   };
 }
 
@@ -74,8 +91,12 @@ export function getDisplayPrefs(): DisplayScalePrefs {
   if (typeof window === 'undefined') return DEFAULT_DISPLAY_PREFS;
   try {
     const raw = localStorage.getItem(DISPLAY_PREFS_STORAGE_KEY);
-    if (!raw) return DEFAULT_DISPLAY_PREFS;
-    return normalizeDisplayPrefs(JSON.parse(raw) as Partial<DisplayScalePrefs>);
+    const parsed = raw ? (JSON.parse(raw) as Partial<DisplayScalePrefs>) : {};
+    const urlTheme = new URLSearchParams(window.location.search).get('theme');
+    if (urlTheme === 'dark' || urlTheme === 'light') {
+      parsed.colorScheme = urlTheme;
+    }
+    return normalizeDisplayPrefs(parsed);
   } catch {
     return DEFAULT_DISPLAY_PREFS;
   }
@@ -88,6 +109,13 @@ export function applyDisplayPrefsToDom(prefs: DisplayScalePrefs): void {
   root.dataset.fontScale = normalized.fontScale;
   root.dataset.iconScale = normalized.iconScale;
   root.dataset.fontFamily = normalized.fontFamily;
+  const urlTheme =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('theme') : null;
+  const effectiveScheme: ColorSchemeId =
+    urlTheme === 'dark' || urlTheme === 'light' ? urlTheme : normalized.colorScheme;
+  root.dataset.theme = effectiveScheme;
+  root.classList.toggle('dark', effectiveScheme === 'dark');
+  root.style.colorScheme = effectiveScheme;
 }
 
 export function saveDisplayPrefs(prefs: DisplayScalePrefs): DisplayScalePrefs {

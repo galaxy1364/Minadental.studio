@@ -861,6 +861,8 @@ export type FinancialCheckStage = 'before_work' | 'during_work' | 'on_account' |
 export type FinancialSubType =
   | 'standard'
   | 'refund'
+  | 'adjustment_debit'
+  | 'adjustment_credit'
   | 'credit_deposit'
   | 'credit_usage'
   | 'insurance_settlement'
@@ -900,6 +902,7 @@ export interface FinancialItem {
   amount: number;
   issueDateKey?: string;
   dueDateKey: string;
+  occurredAtIso?: string;
   status: 'pending' | 'paid' | 'bounced' | 'returned';
   paymentMethod?: 'card' | 'cash' | 'transfer' | 'pos';
   bankAccountId?: string;

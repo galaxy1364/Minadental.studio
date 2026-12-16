@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -32,21 +32,26 @@ import {
 import { computeClinicMood } from '../utils/clinicMood';
 import { syncIOSThemeColor } from '../utils/iosCapabilities';
 import { ClinicModuleIcon } from './ClinicModuleIcons';
-import { AIAgentWorkspace } from './AIAgentWorkspace';
 import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { PWAInstallButton } from './PWAInstall';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
+const AIAgentWorkspace = lazy(() =>
+  import('./AIAgentWorkspace').then((m) => ({ default: m.AIAgentWorkspace }))
+);
+
 interface TopAndBottomDockProps {
   activeModule: ModuleId;
   onNavigate: (mod: ModuleId) => void;
+  onPrefetch?: (mod: ModuleId) => void;
 }
 
 export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   activeModule,
   onNavigate,
+  onPrefetch,
 }) => {
   const {
     activeStaff,
@@ -72,11 +77,16 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     reminderPrefs,
     upsertImplant,
     dismissReminder,
+    syncConflicts,
+    resolveSyncConflict,
+    canAccessModule,
   } = useClinic();
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [aiSheetOpen, setAiSheetOpen] = useState(false);
+  const [conflictOpen, setConflictOpen] = useState(false);
+  const [conflictBusyId, setConflictBusyId] = useState<string | null>(null);
   const [notifFilter, setNotifFilter] = useState<'all' | 'finance' | 'clinical'>('all');
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
@@ -144,16 +154,17 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   }, [activeModule, activeTheme.primaryHex, clinicMood.themeColorHex]);
 
   useEffect(() => {
-    if (!notifOpen && !accountOpen) return;
+    if (!notifOpen && !accountOpen && !conflictOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (notifOpen) setNotifOpen(false);
         if (accountOpen) setAccountOpen(false);
+        if (conflictOpen) setConflictOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [notifOpen, accountOpen]);
+  }, [notifOpen, accountOpen, conflictOpen]);
 
   const filteredNotifs = useMemo(
     () =>
@@ -205,9 +216,14 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     },
   ];
 
+  const visibleDockItems = useMemo(
+    () => dockItems.filter((item) => item.id === 'dashboard' || item.id === 'more' || canAccessModule(item.id)),
+    [canAccessModule]
+  );
+
   const activeSlotIdx = Math.max(
     0,
-    dockItems.findIndex((item) => item.activeModules.includes(activeModule))
+    visibleDockItems.findIndex((item) => item.activeModules.includes(activeModule))
   );
 
   const dockInnerRef = useRef<HTMLDivElement | null>(null);
@@ -246,13 +262,16 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     suppressClickUntil: 0,
   });
 
+  const visibleDockCount = visibleDockItems.length;
+
   const measureDockSlots = useCallback(() => {
     const container = dockInnerRef.current;
     if (!container) return;
     const cRect = container.getBoundingClientRect();
-    const metrics = dockItems.map((_, i) => {
+    const count = Math.max(1, visibleDockCount);
+    const metrics = Array.from({ length: count }, (_, i) => {
       const btn = slotRefs.current[i];
-      if (!btn) return { left: 0, width: cRect.width / 5 };
+      if (!btn) return { left: 0, width: cRect.width / count };
       const r = btn.getBoundingClientRect();
       return {
         left: r.left - cRect.left,
@@ -272,10 +291,9 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       }
       return metrics;
     });
-  }, []);
+  }, [visibleDockCount]);
 
-  useLayoutEffect(() => {
-    measureDockSlots();
+  useEffect(() => {
     const raf = window.requestAnimationFrame(measureDockSlots);
     return () => window.cancelAnimationFrame(raf);
   }, [measureDockSlots, activeModule, isKeyboardOpen]);
@@ -294,16 +312,25 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   }, [activeModule]);
 
   useEffect(() => {
-    window.addEventListener('resize', measureDockSlots);
+    let resizeRaf: number | null = null;
+    const scheduleMeasure = () => {
+      if (resizeRaf !== null) return;
+      resizeRaf = window.requestAnimationFrame(() => {
+        resizeRaf = null;
+        measureDockSlots();
+      });
+    };
+    window.addEventListener('resize', scheduleMeasure);
     const el = dockInnerRef.current;
     const ro =
       el && typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => measureDockSlots())
+        ? new ResizeObserver(scheduleMeasure)
         : null;
     if (el && ro) ro.observe(el);
     return () => {
-      window.removeEventListener('resize', measureDockSlots);
+      window.removeEventListener('resize', scheduleMeasure);
       ro?.disconnect();
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
     };
   }, [measureDockSlots]);
 
@@ -317,8 +344,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       const relX = Math.max(0, Math.min(cRect.width, clientX - cRect.left));
       let bestIdx = activeSlotIdx;
       let bestDist = Infinity;
-      let bestWidth = cRect.width / 5;
-      dockItems.forEach((_, idx) => {
+      let bestWidth = cRect.width / Math.max(1, visibleDockItems.length);
+      visibleDockItems.forEach((_, idx) => {
         const m = slotMetrics[idx];
         const left = m?.left ?? idx * bestWidth;
         const width = m?.width ?? bestWidth;
@@ -332,7 +359,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       });
       return { idx: bestIdx, relX, containerWidth: cRect.width, slotWidth: bestWidth };
     },
-    [activeSlotIdx, slotMetrics]
+    [activeSlotIdx, slotMetrics, visibleDockItems]
   );
 
   const handleDockPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -412,7 +439,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
       tr.suppressClickUntil = Date.now() + 140;
       if (!cancelled) {
         triggerHaptic('medium');
-        const item = dockItems[targetIdx];
+        const item = visibleDockItems[targetIdx];
         if (item) onNavigate(item.id);
       }
     }
@@ -426,7 +453,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   };
 
   const displayIdx = dragState.active ? dragState.hoverIdx : activeSlotIdx;
-  const displayItem = dockItems[displayIdx] ?? dockItems[0];
+  const displayItem = visibleDockItems[displayIdx] ?? visibleDockItems[0];
   const displayTheme = displayItem.activeModules.includes(activeModule)
     ? activeTheme
     : MODULE_THEMES[displayItem.id];
@@ -438,18 +465,19 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     <>
       {/* Edge-to-Edge 3D iOS 27 Sculpted Glass Top Dock (auto-hides on mobile keyboard open) */}
       <div
+        aria-hidden={(activeModule !== 'dashboard' && activeModule !== 'more') || undefined}
         className={
           isKeyboardOpen
             ? 'hidden'
-            : 'sticky top-0 z-30 px-1.5 sm:px-3 pt-1 pb-0.5'
+            : 'shrink-0 z-30 px-1.5 sm:px-3 pt-1 pb-0.5'
         }
       >
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
+        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-2 sm:px-3.5 py-1.5 flex items-center justify-between gap-1.5">
           {/* Right (RTL Start): Dedicated Non-Overlapping 3D Tooth Stage Slot + Compact Smooth Wave MinaDental + Live Clock & Date Underneath */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             {/* Dedicated right-hand stage box so 2x (Stage 2) and ~3x (Stage 3) 3D tooth pop-out never covers MinaDental or cards below */}
             <div
-              className="w-[56px] sm:w-[62px] h-[44px] flex items-center justify-center shrink-0 overflow-visible"
+              className="hidden min-[420px]:flex w-[48px] sm:w-[58px] h-[44px] items-center justify-center shrink-0 overflow-visible"
               title="کلیک برای مشاهده ۳ مرحله واکنش سه‌بعدی دندان (عادی، ناراحت، عصبانی)"
             >
               <ExpressiveToothMascot
@@ -469,7 +497,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               />
             </div>
 
-            <div className="text-right min-w-0 flex flex-col items-start">
+            <div className="text-right min-w-0 flex-1 overflow-hidden flex flex-col items-start justify-center">
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97, y: 1 }}
@@ -477,12 +505,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   triggerHaptic('light');
                   onNavigate('dashboard');
                 }}
-                className="text-right focus-visible:outline-none"
+                aria-label="مینادنتال — داشبورد اصلی"
+                className="min-h-[44px] max-w-full flex flex-col justify-center items-start text-right overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-xl px-1"
               >
-                <span
-                  aria-label="مینادنتال"
-                  className="minadental-kashida-word text-[14px] sm:text-[15.5px] select-none pr-0.5 block"
-                >
+                <h1 className="minadental-kashida-word text-[13.5px] sm:text-[15.5px] select-none block truncate max-w-full leading-tight">
                   {['مـ', 'یـ', 'نـا', 'د', 'نـ', 'تـا', 'ل'].map((seg, idx) => (
                     <span
                       key={idx}
@@ -494,21 +520,18 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       {seg}
                     </span>
                   ))}
-                </span>
-              </motion.button>
-
-              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-sky-100/90 border border-sky-200/85 text-[10px] sm:text-[10.5px] font-black text-sky-950 leading-none truncate tabular-nums">
+                </h1>
+                <span className="hidden min-[420px]:inline-flex items-center gap-1.5 mt-0.5 px-1.5 py-0.5 rounded-md bg-sky-100/90 border border-sky-200/85 text-[10px] font-black text-sky-950 leading-none truncate max-w-full tabular-nums">
                   <span>ساعت {toPersianDigits(nowClock)}</span>
-                  <span className="text-sky-400">·</span>
+                  <span className="text-sky-600">·</span>
                   <span>{formatJalaliDisplay(getTodayJalaliKey())}</span>
                 </span>
-              </div>
+              </motion.button>
             </div>
           </div>
 
           {/* Left (RTL End): Frameless Larger Icons for AI, User Account & Swinging Notification Bell */}
-          <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0 pl-0.5">
+          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
             <PWAInstallButton compact />
 
             {/* Frameless Amethyst AI Assistant Icon */}
@@ -518,7 +541,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 triggerHaptic('selection');
                 setAiSheetOpen(true);
               }}
-              className="p-1 text-violet-600 hover:text-violet-700 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none"
+              className="min-w-[44px] min-h-[44px] p-2 rounded-xl text-violet-700 hover:text-violet-800 dark:text-violet-300 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
               aria-label="دستیار دستوری هوشمند"
               title="دستیار دستوری هوشمند کلینیک"
             >
@@ -532,7 +555,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 triggerHaptic('light');
                 setAccountOpen(true);
               }}
-              className="relative p-1 text-sky-600 hover:text-sky-700 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none"
+              className="relative min-w-[44px] min-h-[44px] p-2 rounded-xl text-sky-700 hover:text-sky-800 dark:text-sky-300 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               aria-label="حساب کاربری"
               title={
                 pendingSyncCount > 0
@@ -543,7 +566,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               <UserRound className="w-6 h-6" strokeWidth={2.3} />
               {(firebaseUser || pendingSyncCount > 0) && (
                 <span
-                  className={`absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
+                  className={`absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
                     hasPendingCloudWrites || pendingSyncCount > 0
                       ? 'bg-amber-400'
                       : cloudSynced
@@ -561,7 +584,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 triggerHaptic('medium');
                 setNotifOpen(true);
               }}
-              className="relative p-1 text-amber-500 hover:text-amber-600 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none"
+              className="relative min-w-[44px] min-h-[44px] p-2 rounded-xl text-amber-600 hover:text-amber-700 dark:text-amber-300 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               aria-label="اعلان‌ها"
               title="اعلان‌ها"
             >
@@ -617,8 +640,47 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         )}
       </AnimatePresence>
 
-      {/* iOS 27 3D Tactile Liquid Glass 5-Item Floating Bottom Dock (Portaled to body for layout immunity) */}
+      {/* Offline Sync Conflict Inbox Banner (Portaled above active z-[45] module overlays) */}
+      {syncConflicts.length > 0 && (() => {
+        const conflictBannerNode = (
+          <div
+            dir="rtl"
+            data-testid="conflict-inbox-banner"
+            className="fixed top-14 left-2 right-2 z-[56] pointer-events-none"
+          >
+            <div className="pointer-events-auto max-w-2xl mx-auto rounded-2xl bg-amber-50/95 backdrop-blur-md border border-amber-300 px-3.5 py-2.5 text-xs font-bold text-amber-950 flex items-center justify-between gap-2 shadow-lg">
+              <span className="flex items-center gap-2 min-w-0">
+                <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600" />
+                <span className="truncate">
+                  صندوق تعارض همگام‌سازی ({toPersianDigits(syncConflicts.length)} مورد نیازمند تصمیم شما)
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setConflictOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black shrink-0"
+              >
+                بررسی و حل تعارض
+              </button>
+            </div>
+          </div>
+        );
+        return typeof document !== 'undefined'
+          ? createPortal(conflictBannerNode, document.body)
+          : conflictBannerNode;
+      })()}
+
+      {/* iOS 27 3D Tactile Liquid Glass Floating Bottom Dock (Portaled to body for layout immunity) */}
       {(() => {
+        const dockGridClass =
+          visibleDockItems.length === 4
+            ? 'grid-cols-4'
+            : visibleDockItems.length === 3
+            ? 'grid-cols-3'
+            : 'grid-cols-5';
         const bottomDockNode = (
           <nav
             aria-label="منوی اصلی"
@@ -636,7 +698,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 onPointerUp={(e) => finishDockDrag(e, false)}
                 onPointerCancel={(e) => finishDockDrag(e, true)}
                 style={{ touchAction: 'none' }}
-                className="relative grid grid-cols-5 items-center gap-1"
+                className={`relative grid ${dockGridClass} items-center gap-1`}
               >
                 {/* 3D Raised Jewel Water-Droplet Active Keycap Pill */}
                 {dropletWidthPx > 0 && (
@@ -658,7 +720,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   />
                 )}
 
-                {dockItems.map((item, idx) => {
+                {visibleDockItems.map((item, idx) => {
                   const isHighlighted = dragState.active
                     ? dragState.hoverIdx === idx
                     : item.activeModules.includes(activeModule);
@@ -670,12 +732,16 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         slotRefs.current[idx] = el;
                       }}
                       type="button"
+                      onPointerEnter={() => onPrefetch?.(item.id)}
+                      onTouchStart={() => onPrefetch?.(item.id)}
+                      onFocus={() => onPrefetch?.(item.id)}
                       onClick={() => {
                         if (Date.now() < pointerTrackerRef.current.suppressClickUntil) return;
                         triggerHaptic('selection');
                         onNavigate(item.id);
                       }}
                       aria-label={item.label}
+                      aria-current={isHighlighted ? 'page' : undefined}
                       style={
                         isHighlighted
                           ? {
@@ -1214,19 +1280,21 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 </div>
               )}
 
-              {/* Quick Navigation to Settings & Backup */}
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setAccountOpen(false);
-                  onNavigate('settings');
-                }}
-                className="w-full rounded-2xl p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 flex items-center justify-between gap-2 text-xs font-bold text-slate-700 transition"
-              >
-                <span>تنظیمات، بیلد و پشتیبان‌گیری کلینیک</span>
-                <span className="text-slate-400">←</span>
-              </button>
+              {/* Quick Navigation to Settings & Backup (Admin/Authorized only) */}
+              {canAccessModule('settings') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setAccountOpen(false);
+                    onNavigate('settings');
+                  }}
+                  className="w-full rounded-2xl p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 flex items-center justify-between gap-2 text-xs font-bold text-slate-700 transition"
+                >
+                  <span>تنظیمات، بیلد و پشتیبان‌گیری کلینیک</span>
+                  <span className="text-slate-400">←</span>
+                </button>
+              )}
 
               <div className="flex items-center gap-2 pt-1">
                 {firebaseUser && (
@@ -1248,23 +1316,155 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     همگام‌سازی فوری
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setAccountOpen(false);
-                    onNavigate('settings');
-                  }}
-                  className="flex-1 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-800"
-                >
-                  <Plus className="w-4 h-4" />
-                  مدیریت پرسنل و دسترسی
-                </button>
+                {canAccessModule('settings') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setAccountOpen(false);
+                      onNavigate('settings');
+                    }}
+                    className="flex-1 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-800"
+                  >
+                    <Plus className="w-4 h-4" />
+                    مدیریت پرسنل و دسترسی
+                  </button>
+                )}
               </div>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
+
+      {/* Sync Conflict Inbox Modal */}
+      {conflictOpen && (
+        <div
+          dir="rtl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="صندوق تعارض همگام‌سازی"
+          className="fixed inset-0 z-[72] flex items-end sm:items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            className="absolute inset-0 bg-slate-950/55 backdrop-blur-xs"
+            onClick={() => setConflictOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-lg rounded-3xl bg-white border border-amber-200 shadow-2xl p-4 sm:p-5 space-y-4 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-900">
+                    صندوق تعارض همگام‌سازی آفلاین
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    {syncConflicts.length > 0
+                      ? `${toPersianDigits(syncConflicts.length)} مورد تغییر هم‌زمان در دو دستگاه ثبت شده است.`
+                      : 'همه تعارض‌ها برطرف شده‌اند.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="بستن صندوق تعارض"
+                onClick={() => setConflictOpen(false)}
+                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {syncConflicts.length === 0 ? (
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center text-xs font-bold text-emerald-800">
+                تعارض فعالی وجود ندارد.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {syncConflicts.map((c) => {
+                  const localReason = String(c.localPayload.reason ?? c.localPayload.title ?? c.localPayload.fullName ?? '');
+                  const localTime = String(c.localPayload.time ?? '');
+                  const localNotes = String(c.localPayload.notes ?? '');
+                  const serverReason = String(c.serverPayload?.reason ?? c.serverPayload?.title ?? c.serverPayload?.fullName ?? '');
+                  const serverTime = String(c.serverPayload?.time ?? '');
+                  const serverNotes = String(c.serverPayload?.notes ?? '');
+                  const isBusy = conflictBusyId === c.id;
+                  return (
+                    <div
+                      key={c.id}
+                      data-testid={`conflict-item-${c.entityId}`}
+                      className="rounded-2xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-3"
+                    >
+                      <div>
+                        <p className="text-xs font-black text-slate-900">{c.title}</p>
+                        <p className="text-[11px] font-semibold text-amber-800 mt-0.5">{c.message}</p>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        <div className="rounded-xl bg-white border border-sky-200 p-2.5 space-y-1">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 font-black text-[10px]">
+                            تغییر دستگاه من (آفلاین)
+                          </span>
+                          <p className="font-bold text-slate-800">
+                            {localReason || '—'} {localTime ? `· ${toPersianDigits(localTime)}` : ''}
+                          </p>
+                          {localNotes && <p className="text-slate-600">{localNotes}</p>}
+                        </div>
+
+                        <div className="rounded-xl bg-white border border-emerald-200 p-2.5 space-y-1">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-black text-[10px]">
+                            نسخه فعلی سرور (دستگاه دیگر)
+                          </span>
+                          <p className="font-bold text-slate-800">
+                            {serverReason || 'ثبت‌شده در سرور'} {serverTime ? `· ${toPersianDigits(serverTime)}` : ''}
+                          </p>
+                          {serverNotes && <p className="text-slate-600">{serverNotes}</p>}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setConflictBusyId(c.id);
+                            try {
+                              await resolveSyncConflict(c.id, 'keep_local');
+                              setConflictOpen(false);
+                            } finally {
+                              setConflictBusyId(null);
+                            }
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-black"
+                        >
+                          اعمال نسخه من (جایگزینی)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setConflictBusyId(c.id);
+                            try {
+                              await resolveSyncConflict(c.id, 'keep_server');
+                              setConflictOpen(false);
+                            } finally {
+                              setConflictBusyId(null);
+                            }
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-50 text-slate-800 text-xs font-black"
+                        >
+                          پذیرش نسخه سرور
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <GlassBottomSheet
         open={aiSheetOpen}
@@ -1274,13 +1474,23 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         accentHex="#7C3AED"
         icon={<Sparkles className="w-5 h-5" />}
       >
-        <AIAgentWorkspace
-          compact
-          activeModule={activeModule}
-          onNavigate={(mod) => onNavigate(mod)}
-          onOpenFullAI={() => onNavigate('ai')}
-          onClose={() => setAiSheetOpen(false)}
-        />
+        {aiSheetOpen && (
+          <Suspense
+            fallback={
+              <div className="p-6 text-center text-xs font-bold text-slate-500 animate-pulse">
+                در حال آماده‌سازی دستیار هوشمند...
+              </div>
+            }
+          >
+            <AIAgentWorkspace
+              compact
+              activeModule={activeModule}
+              onNavigate={(mod) => onNavigate(mod)}
+              onOpenFullAI={() => onNavigate('ai')}
+              onClose={() => setAiSheetOpen(false)}
+            />
+          </Suspense>
+        )}
       </GlassBottomSheet>
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />

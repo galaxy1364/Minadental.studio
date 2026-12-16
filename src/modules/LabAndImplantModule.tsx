@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   Anchor,
   ArrowRight,
@@ -40,16 +40,20 @@ import { DoctorLockField } from '../components/DoctorLockField';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { CallerBookPrefill } from '../components/IncomingCallModal';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
-import {
-  LiveBarcodeScannerModal,
-  ScannedImplantBarcodeResult,
-} from '../components/LiveBarcodeScannerModal';
+import type { ScannedImplantBarcodeResult } from '../components/LiveBarcodeScannerModal';
+
+const LiveBarcodeScannerModal = lazy(() =>
+  import('../components/LiveBarcodeScannerModal').then((m) => ({
+    default: m.LiveBarcodeScannerModal,
+  }))
+);
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { MinaCard } from '../components/UnifiedRecordCard';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import {
@@ -2939,192 +2943,57 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               const shadeHex = getShadeHex(l.shade);
 
               return (
-                <div
+                <MinaCard
                   key={l.id}
-                  className={`rounded-[20px] bg-white/95 border shadow-[0_2px_10px_rgba(15,23,42,0.035)] overflow-hidden transition ${
-                    isOverdue ? 'border-rose-300/90' : 'border-slate-200/80'
-                  }`}
+                  moduleId="lab"
+                  patientId={l.patientId}
+                  patientName={l.patientName}
+                  patientPhone={pat?.phone}
+                  fileNumber={l.trackingCode || pat?.fileNumber}
+                  recordTitle={`${l.workType}${l.unitCount && l.unitCount > 1 ? ` (${toPersianDigits(l.unitCount)} واحد)` : ''}${l.shade ? ` · ${l.shade}` : ''}`}
+                  toothPalmer={l.toothPalmer}
+                  statusLabel={curSubStep.shortLabel}
+                  statusTone={
+                    isOverdue
+                      ? 'danger'
+                      : l.stage === 'received' || l.stage === 'delivered'
+                      ? 'success'
+                      : 'info'
+                  }
+                  doctorName={l.doctorName}
+                  dateLabel="تحویل"
+                  dateText={formatJalaliDisplay(l.dueDateKey)}
+                  amountLabel="هزینه لب"
+                  amountText={shortToman(l.cost)}
+                  amountTone={isPaid ? 'success' : 'warning'}
+                  balanceLabel="تعرفه بیمار"
+                  balanceText={
+                    typeof l.patientCharge === 'number' && l.patientCharge > 0
+                      ? shortToman(l.patientCharge)
+                      : isPaid
+                      ? 'تسویه'
+                      : 'در انتظار'
+                  }
+                  balanceTone={isPaid ? 'success' : 'neutral'}
+                  accentHex="#EC4899"
+                  smsContextHint="lab"
+                  onOpenSmartSms={(target) => setSmsTarget(target)}
+                  collapsible
+                  expanded={isOpen}
+                  onToggleExpand={() => setExpanded((p) => ({ ...p, [l.id]: !isOpen }))}
                 >
-                  {/* COMPACT COLLAPSED HEADER (Zero overlap, connected circular progress timeline) */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setExpanded((p) => ({ ...p, [l.id]: !isOpen }));
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setExpanded((p) => ({ ...p, [l.id]: !isOpen }));
-                      }
-                    }}
-                    className="px-3 py-2.5 space-y-2 cursor-pointer hover:bg-slate-50/50 transition"
-                  >
-                    {/* LINE 1: Icon | Full Name + Lab & Doctor | Overdue/SubStep Pill + Chevron */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2 min-w-0 flex-1">
-                        <div
-                          className={`w-9 h-9 rounded-[13px] flex items-center justify-center shrink-0 mt-0.5 ${
-                            isOverdue
-                              ? 'bg-rose-50 text-rose-600'
-                              : l.stage === 'received'
-                              ? 'bg-emerald-50 text-emerald-600'
-                              : 'bg-pink-50 text-pink-600'
-                          }`}
-                        >
-                          <FlaskConical className="w-4.5 h-4.5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-[13.5px] font-black text-slate-900 leading-tight break-words">
-                            {l.patientName}
-                          </h3>
-                          <p className="text-[10.5px] font-bold text-slate-400 leading-tight break-words mt-0.5">
-                            {l.labName || 'لابراتوار نامشخص'} · پزشک: {l.doctorName}
-                            {l.trackingCode ? ` · ${l.trackingCode}` : pat?.fileNumber ? ` · ${toPersianDigits(pat.fileNumber)}` : ''}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        {isOverdue && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[9.5px] font-black whitespace-nowrap tabular-nums">
-                            {toPersianDigits(Math.abs(daysLeft))} روز تاخیر
-                          </span>
-                        )}
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap ${stageMeta.badgeCls}`}
-                        >
-                          {curSubStep.shortLabel}
-                        </span>
-                        <span className="w-6.5 h-6.5 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
-                          {isOpen ? (
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          )}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* LINE 2: Work + Units + Palmer + Real Shade Dot + Remake | Separated Lab Cost vs Patient Charge */}
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-[11px] leading-tight">
-                      <div className="flex flex-wrap items-center gap-1.5 text-slate-600 font-bold min-w-0">
-                        <span className="break-words">{l.workType}</span>
-                        {l.unitCount && l.unitCount > 1 && (
-                          <span className="px-1.5 py-0 rounded-md bg-pink-50 text-pink-700 text-[9.5px] font-black tabular-nums">
-                            {toPersianDigits(l.unitCount)} واحد
-                          </span>
-                        )}
-                        <PalmerBadge code={l.toothPalmer} accentHex="#EC4899" size="xs" />
-                        <span className="inline-flex items-center gap-1 text-slate-500 dir-ltr">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
-                            style={{ backgroundColor: shadeHex }}
-                          />
-                          <span>{l.shade}</span>
-                        </span>
-                        {l.remakeCount && l.remakeCount > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-amber-700 text-[10px] font-black">
-                            <RotateCcw className="w-2.5 h-2.5 shrink-0" />
-                            اصلاح ({toPersianDigits(l.remakeCount)})
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-left tabular-nums shrink-0">
-                        <span
-                          className={`block font-black whitespace-nowrap ${
-                            isPaid ? 'text-emerald-600' : 'text-pink-600'
-                          }`}
-                        >
-                          هزینه لب: {shortToman(l.cost)}
-                          {isPaid ? ' ✓' : ''}
-                        </span>
-                        {typeof l.patientCharge === 'number' && l.patientCharge > 0 ? (
-                          <span className="block text-[9.5px] font-black text-indigo-600 whitespace-nowrap">
-                            تعرفه بیمار: {shortToman(l.patientCharge)} · تحویل {formatJalaliDisplay(l.dueDateKey)}
-                          </span>
-                        ) : (
-                          <span
-                            className={`block text-[9.5px] font-bold whitespace-nowrap ${
-                              isOverdue ? 'text-rose-600' : 'text-slate-400'
-                            }`}
-                          >
-                            تحویل: {formatJalaliDisplay(l.dueDateKey)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* CONNECTED CIRCULAR STEP TIMELINE (Matches screenshot timeline style 100%) */}
-                    <div className="pt-0.5 space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        {pipe.steps.map((st, idx) => {
-                          const isDone = idx < curSubIdx;
-                          const isCurrent = idx === curSubIdx;
-                          return (
-                            <React.Fragment key={st.id}>
-                              <div className="flex flex-col items-center gap-0.5">
-                                <div
-                                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black transition ${
-                                    isDone
-                                      ? 'bg-emerald-500 text-white'
-                                      : isCurrent
-                                      ? isOverdue
-                                        ? 'bg-rose-600 text-white ring-2 ring-rose-100'
-                                        : 'bg-pink-600 text-white ring-2 ring-pink-100'
-                                      : 'bg-slate-100 text-slate-400'
-                                  }`}
-                                >
-                                  {isDone ? (
-                                    <Check className="w-3 h-3" />
-                                  ) : isCurrent ? (
-                                    <CircleDot className="w-3.5 h-3.5" />
-                                  ) : (
-                                    toPersianDigits(idx + 1)
-                                  )}
-                                </div>
-                              </div>
-                              {idx < pipe.steps.length - 1 && (
-                                <div
-                                  className={`flex-1 h-0.5 rounded-full ${
-                                    idx < curSubIdx ? 'bg-emerald-400' : 'bg-slate-100'
-                                  }`}
-                                />
-                              )}
-                            </React.Fragment>
-                          );
-                        })}
-                      </div>
-                      <div
-                        className="grid gap-1 text-[8.5px] font-black text-center leading-tight"
-                        style={{ gridTemplateColumns: `repeat(${pipe.steps.length}, minmax(0, 1fr))` }}
-                      >
-                        {pipe.steps.map((st, idx) => {
-                          const isDone = idx < curSubIdx;
-                          const isCurrent = idx === curSubIdx;
-                          return (
-                            <span
-                              key={st.id}
-                              className={`truncate ${
-                                isCurrent
-                                  ? 'text-pink-700'
-                                  : isDone
-                                  ? 'text-emerald-700'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              {st.shortLabel}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-
                   {/* EXPANDED CLINIC DRAWER: Real Smart Pipeline (2-Step Protected), Metadata, Courier SMS, History */}
-                  {isOpen && (
-                    <div className="px-3 pb-3 pt-2.5 border-t border-slate-100 bg-slate-50/60 space-y-2.5">
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
+                      <span>{l.labName || 'لابراتوار نامشخص'}</span>
+                      <span className="inline-flex items-center gap-1 dir-ltr">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
+                          style={{ backgroundColor: shadeHex }}
+                        />
+                        <span>{l.shade || '—'}</span>
+                      </span>
+                    </div>
                       {/* Interactive Real Prosthetic Clinical Timeline (Every click opens 2-step anti-error sheet!) */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[10px] font-black text-slate-500">
@@ -3455,8 +3324,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
+                </MinaCard>
               );
             }}
           />
@@ -4260,50 +4128,36 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             };
 
             return (
-              <div
+              <MinaCard
                 key={im.id}
-                className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] px-3.5 py-3 space-y-2.5 overflow-hidden"
+                moduleId="implant"
+                patientId={im.patientId}
+                patientName={im.patientName}
+                recordTitle={im.brand}
+                toothPalmer={im.toothPalmer}
+                statusLabel={curStep.label}
+                statusTone={im.stage === 'delivered' ? 'success' : 'info'}
+                doctorName={im.doctorName}
+                dateLabel="جایگذاری"
+                dateText={formatJalaliDisplay(im.surgeryDateKey)}
+                amountLabel="هزینه کل"
+                amountText={shortToman(econ.totalPatientFee)}
+                balanceLabel="مانده"
+                balanceText={
+                  econ.remainingPatientBalance > 0
+                    ? shortToman(econ.remainingPatientBalance)
+                    : 'تسویه ✓'
+                }
+                balanceTone={econ.remainingPatientBalance > 0 ? 'danger' : 'success'}
+                accentHex="#06B6D4"
+                smsContextHint="followup"
+                onOpenSmartSms={(target) => setSmsTarget(target)}
+                collapsible
+                expanded={isOpen}
+                onToggleExpand={() => setExpanded((p) => ({ ...p, [im.id]: !isOpen }))}
               >
-                {/* ROW 1: Icon + Patient Name & Brand/Palmer (Right) | Stage Pill (Left) */}
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setExpanded((p) => ({ ...p, [im.id]: !isOpen }));
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setExpanded((p) => ({ ...p, [im.id]: !isOpen }));
-                    }
-                  }}
-                  className="flex items-center justify-between gap-2.5 cursor-pointer select-none"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div className="w-10 h-10 rounded-[14px] bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
-                      <Anchor className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-[14px] font-black text-slate-900 leading-tight truncate">
-                        {im.patientName}
-                      </h3>
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-400 mt-0.5 truncate">
-                        <span className="truncate">{im.brand}</span>
-                        <span>·</span>
-                        <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[10.5px] font-black whitespace-nowrap shrink-0 ${curStep.badgeCls}`}
-                  >
-                    {curStep.label}
-                  </span>
-                </div>
-
-                {/* ROW 2: Clean 7-Dot Connected Progress Rail (No cramped label clutter) */}
+                <div className="space-y-2.5">
+                {/* ROW 2: Clean 7-Dot Connected Progress Rail */}
                 <div className="flex items-center justify-between gap-1 px-1 py-0.5">
                   {IMPLANT_STEPS.map((st, sIdx) => {
                     const isDone = sIdx < idx;
@@ -5091,7 +4945,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     )}
                   </div>
                 )}
-              </div>
+                </div>
+              </MinaCard>
             );
           }}
         />
@@ -7047,7 +6902,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     value={impCustomAdjunctTitle}
                     onChange={(e) => setImpCustomAdjunctTitle(e.target.value)}
                     placeholder="مورد دلخواه..."
-                    className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                    className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
                   />
                   <button
                     type="button"
@@ -7684,7 +7539,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     value={impExtraToothDraft}
                     onChange={(e) => setImpExtraToothDraft(e.target.value)}
                     placeholder="پایه همزمان (مثلاً UR 5)"
-                    className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-right"
+                    className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-right"
                   />
                   <button
                     type="button"
@@ -8011,35 +7866,39 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         )}
       </GlassBottomSheet>
 
-      <LiveBarcodeScannerModal
-        open={barcodeScannerOpen}
-        onClose={() => {
-          setBarcodeScannerOpen(false);
-          setBarcodeCheckoutTargetCase(null);
-        }}
-        title={
-          barcodeCheckoutTargetCase
-            ? `اسکن بارکد خروجی فیکسچر — ${barcodeCheckoutTargetCase.patientName}`
-            : 'اسکن زنده بارکد فیکسچر ایمپلنت (یا ورود دستی)'
-        }
-        subtitle={
-          barcodeCheckoutTargetCase
-            ? `دندان ${formatPalmerUnicode(barcodeCheckoutTargetCase.toothPalmer)} · برند ${barcodeCheckoutTargetCase.brand} · کسر خودکار از انبار پس از کاشت`
-            : 'بارکد جعبه فیکسچر (بایوتم، انی‌وان، آستم، SIC، B&B و...) را جلوی دوربین بگیرید یا کد را دستی وارد کنید'
-        }
-        initialBarcode={
-          barcodeCheckoutTargetCase
-            ? barcodeCheckoutTargetCase.fixtureBarcode || ''
-            : impFixtureBarcode
-        }
-        onDetected={(res: ScannedImplantBarcodeResult) => {
-          if (barcodeCheckoutTargetCase) {
-            void handleFixtureBarcodeCheckout(barcodeCheckoutTargetCase, res);
-          } else {
-            handleApplyScannedBarcodeToForm(res);
-          }
-        }}
-      />
+      {barcodeScannerOpen && (
+        <Suspense fallback={null}>
+          <LiveBarcodeScannerModal
+            open
+            onClose={() => {
+              setBarcodeScannerOpen(false);
+              setBarcodeCheckoutTargetCase(null);
+            }}
+            title={
+              barcodeCheckoutTargetCase
+                ? `اسکن بارکد خروجی فیکسچر — ${barcodeCheckoutTargetCase.patientName}`
+                : 'اسکن زنده بارکد فیکسچر ایمپلنت (یا ورود دستی)'
+            }
+            subtitle={
+              barcodeCheckoutTargetCase
+                ? `دندان ${formatPalmerUnicode(barcodeCheckoutTargetCase.toothPalmer)} · برند ${barcodeCheckoutTargetCase.brand} · کسر خودکار از انبار پس از کاشت`
+                : 'بارکد جعبه فیکسچر (بایوتم، انی‌وان، آستم، SIC، B&B و...) را جلوی دوربین بگیرید یا کد را دستی وارد کنید'
+            }
+            initialBarcode={
+              barcodeCheckoutTargetCase
+                ? barcodeCheckoutTargetCase.fixtureBarcode || ''
+                : impFixtureBarcode
+            }
+            onDetected={(res: ScannedImplantBarcodeResult) => {
+              if (barcodeCheckoutTargetCase) {
+                void handleFixtureBarcodeCheckout(barcodeCheckoutTargetCase, res);
+              } else {
+                handleApplyScannedBarcodeToForm(res);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       <GlassBottomSheet
         open={Boolean(courierQrOrder)}

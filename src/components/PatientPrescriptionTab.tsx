@@ -294,7 +294,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
           value={rxNotes}
           onChange={(e) => setRxNotes(e.target.value)}
           placeholder="توصیه‌های تکمیلی به بیمار یا مرکز رادیولوژی (اختیاری)..."
-          className="flex-1 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold"
+          className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold"
         />
         <VoiceDictationButton
           compact

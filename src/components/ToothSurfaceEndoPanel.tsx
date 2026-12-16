@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
@@ -23,8 +23,11 @@ import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../util
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { formatPalmerUnicode, PalmerBadge } from './PalmerBadge';
 import type { PrintSlipData } from './PrintSlipModal';
-import { ToothEndo3DViewer } from './ToothEndo3DViewer';
 import { VoiceDictationButton } from './VoiceDictationButton';
+
+const ToothEndo3DViewer = lazy(() =>
+  import('./ToothEndo3DViewer').then((m) => ({ default: m.ToothEndo3DViewer }))
+);
 
 export const SURFACE_CONDITIONS: Array<{
   id: ToothSurfaceCondition;
@@ -677,7 +680,15 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
       {/* ==================== TAB B: ENDODONTICS & WORKING LENGTH ==================== */}
       {subTab === 'endo' && (
         <div className="space-y-3">
-          <ToothEndo3DViewer toothPalmer={toothPalmer} canals={canals} />
+          <Suspense
+            fallback={
+              <div className="h-56 rounded-2xl bg-slate-100/80 border border-slate-200/70 animate-pulse flex items-center justify-center text-xs font-bold text-slate-500">
+                در حال آماده‌سازی مدل سه‌بعدی کانال...
+              </div>
+            }
+          >
+            <ToothEndo3DViewer toothPalmer={toothPalmer} canals={canals} />
+          </Suspense>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
@@ -691,7 +702,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                   onChange={(e) => setDiagnosis(e.target.value)}
                   disabled={!canEdit}
                   placeholder="مثلاً: پالپیت غیرقابل برگشت / نکروز"
-                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold focus:bg-white focus:outline-none"
+                  className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold focus:bg-white focus:outline-none"
                 />
                 {canEdit && (
                   <VoiceDictationButton
@@ -983,7 +994,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
               disabled={!canEdit}
               onChange={(e) => setEndoNotes(e.target.value)}
               placeholder="ملاحظات تخصصی اندو (مثلاً کلسیفیکیشن، انحنای ریشه، پرفوریشن، روکش بعدی)..."
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
             />
             {canEdit && (
               <VoiceDictationButton

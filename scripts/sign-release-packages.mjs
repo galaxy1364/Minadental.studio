@@ -325,16 +325,15 @@ function run() {
 
   const masterSigningBundle = {
     ...releaseSignature,
-    masterSigningCredentials: {
-      signingSeedSecret: secretSeed,
-      defaultKeystorePassword: 'MinaDentalRelease2026!',
-      keytoolCommand:
-        'keytool -genkeypair -v -keystore minadental-release.keystore -alias minadental-release-key -keyalg RSA -keysize 2048 -validity 10000 -storepass "MinaDentalRelease2026!" -keypass "MinaDentalRelease2026!" -dname "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR"',
-      githubSecretsMap: {
-        MINADENTAL_SIGNING_SECRET: secretSeed,
-        ANDROID_SHA256_CERT_FINGERPRINT: certSha256Fingerprint,
-        ANDROID_KEYSTORE_PASSWORD: 'MinaDentalRelease2026!',
-      },
+    publicSigningMetadata: {
+      certificateSubject: SIGNING_IDENTITY.subject,
+      androidKeyAlias: SIGNING_IDENTITY.androidKeyAlias,
+      sha256CertFingerprint: certSha256Fingerprint,
+      requiredCiSecretEnvVars: [
+        'MINADENTAL_SIGNING_SECRET',
+        'ANDROID_SHA256_CERT_FINGERPRINT',
+        'ANDROID_KEYSTORE_PASSWORD',
+      ],
     },
     digitalAssetLinks: assetLinksPayload,
     appleAppSiteAssociation: {

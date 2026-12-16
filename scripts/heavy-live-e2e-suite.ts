@@ -1419,7 +1419,7 @@ async function main() {
           exp: nowSec + 3600,
         };
         const b64 = (buf: Buffer | string) =>
-          Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          (typeof buf === 'string' ? Buffer.from(buf, 'utf8') : buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
         const payloadB64 = b64(JSON.stringify(claims));
         const sigB64 = b64(crypto.createHmac('sha256', secret).update(payloadB64).digest());
         return `mdstaff.${payloadB64}.${sigB64}`;

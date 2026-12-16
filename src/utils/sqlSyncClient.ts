@@ -1,4 +1,4 @@
-import { getFirebaseIdToken } from '../firebase';
+import { getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
 import type {
   AiAgentResponse,
@@ -51,6 +51,11 @@ const entityUpdatedAtCache = new Map<string, string>();
 export function recordEntityUpdatedAt(entityType: string, id: string, updatedAtIso?: string) {
   if (!id || !updatedAtIso) return;
   entityUpdatedAtCache.set(`${entityType}:${id}`, updatedAtIso);
+}
+
+export function getRecordedEntityUpdatedAt(entityType: string, id: string): string | undefined {
+  if (!entityType || !id) return undefined;
+  return entityUpdatedAtCache.get(`${entityType}:${id}`);
 }
 
 const DEFAULT_SQL_TIMEOUT_MS = 25_000;
@@ -120,19 +125,22 @@ export function seedEntityUpdatedAtCache(payload: {
 
 async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const token = await getFirebaseIdToken();
-  if (!token) {
+  const hasCookieStaffSession = Boolean(getStaffPasswordSessionUser());
+  if (!token && !hasCookieStaffSession) {
     throw new Error('NO_ID_TOKEN');
   }
   const timeoutMs = url.includes('/diagnostics/benchmark') || url.includes('/restore') || url.includes('/ai/')
     ? 60_000
     : DEFAULT_SQL_TIMEOUT_MS;
+  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fetchWithTimeout(
     url,
     {
+      credentials: 'same-origin',
       ...init,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        ...authHeaders,
         ...(init?.headers ?? {}),
       },
     },

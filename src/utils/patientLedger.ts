@@ -1,11 +1,13 @@
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
+import { getJalaliKeyInTehran } from './jalali';
 import { formatTreatmentInvoiceDetail } from './treatmentInvoiceDetail';
 
 export interface PatientLedgerEntry {
   id: string;
   dateKey: string;
+  occurredAtIso?: string;
   orderRank: number;
-  kind: 'treatment' | 'payment' | 'check_cleared';
+  kind: 'treatment' | 'payment' | 'check_cleared' | 'adjustment' | 'refund';
   toothPalmer: string;
   title: string;
   doctorName: string;
@@ -31,19 +33,78 @@ export interface PatientLedgerResult {
   plannedCount: number;
 }
 
+export interface PatientDebtAsOfResult {
+  asOfDateKey: string;
+  totalCharges: number;
+  totalPayments: number;
+  /** Signed running balance (>0 بدهکار، <0 بستانکار) */
+  balance: number;
+  /** Non-negative receivable debt owed by patient on asOfDateKey */
+  debtDue: number;
+  /** Non-negative advance credit surplus held by patient on asOfDateKey */
+  creditSurplus: number;
+  /** Sum of unpaid installments whose dueDateKey <= asOfDateKey */
+  overdueInstallmentsTotal: number;
+  entryCount: number;
+}
+
+function resolveEffectiveDateKey(explicitDateKey: string | undefined, occurredAtIso: string | undefined, fallbackDateKey: string): string {
+  if (occurredAtIso) {
+    const parsed = new Date(occurredAtIso);
+    if (!Number.isNaN(parsed.getTime())) {
+      return getJalaliKeyInTehran(parsed);
+    }
+  }
+  return explicitDateKey || fallbackDateKey;
+}
+
 /**
  * Computes an exact running clinical + financial ledger for a patient:
  * - Treatments in status 'planned' (طرح درمان پیشنهادی / پیش‌فاکتور) do NOT charge active debt until started/completed.
  * - For active treatments ('in_progress' | 'completed'), patient debit = max(0, finalPrice - insuranceShare).
- * - Standalone receipts & cleared checks reduce the running balance at their date.
+ * - Standalone receipts, cleared checks, refunds, and ledger adjustments update the running balance at their effective date.
+ * - Optional `asOfDateKey` / `asOfTimestampIso` computes exact point-in-time historical balance (inclusive of Tehran midnight 23:59:59+03:30).
  */
 export function buildPatientRunningLedger(params: {
   treatments: Treatment[];
   financials: FinancialItem[];
   implants?: ImplantCase[];
   fallbackDateKey: string;
+  asOfDateKey?: string;
+  asOfTimestampIso?: string | Date;
 }): PatientLedgerResult {
-  const { treatments, financials, implants = [], fallbackDateKey } = params;
+  const {
+    treatments,
+    financials,
+    implants = [],
+    fallbackDateKey,
+    asOfDateKey: explicitAsOfDateKey,
+    asOfTimestampIso,
+  } = params;
+
+  const cutoffInstantMs =
+    asOfTimestampIso !== undefined
+      ? (asOfTimestampIso instanceof Date ? asOfTimestampIso : new Date(asOfTimestampIso)).getTime()
+      : null;
+  if (cutoffInstantMs !== null && Number.isNaN(cutoffInstantMs)) {
+    throw new RangeError('Invalid asOfTimestampIso passed to buildPatientRunningLedger');
+  }
+  const effectiveAsOfDateKey =
+    explicitAsOfDateKey ??
+    (cutoffInstantMs !== null ? getJalaliKeyInTehran(cutoffInstantMs) : undefined);
+
+  const isOnOrBeforeCutoff = (dateKey: string, occurredAtIso?: string): boolean => {
+    if (cutoffInstantMs !== null && occurredAtIso) {
+      const evMs = new Date(occurredAtIso).getTime();
+      if (!Number.isNaN(evMs)) {
+        return evMs <= cutoffInstantMs;
+      }
+    }
+    if (effectiveAsOfDateKey) {
+      return dateKey.localeCompare(effectiveAsOfDateKey) <= 0;
+    }
+    return true;
+  };
 
   type RawEvent = Omit<PatientLedgerEntry, 'runningBalance'>;
   const rawEvents: RawEvent[] = [];
@@ -55,6 +116,11 @@ export function buildPatientRunningLedger(params: {
   treatments.forEach((t, idx) => {
     const grossFee = Math.max(0, t.finalPrice || 0);
     const insShare = Math.min(grossFee, Math.max(0, t.insuranceShare || 0));
+    const trtDateKey = t.dateKey || fallbackDateKey;
+
+    if (!isOnOrBeforeCutoff(trtDateKey)) {
+      return;
+    }
 
     if (t.status === 'planned') {
       plannedCount += 1;
@@ -70,7 +136,7 @@ export function buildPatientRunningLedger(params: {
 
     rawEvents.push({
       id: `led-trt-${t.id}`,
-      dateKey: t.dateKey || fallbackDateKey,
+      dateKey: trtDateKey,
       orderRank: 100 + idx,
       kind: 'treatment',
       toothPalmer: t.toothPalmer || '',
@@ -98,6 +164,12 @@ export function buildPatientRunningLedger(params: {
       0
     );
     const impTotal = Math.max(im.totalCost || 0, itemsFee);
+    const impDateKey = im.surgeryDateKey || fallbackDateKey;
+
+    if (!isOnOrBeforeCutoff(impDateKey)) {
+      return;
+    }
+
     if (im.stage === 'planned') {
       plannedCount += 1;
       plannedEstimateTotal += impTotal;
@@ -111,7 +183,7 @@ export function buildPatientRunningLedger(params: {
 
     rawEvents.push({
       id: `led-imp-${im.id}`,
-      dateKey: im.surgeryDateKey || fallbackDateKey,
+      dateKey: impDateKey,
       orderRank: 150 + idx,
       kind: 'treatment',
       toothPalmer: im.toothPalmer || '',
@@ -133,11 +205,18 @@ export function buildPatientRunningLedger(params: {
       return;
     }
     if (f.subType === 'refund' && f.status === 'paid') {
+      const dateKey = resolveEffectiveDateKey(
+        f.dueDateKey || f.issueDateKey,
+        f.occurredAtIso,
+        fallbackDateKey
+      );
+      if (!isOnOrBeforeCutoff(dateKey, f.occurredAtIso)) return;
       rawEvents.push({
         id: `led-ref-${f.id}`,
-        dateKey: f.dueDateKey || f.issueDateKey || fallbackDateKey,
+        dateKey,
+        occurredAtIso: f.occurredAtIso,
         orderRank: 250 + idx,
-        kind: 'payment',
+        kind: 'refund',
         toothPalmer: f.toothPalmer || '',
         title: f.title || 'استرداد وجه به بیمار',
         doctorName: f.doctorName || 'صندوق',
@@ -147,10 +226,61 @@ export function buildPatientRunningLedger(params: {
       });
       return;
     }
+    if (f.subType === 'adjustment_debit' && f.status === 'paid') {
+      const dateKey = resolveEffectiveDateKey(
+        f.dueDateKey || f.issueDateKey,
+        f.occurredAtIso,
+        fallbackDateKey
+      );
+      if (!isOnOrBeforeCutoff(dateKey, f.occurredAtIso)) return;
+      rawEvents.push({
+        id: `led-adj-d-${f.id}`,
+        dateKey,
+        occurredAtIso: f.occurredAtIso,
+        orderRank: 240 + idx,
+        kind: 'adjustment',
+        toothPalmer: f.toothPalmer || '',
+        title: f.title || 'تعدیل بدهکار دفتر کل',
+        doctorName: f.doctorName || 'حسابداری',
+        notes: f.notes || 'تعدیل بدهکار',
+        debit: Math.max(0, f.amount || 0),
+        credit: 0,
+      });
+      return;
+    }
+    if (f.subType === 'adjustment_credit' && f.status === 'paid') {
+      const dateKey = resolveEffectiveDateKey(
+        f.dueDateKey || f.issueDateKey,
+        f.occurredAtIso,
+        fallbackDateKey
+      );
+      if (!isOnOrBeforeCutoff(dateKey, f.occurredAtIso)) return;
+      rawEvents.push({
+        id: `led-adj-c-${f.id}`,
+        dateKey,
+        occurredAtIso: f.occurredAtIso,
+        orderRank: 245 + idx,
+        kind: 'adjustment',
+        toothPalmer: f.toothPalmer || '',
+        title: f.title || 'تعدیل بستانکار دفتر کل',
+        doctorName: f.doctorName || 'حسابداری',
+        notes: f.notes || 'تعدیل بستانکار',
+        debit: 0,
+        credit: Math.max(0, f.amount || 0),
+      });
+      return;
+    }
     if (f.kind === 'payment' && f.status === 'paid') {
+      const dateKey = resolveEffectiveDateKey(
+        f.dueDateKey || f.issueDateKey,
+        f.occurredAtIso,
+        fallbackDateKey
+      );
+      if (!isOnOrBeforeCutoff(dateKey, f.occurredAtIso)) return;
       rawEvents.push({
         id: `led-pay-${f.id}`,
-        dateKey: f.dueDateKey || f.issueDateKey || fallbackDateKey,
+        dateKey,
+        occurredAtIso: f.occurredAtIso,
         orderRank: 200 + idx,
         kind: 'payment',
         toothPalmer: f.toothPalmer || '',
@@ -166,9 +296,16 @@ export function buildPatientRunningLedger(params: {
         credit: Math.max(0, f.amount || 0),
       });
     } else if (f.kind === 'check' && f.status === 'paid') {
+      const dateKey = resolveEffectiveDateKey(
+        f.spentDateKey || f.dueDateKey,
+        f.occurredAtIso,
+        fallbackDateKey
+      );
+      if (!isOnOrBeforeCutoff(dateKey, f.occurredAtIso)) return;
       rawEvents.push({
         id: `led-chk-${f.id}`,
-        dateKey: f.spentDateKey || f.dueDateKey || fallbackDateKey,
+        dateKey,
+        occurredAtIso: f.occurredAtIso,
         orderRank: 300 + idx,
         kind: 'check_cleared',
         toothPalmer: f.toothPalmer || '',
@@ -184,6 +321,10 @@ export function buildPatientRunningLedger(params: {
   rawEvents.sort((a, b) => {
     const cmp = a.dateKey.localeCompare(b.dateKey);
     if (cmp !== 0) return cmp;
+    if (a.occurredAtIso && b.occurredAtIso) {
+      const tCmp = a.occurredAtIso.localeCompare(b.occurredAtIso);
+      if (tCmp !== 0) return tCmp;
+    }
     return a.orderRank - b.orderRank;
   });
 
@@ -210,6 +351,55 @@ export function buildPatientRunningLedger(params: {
     finalBalance: running,
     plannedEstimateTotal,
     plannedCount,
+  };
+}
+
+/**
+ * Computes exact patient debt as-of a Jalali date (or exact Asia/Tehran instant),
+ * accounting for backdated/late payments, ledger adjustments, refunds, and overdue installments.
+ */
+export function computePatientDebtAsOfDate(params: {
+  treatments: Treatment[];
+  financials: FinancialItem[];
+  implants?: ImplantCase[];
+  asOfDateKey?: string;
+  asOfTimestampIso?: string | Date;
+  fallbackDateKey?: string;
+}): PatientDebtAsOfResult {
+  const resolvedAsOfKey =
+    params.asOfDateKey ??
+    (params.asOfTimestampIso !== undefined
+      ? getJalaliKeyInTehran(params.asOfTimestampIso)
+      : params.fallbackDateKey || getJalaliKeyInTehran(new Date()));
+
+  const ledger = buildPatientRunningLedger({
+    treatments: params.treatments,
+    financials: params.financials,
+    implants: params.implants,
+    fallbackDateKey: params.fallbackDateKey || resolvedAsOfKey,
+    asOfDateKey: params.asOfDateKey,
+    asOfTimestampIso: params.asOfTimestampIso,
+  });
+
+  const overdueInstallmentsTotal = params.financials
+    .filter(
+      (f) =>
+        f.kind === 'installment' &&
+        (f.status === 'pending' || f.status === 'bounced') &&
+        f.sayadiStatus !== 'replaced' &&
+        (f.dueDateKey || '').localeCompare(resolvedAsOfKey) <= 0
+    )
+    .reduce((sum, f) => sum + Math.max(0, f.amount || 0), 0);
+
+  return {
+    asOfDateKey: resolvedAsOfKey,
+    totalCharges: ledger.totalCharges,
+    totalPayments: ledger.totalPayments,
+    balance: ledger.finalBalance,
+    debtDue: Math.max(0, ledger.finalBalance),
+    creditSurplus: Math.max(0, -ledger.finalBalance),
+    overdueInstallmentsTotal,
+    entryCount: ledger.chronological.length,
   };
 }
 

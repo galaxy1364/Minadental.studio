@@ -10,41 +10,43 @@ import { PalmerBadge } from './PalmerBadge';
 import { SmartSmsContextHint, SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
 export interface UnifiedRecordCardProps {
+  /** Module identifier for deterministic cross-module geometry verification */
+  moduleId?: string;
   /** Optional patient ID for automatic phone & condition lookup */
   patientId?: string;
-  /** Primary patient name — always anchored top-right */
+  /** Slot 1: Primary patient name — always anchored top-right */
   patientName: string;
   /** Optional patient phone for fixed Call & Smart SMS icons */
   patientPhone?: string;
   /** Optional patient file number */
   fileNumber?: string;
-  /** Record title / treatment / lab work / appointment reason */
+  /** Slot 3: Record title / treatment / lab work / appointment reason */
   recordTitle: string;
-  /** Explicit clinical procedure tag (e.g., عصب‌کشی، ترمیم، هیلینگ، جراحی، پست، روکش Z، روکش P، روکش E) */
+  /** Explicit clinical procedure tag */
   procedureTag?: string;
-  /** Palmer tooth notation — always anchored top-left */
+  /** Slot 4: Palmer tooth notation — fixed slot */
   toothPalmer?: string;
-  /** Short status label shown next to Palmer badge */
+  /** Slot 5: Short status label — fixed slot */
   statusLabel?: string;
   /** Visual tone for status text */
   statusTone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
-  /** Fixed Slot 1: Treating Doctor */
+  /** Slot 6: Treating Doctor */
   doctorName?: string;
-  /** Fixed Slot 2 Label (e.g., تاریخ، تاریخ نوبت، سررسید، موعد تحویل) */
+  /** Slot 7 Label */
   dateLabel?: string;
-  /** Fixed Slot 2 Value (Jalali formatted) */
+  /** Slot 7 Value (Jalali formatted) */
   dateText: string;
-  /** Fixed Slot 3 Label (e.g., مبلغ کل، هزینه، ساعت نوبت) */
+  /** Slot 8 Label */
   amountLabel?: string;
-  /** Fixed Slot 3 Value */
+  /** Slot 8 Value */
   amountText: string;
-  /** Optional semantic tone for Slot 3 amount */
+  /** Optional semantic tone for Slot 8 amount */
   amountTone?: 'neutral' | 'success' | 'danger' | 'warning';
-  /** Fixed Slot 4 Label (e.g., باقیمانده) */
+  /** Slot 9 Label */
   balanceLabel?: string;
-  /** Fixed Slot 4 Value */
+  /** Slot 9 Value */
   balanceText: string;
-  /** Semantic tone for Slot 4 remaining balance */
+  /** Semantic tone for Slot 9 remaining balance */
   balanceTone?: 'neutral' | 'success' | 'danger' | 'warning';
   /** Optional subtle accent hex from the active module theme */
   accentHex?: string;
@@ -57,30 +59,36 @@ export interface UnifiedRecordCardProps {
   expanded?: boolean;
   defaultExpanded?: boolean;
   onToggleExpand?: () => void;
-  /** Optional click handler when card itself acts as link */
+  /** Optional click handler for primary title button (e.g., open patient dossier) */
   onClick?: () => void;
   /** Expanded content or interactive timeline */
   children?: React.ReactNode;
-  /** Footer controls (rendered inside the expanded drawer to keep compact view ultra-clean) */
+  /** Footer controls rendered inside expanded drawer */
   footerActions?: React.ReactNode;
 }
 
 const STATUS_BADGE_COLORS: Record<NonNullable<UnifiedRecordCardProps['statusTone']>, string> = {
-  neutral: 'bg-slate-100 text-slate-700',
-  info: 'bg-sky-50 text-sky-700',
-  success: 'bg-emerald-50 text-emerald-700',
-  warning: 'bg-amber-50 text-amber-800',
-  danger: 'bg-red-50 text-red-700',
+  neutral: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-100',
+  info: 'bg-sky-50 text-sky-900 dark:bg-sky-950/70 dark:text-sky-100',
+  success: 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-100',
+  warning: 'bg-amber-50 text-amber-950 dark:bg-amber-950/70 dark:text-amber-100',
+  danger: 'bg-red-50 text-red-900 dark:bg-red-950/70 dark:text-red-100',
 };
 
 const BALANCE_TEXT_COLORS: Record<NonNullable<UnifiedRecordCardProps['balanceTone']>, string> = {
-  neutral: 'text-slate-900',
-  success: 'text-emerald-700',
-  danger: 'text-red-600',
-  warning: 'text-amber-700',
+  neutral: 'text-slate-900 dark:text-slate-100',
+  success: 'text-emerald-800 dark:text-emerald-300',
+  danger: 'text-red-700 dark:text-red-300',
+  warning: 'text-amber-800 dark:text-amber-300',
 };
 
+function normalizeCell(val: string | undefined | null): string {
+  const trimmed = (val ?? '').trim();
+  return trimmed.length > 0 ? trimmed : '—';
+}
+
 export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
+  moduleId = 'generic',
   patientId,
   patientName,
   patientPhone,
@@ -114,7 +122,6 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const [localSmsTarget, setLocalSmsTarget] = useState<SmartSmsTarget | null>(null);
 
-  // Lookup patient automatically if phone or fileNumber not explicitly passed
   const matchedPatient = useMemo(() => {
     if (patientId) {
       const byId = patients.find((p) => p.id === patientId);
@@ -129,10 +136,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   const resolvedFileNumber = (fileNumber || matchedPatient?.fileNumber || '').trim();
   const resolvedPatientId = patientId || matchedPatient?.id;
 
-  // Clean compact title: strip raw phone numbers ("تماس: ...") and medical alerts ("هشدار: ...")
   const cleanTitle = useMemo(() => cleanCompactRecordTitle(recordTitle), [recordTitle]);
-
-  // Whenever a tooth number is on the card, infer or show the exact clinical procedure tag
   const procedureBadge = useMemo(
     () => inferClinicalProcedureTag(cleanTitle, procedureTag, toothPalmer),
     [cleanTitle, procedureTag, toothPalmer]
@@ -143,17 +147,21 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   const isExpanded =
     onToggleExpand !== undefined ? Boolean(expanded) : isCollapsible ? internalExpanded : Boolean(expanded);
 
-  const isInteractiveHeader = isCollapsible || !!onClick;
-
-  const handleHeaderClick = () => {
-    if (!isInteractiveHeader) return;
+  const handleToggle = () => {
     triggerHaptic('selection');
     if (onToggleExpand) {
       onToggleExpand();
     } else if (isCollapsible) {
       setInternalExpanded((prev) => !prev);
-    } else if (onClick) {
+    }
+  };
+
+  const handlePrimaryClick = () => {
+    triggerHaptic('selection');
+    if (onClick) {
       onClick();
+    } else if (onToggleExpand || isCollapsible) {
+      handleToggle();
     }
   };
 
@@ -162,7 +170,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
     triggerHaptic('medium');
     const target: SmartSmsTarget = {
       patientId: resolvedPatientId,
-      patientName,
+      patientName: normalizeCell(patientName),
       patientPhone: resolvedPhone,
       fileNumber: resolvedFileNumber,
       preferredContext: smsContextHint,
@@ -175,47 +183,49 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
     }
   };
 
+  const safeName = normalizeCell(patientName);
+  const safeTitle = normalizeCell(
+    procedureBadge && cleanTitle && cleanTitle !== procedureBadge.shortLabel
+      ? `${procedureBadge.shortLabel} · ${cleanTitle}`
+      : cleanTitle || procedureBadge?.shortLabel
+  );
+  const safeTooth = (toothPalmer ?? '').trim();
+  const safeStatus = normalizeCell(statusLabel);
+  const safeDoctor = normalizeCell(doctorName);
+  const safeDate = normalizeCell(dateText);
+  const safeAmount = normalizeCell(amountText);
+  const safeBalance = normalizeCell(balanceText);
+
   return (
     <>
-      <div className="rounded-3xl bg-white/95 shadow-[0_6px_22px_rgba(15,23,42,0.045)] ring-1 ring-slate-200/75 overflow-hidden ios-card-press">
-        {/* COMPACT FIXED-SLOT HEADER: Tight 2-Row Layout (Zero Overlap, Minimal Height) */}
-        <div
-          onClick={handleHeaderClick}
-          role={isInteractiveHeader ? 'button' : undefined}
-          tabIndex={isInteractiveHeader ? 0 : undefined}
-          onKeyDown={(e) => {
-            if (isInteractiveHeader && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault();
-              handleHeaderClick();
-            }
-          }}
-          className={`px-3 pt-2.5 pb-1.5 space-y-1.5 ${
-            isInteractiveHeader ? 'cursor-pointer hover:bg-slate-50/60 active:bg-slate-100/50 transition' : ''
-          }`}
-        >
-          {/* LINE 1: Full Patient Name + Compact Meta (Right) | Call + SMS + Chevron (Left) */}
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <h3 className="text-[13.5px] font-black text-slate-900 leading-tight break-words">
-                {patientName}
+      <article
+        data-mina-card="true"
+        data-mina-module={moduleId}
+        className="w-full rounded-[22px] bg-white/95 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
+      >
+        {/* FIXED 9-SLOT GEOMETRIC HEADER (Zero nested interactive elements, <=1px cross-module parity) */}
+        <div className="px-3 pt-2 pb-2 space-y-1.5">
+          {/* ROW 1: Slot 1 (Patient Name Button) | Slot 2 (Fixed 92px Action Controls) */}
+          <div className="grid grid-cols-[minmax(0,1fr)_92px] items-center gap-2 h-[44px]">
+            <button
+              type="button"
+              data-mina-slot="1"
+              onClick={handlePrimaryClick}
+              title={safeName}
+              className="min-w-0 h-[44px] flex flex-col justify-center text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-xl"
+            >
+              <h3 className="text-[13.5px] font-black text-slate-900 dark:text-slate-50 leading-[20px] h-[20px] truncate">
+                {safeName}
               </h3>
-              {(resolvedFileNumber || balanceTone === 'danger') && (
-                <div className="flex flex-wrap items-center gap-1 mt-0.5 leading-tight">
-                  {resolvedFileNumber && (
-                    <span className="text-[10px] font-extrabold text-slate-400 tabular-nums">
-                      {resolvedFileNumber}
-                    </span>
-                  )}
-                  {balanceTone === 'danger' && (
-                    <span className="px-1.5 py-0 rounded-md bg-red-50 text-red-600 text-[9.5px] font-black">
-                      بدهکار
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
+              <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 leading-[14px] h-[14px] truncate tabular-nums">
+                {resolvedFileNumber || (balanceTone === 'danger' ? 'بدهکار' : 'پرونده فعال')}
+              </span>
+            </button>
 
-            <div className="shrink-0 flex items-center gap-1">
+            <div
+              data-mina-slot="2"
+              className="w-[92px] h-[44px] flex items-center justify-end gap-1 shrink-0"
+            >
               {resolvedPhone ? (
                 <a
                   href={`tel:${resolvedPhone}`}
@@ -223,117 +233,141 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                     e.stopPropagation();
                     triggerHaptic('light');
                   }}
-                  title={`تماس با ${patientName}`}
-                  aria-label={`تماس با ${patientName}`}
-                  className="w-7.5 h-7.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                  title={`تماس با ${safeName}`}
+                  aria-label={`تماس با ${safeName}`}
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition shrink-0"
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone className="w-4 h-4" />
                 </a>
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpenSms}
+                  title={`پیامک هوشمند به ${safeName}`}
+                  aria-label={`پیامک هوشمند به ${safeName}`}
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                >
+                  <MessageSquareText className="w-4 h-4" />
+                </button>
+              )}
 
               <button
                 type="button"
-                onClick={handleOpenSms}
-                title={`پیامک هوشمند به ${patientName}`}
-                aria-label={`پیامک هوشمند به ${patientName}`}
-                className="w-7.5 h-7.5 rounded-lg bg-violet-50 text-violet-700 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                onClick={isCollapsible ? handleToggle : handleOpenSms}
+                aria-label={isCollapsible ? `جزئیات ${safeName}` : `پیامک هوشمند به ${safeName}`}
+                aria-expanded={isCollapsible ? isExpanded : undefined}
+                className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 active:scale-95 flex items-center justify-center transition shrink-0"
               >
-                <MessageSquareText className="w-3.5 h-3.5" />
+                {isCollapsible ? (
+                  isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />
+                ) : (
+                  <MessageSquareText className="w-4 h-4" />
+                )}
               </button>
-
-              {isCollapsible && (
-                <span className="w-7 h-7 rounded-lg bg-slate-100/90 text-slate-600 flex items-center justify-center shrink-0">
-                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </span>
-              )}
             </div>
           </div>
 
-          {/* LINE 2: Procedure + Work Summary (Right) | Palmer + Status Pill (Left) */}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-            <div className="min-w-0 flex flex-wrap items-center gap-1">
-              {procedureBadge && (
-                <span
-                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-black shrink-0 ${procedureBadge.badgeClass}`}
-                >
-                  {procedureBadge.shortLabel}
+          {/* ROW 2: Slot 3 (Procedure/Work Title) | Slot 4 (Fixed 52px Tooth) | Slot 5 (Fixed 68px Status) */}
+          <div className="grid grid-cols-[minmax(0,1fr)_52px_68px] items-center gap-1.5 h-[24px]">
+            <p
+              data-mina-slot="3"
+              title={safeTitle}
+              className="min-w-0 h-[22px] leading-[22px] text-[11.5px] font-bold text-slate-700 dark:text-slate-200 truncate"
+            >
+              {safeTitle}
+            </p>
+
+            <div
+              data-mina-slot="4"
+              title={safeTooth || '—'}
+              className="w-[52px] h-[22px] flex items-center justify-center overflow-hidden shrink-0"
+            >
+              {safeTooth ? (
+                <PalmerBadge code={safeTooth} accentHex={accentHex} size="xs" />
+              ) : (
+                <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 leading-none">
+                  —
                 </span>
-              )}
-              {cleanTitle && cleanTitle !== procedureBadge?.shortLabel && (
-                <p className="text-[11.5px] font-bold text-slate-600 leading-tight break-words min-w-0">
-                  {cleanTitle}
-                </p>
               )}
             </div>
 
-            <div className="shrink-0 flex items-center gap-1">
-              <PalmerBadge code={toothPalmer} accentHex={accentHex} size="xs" />
-              {statusLabel && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold leading-none whitespace-nowrap ${STATUS_BADGE_COLORS[statusTone]}`}
-                >
-                  {statusLabel}
-                </span>
-              )}
+            <div
+              data-mina-slot="5"
+              title={safeStatus}
+              className={`w-[68px] h-[22px] px-1.5 rounded-md flex items-center justify-center text-[10px] font-extrabold leading-none truncate shrink-0 ${STATUS_BADGE_COLORS[statusTone]}`}
+            >
+              <span className="truncate">{safeStatus}</span>
             </div>
           </div>
         </div>
 
-        {/* ULTRA-COMPACT 4-SLOT METADATA STRIP: Doctor | Date | Amount | Remaining Balance */}
-        <div
-          onClick={isInteractiveHeader ? handleHeaderClick : undefined}
-          className={`mx-3 mb-2.5 rounded-xl bg-slate-50/90 px-2.5 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-y-1 gap-x-2.5 ${
-            isInteractiveHeader ? 'cursor-pointer' : ''
-          }`}
-        >
-          <div className="min-w-0">
-            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">پزشک معالج</span>
-            <p className="text-[11.5px] font-extrabold text-slate-800 leading-tight break-words mt-0.5">
-              {doctorName?.trim() || '—'}
-            </p>
-          </div>
-
-          <div className="min-w-0">
-            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">{dateLabel}</span>
-            <p className="text-[11.5px] font-extrabold text-slate-800 tabular-nums leading-tight break-words mt-0.5">
-              {dateText}
-            </p>
-          </div>
-
-          <div className="min-w-0">
-            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">{amountLabel}</span>
+        {/* ROW 3: FIXED 4-SLOT METADATA STRIP — Slot 6 (Doctor) | Slot 7 (Date) | Slot 8 (Amount) | Slot 9 (Balance) */}
+        <div className="mx-3 mb-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/90 px-2.5 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-y-1.5 gap-x-2">
+          <div data-mina-slot="6" className="min-w-0 h-[32px] flex flex-col justify-between">
+            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+              پزشک معالج
+            </span>
             <p
-              className={`text-[11px] font-extrabold tabular-nums leading-tight break-words mt-0.5 ${BALANCE_TEXT_COLORS[amountTone]}`}
+              title={safeDoctor}
+              className="text-[11px] font-extrabold text-slate-900 dark:text-slate-50 leading-[16px] truncate"
             >
-              {amountText}
+              {safeDoctor}
             </p>
           </div>
 
-          <div className="min-w-0">
-            <span className="block text-[9.5px] font-bold text-slate-400 leading-none">{balanceLabel}</span>
+          <div data-mina-slot="7" className="min-w-0 h-[32px] flex flex-col justify-between">
+            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+              {dateLabel}
+            </span>
             <p
-              className={`text-[11px] font-black tabular-nums leading-tight break-words mt-0.5 ${BALANCE_TEXT_COLORS[balanceTone]}`}
+              title={safeDate}
+              className="text-[11px] font-extrabold text-slate-900 dark:text-slate-50 tabular-nums leading-[16px] truncate"
             >
-              {balanceText}
+              {safeDate}
+            </p>
+          </div>
+
+          <div data-mina-slot="8" className="min-w-0 h-[32px] flex flex-col justify-between">
+            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+              {amountLabel}
+            </span>
+            <p
+              title={safeAmount}
+              className={`text-[11px] font-extrabold tabular-nums leading-[16px] truncate ${BALANCE_TEXT_COLORS[amountTone]}`}
+            >
+              {safeAmount}
+            </p>
+          </div>
+
+          <div data-mina-slot="9" className="min-w-0 h-[32px] flex flex-col justify-between">
+            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+              {balanceLabel}
+            </span>
+            <p
+              title={safeBalance}
+              className={`text-[11px] font-black tabular-nums leading-[16px] truncate ${BALANCE_TEXT_COLORS[balanceTone]}`}
+            >
+              {safeBalance}
             </p>
           </div>
         </div>
 
-        {/* EXPANDED DETAILS & ACTIONS DRAWER (Hidden in Compact View to prevent visual clutter) */}
+        {/* EXPANDED DETAILS & ACTIONS DRAWER */}
         {isExpanded && (children || footerActions) && (
-          <div className="px-1.5 sm:px-3.5 pb-3 pt-1 space-y-2.5 bg-white">
+          <div className="px-2.5 sm:px-3.5 pb-3 pt-1 space-y-2.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
             {children}
             {footerActions && (
-              <div className="rounded-2xl bg-slate-50/85 px-1.5 sm:px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-2xl bg-slate-50/85 dark:bg-slate-800/80 px-2 sm:px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 {footerActions}
               </div>
             )}
           </div>
         )}
-      </div>
+      </article>
 
-      {/* Built-in Condition-Based Pre-Filled Smart SMS Modal */}
       <SmartSmsModal target={localSmsTarget} onClose={() => setLocalSmsTarget(null)} />
     </>
   );
 };
+
+export const MinaCard = UnifiedRecordCard;

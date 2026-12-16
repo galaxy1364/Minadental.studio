@@ -345,7 +345,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                   {theme.title}
                 </h1>
                 {!isKeyboardOpen && (
-                  <p className="text-[10.5px] font-bold text-slate-500 truncate">
+                  <p className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 truncate">
                     {theme.subtitle}
                   </p>
                 )}
@@ -363,7 +363,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     return !prev;
                   });
                 }}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-100 active:scale-90 ${
+                className={`w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-transform duration-100 active:scale-90 ${
                   searchOpen
                     ? 'bg-slate-900 text-white shadow-sm'
                     : 'bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50 shadow-2xs'
@@ -379,24 +379,10 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     triggerHaptic('light');
                     onBack();
                   }}
-                  className="w-10 h-10 rounded-full bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50 shadow-2xs flex items-center justify-center transition-transform duration-100 active:scale-90"
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50 shadow-2xs flex items-center justify-center transition-transform duration-100 active:scale-90"
                   aria-label="بازگشت"
                 >
                   <ArrowRight className="w-4.5 h-4.5" />
-                </button>
-              )}
-              {!showBack && onBack && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onBack();
-                  }}
-                  className="h-10 px-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white shadow-sm flex items-center justify-center gap-1 text-xs font-black transition-transform duration-100 active:scale-90"
-                  aria-label="بستن صفحه"
-                >
-                  <X className="w-4 h-4" />
-                  <span>بستن</span>
                 </button>
               )}
             </div>

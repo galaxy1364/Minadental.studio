@@ -414,7 +414,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                       value={callerPhone}
                       onChange={(e) => setCallerPhone(e.target.value)}
                       placeholder="0912..."
-                      className="flex-1 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-black tabular-nums dir-ltr text-right focus:bg-white focus:border-emerald-400 outline-none"
+                      className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-black tabular-nums dir-ltr text-right focus:bg-white focus:border-emerald-400 outline-none"
                     />
                     <button
                       type="button"

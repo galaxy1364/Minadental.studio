@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "minTestCount": 42,
+  "minPlatformChecks": 47,
+  "domainLineCoverageMin": 80,
+  "totalLineCoverageMin": 60,
+  "mutationScoreMin": 80,
+  "retriesMax": 0,
+  "adrPath": "docs/adr/ADR-0001-quality-thresholds.md",
+  "humanApprovalRequired": true
+}

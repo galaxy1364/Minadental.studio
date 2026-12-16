@@ -622,7 +622,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="توضیح بالینی (مثال: ضایعه پری‌اپیکال، ارتفاع استخوان ایمپلنت، مقایسه رنگ)"
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
             />
             <VoiceDictationButton
               compact

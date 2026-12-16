@@ -59,6 +59,35 @@ export function useMobileKeyboard(): MobileKeyboardState {
     let sawViewportShrinkDuringFocus = false;
     let lastEditableEl: Element | null = null;
 
+    const ensureFocusedFieldVisible = (target: Element | null, vvHeight: number, vvTop: number) => {
+      if (!(target instanceof HTMLElement) || !target.isConnected) return;
+      if (!isEditableKeyboardElement(target)) return;
+      try {
+        const rect = target.getBoundingClientRect();
+        const visibleTop = vvTop + 12;
+        const visibleBottom = vvTop + vvHeight - 16;
+        if (rect.bottom > visibleBottom || rect.top < visibleTop) {
+          let scrollParent: HTMLElement | null = target.parentElement;
+          while (scrollParent && scrollParent !== document.documentElement) {
+            const st = window.getComputedStyle(scrollParent);
+            const canScrollY =
+              (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
+              scrollParent.scrollHeight > scrollParent.clientHeight + 4;
+            if (canScrollY) {
+              const targetCenter = rect.top + rect.height / 2;
+              const desiredCenter = vvTop + vvHeight * 0.42;
+              scrollParent.scrollTop += targetCenter - desiredCenter;
+              break;
+            }
+            scrollParent = scrollParent.parentElement;
+          }
+          target.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
+      } catch {
+        // ignore scroll errors on detached nodes
+      }
+    };
+
     const compute = () => {
       const w = window.innerWidth;
       const isMobile = w < 768;
@@ -104,6 +133,10 @@ export function useMobileKeyboard(): MobileKeyboardState {
 
       document.documentElement.classList.toggle('keyboard-open', keyboardOpen);
 
+      if (keyboardOpen && activeIsEditable && activeConnected) {
+        ensureFocusedFieldVisible(activeConnected, vvHeight, vvTop);
+      }
+
       setState((prev) => {
         if (
           prev.isMobile === isMobile &&
@@ -143,15 +176,12 @@ export function useMobileKeyboard(): MobileKeyboardState {
         target instanceof HTMLElement &&
         isEditableKeyboardElement(target)
       ) {
+        const vvNow = window.visualViewport;
+        ensureFocusedFieldVisible(target, Math.round(vvNow?.height ?? window.innerHeight), Math.round(vvNow?.offsetTop ?? 0));
         window.setTimeout(() => {
-          try {
-            if (target.isConnected) {
-              target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-            }
-          } catch {
-            // ignore scrollIntoView errors on detached elements
-          }
-        }, 220);
+          const vvLater = window.visualViewport;
+          ensureFocusedFieldVisible(target, Math.round(vvLater?.height ?? window.innerHeight), Math.round(vvLater?.offsetTop ?? 0));
+        }, 180);
       }
     };
 

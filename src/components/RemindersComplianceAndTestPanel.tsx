@@ -404,7 +404,7 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
             value={smsTestPhone}
             onChange={(e) => setSmsTestPhone(e.target.value)}
             placeholder="0912..."
-            className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold tabular-nums"
+            className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold tabular-nums"
           />
           <button
             type="button"

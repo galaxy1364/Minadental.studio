@@ -67,6 +67,7 @@ import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { DoctorLockField } from '../components/DoctorLockField';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { MinaCard } from '../components/UnifiedRecordCard';
 import { PatientFinancialHistoryDirectory } from '../components/PatientFinancialHistoryPanel';
 import { useClinic } from '../context/ClinicContext';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -2174,76 +2175,57 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             loadingMoreCloud={loadingMoreFinancials}
             renderItem={(f) => {
               const isExpense = f.kind === 'expense';
+              const displayName =
+                f.patientName && f.patientName !== 'هزینه مطب' ? f.patientName : f.title;
               return (
-                <div
+                <MinaCard
                   key={f.id}
-                  className="rounded-[20px] bg-white/95 border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.035)] px-3 py-2.5"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                        isExpense ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
-                      }`}
-                    >
-                      {isExpense ? (
-                        <ArrowDownLeft className="w-4 h-4" />
-                      ) : (
-                        <ArrowUpRight className="w-4 h-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-[13.5px] font-black text-slate-900 leading-tight break-words min-w-0 flex-1">
-                          {f.patientName && f.patientName !== 'هزینه مطب' ? f.patientName : f.title}
-                        </h4>
-                        <span
-                          className={`text-[12.5px] font-black tabular-nums whitespace-nowrap shrink-0 leading-tight ${
-                            isExpense ? 'text-rose-600' : 'text-emerald-600'
-                          }`}
+                  moduleId="finance"
+                  patientId={f.patientId}
+                  patientName={displayName}
+                  recordTitle={f.title}
+                  statusLabel={FIN_KIND_LABELS[f.kind]}
+                  statusTone={isExpense ? 'danger' : 'success'}
+                  doctorName={f.doctorName || 'مطب'}
+                  dateLabel="تاریخ"
+                  dateText={formatJalaliDisplay(f.dueDateKey)}
+                  amountLabel="مبلغ"
+                  amountText={`${isExpense ? '−' : '+'}${toPersianDigits(f.amount.toLocaleString('en-US'))}`}
+                  amountTone={isExpense ? 'danger' : 'success'}
+                  balanceLabel="وضعیت"
+                  balanceText={f.status === 'paid' ? 'تسویه' : 'در انتظار'}
+                  balanceTone={f.status === 'paid' ? 'success' : 'warning'}
+                  accentHex="#10B981"
+                  smsContextHint="debt"
+                  collapsible
+                  footerActions={
+                    <div className="flex items-center gap-2 w-full justify-end">
+                      {f.receiptPhotoDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPhotoPreviewModal({
+                              title: `${f.title} (${f.patientName || 'مطب'})`,
+                              url: f.receiptPhotoDataUrl!,
+                            })
+                          }
+                          className="min-h-[36px] px-3 rounded-xl bg-sky-50 text-sky-800 hover:bg-sky-100 text-xs font-black flex items-center gap-1"
                         >
-                          {isExpense ? '−' : '+'}
-                          {toPersianDigits(f.amount.toLocaleString('en-US'))}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 mt-0.5 text-[10.5px] font-bold leading-tight">
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-400 tabular-nums min-w-0">
-                          {f.patientName && f.patientName !== 'هزینه مطب' && (
-                            <span className="text-slate-600 break-words">{f.title} ·</span>
-                          )}
-                          <span>{formatJalaliDisplay(f.dueDateKey)}</span>
-                          <span className="px-1.5 py-0 rounded-full bg-slate-100 text-slate-600 text-[9.5px]">
-                            {FIN_KIND_LABELS[f.kind]}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {f.receiptPhotoDataUrl && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPhotoPreviewModal({
-                                  title: `${f.title} (${f.patientName || 'مطب'})`,
-                                  url: f.receiptPhotoDataUrl!,
-                                })
-                              }
-                              className="text-[10.5px] font-black text-sky-600 hover:text-sky-800 flex items-center gap-0.5"
-                            >
-                              <ImageIcon className="w-3 h-3" />
-                              <span>عکس</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openFinancialReceipt(f)}
-                            className="text-[10.5px] font-black text-slate-500 hover:text-slate-800 flex items-center gap-0.5"
-                          >
-                            <Printer className="w-3 h-3" />
-                            <span>قبض</span>
-                          </button>
-                        </div>
-                      </div>
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>عکس رسید</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openFinancialReceipt(f)}
+                        className="min-h-[36px] px-3 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-xs font-black flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>چاپ قبض</span>
+                      </button>
                     </div>
-                  </div>
-                </div>
+                  }
+                />
               );
             }}
           />
@@ -3524,7 +3506,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <select
                   value={statementLabName || uniqueLabNames[0] || ''}
                   onChange={(e) => setStatementLabName(e.target.value)}
-                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+                  className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
                 >
                   {uniqueLabNames.map((ln) => (
                     <option key={ln} value={ln}>
@@ -3700,66 +3682,40 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   : '';
 
               return (
-                <div
+                <MinaCard
                   key={n.id}
-                  className="rounded-[20px] bg-white/95 border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.035)] px-3 py-2.5 space-y-1.5"
+                  moduleId="reminders"
+                  patientId={n.patientId}
+                  patientName={n.patientName || n.title}
+                  patientPhone={contactPhone}
+                  fileNumber={matchedPat?.fileNumber}
+                  recordTitle={n.patientName ? n.title : n.subtitle || n.title}
+                  toothPalmer={n.toothPalmer}
+                  statusLabel={badgeMeta.label}
+                  statusTone={
+                    n.urgency === 'urgent'
+                      ? 'danger'
+                      : n.urgency === 'soon'
+                      ? 'warning'
+                      : 'info'
+                  }
+                  doctorName={n.assignedToName || 'پذیرش'}
+                  dateLabel="موعد"
+                  dateText={formatJalaliDisplay(n.dueDateKey)}
+                  amountLabel="زمان"
+                  amountText={n.time ? toPersianDigits(n.time) : recLabel || '—'}
+                  balanceLabel="بخش"
+                  balanceText={n.subBadge || (n.targetModule === 'patients' ? 'پرونده' : 'کلینیک')}
+                  accentHex="#F59E0B"
+                  smsContextHint="followup"
+                  collapsible
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2 min-w-0 flex-1">
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${badgeMeta.iconBg}`}
-                      >
-                        <Bell className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-[13px] font-black text-slate-900 leading-tight break-words">
-                          {n.title}
-                        </h4>
-                        {n.subtitle && (
-                          <p className="text-[11px] font-bold text-slate-500 leading-tight break-words mt-0.5">
-                            {n.subtitle}
-                          </p>
-                        )}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold text-slate-400 mt-1 tabular-nums leading-tight">
-                          {n.patientName && (
-                            <span className="font-black text-slate-700">{n.patientName}</span>
-                          )}
-                          <span className="flex items-center gap-0.5">
-                            <Calendar className="w-3 h-3 shrink-0" />
-                            {formatJalaliDisplay(n.dueDateKey)}
-                          </span>
-                          {n.time && (
-                            <span className="flex items-center gap-0.5">
-                              <Clock className="w-3 h-3 shrink-0" />
-                              {toPersianDigits(n.time)}
-                            </span>
-                          )}
-                          {recLabel && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 text-[9.5px] font-black flex items-center gap-0.5">
-                              <Repeat className="w-2.5 h-2.5" />
-                              {recLabel}
-                            </span>
-                          )}
-                          {n.assignedToName && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[9.5px] font-black">
-                              {n.assignedToName}
-                            </span>
-                          )}
-                          {n.subBadge && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[9.5px] font-black">
-                              {n.subBadge}
-                            </span>
-                          )}
-                          {n.toothPalmer && (
-                            <PalmerBadge code={n.toothPalmer} accentHex="#EF4444" size="xs" />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap shrink-0 ${badgeMeta.cls}`}>
-                      {badgeMeta.label}
-                    </span>
-                  </div>
+                  <div className="space-y-2">
+                    {n.subtitle && (
+                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-tight">
+                        {n.subtitle}
+                      </p>
+                    )}
 
                   {(() => {
                     const latestLog = reminderPrefs.reminderFollowups?.[n.id]?.[0];
@@ -3987,7 +3943,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       </button>
                     )}
                   </div>
-                </div>
+                  </div>
+                </MinaCard>
               );
             }}
           />

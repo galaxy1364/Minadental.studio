@@ -1,0 +1,1087 @@
+{
+  "schemaVersion": 1,
+  "approvalPolicy": "HUMAN_SIGN_OFF_REQUIRED_FOR_CHANGES",
+  "matrixSize": 120,
+  "signatures": {
+    "light:320:dashboard": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 34,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:appointments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 54,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:patients": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:treatments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 47,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:finance": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 64,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:lab": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:implant": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 44,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:reminders": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 6,
+      "visibleButtons": 62,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:settings": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:320:more": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 25,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:dashboard": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 34,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:appointments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 54,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:patients": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:treatments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 47,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:finance": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 64,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:lab": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:implant": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 44,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:reminders": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 6,
+      "visibleButtons": 62,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:settings": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:360:more": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 25,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:dashboard": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 34,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:appointments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 54,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:patients": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:treatments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 47,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:finance": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 64,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:lab": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:implant": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 44,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:reminders": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 6,
+      "visibleButtons": 62,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:settings": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:390:more": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 25,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:dashboard": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 35,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:appointments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:patients": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:treatments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:finance": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 65,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:lab": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 49,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:implant": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 45,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:reminders": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 6,
+      "visibleButtons": 63,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:settings": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 57,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:420:more": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 26,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:dashboard": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 35,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:appointments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:patients": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:treatments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:finance": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 65,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:lab": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 49,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:implant": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 45,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:reminders": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 6,
+      "visibleButtons": 63,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:settings": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 57,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:768:more": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 26,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:dashboard": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 35,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:appointments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:patients": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:treatments": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:finance": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 2,
+      "visibleButtons": 65,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:lab": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 49,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:implant": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 1,
+      "visibleButtons": 45,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:reminders": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 6,
+      "visibleButtons": 63,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:settings": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 57,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "light:1440:more": {
+      "bodyBg": "rgb(246, 245, 251)",
+      "bodyLum": 0.919,
+      "cardCount": 0,
+      "visibleButtons": 26,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:dashboard": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 34,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:appointments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 54,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:patients": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:treatments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 47,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:finance": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 64,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:lab": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:implant": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 44,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:reminders": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 6,
+      "visibleButtons": 62,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:settings": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:320:more": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 25,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:dashboard": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 34,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:appointments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 54,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:patients": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:treatments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 47,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:finance": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 64,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:lab": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:implant": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 44,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:reminders": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 6,
+      "visibleButtons": 62,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:settings": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:360:more": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 25,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:dashboard": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 34,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:appointments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 54,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:patients": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:treatments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 47,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:finance": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 64,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:lab": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:implant": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 44,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:reminders": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 6,
+      "visibleButtons": 62,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:settings": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:390:more": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 25,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:dashboard": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 35,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:appointments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:patients": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:treatments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:finance": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 65,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:lab": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 49,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:implant": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 45,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:reminders": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 6,
+      "visibleButtons": 63,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:settings": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 57,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:420:more": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 26,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:dashboard": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 35,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:appointments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:patients": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:treatments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:finance": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 65,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:lab": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 49,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:implant": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 45,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:reminders": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 6,
+      "visibleButtons": 63,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:settings": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 57,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:768:more": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 26,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:dashboard": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 35,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:appointments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 55,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:patients": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 56,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:treatments": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 48,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:finance": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 2,
+      "visibleButtons": 65,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:lab": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 49,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:implant": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 1,
+      "visibleButtons": 45,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:reminders": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 6,
+      "visibleButtons": 63,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:settings": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 57,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    },
+    "dark:1440:more": {
+      "bodyBg": "rgb(11, 18, 32)",
+      "bodyLum": 0.006,
+      "cardCount": 0,
+      "visibleButtons": 26,
+      "h1Text": "مـیـنـادنـتـال",
+      "scrollOverflowX": 0,
+      "rootScrollDeltaY": 0
+    }
+  }
+}

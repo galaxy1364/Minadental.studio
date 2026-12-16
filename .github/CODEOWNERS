@@ -1,0 +1,18 @@
+# MinaDental Protected Verification & Governance Paths (Phase 0 — T-ENV-005)
+# Changes to any path below require explicit human Code Owner approval before merge.
+
+/tests/ @galaxy1364
+/.github/ @galaxy1364
+/tools/ @galaxy1364
+/thresholds.json @galaxy1364
+/registry.csv @galaxy1364
+/Makefile @galaxy1364
+/scripts/phase0/ @galaxy1364
+/scripts/phase1/ @galaxy1364
+/scripts/phase2/ @galaxy1364
+/scripts/phase3/ @galaxy1364
+/scripts/phase4/ @galaxy1364
+/scripts/phase5/ @galaxy1364
+/migrations/ @galaxy1364
+/stryker.config.json @galaxy1364
+/docs/adr/ @galaxy1364
