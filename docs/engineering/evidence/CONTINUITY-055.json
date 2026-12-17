@@ -1,0 +1,155 @@
+{
+  "continuity": 55,
+  "date": "2026-12-17",
+  "repo": "galaxy1364/Minadental.studio",
+  "engineeringBase": "b8a48018a57ebcd9a8dc3bc3dd2ecc1ea6d7953c",
+  "runtime": "7c5d5299d8ac80a9b1a843554d71886cbbdf11e0",
+  "main": "ef02b250c8df1427040449cc87576686d9fa19eb",
+  "prior": {
+    "runs": [
+      48901254657,
+      48901254532,
+      48901254535
+    ],
+    "pass": 459,
+    "total": 459,
+    "notUnique": true
+  },
+  "red": {
+    "sha": "66c75a26dcb4c5b8f9ee830c938e0b82d666665b",
+    "tree": "e915b993cd36b4d36a44a0e80813706ebcb71e8c",
+    "command": "node --import tsx --test scripts/security-postgres.integration.test.mjs",
+    "environment": "Ubuntu GitHub Actions, Node 22, disposable PostgreSQL 16.16, synthetic fixtures",
+    "exit": 1,
+    "tests": [
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-025",
+        "expected": 1,
+        "actual": 2,
+        "status": "FAIL"
+      },
+      {
+        "id": "MD-TST-017B-C07-C2B-DELETE-026",
+        "expected": "reject missing",
+        "actual": "fulfilled",
+        "status": "FAIL"
+      }
+    ],
+    "fixtureDependentFailures": [
+      "C07-B-001",
+      "C07-C1-001",
+      "C07-C1-002",
+      "C07-C2B-MSG-001",
+      "C07-C1-PERF-001"
+    ],
+    "jobs": [
+      {
+        "run": 50134233566,
+        "job": 154589352112,
+        "pass": 256,
+        "tests": 256,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233566/job/154589352112"
+      },
+      {
+        "run": 50134233566,
+        "job": 154589352496,
+        "pass": 25,
+        "tests": 33,
+        "fail": 8,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233566/job/154589352496"
+      },
+      {
+        "run": 50134233566,
+        "job": 154589352476,
+        "pass": 32,
+        "tests": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233566/job/154589352476"
+      },
+      {
+        "run": 50134233566,
+        "job": 154589352380,
+        "pass": 32,
+        "tests": 32,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233566/job/154589352380"
+      },
+      {
+        "run": 50134233709,
+        "job": 154589351361,
+        "pass": 26,
+        "tests": 34,
+        "fail": 8,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233709/job/154589351361"
+      },
+      {
+        "run": 50134233709,
+        "job": 154589351861,
+        "pass": 26,
+        "tests": 34,
+        "fail": 8,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233709/job/154589351861"
+      },
+      {
+        "run": 50134233563,
+        "job": 154589351731,
+        "pass": 22,
+        "tests": 22,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233563/job/154589351731"
+      },
+      {
+        "run": 50134233563,
+        "job": 154589351327,
+        "pass": 22,
+        "tests": 22,
+        "fail": 0,
+        "skip": 0,
+        "cancel": 0,
+        "todo": 0,
+        "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/50134233563/job/154589351327"
+      }
+    ],
+    "rawLogSha256": null
+  },
+  "green": {
+    "sha": "2296ac2f725b69aae64eaa1ce8d9ea2f898c2579",
+    "tree": "8b9ff83f04ef75633eea0350e611037442b97ac3",
+    "status": "IMPLEMENTED_CANDIDATE",
+    "runs": [
+      50135088201,
+      50135088139,
+      50135088084
+    ],
+    "test": {
+      "id": "MD-TST-017B-C07-C2B-DELETE-027",
+      "status": "CI_PENDING",
+      "expected": "HTTP 403/423/409; audit rollback preserves state, one archive and audit only"
+    },
+    "integrated": false
+  },
+  "release": "BLOCKED",
+  "openRetained": true
+}
