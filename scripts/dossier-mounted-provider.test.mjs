@@ -104,7 +104,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,archiveReceipt='matching'}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[];
  let holdWrites=false;
@@ -140,7 +140,8 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
    if(admin&&url.pathname.startsWith('/api/sql/entity/patient/')&&route.request().method()==='DELETE'){
      const id=decodeURIComponent(url.pathname.split('/').pop());const headers=route.request().headers();
      await new Promise(resolve=>deletes.push({id,headers,release:resolve}));
-     await route.fulfill({status:deleteStatus,json:deleteStatus===200?{ok:!malformedDeleteAck,revision:'fixture-archive-ack',serverTime:'2026-01-01T00:00:00.000Z'}:{error:'fixture refusal'}});return;
+     const receipt=archiveReceipt==='missing'?{}:{operationId:archiveReceipt==='wrong-key'?'00000000-0000-4000-8000-000000000000':headers['x-minadental-operation-id'],operationKind:'patient-archive',replayed:archiveReceipt==='historical'};
+     await route.fulfill({status:deleteStatus,json:deleteStatus===200?{ok:!malformedDeleteAck,revision:'fixture-archive-ack',serverTime:'2026-01-01T00:00:00.000Z',...receipt}:{error:'fixture refusal'}});return;
    }
    // All unrelated requests remain isolated; no production services or real identity.
    await route.fulfill({status:503,json:{error:'fixture unrelated endpoint unavailable'}});
@@ -503,4 +504,29 @@ test('MD-TST-017B-C07-C2B-DELETE-024 actual second-tab archive cannot duplicate 
  }finally{await other.close();}
  },{admin:true,deleteStatus:503}));
 
+test('MD-TST-017B-C07-C2B-DELETE-030 actual archive transport binds encrypted reservation UUID',{timeout:60000},()=>fixture(async f=>{
+ const {page,evaluate,deletes}=f,id='p-keyed-archive';
+ const final=await prepareArchive(f,id);await final.click();
+ const deadline=Date.now()+8000;while(!deletes.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(deletes.length,1);deletes[0].release();await evaluate(()=>fixture.result('archive'));
+ const key=deletes[0].headers['x-minadental-operation-id'];
+ assert.match(key??'',/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+ // The reservation remains held, not automatically released by a receipt.
+ await evaluate(async id=>{let held=false;try{await fixture.reserveDelete(id);}catch(e){held=String(e).includes('PATIENT_DELETE_REVIEW_REQUIRED');}if(!held)throw Error('EXPECTED_HELD_INTENT');},id);
+ await page.getByText('ثبت شد — بایگانی پرونده بیمار',{exact:true}).waitFor();
+ assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[id]);
+ },{admin:true}));
+for(const [number,mode] of [['031','wrong-key'],['032','historical'],['033','missing']]){
+ test('MD-TST-017B-C07-C2B-DELETE-'+number+' refuses '+mode+' archive receipt without local success',{timeout:60000},()=>fixture(async f=>{
+ const {page,evaluate,deletes}=f,id='p-receipt-'+mode;
+ const final=await prepareArchive(f,id);await final.click();
+ const deadline=Date.now()+8000;while(!deletes.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.equal(deletes.length,1);deletes[0].release();await evaluate(()=>fixture.result('archive'));
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);
+ assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+ assert.equal(await page.getByText('ثبت شد — بایگانی پرونده بیمار',{exact:true}).count(),0);
+ await evaluate(async id=>{let held=false;try{await fixture.reserveDelete(id);}catch(e){held=String(e).includes('PATIENT_DELETE_REVIEW_REQUIRED');}if(!held)throw Error('EXPECTED_HELD_INTENT');},id);
+ },{admin:true,archiveReceipt:mode}));
+}
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
