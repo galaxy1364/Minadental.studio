@@ -469,6 +469,25 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const absent=await remove(missing);assert.equal(absent.status,409);assert.equal((await absent.json()).code,'CONFLICT_PATIENT_DELETE_MISSING');assert.equal(await auditCount(missing),0);
     });
 
+    await t.test('MD-TST-017B-C07-C2B-DELETE-028 keyed archive receipt is historical and cannot archive a restored patient on replay',async()=>{
+      const id='archive-receipt-fixture',other='archive-receipt-other-fixture',operationId=randomUUID();
+      for(const target of [id,other]) await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[target,clinic,target,'Synthetic receipt patient']);
+      const remove=target=>repo.deleteEntitySql({entityType:'patient',id:target,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId});
+      const state=async target=>(await pool.query('SELECT archived_at,updated_at FROM patients WHERE id=$1',[target])).rows[0];
+      const auditCount=async target=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[target])).rows[0].n;
+      const results=await Promise.all([remove(id),remove(id)]);
+      for(const result of results){assert.equal(result.operationId,operationId);assert.equal(result.operationKind,'patient-archive');}
+      assert.deepEqual(results.map(x=>x.replayed).sort(),[false,true]);
+      assert.ok((await state(id)).archived_at);assert.equal(await auditCount(id),1);
+      await repo.restoreArchivedPatientSql({id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const restored=await state(id);assert.equal(restored.archived_at,null);
+      const replay=await remove(id);assert.equal(replay.operationId,operationId);assert.equal(replay.operationKind,'patient-archive');assert.equal(replay.replayed,true);
+      assert.deepEqual(await state(id),restored);assert.equal(await auditCount(id),1);
+      const otherBefore=await state(other);
+      await assert.rejects(remove(other),/CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE/);
+      assert.deepEqual(await state(other),otherBefore);assert.equal(await auditCount(other),0);
+    });
+
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('settle-patient',$1,'settle-fixture','Synthetic settlement patient')",[clinic]);
       const p={id:'settle-source',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405-09-18',status:'pending'};
