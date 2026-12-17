@@ -2,6 +2,8 @@
 -- Apply only in reviewed isolated environments until release gates permit migration.
 BEGIN;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS archive_version uuid NOT NULL DEFAULT gen_random_uuid();
+-- NULL preserves the historical fact that older operations had no supplied version.
+ALTER TABLE patient_archive_receipts ADD COLUMN IF NOT EXISTS expected_patient_version uuid;
 CREATE OR REPLACE FUNCTION md_rotate_patient_archive_version() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

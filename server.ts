@@ -1675,6 +1675,7 @@ async function startServer() {
         entityType,
         id,
         operationId: req.get('x-minadental-operation-id'),
+        expectedPatientVersion: req.get('x-minadental-patient-version'),
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,
@@ -1687,7 +1688,8 @@ async function startServer() {
       if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ حذف انجام نشد.',code:msg});return;}
       if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code:msg,error:'شناسه عملیات مالی نامعتبر است.'});return;}
       if(msg==='INVALID_PATIENT_ARCHIVE_OPERATION_ID'){res.status(400).json({code:msg,error:'شناسه عملیات بایگانی نامعتبر است.'});return;}
-      if(msg==='CONFLICT_PATIENT_DELETE_MISSING'||msg==='CONFLICT_PATIENT_ALREADY_ARCHIVED'||msg==='CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE'){res.status(409).json({code:msg,error:'وضعیت پرونده بیمار نیازمند بررسی است؛ درخواست بایگانی جدید پذیرفته نشد.'});return;}
+      if(msg==='INVALID_PATIENT_ARCHIVE_VERSION'){res.status(400).json({code:msg,error:'نسخه پرونده نامعتبر است.'});return;}
+      if(msg==='CONFLICT_PATIENT_DELETE_MISSING'||msg==='CONFLICT_PATIENT_ALREADY_ARCHIVED'||msg==='CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE'||msg==='CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED'){res.status(409).json({code:msg,error:'وضعیت پرونده بیمار نیازمند بررسی است؛ درخواست بایگانی جدید پذیرفته نشد.'});return;}
       if(['CONFLICT_FINANCIAL_OPERATION_CANCELLED','CONFLICT_FINANCIAL_OPERATION_REUSE','CONFLICT_FINANCIAL_DELETE_MISSING','CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'].includes(msg)){res.status(409).json({code:msg,error:'حذف سند نیازمند بررسی است.'});return;}
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
