@@ -88,6 +88,7 @@ import {
 import {
   beginFinancialIntent,
   reservePatientDelete,
+  readHeldPatientDeleteOperation,
   rejectPatientDelete,
   getClinicCacheScope,
   captureClinicVaultGuard,
@@ -127,6 +128,7 @@ import {
   createConsentRequestSqlApi,
   deleteSqlEntity,
   fetchArchivedPatientsSql,
+  observePatientArchiveReceipt,
   fetchFinancialsPageSql,
   fetchFinancialOperationStatus,
   submitStandaloneSettlement,
@@ -338,6 +340,7 @@ interface ClinicContextValue {
     options?: { skipConfirmation?: boolean }
   ) => Promise<Patient>;
   deletePatient: (id: string) => Promise<void>;
+  reviewPatientArchive: (id: string) => Promise<void>;
   upsertAppointment: (
     a: Omit<Appointment, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
@@ -6783,6 +6786,40 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     };
   }, [reminderPrefs.autoBackupDaily, driveConnected, firebaseUser, backupToGoogleDrive]);
 
+  // Explicit observation only. A receipt is historical, not permission to mutate or release a hold.
+  const archiveReviewSequence=useRef(0);
+  const reviewPatientArchive=useCallback(async(id:string):Promise<void>=>{
+    const lifetime=dossierLifetimeRef.current;
+    if(!isAdminUser||!firebaseUser?.emailVerified||!lifetime||lifetime.key!==dossierRenderKey||
+      (typeof navigator!=='undefined'&&!navigator.onLine))return;
+    const staff=getStaffPasswordSessionUser(),google=auth.currentUser;
+    let vaultCurrent:()=>boolean;
+    try{vaultCurrent=captureClinicVaultGuard(cacheScope);}catch{return;}
+    const sequence=++archiveReviewSequence.current;
+    const current=()=>archiveReviewSequence.current===sequence&&dossierLifetimeRef.current===lifetime&&vaultCurrent()&&
+      getCurrentClinicActorUid()===actorUid&&getClinicCacheScope()===cacheScope&&
+      getStaffPasswordSessionUser()===staff&&auth.currentUser===google&&
+      (typeof navigator==='undefined'||navigator.onLine);
+    if(!current())return;
+    try{
+      const operationId=await readHeldPatientDeleteOperation(id);
+      if(!current())return;
+      if(!operationId){showSecurityAlert('برای این پرونده عملیات بایگانی محفوظ در این دستگاه وجود ندارد.');return;}
+      const state=await observePatientArchiveReceipt(id,operationId,current);
+      if(!current())return;
+      if(await readHeldPatientDeleteOperation(id)!==operationId||!current())return;
+      const messages={
+        active:'رسید تاریخی ثبت شده؛ پرونده در زمان استعلام فعال است.',
+        archived:'رسید تاریخی ثبت شده؛ پرونده در زمان استعلام بایگانی است.',
+        missing:'رسید تاریخی ثبت شده؛ پرونده در زمان استعلام موجود نیست.',
+        unknown:'نتیجه بایگانی نامشخص است؛ نبود رسید دلیل عدم ثبت عملیات نیست.',
+      };
+      showSecurityAlert(messages[state]+' درخواست محفوظ است؛ هیچ تغییر یا ارسال مجدد انجام نشد.');
+    }catch{
+      if(current())showSecurityAlert('استعلام بایگانی تأیید نشد؛ درخواست محفوظ است و دوباره ارسال نشود.');
+    }
+  },[isAdminUser,firebaseUser,dossierRenderKey,cacheScope,actorUid,showSecurityAlert]);
+
   const value: ClinicContextValue = {
     firebaseUser,
     authReady,
@@ -6915,6 +6952,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
     hydratePatientDossier,
     upsertPatient,
     deletePatient,
+    reviewPatientArchive,
     upsertAppointment,
     deleteAppointment,
     upsertTreatment,

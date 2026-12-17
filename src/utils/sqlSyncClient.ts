@@ -335,6 +335,24 @@ export async function searchRemindersSqlApi(q: string): Promise<CustomReminder[]
   return res.reminders ?? [];
 }
 
+export async function observePatientArchiveReceipt(patientId:string,operationId:string,isCurrent:()=>boolean):Promise<'active'|'archived'|'missing'|'unknown'> {
+  const timestamp=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v));
+  try {
+    const data=await sqlFetch<{status?:unknown;receipt?:{operationId?:unknown;patientId?:unknown;operationKind?:unknown;committedAt?:unknown};current?:{state?:unknown;archivedAt?:unknown;updatedAt?:unknown}}>(
+      '/api/sql/patients/'+encodeURIComponent(patientId)+'/archive-receipt?operationId='+encodeURIComponent(operationId),{method:'GET',cache:'no-store'},isCurrent);
+    if(!isCurrent()||data?.status!=='committed'||data.receipt?.operationId!==operationId||data.receipt?.patientId!==patientId||
+      data.receipt?.operationKind!=='patient-archive'||!timestamp(data.receipt?.committedAt)) throw Error('ARCHIVE_RECEIPT_INVALID');
+    const c=data.current;
+    if(c?.state==='active'&&c.archivedAt===null&&timestamp(c.updatedAt))return 'active';
+    if(c?.state==='archived'&&timestamp(c.archivedAt)&&timestamp(c.updatedAt))return 'archived';
+    if(c?.state==='missing'&&c.archivedAt===null&&c.updatedAt===null)return 'missing';
+    throw Error('ARCHIVE_RECEIPT_INVALID');
+  } catch(e) {
+    if(isCurrent()&&e instanceof SqlRequestRejectedError&&e.status===404)return 'unknown';
+    throw e;
+  }
+}
+
 type SqlDeleteAck = { ok: boolean; revision: string; serverTime: string; operationId?:string; operationKind?:'upsert'|'delete'|'patient-archive'; replayed?:boolean };
 type SqlFinancialDeleteAck = Omit<SqlDeleteAck,'operationKind'> & {operationKind?:'upsert'|'delete'};
 export function deleteSqlEntity(
