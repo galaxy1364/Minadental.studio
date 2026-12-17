@@ -16,6 +16,7 @@ import {
   implantCases,
   inventoryItems,
   labOrders,
+  patientArchiveReceipts,
   patientAttachments,
   patientConsents,
   patientIntakes,
@@ -2276,10 +2277,10 @@ export async function deleteEntitySql(params: {
     throw new Error('BAD_REQUEST_MISSING_ID');
   }
 
-  if (operationId !== undefined && (entityType !== 'financial' || !validFinancialOperationId(operationId)))
-    throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  if (operationId !== undefined && (entityType === 'patient' ? !validFinancialOperationId(operationId) : entityType !== 'financial' || !validFinancialOperationId(operationId)))
+    throw Error(entityType === 'patient' ? 'INVALID_PATIENT_ARCHIVE_OPERATION_ID' : 'INVALID_FINANCIAL_OPERATION_ID');
   const key = typeof operationId === 'string' ? operationId : undefined;
-  const requestHash = key ? crypto.createHash('sha256').update(stableFinancialRequest({operationKind:'delete',id})).digest('hex') : undefined;
+  const requestHash = key && entityType === 'financial' ? crypto.createHash('sha256').update(stableFinancialRequest({operationKind:'delete',id})).digest('hex') : undefined;
   try {
     const replayed = await db.transaction(async (tx) => {
       if (key && requestHash) {
@@ -2296,6 +2297,16 @@ export async function deleteEntitySql(params: {
         }
       }
       if (entityType === 'patient') {
+        if (key) {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:patient-archive:' + key}))`);
+          const [receipt] = await tx.select().from(patientArchiveReceipts)
+            .where(eq(patientArchiveReceipts.operationId,key)).limit(1);
+          if (receipt) {
+            if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid || receipt.patientId !== id)
+              throw Error('CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE');
+            return true; // Historical acknowledgement, not proof of current archive state.
+          }
+        }
         // Serialize the archive state transition and its audit in this transaction.
         const [patient] = await tx.select({ archivedAt: patients.archivedAt }).from(patients)
           .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID))).limit(1).for('update');
@@ -2343,10 +2354,13 @@ export async function deleteEntitySql(params: {
       if (key && requestHash) await tx.insert(financialOperationReceipts).values({
         operationId:key, clinicId:CLINIC_ID, actorUid, entityId:id, requestHash, operationKind:'delete',
       });
+      if (key && entityType === 'patient') await tx.insert(patientArchiveReceipts).values({
+        operationId:key, clinicId:CLINIC_ID, actorUid, patientId:id,
+      });
       return false;
     });
     const revision = await getClinicRevision();
-    return { ...revision, ...(key ? {operationId:key,operationKind:'delete' as const,replayed} : {}) };
+    return { ...revision, ...(key ? {operationId:key,operationKind:entityType === 'patient' ? 'patient-archive' as const : 'delete' as const,replayed} : {}) };
   } catch (error) {
     if(error instanceof Error && (error.message.startsWith('CONFLICT_')||error.message.startsWith('INVALID_')))throw error;
     console.error('Database deleteEntity failed:', error);
