@@ -444,6 +444,30 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,0);
     });
 
+    await t.test('MD-TST-017B-C07-C2B-DELETE-027 HTTP archive conflicts and audit rollback preserve patient state',async()=>{
+      const id='archive-http-rollback-fixture',missing='archive-http-missing-fixture';
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic archive HTTP']);
+      const password=randomBytes(18).toString('hex');
+      const set=await request('/api/sql/security/set-password',{method:'POST',token:admin,body:{newPassword:password}});assert.equal(set.status,200);await set.text();
+      const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
+      const remove=(target,token=admin,unlock=true)=>fetch(base+'/api/sql/entity/patient/'+target,{method:'DELETE',headers:{...headers(token),...(unlock?{'X-MinaDental-Delete-Unlock':unlockToken}:{})},signal:AbortSignal.timeout(10000)});
+      const auditCount=async target=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[target])).rows[0].n;
+      const state=async()=>(await pool.query('SELECT archived_at,updated_at FROM patients WHERE id=$1',[id])).rows[0];
+      const before=await state();
+      const locked=await remove(id,admin,false);assert.equal(locked.status,423);await locked.text();
+      const denied=await remove(id,current);assert.equal(denied.status,403);await denied.text();
+      assert.deepEqual(await state(),before);assert.equal(await auditCount(id),0);
+      await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_reject_archive CHECK (action <> 'ARCHIVE_PATIENT' OR entity_id <> 'archive-http-rollback-fixture') NOT VALID");
+      try {const failed=await remove(id);assert.equal(failed.status,500);await failed.text();}
+      finally {await pool.query('ALTER TABLE audit_logs DROP CONSTRAINT fixture_reject_archive');}
+      assert.deepEqual(await state(),before);assert.equal(await auditCount(id),0);
+      const done=await remove(id);assert.equal(done.status,200);assert.equal((await done.json()).ok,true);
+      const archived=await state();assert.ok(archived.archived_at);assert.equal(await auditCount(id),1);
+      const duplicate=await remove(id);assert.equal(duplicate.status,409);assert.equal((await duplicate.json()).code,'CONFLICT_PATIENT_ALREADY_ARCHIVED');
+      assert.deepEqual(await state(),archived);assert.equal(await auditCount(id),1);
+      const absent=await remove(missing);assert.equal(absent.status,409);assert.equal((await absent.json()).code,'CONFLICT_PATIENT_DELETE_MISSING');assert.equal(await auditCount(missing),0);
+    });
+
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('settle-patient',$1,'settle-fixture','Synthetic settlement patient')",[clinic]);
       const p={id:'settle-source',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405-09-18',status:'pending'};

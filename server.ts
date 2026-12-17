@@ -1685,6 +1685,7 @@ async function startServer() {
       if(msg===GUARANTEE_HOLD_CODE){res.status(409).json({error:GUARANTEE_HOLD_MESSAGE,code:GUARANTEE_HOLD_CODE});return;}
       if(msg==='CONFLICT_FINANCIAL_METADATA_REVIEW'){res.status(409).json({error:'اطلاعات وابسته سند مالی نیازمند بررسی است؛ حذف انجام نشد.',code:msg});return;}
       if(msg==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code:msg,error:'شناسه عملیات مالی نامعتبر است.'});return;}
+      if(msg==='CONFLICT_PATIENT_DELETE_MISSING'||msg==='CONFLICT_PATIENT_ALREADY_ARCHIVED'){res.status(409).json({code:msg,error:'وضعیت پرونده بیمار نیازمند بررسی است؛ درخواست بایگانی جدید پذیرفته نشد.'});return;}
       if(['CONFLICT_FINANCIAL_OPERATION_CANCELLED','CONFLICT_FINANCIAL_OPERATION_REUSE','CONFLICT_FINANCIAL_DELETE_MISSING','CONFLICT_FINANCIAL_SETTLEMENT_IMMUTABLE'].includes(msg)){res.status(409).json({code:msg,error:'حذف سند نیازمند بررسی است.'});return;}
       if (msg.startsWith('FORBIDDEN_')) {
         res.status(403).json({ error: 'حذف فقط توسط مدیر کلینیک مجاز است.' });
