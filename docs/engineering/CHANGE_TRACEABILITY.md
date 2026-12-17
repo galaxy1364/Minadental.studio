@@ -248,3 +248,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 059 — durable archive server candidate verified
 [Evidence](evidence/CONTINUITY-059.md). 474/474 QA execution results, DELETE-028/029 PASS, exact five blobs selected. Prior engineering 433/433 plus cancelled WebKit bridge (not PASS). Preserve workflow filters; postpush evidence required. Client wiring/recovery and all OPEN items retained. No gate/release approval.
+
+
+### Continuity 060 — archive server postpush verified; client receipt RED pending
+[Evidence](evidence/CONTINUITY-060.md). 474/474 exact engineering CI; DELETE-028/029 PASS. QA e8e789ee5580e099b93399161e844cb84a9bd017 mounted 030–033 pending, test-only. All OPEN retained, no release.
