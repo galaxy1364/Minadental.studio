@@ -256,3 +256,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 061 — client receipt RED verified; GREEN candidate pending
 [Evidence](evidence/CONTINUITY-061.md). Exact RED 474/482, 030–033 fail in both mounted engines. Candidate 9472387d19e849d2dded5c9d7319ef069e41889e sends reserved UUID and validates fresh receipt; CI pending, NOT INTEGRATED. All OPEN retained, no release.
+
+
+### Continuity 062 — mounted receipt tests pass; extracted fixture aligned
+[Evidence](evidence/CONTINUITY-062.md). QA 9472387d19e849d2dded5c9d7319ef069e41889e 476/482; DELETE-030–033 pass both browsers, six Node tests failed old ACK contract. Test-only candidate 2e5773badeaac2aff4fc832d6470ec478e64f43d aligns fixture, assertions retained; CI pending, NOT INTEGRATED. All OPEN retained, no release.
