@@ -594,3 +594,46 @@ export const taxInvoices = pgTable(
   ]
 );
 
+// Telecom-compliant SMS opt-out / opt-in registry («لغو ۱۱» and «۱۲»)
+export const smsOptOuts = pgTable(
+  'sms_opt_outs',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    phoneNormalized: text('phone_normalized').notNull(),
+    status: text('status').default('opted_out').notNull(), // opted_out | opted_in
+    sourceCommand: text('source_command').default('11').notNull(),
+    reason: text('reason').default('').notNull(),
+    updatedAtIso: text('updated_at_iso').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('sms_opt_outs_clinic_phone_unique').on(table.clinicId, table.phoneNormalized),
+    index('sms_opt_outs_clinic_status_idx').on(table.clinicId, table.status),
+  ]
+);
+
+// Patient Data Subject Access & Erasure Requests (DSAR SLA tracking)
+export const dsarRequests = pgTable(
+  'dsar_requests',
+  {
+    id: text('id').primaryKey(),
+    clinicId: text('clinic_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    requestType: text('request_type').notNull(), // access | erasure
+    status: text('status').default('pending').notNull(), // pending | fulfilled | rejected
+    requestedAtIso: text('requested_at_iso').notNull(),
+    dueAtIso: text('due_at_iso').notNull(),
+    fulfilledAtIso: text('fulfilled_at_iso').default('').notNull(),
+    exportSha256: text('export_sha256').default('').notNull(),
+    handledByUid: text('handled_by_uid').default('').notNull(),
+    notes: text('notes').default('').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('dsar_clinic_patient_idx').on(table.clinicId, table.patientId),
+    index('dsar_clinic_status_idx').on(table.clinicId, table.status),
+  ]
+);
+
+

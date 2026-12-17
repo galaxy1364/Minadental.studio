@@ -28,7 +28,7 @@ RUN_DIR="${EVIDENCE_DIR}/run-${RUN_NUM}"
 mkdir -p "${RUN_DIR}"
 
 # Clear any stale workspace-root artifacts BEFORE execution (R23/R32)
-rm -f "${ROOT_DIR}/red_proof.log" "${ROOT_DIR}/junit.xml" "${ROOT_DIR}/psql_output.txt" "${ROOT_DIR}/explain_report.txt" "${ROOT_DIR}/rls_matrix.txt" "${ROOT_DIR}/restore_log.txt" "${ROOT_DIR}/db_after.txt" "${ROOT_DIR}/db_before_after.txt" "${ROOT_DIR}/fault_injection.log" "${ROOT_DIR}/reconciliation_report.txt" "${ROOT_DIR}/reconciliation.txt" "${ROOT_DIR}/video.webm" "${ROOT_DIR}/trace.zip" "${ROOT_DIR}/ui_report.json" "${ROOT_DIR}/poc_request_response.txt" "${ROOT_DIR}/k6_summary.json" "${ROOT_DIR}"/ui_*.png "${ROOT_DIR}"/http_transcript.* "${ROOT_DIR}"/contract_report.* "${ROOT_DIR}"/report.* "${ROOT_DIR}"/coverage-report.* "${ROOT_DIR}"/mutation-report.* "${ROOT_DIR}"/e2e_report.*
+rm -f "${ROOT_DIR}/red_proof.log" "${ROOT_DIR}/junit.xml" "${ROOT_DIR}/psql_output.txt" "${ROOT_DIR}/explain_report.txt" "${ROOT_DIR}/rls_matrix.txt" "${ROOT_DIR}/restore_log.txt" "${ROOT_DIR}/db_after.txt" "${ROOT_DIR}/db_before_after.txt" "${ROOT_DIR}/fault_injection.log" "${ROOT_DIR}/reconciliation_report.txt" "${ROOT_DIR}/reconciliation.txt" "${ROOT_DIR}/video.webm" "${ROOT_DIR}/device_screen.mp4" "${ROOT_DIR}/trace.zip" "${ROOT_DIR}/ui_report.json" "${ROOT_DIR}/poc_request_response.txt" "${ROOT_DIR}/k6_summary.json" "${ROOT_DIR}"/ui_*.png "${ROOT_DIR}"/http_transcript.* "${ROOT_DIR}"/contract_report.* "${ROOT_DIR}"/report.* "${ROOT_DIR}"/coverage-report.* "${ROOT_DIR}"/mutation-report.* "${ROOT_DIR}"/e2e_report.* "${ROOT_DIR}"/signoff.*
 
 START_UTC="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 echo "${START_UTC}" > "${RUN_DIR}/start_utc.txt"
@@ -67,12 +67,12 @@ fi
 echo "${STATUS_REASON}" > "${RUN_DIR}/status.txt"
 
 # Move fresh artifacts produced by THIS run into RUN_DIR so nothing leaks across runs
-for exact_art in red_proof.log junit.xml psql_output.txt explain_report.txt rls_matrix.txt restore_log.txt db_after.txt db_before_after.txt fault_injection.log reconciliation_report.txt reconciliation.txt video.webm trace.zip ui_report.json poc_request_response.txt k6_summary.json; do
+for exact_art in red_proof.log junit.xml psql_output.txt explain_report.txt rls_matrix.txt restore_log.txt db_after.txt db_before_after.txt fault_injection.log reconciliation_report.txt reconciliation.txt video.webm device_screen.mp4 trace.zip ui_report.json poc_request_response.txt k6_summary.json; do
   if [ -f "${ROOT_DIR}/${exact_art}" ]; then
     mv "${ROOT_DIR}/${exact_art}" "${RUN_DIR}/${exact_art}"
   fi
 done
-for rpt in "${ROOT_DIR}"/ui_*.png "${ROOT_DIR}"/http_transcript.* "${ROOT_DIR}"/contract_report.* "${ROOT_DIR}"/report.* "${ROOT_DIR}"/coverage-report.* "${ROOT_DIR}"/mutation-report.* "${ROOT_DIR}"/e2e_report.*; do
+for rpt in "${ROOT_DIR}"/ui_*.png "${ROOT_DIR}"/http_transcript.* "${ROOT_DIR}"/contract_report.* "${ROOT_DIR}"/report.* "${ROOT_DIR}"/coverage-report.* "${ROOT_DIR}"/mutation-report.* "${ROOT_DIR}"/e2e_report.* "${ROOT_DIR}"/signoff.*; do
   if [ -f "${rpt}" ]; then
     mv "${rpt}" "${RUN_DIR}/$(basename "${rpt}")"
   fi

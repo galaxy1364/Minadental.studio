@@ -1,4 +1,4 @@
-.PHONY: test build-reproducible phase0-gates phase0-verify phase1-verify phase2-verify phase3-verify phase4-verify phase5-verify phase6-verify phase7-verify phase8-verify phase9-verify phase10-verify
+.PHONY: test build-reproducible phase0-gates phase0-verify phase1-verify phase2-verify phase3-verify phase4-verify phase5-verify phase6-verify phase7-verify phase8-verify phase9-verify phase10-verify phase11-verify phase12-verify
 
 export TZ := Asia/Tehran
 export TEST_SEED ?= 20261214
@@ -134,6 +134,22 @@ phase10-verify:
 	bash tools/run_test.sh T-DAT-005 "npx tsx scripts/phase10/test-dat-005-parallel-run-14-days.ts"
 	bash tools/run_test.sh T-DAT-006 "npx tsx scripts/phase10/test-dat-006-persian-rtl-pdf-excel.ts"
 	bash tools/run_test.sh T-DAT-007 "npx tsx scripts/phase10/test-dat-007-moadian-ledger-reconcile.ts"
+
+phase11-verify:
+	bash tools/run_test.sh T-CMP-001 "npx tsx scripts/phase11/test-cmp-001-control-matrix.ts"
+	bash tools/run_test.sh T-CMP-002 "npx tsx scripts/phase11/test-cmp-002-sms-optout-quiet-hours.ts"
+	bash tools/run_test.sh T-CMP-003 "npx tsx scripts/phase11/test-cmp-003-dsar-access-erasure-sla.ts"
+	bash tools/run_test.sh T-CMP-004 "npx tsx scripts/phase11/test-cmp-004-read-audit-dossier.ts"
+	bash tools/run_test.sh T-CMP-005 "npx tsx scripts/phase11/test-cmp-005-regulatory-integrations-status.ts"
+	bash tools/run_test.sh T-CMP-006 "npx tsx scripts/phase11/test-cmp-006-medical-device-adr.ts"
+	bash tools/run_test.sh T-CMP-007 "npx tsx scripts/phase11/test-cmp-007-legal-hosting-secrecy.ts"
+
+phase12-verify:
+	bash tools/run_test.sh T-DEV-001 "npx tsx scripts/phase12/test-dev-001-android-ios-lifecycle.ts"
+	bash tools/run_test.sh T-DEV-002 "npx tsx scripts/phase12/test-dev-002-rotation-addressbar-keyboard-font.ts"
+	bash tools/run_test.sh T-DEV-003 "npx tsx scripts/phase12/test-dev-003-ios-pwa-offline-push.ts"
+	bash tools/run_test.sh T-DEV-004 "npx tsx scripts/phase12/test-dev-004-build-signing-keystore.ts"
+	bash tools/run_test.sh T-DEV-005 "npx tsx scripts/phase12/test-dev-005-caller-id-device.ts"
 
 test:
 	npm run lint

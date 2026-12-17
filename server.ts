@@ -51,16 +51,23 @@ import {
   type ClinicEntityType,
   correctOrCancelTaxInvoiceSql,
   createConsentRequestSql,
+  createDsarRequestSql,
   createPatientIntakeSql,
   createPublicBookingSql,
   createTaxInvoiceSql,
   dispatchTaxInvoiceQueueSql,
+  fulfillDsarRequestSql,
   getCanonicalDbStateHashSql,
   getDailyCashboxZReportSql,
   getFullReconciliationSql,
   getMoadianLedgerReconciliationSql,
+  isPhoneSmsOptedOutSql,
+  listDsarRequestsSql,
+  listPatientReadAuditsSql,
+  listSmsOptOutsSql,
   listTaxInvoicesSql,
   patientExistsInClinicSql,
+  recordPatientReadAuditSql,
   deleteEntitySql,
   deletePatientAttachmentSql,
   deletePatientConsentSql,
@@ -128,6 +135,13 @@ import {
   type LegacyDailyCashboxRecord,
   type MigrationSourceDataset,
 } from './src/domain/dataMigration.ts';
+import {
+  type ControlMatrixDocument,
+  ensureSmsOptOutFooter,
+  isIranQuietHour,
+  REGULATORY_INTEGRATION_STATUS,
+  verifyControlMatrix,
+} from './src/domain/compliance.ts';
 import {
   runAiAgent,
   runVisionAnalysisWithGemini,
@@ -1293,6 +1307,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
         return;
       }
+      await recordPatientReadAuditSql({
+        actorUid: req.user?.uid || ctx.staff.id,
+        actorEmail: (req.user?.email || ctx.staff.email).toLowerCase(),
+        action: 'READ_PATIENT_DOSSIER',
+        patientId,
+        scope: 'dossier',
+      });
       const admin = isClinicAdmin(ctx);
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
@@ -1919,6 +1940,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
         return;
       }
+      await recordPatientReadAuditSql({
+        actorUid: req.user?.uid || ctx.staff.id,
+        actorEmail: (req.user?.email || ctx.staff.email).toLowerCase(),
+        action: 'READ_PATIENT_HISTORY',
+        patientId,
+        scope: 'history',
+      });
       const logs = await getPatientAuditLogsSql(patientId);
       res.json({ logs });
     } catch (error) {
@@ -2000,6 +2028,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
         return;
       }
+      await recordPatientReadAuditSql({
+        actorUid: req.user?.uid || ctx.staff.id,
+        actorEmail: (req.user?.email || ctx.staff.email).toLowerCase(),
+        action: 'READ_PATIENT_ATTACHMENTS',
+        patientId,
+        scope: 'attachments',
+      });
       const attachments = await listPatientAttachmentsSql(patientId);
       res.json({ attachments });
     } catch (error) {
@@ -2097,6 +2132,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
         return;
       }
+      await recordPatientReadAuditSql({
+        actorUid: req.user?.uid || ctx.staff.id,
+        actorEmail: (req.user?.email || ctx.staff.email).toLowerCase(),
+        action: 'READ_PATIENT_CONSENTS',
+        patientId,
+        scope: 'consents',
+      });
       const consents = await listPatientConsentsSql(patientId, resolveRequestBaseUrl(req));
       res.json({ consents });
     } catch (error) {
@@ -3265,6 +3307,236 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   });
 
+  // Phase 11: Compliance Governance, Control Matrix, SMS Policy, Read Audit & DSAR SLA
+  const loadDefaultControlMatrix = (): ControlMatrixDocument => {
+    const matrixPath = path.resolve(process.cwd(), 'docs/compliance/control-matrix.json');
+    const raw = fs.readFileSync(matrixPath, 'utf8');
+    return JSON.parse(raw) as ControlMatrixDocument;
+  };
+
+  app.get('/api/sql/compliance/summary', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'settings_manage')) {
+      res.status(403).json({ ok: false, error: 'دسترسی به پنل انطباق مقرراتی فقط برای مدیر مجاز است.' });
+      return;
+    }
+    try {
+      const matrix = loadDefaultControlMatrix();
+      const matrixVerification = verifyControlMatrix(matrix, (relPath) =>
+        fs.existsSync(path.resolve(process.cwd(), relPath))
+      );
+      const [optOuts, dsarList, readAudits] = await Promise.all([
+        listSmsOptOutsSql(),
+        listDsarRequestsSql(),
+        listPatientReadAuditsSql(),
+      ]);
+      res.json({
+        ok: true,
+        controlMatrix: matrixVerification,
+        integrations: REGULATORY_INTEGRATION_STATUS,
+        smsOptOutCount: optOuts.filter((o) => o.status === 'opted_out').length,
+        dsarTotalCount: dsarList.length,
+        dsarFulfilledCount: dsarList.filter((d) => d.status === 'fulfilled').length,
+        readAuditCount: readAudits.length,
+      });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Compliance summary error' });
+    }
+  });
+
+  app.post('/api/sql/compliance/control-matrix/verify', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ ok: false, error: 'تایید ماتریس کنترل فقط برای مدیر کلینیک مجاز است.' });
+      return;
+    }
+    try {
+      const customMatrix = (req.body as { matrix?: ControlMatrixDocument } | undefined)?.matrix;
+      const matrix = customMatrix || loadDefaultControlMatrix();
+      const verification = verifyControlMatrix(matrix, (relPath) =>
+        fs.existsSync(path.resolve(process.cwd(), relPath))
+      );
+      res.status(verification.passed ? 200 : 422).json({
+        ok: verification.passed,
+        verification,
+      });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Control matrix error' });
+    }
+  });
+
+  app.post('/api/sql/compliance/sms-policy-check', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const body = (req.body || {}) as {
+        phone?: string;
+        message?: string;
+        isEmergencyOtp?: boolean;
+        enforceQuietHours?: boolean;
+        quietStartHour?: number;
+        quietEndHour?: number;
+        tehranNowIso?: string;
+      };
+      const cleanPhone = String(body.phone || '').replace(/\D/g, '');
+      const optedOut = cleanPhone ? await isPhoneSmsOptedOutSql(cleanPhone) : false;
+      const refDate =
+        process.env.MINADENTAL_ALLOW_LOOPBACK_SANDBOX === '1' && body.tehranNowIso
+          ? new Date(body.tehranNowIso)
+          : new Date();
+      const quietStart = typeof body.quietStartHour === 'number' ? body.quietStartHour : 22;
+      const quietEnd = typeof body.quietEndHour === 'number' ? body.quietEndHour : 8;
+      const quietActive =
+        !body.isEmergencyOtp &&
+        Boolean(body.enforceQuietHours ?? true) &&
+        isIranQuietHour(refDate, quietStart, quietEnd);
+      const formatted = body.isEmergencyOtp
+        ? { compliantMessage: String(body.message || '').trim(), footerApplied: false }
+        : ensureSmsOptOutFooter(String(body.message || ''));
+
+      const allowed = !optedOut && !quietActive && Boolean(formatted.compliantMessage);
+      const blockReason = optedOut
+        ? 'SMS_OPTED_OUT'
+        : quietActive
+          ? 'SMS_QUIET_HOURS_ACTIVE'
+          : null;
+      res.status(allowed ? 200 : optedOut ? 403 : 409).json({
+        ok: allowed,
+        allowed,
+        optedOut,
+        quietHoursActive: quietActive,
+        blockReason,
+        compliantMessage: formatted.compliantMessage,
+        footerApplied: formatted.footerApplied,
+      });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'SMS policy check error' });
+    }
+  });
+
+  app.get('/api/sql/compliance/sms-opt-outs', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'settings_manage') && !hasStaffPermission(ctx, 'patients_write')) {
+      res.status(403).json({ ok: false, error: 'دسترسی به لیست لغو پیامک ندارید.' });
+      return;
+    }
+    try {
+      const items = await listSmsOptOutsSql();
+      res.json({ ok: true, items });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Opt-out list error' });
+    }
+  });
+
+  app.get('/api/sql/compliance/read-audits', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'settings_manage')) {
+      res.status(403).json({ ok: false, error: 'گزارش Read Audit پرونده فقط برای مدیر قابل مشاهده است.' });
+      return;
+    }
+    try {
+      const patientId = typeof req.query.patientId === 'string' ? req.query.patientId.trim() : undefined;
+      const items = await listPatientReadAuditsSql(patientId || undefined);
+      res.json({ ok: true, items });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Read audit query error' });
+    }
+  });
+
+  app.get('/api/sql/compliance/dsar', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'patients_write')) {
+      res.status(403).json({ ok: false, error: 'دسترسی به درخواست‌های حقوقی بیمار (DSAR) ندارید.' });
+      return;
+    }
+    try {
+      const items = await listDsarRequestsSql();
+      res.json({ ok: true, items });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'DSAR list error' });
+    }
+  });
+
+  app.post('/api/sql/compliance/dsar', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'patients_write')) {
+      res.status(403).json({ ok: false, error: 'ثبت درخواست حق دسترسی/حذف بیمار در سطح دسترسی شما نیست.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as {
+        patientId?: string;
+        requestType?: 'access' | 'erasure';
+        slaHours?: number;
+        notes?: string;
+        requestedAtMs?: number;
+      };
+      if (!body.patientId || (body.requestType !== 'access' && body.requestType !== 'erasure')) {
+        res.status(400).json({ ok: false, error: 'شناسه بیمار و نوع درخواست (access یا erasure) الزامی است.' });
+        return;
+      }
+      const created = await createDsarRequestSql({
+        patientId: String(body.patientId),
+        requestType: body.requestType,
+        slaHours: body.slaHours,
+        notes: body.notes,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        requestedAtMs:
+          process.env.MINADENTAL_ALLOW_LOOPBACK_SANDBOX === '1' && typeof body.requestedAtMs === 'number'
+            ? body.requestedAtMs
+            : undefined,
+      });
+      res.status(201).json({ ok: true, dsar: created });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'DSAR create error';
+      if (msg === 'NOT_FOUND_PATIENT') {
+        res.status(404).json({ ok: false, error: 'پرونده بیمار یافت نشد.' });
+        return;
+      }
+      res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
+  app.post('/api/sql/compliance/dsar/:id/fulfill', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ ok: false, error: 'تکمیل درخواست حق دسترسی/حذف فقط با تایید مدیر کلینیک مجاز است.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as { nowMs?: number };
+      const out = await fulfillDsarRequestSql({
+        dsarId: String(req.params.id || ''),
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+        nowMs:
+          process.env.MINADENTAL_ALLOW_LOOPBACK_SANDBOX === '1' && typeof body.nowMs === 'number'
+            ? body.nowMs
+            : undefined,
+      });
+      res.json({ ok: true, ...out });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'DSAR fulfill error';
+      if (msg === 'NOT_FOUND_DSAR' || msg === 'NOT_FOUND_PATIENT') {
+        res.status(404).json({ ok: false, error: 'درخواست DSAR یا پرونده بیمار یافت نشد.' });
+        return;
+      }
+      if (msg.startsWith('DSAR_SLA_EXCEEDED')) {
+        res.status(409).json({ ok: false, code: 'DSAR_SLA_EXCEEDED', error: msg });
+        return;
+      }
+      res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
   // External Sandbox Contract Gateway (T-API-005: SMS, Payment Gateway, Insurance, Moadian)
   app.post('/api/contracts/sandbox/:provider', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
@@ -4026,20 +4298,49 @@ export async function createClinicApiApp(): Promise<express.Express> {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
     try {
-      const { receptor, message } = req.body as {
+      const { receptor, message, isEmergencyOtp, enforceQuietHours, tehranNowIso } = req.body as {
         receptor?: string;
         message?: string;
+        isEmergencyOtp?: boolean;
+        enforceQuietHours?: boolean;
+        tehranNowIso?: string;
       };
       const cleanPhone = String(receptor || '').replace(/\D/g, '');
-      const cleanMsg = String(message || '').trim();
+      const rawMsg = String(message || '').trim();
       if (!/^09\d{9}$/.test(cleanPhone)) {
         res.status(400).json({ ok: false, error: 'شماره موبایل معتبر ۱۱ رقمی نیست.' });
         return;
       }
-      if (!cleanMsg) {
+      if (!rawMsg) {
         res.status(400).json({ ok: false, error: 'متن پیامک خالی است.' });
         return;
       }
+
+      if (await isPhoneSmsOptedOutSql(cleanPhone)) {
+        res.status(403).json({
+          ok: false,
+          code: 'SMS_OPTED_OUT',
+          error: 'بیمار با ارسال «لغو ۱۱» دریافت پیامک را غیرفعال کرده است.',
+        });
+        return;
+      }
+
+      const refDate =
+        process.env.MINADENTAL_ALLOW_LOOPBACK_SANDBOX === '1' && tehranNowIso
+          ? new Date(tehranNowIso)
+          : new Date();
+      if (!isEmergencyOtp && Boolean(enforceQuietHours) && isIranQuietHour(refDate, 22, 8)) {
+        res.status(409).json({
+          ok: false,
+          code: 'SMS_QUIET_HOURS_ACTIVE',
+          error: 'ارسال پیامک در ساعت سکوت (۲۲ تا ۸ به وقت تهران) مجاز نیست.',
+        });
+        return;
+      }
+
+      const { compliantMessage: cleanMsg } = isEmergencyOtp
+        ? { compliantMessage: rawMsg }
+        : ensureSmsOptOutFooter(rawMsg);
 
       const provider = (process.env.SMS_PROVIDER || '').trim().toLowerCase();
       const apiKey = (process.env.SMS_API_KEY || '').trim();
@@ -4049,6 +4350,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         res.status(503).json({
           ok: false,
           fallbackToDevice: true,
+          compliantMessage: cleanMsg,
           error:
             'پنل پیامک سرور (SMS_PROVIDER / SMS_API_KEY) تنظیم نشده است؛ ارسال از پیامک گوشی انجام شود.',
         });
@@ -4227,10 +4529,25 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
     const body = (req.body || {}) as {
       recipients?: Array<{ name?: string; phone: string; message: string }>;
+      enforceQuietHours?: boolean;
+      tehranNowIso?: string;
     };
     const items = Array.isArray(body.recipients) ? body.recipients.slice(0, 100) : [];
     if (items.length === 0) {
       res.status(400).json({ ok: false, error: 'لیست مخاطبین پیامک خالی است.' });
+      return;
+    }
+
+    const refDate =
+      process.env.MINADENTAL_ALLOW_LOOPBACK_SANDBOX === '1' && body.tehranNowIso
+        ? new Date(body.tehranNowIso)
+        : new Date();
+    if (Boolean(body.enforceQuietHours) && isIranQuietHour(refDate, 22, 8)) {
+      res.status(409).json({
+        ok: false,
+        code: 'SMS_QUIET_HOURS_ACTIVE',
+        error: 'ارسال پیامک گروهی در ساعت سکوت (۲۲ تا ۸ به وقت تهران) مجاز نیست.',
+      });
       return;
     }
 
@@ -4249,13 +4566,19 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
     let sentCount = 0;
     let failedCount = 0;
+    let blockedOptOutCount = 0;
     for (const item of items) {
       const cleanPhone = String(item.phone || '').replace(/\D/g, '');
-      const cleanMsg = String(item.message || '').trim();
-      if (!/^09\d{9}$/.test(cleanPhone) || !cleanMsg) {
+      const rawMsg = String(item.message || '').trim();
+      if (!/^09\d{9}$/.test(cleanPhone) || !rawMsg) {
         failedCount += 1;
         continue;
       }
+      if (await isPhoneSmsOptedOutSql(cleanPhone)) {
+        blockedOptOutCount += 1;
+        continue;
+      }
+      const { compliantMessage: cleanMsg } = ensureSmsOptOutFooter(rawMsg);
       try {
         if (provider === 'kavenegar') {
           const params = new URLSearchParams({ receptor: cleanPhone, message: cleanMsg });
@@ -4305,7 +4628,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       }
     }
 
-    res.json({ ok: sentCount > 0, sentCount, failedCount, provider });
+    res.json({ ok: sentCount > 0, sentCount, failedCount, blockedOptOutCount, provider });
   });
 
   // Capacitor Native API Prep Endpoints (Push Token, Caller Hook & Native Plugin Manifest)

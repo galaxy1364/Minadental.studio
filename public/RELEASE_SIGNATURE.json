@@ -1,8 +1,8 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.3.0",
-  "apkVersionCode": 10538,
-  "signedAt": "2026-12-16T22:27:50.903Z",
+  "apkVersionCode": 10301,
+  "signedAt": "2026-12-17T00:27:54.889Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
     "keyAlias": "minadental-release-key",
@@ -18,15 +18,15 @@
   },
   "artifactSha256Checksums": {
     "package.json": "9190ce53a8fc7b32292879c4ba2fdb379c9c4fb20db6226c8e0edec995157302",
-    "twa-manifest.json": "4510b46d4da64aac26ae6849d39ef343f55fb084b584855a8409b8293057b4cf",
-    "ios-ipa-manifest.json": "609943fc4891b9bda20259c7ccdc2306016fd5515268f77e26593d52d5e2e387",
-    "capacitor.config.json": "8689c793377a7e05c746763760c8dd61231094ab0ca0e238eb8e074b74778fec",
-    "public/version.json": "ff14101079a4b7dc979cb810d7c56b5f1578a9d73babd2bc9469062619ad9ed4",
+    "twa-manifest.json": "2f25e567eda242738b89bf53d5443804a5df7f64bd6dca9cc02003f6e915aea5",
+    "ios-ipa-manifest.json": "df414eb816a78789d84311461f071fe6c224a4b68d1b59fe88a29583bd3b354a",
+    "capacitor.config.json": "200db4cab629bddf12b640726b8f8bef28ffa4917e3d45f8c53e5789bfe706f5",
+    "public/version.json": "f884c8e8e3329f561c11cb032ec65123c42cf5339a6b95ff39d1850f52af2191",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "17a1fe004ec0312ad83e806d6343c5134f82688002276e31637f00732699f84c",
-    "dist/index.html": "efd1172ea1dfd3263a95eeb8a6928840b0480aa261dfbf26fe1d4b0dc2d8eac9"
+    "dist/index.html": "d70f1582d07659192e7309c583dd039195d580bcd1e3d903434558b9072b198c"
   },
-  "signatureHmacSha256": "a75fc40a74e341e81c6b839e7e98d11491f259e878ae87e41015d7c2bd01ee69"
+  "signatureHmacSha256": "17ac76019a81c95ffe00a6b747a8ffbbccc926b5def06c3e23a33b6678ac4e6f"
 }

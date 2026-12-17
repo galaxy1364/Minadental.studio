@@ -1,0 +1,254 @@
+{
+  "version": "1.0.0",
+  "updatedAtIso": "2026-12-16T23:20:00Z",
+  "controls": [
+    {
+      "controlId": "CTRL-01",
+      "domain": "Quality & CI Gates",
+      "title": "Reproducible Build & Banned Test Pattern Gates",
+      "standardRef": "Phase 0 R4/R17, SLSA-L2",
+      "testIds": ["T-ENV-001", "T-ENV-002", "T-ENV-003", "T-ENV-004"],
+      "ciJobs": ["phase0-gates", "build-reproducible"],
+      "artifactPaths": [
+        "Makefile",
+        "thresholds.json",
+        "scripts/phase0/check-banned-test-patterns.ts",
+        "scripts/test-env-001-reproducible-build.ts"
+      ],
+      "ownerRole": "Tech Lead / @galaxy1364"
+    },
+    {
+      "controlId": "CTRL-02",
+      "domain": "Static Security & Supply Chain",
+      "title": "SAST, Gitleaks History, License & SBOM (CycloneDX)",
+      "standardRef": "OWASP ASVS V1/V14, Phase 1",
+      "testIds": ["T-STA-001", "T-STA-002", "T-STA-003", "T-STA-005", "T-STA-006"],
+      "ciJobs": ["phase1-verify"],
+      "artifactPaths": [
+        "scripts/phase1/test-sta-003-sast-semgrep.ts",
+        "scripts/phase1/test-sta-005-gitleaks-history.ts",
+        "scripts/phase1/test-sta-006-sbom-cyclonedx.ts"
+      ],
+      "ownerRole": "Security Champion"
+    },
+    {
+      "controlId": "CTRL-03",
+      "domain": "Persian Clinical & Calendar Invariants",
+      "title": "Persian Normalization, National ID Checksum & Jalali Leap Years",
+      "standardRef": "Iran National Standards, Phase 2",
+      "testIds": ["T-UNI-001", "T-UNI-002", "T-UNI-003"],
+      "ciJobs": ["phase2-verify"],
+      "artifactPaths": [
+        "src/utils/iranValidation.ts",
+        "src/utils/jalali.ts",
+        "scripts/phase2/test-uni-001-persian-norm.ts",
+        "scripts/phase2/test-uni-002-national-id.ts",
+        "scripts/phase2/test-uni-003-jalali-calendar.ts"
+      ],
+      "ownerRole": "Clinical Domain Lead"
+    },
+    {
+      "controlId": "CTRL-04",
+      "domain": "Database Multi-Tenancy & Constraints",
+      "title": "PostgreSQL RLS Matrix, Tenant Isolation & GIST Anti-Double-Booking",
+      "standardRef": "OWASP ASVS V4, Phase 3",
+      "testIds": ["T-DB-003", "T-DB-004", "T-DB-005", "T-DB-006"],
+      "ciJobs": ["phase3-verify"],
+      "artifactPaths": [
+        "migrations/0001_extensions_and_core_tables.up.sql",
+        "migrations/0004_rls_roles_and_policies.up.sql",
+        "scripts/phase3/test-db-003-pgtap-rls.ts",
+        "scripts/phase3/test-db-005-gist-exclude.ts"
+      ],
+      "ownerRole": "Database Architect"
+    },
+    {
+      "controlId": "CTRL-05",
+      "domain": "Tamper-Evident Audit & Append-Only Ledger",
+      "title": "SHA-256 Hash-Chained Audit Log & Immutable Double-Entry Ledger",
+      "standardRef": "OWASP ASVS V7, Phase 3 & 10",
+      "testIds": ["T-DB-007", "T-DB-008", "T-DAT-001"],
+      "ciJobs": ["phase3-verify", "phase10-verify"],
+      "artifactPaths": [
+        "src/domain/auditHashChain.ts",
+        "migrations/0003_immutability_and_audit_triggers.up.sql",
+        "scripts/phase3/test-db-007-audit-immutability.ts",
+        "scripts/phase3/test-db-008-ledger-append-only.ts"
+      ],
+      "ownerRole": "Financial & Security Auditor"
+    },
+    {
+      "controlId": "CTRL-06",
+      "domain": "API Authorization & Anti-IDOR",
+      "title": "RBAC Matrix, Optimistic Locking, Idempotency & PII-Free Server Logs",
+      "standardRef": "OWASP ASVS V4/V7/V13, Phase 4",
+      "testIds": ["T-API-001", "T-API-002", "T-API-003", "T-API-006", "T-API-008"],
+      "ciJobs": ["phase4-verify"],
+      "artifactPaths": [
+        "src/middleware/auth.ts",
+        "src/server/observability.ts",
+        "scripts/phase4/test-api-001-all-endpoints-rbac.ts",
+        "scripts/phase4/test-api-006-idor.ts",
+        "scripts/phase4/test-api-008-pii-free-logs.ts"
+      ],
+      "ownerRole": "Backend Security Lead"
+    },
+    {
+      "controlId": "CTRL-07",
+      "domain": "Security Hardening & Cryptography",
+      "title": "OWASP ASVS L2, MASVS L2, Bundle Secret Scan, Encrypted Offline Cache & Key Rotation",
+      "standardRef": "OWASP ASVS L2 & MASVS L2, Phase 7",
+      "testIds": ["T-SEC-001", "T-SEC-002", "T-SEC-007", "T-SEC-009", "T-SEC-010", "T-SEC-011"],
+      "ciJobs": ["phase7-verify"],
+      "artifactPaths": [
+        "src/lib/staffSession.ts",
+        "src/utils/clinicIndexedDb.ts",
+        "scripts/phase7/test-sec-002-asvs-l2-checklist.ts",
+        "scripts/phase7/test-sec-009-local-cache-encryption-wipe.ts",
+        "scripts/phase7/test-sec-010-masvs-l2-mobile.ts"
+      ],
+      "ownerRole": "Security Officer"
+    },
+    {
+      "controlId": "CTRL-08",
+      "domain": "Performance & Availability",
+      "title": "p95 < 300ms, 5x Load / 10x Spike Recovery & Zero Memory Leak",
+      "standardRef": "Phase 8 SLO",
+      "testIds": ["T-PRF-001", "T-PRF-002", "T-PRF-003", "T-PRF-005"],
+      "ciJobs": ["phase8-verify"],
+      "artifactPaths": [
+        "scripts/phase8/test-prf-001-p95-5k-50k.ts",
+        "scripts/phase8/test-prf-002-load-5x.ts",
+        "scripts/phase8/test-prf-005-lighthouse-bundle-cwv.ts"
+      ],
+      "ownerRole": "SRE Lead"
+    },
+    {
+      "controlId": "CTRL-09",
+      "domain": "Resilience & Disaster Recovery",
+      "title": "DB-Cut Atomicity, RPO<=24h/RTO<=4h Drill, Iran Blackout Offline Mode & Lost-Phone Wipe",
+      "standardRef": "ISO 22301, Phase 9",
+      "testIds": ["T-RES-004", "T-RES-007", "T-RES-008", "T-RES-009", "T-RES-010"],
+      "ciJobs": ["phase9-verify"],
+      "artifactPaths": [
+        "scripts/phase9/test-res-007-supabase-restore.ts",
+        "scripts/phase9/test-res-008-dr-drill-rpo-rto.ts",
+        "scripts/phase9/test-res-009-iran-blackout-local.ts",
+        "scripts/phase9/test-res-010-lost-phone-wipe.ts"
+      ],
+      "ownerRole": "Infrastructure Owner"
+    },
+    {
+      "controlId": "CTRL-10",
+      "domain": "Financial Reconciliation & Migration",
+      "title": "0-IRR Double-Entry Reconciliation, Anti-Dup Migration, Verified SHA-256 Rollback & Moadian Sync",
+      "standardRef": "Iran Direct Taxation Law & Moadian, Phase 10",
+      "testIds": ["T-DAT-001", "T-DAT-003", "T-DAT-004", "T-DAT-005", "T-DAT-006", "T-DAT-007"],
+      "ciJobs": ["phase10-verify"],
+      "artifactPaths": [
+        "src/domain/dataMigration.ts",
+        "scripts/phase10/test-dat-001-independent-reconciliation.ts",
+        "scripts/phase10/test-dat-004-idempotent-rollback-sha256.ts",
+        "scripts/phase10/test-dat-007-moadian-ledger-reconcile.ts"
+      ],
+      "ownerRole": "Chief Financial Controller"
+    },
+    {
+      "controlId": "CTRL-11",
+      "domain": "Compliance Control Governance",
+      "title": "Zero-Orphan Control Matrix Automated Verification",
+      "standardRef": "ISO 27001 A.18, Phase 11 T-CMP-001",
+      "testIds": ["T-CMP-001"],
+      "ciJobs": ["phase11-verify"],
+      "artifactPaths": [
+        "src/domain/compliance.ts",
+        "docs/compliance/control-matrix.json",
+        "docs/compliance/CONTROL_MATRIX.md",
+        "scripts/phase11/test-cmp-001-control-matrix.ts"
+      ],
+      "ownerRole": "Compliance Officer"
+    },
+    {
+      "controlId": "CTRL-12",
+      "domain": "Telecom & SMS Compliance",
+      "title": "CRA SMS Compliance: «لغو ۱۱» Footer, Opt-Out Block, «۱۲» Re-Subscribe & Tehran Quiet Hours",
+      "standardRef": "Iran CRA Telecom Rules, Phase 11 T-CMP-002",
+      "testIds": ["T-CMP-002"],
+      "ciJobs": ["phase11-verify"],
+      "artifactPaths": [
+        "src/domain/compliance.ts",
+        "src/db/clinicRepo.ts",
+        "server.ts",
+        "scripts/phase11/test-cmp-002-sms-optout-quiet-hours.ts"
+      ],
+      "ownerRole": "Clinic Operations Manager"
+    },
+    {
+      "controlId": "CTRL-13",
+      "domain": "Patient Privacy Rights (DSAR)",
+      "title": "Patient Right of Access Export & Right of Erasure within 72h SLA Preserving Tax Ledger",
+      "standardRef": "Health Privacy & GDPR-aligned DSAR, Phase 11 T-CMP-003",
+      "testIds": ["T-CMP-003"],
+      "ciJobs": ["phase11-verify"],
+      "artifactPaths": [
+        "src/db/schema.ts",
+        "src/db/clinicRepo.ts",
+        "scripts/phase11/test-cmp-003-dsar-access-erasure-sla.ts"
+      ],
+      "ownerRole": "Data Protection Lead"
+    },
+    {
+      "controlId": "CTRL-14",
+      "domain": "Medical Secrecy Read Audit",
+      "title": "Immutable Read Audit Trail for Patient Dossier, History, Attachments & Consents Access",
+      "standardRef": "MOHME Medical Confidentiality & ASVS V7, Phase 11 T-CMP-004",
+      "testIds": ["T-CMP-004"],
+      "ciJobs": ["phase11-verify"],
+      "artifactPaths": [
+        "src/db/clinicRepo.ts",
+        "server.ts",
+        "scripts/phase11/test-cmp-004-read-audit-dossier.ts"
+      ],
+      "ownerRole": "Medical Director"
+    },
+    {
+      "controlId": "CTRL-15",
+      "domain": "Regulatory External Integrations",
+      "title": "Moadian Verified + SEPAS/DITAS De-Scoping Status Governance",
+      "standardRef": "INTA Moadian & MOHME SEPAS/DITAS, Phase 11 T-CMP-005",
+      "testIds": ["T-CMP-005"],
+      "ciJobs": ["phase11-verify"],
+      "artifactPaths": [
+        "docs/compliance/REGULATORY_INTEGRATIONS_STATUS.md",
+        "scripts/phase11/test-cmp-005-regulatory-integrations-status.ts"
+      ],
+      "ownerRole": "Clinic Owner"
+    },
+    {
+      "controlId": "CTRL-16",
+      "domain": "Medical Device Classification",
+      "title": "ADR-0002 Classification as Administrative & Dental Record Software (Non-SaMD)",
+      "standardRef": "IMED / IEC 62304 / EU MDR Rule 11, Phase 11 T-CMP-006",
+      "testIds": ["T-CMP-006"],
+      "ciJobs": ["phase11-verify"],
+      "artifactPaths": [
+        "docs/adr/ADR-0002-medical-device-classification.md",
+        "scripts/phase11/test-cmp-006-medical-device-adr.ts"
+      ],
+      "ownerRole": "Clinical & Legal Advisor"
+    },
+    {
+      "controlId": "CTRL-17",
+      "domain": "Hosting & Professional Secrecy Legal Opinion",
+      "title": "Legal Opinion on Health Data Hosting Residency & Islamic Penal Code Art. 648",
+      "standardRef": "Iran Penal Code Art. 648 & Supreme Council Hosting Rules, Phase 11 T-CMP-007",
+      "testIds": ["T-CMP-007"],
+      "ciJobs": ["phase11-verify"],
+      "artifactPaths": [
+        "docs/compliance/LEGAL_HOSTING_MEDICAL_SECRECY.md",
+        "scripts/phase11/test-cmp-007-legal-hosting-secrecy.ts"
+      ],
+      "ownerRole": "Legal Counsel"
+    }
+  ]
+}

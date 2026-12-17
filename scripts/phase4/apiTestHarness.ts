@@ -439,6 +439,36 @@ CREATE TABLE tax_invoices (
 CREATE INDEX tax_invoices_clinic_status_idx ON tax_invoices (clinic_id, queue_status);
 CREATE INDEX tax_invoices_clinic_patient_idx ON tax_invoices (clinic_id, patient_id);
 CREATE INDEX tax_invoices_ref_idx ON tax_invoices (clinic_id, reference_tax_id);
+
+CREATE TABLE sms_opt_outs (
+  id TEXT PRIMARY KEY,
+  clinic_id TEXT NOT NULL,
+  phone_normalized TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'opted_out',
+  source_command TEXT NOT NULL DEFAULT '11',
+  reason TEXT NOT NULL DEFAULT '',
+  updated_at_iso TEXT NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX sms_opt_outs_clinic_phone_unique ON sms_opt_outs (clinic_id, phone_normalized);
+CREATE INDEX sms_opt_outs_clinic_status_idx ON sms_opt_outs (clinic_id, status);
+
+CREATE TABLE dsar_requests (
+  id TEXT PRIMARY KEY,
+  clinic_id TEXT NOT NULL,
+  patient_id TEXT NOT NULL,
+  request_type TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  requested_at_iso TEXT NOT NULL,
+  due_at_iso TEXT NOT NULL,
+  fulfilled_at_iso TEXT NOT NULL DEFAULT '',
+  export_sha256 TEXT NOT NULL DEFAULT '',
+  handled_by_uid TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX dsar_clinic_patient_idx ON dsar_requests (clinic_id, patient_id);
+CREATE INDEX dsar_clinic_status_idx ON dsar_requests (clinic_id, status);
 `;
 
 export interface RoleTokens {

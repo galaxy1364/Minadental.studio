@@ -9,6 +9,7 @@ import {
   clinicMessages,
   clinicReminders,
   clinics,
+  dsarRequests,
   financialItems,
   idempotencyKeys,
   implantCases,
@@ -20,11 +21,16 @@ import {
   patientIntakes,
   patients,
   rateLimits,
+  smsOptOuts,
   staffMembers,
   taxInvoices,
   treatments,
   users,
 } from './schema.ts';
+import {
+  classifySmsSubscriptionCommand,
+  DEFAULT_DSAR_SLA_HOURS,
+} from '../domain/compliance.ts';
 import {
   analyzeMigrationBatch,
   computeCanonicalStateSha256,
@@ -5539,11 +5545,90 @@ export async function processIncomingSmsReplySql(params: {
   text: string;
   todayJalaliKey: string;
 }) {
+  await ensureComplianceTablesSql();
   const normalizedPhone = normalizePhoneDigits(params.fromPhone || '');
   const cleanText = toAsciiDigits(String(params.text || '').trim());
   const suffix = normalizedPhone.length >= 10 ? normalizedPhone.slice(-10) : normalizedPhone;
   if (suffix.length < 9) {
     return { matched: false, reason: 'INVALID_PHONE' };
+  }
+
+  // Phase 11 (T-CMP-002): Check telecom Opt-Out ("لغو ۱۱") / Re-subscribe ("۱۲") first
+  const subCmd = classifySmsSubscriptionCommand(cleanText);
+  if (subCmd === 'OPT_OUT' || subCmd === 'OPT_IN') {
+    const canonicalPhone = suffix.length === 10 && suffix.startsWith('9') ? `0${suffix}` : normalizedPhone;
+    const nextStatus = subCmd === 'OPT_OUT' ? 'opted_out' : 'opted_in';
+    const cmdCode = subCmd === 'OPT_OUT' ? '11' : '12';
+    const nowIso = new Date().toISOString();
+    const optId = `smsopt_${canonicalPhone}`;
+    const msgId = `msg-sub-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(smsOptOuts)
+        .values({
+          id: optId,
+          clinicId: CLINIC_ID,
+          phoneNormalized: canonicalPhone,
+          status: nextStatus,
+          sourceCommand: cmdCode,
+          reason: subCmd === 'OPT_OUT' ? 'درخواست لغو پیامک بیمار (لغو ۱۱)' : 'عضویت مجدد پیامک بیمار (۱۲)',
+          updatedAtIso: nowIso,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [smsOptOuts.clinicId, smsOptOuts.phoneNormalized],
+          set: {
+            status: nextStatus,
+            sourceCommand: cmdCode,
+            reason: subCmd === 'OPT_OUT' ? 'درخواست لغو پیامک بیمار (لغو ۱۱)' : 'عضویت مجدد پیامک بیمار (۱۲)',
+            updatedAtIso: nowIso,
+            updatedAt: new Date(),
+          },
+        });
+
+      await tx.insert(clinicMessages).values({
+        id: msgId,
+        clinicId: CLINIC_ID,
+        targetName: `شماره ${canonicalPhone}`,
+        targetPhone: canonicalPhone,
+        category: 'sms',
+        title: subCmd === 'OPT_OUT' ? 'لغو اشتراک پیامک (لغو ۱۱)' : 'عضویت مجدد پیامک (۱۲)',
+        body: cleanText.slice(0, 200),
+        sentDateKey: params.todayJalaliKey,
+        status: 'sent',
+        updatedAt: new Date(),
+      });
+
+      const auditAction = subCmd === 'OPT_OUT' ? 'SMS_OPT_OUT' : 'SMS_OPT_IN';
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid: 'sms_webhook',
+        actorEmail: canonicalPhone,
+        action: auditAction,
+        entityType: 'sms_subscription',
+        entityId: optId,
+      });
+
+      await appendAuditHashChainTx(tx, {
+        actorUid: 'sms_webhook',
+        actorEmail: canonicalPhone,
+        action: auditAction,
+        entityType: 'sms_subscription',
+        entityId: optId,
+        payload: { phone: canonicalPhone, status: nextStatus, command: cmdCode },
+      });
+    });
+
+    const rev = await getClinicRevision();
+    return {
+      ok: true,
+      matched: true,
+      subscriptionAction: nextStatus,
+      phone: canonicalPhone,
+      command: cmdCode,
+      ...rev,
+    };
   }
 
   const isConfirm = /^(1|تایید|تائید|بله|ok|yes|موافقم)$/i.test(cleanText) || /تایید|تائید|حتما|میام/i.test(cleanText);
@@ -7381,6 +7466,373 @@ export async function rollbackMigrationBackupSql(params: {
     sha256Matched: post.sha256 === computedBackupSha256,
   };
 }
+
+// ============================================================================
+// PHASE 11: COMPLIANCE (SMS OPT-OUT, READ AUDIT, DSAR SLA, GOVERNANCE)
+// ============================================================================
+
+const ensuredComplianceDbs = new Set<string>();
+
+export async function ensureComplianceTablesSql(): Promise<void> {
+  const dbKey = `${process.env.SQL_HOST || ''}:${process.env.SQL_PORT || ''}:${process.env.SQL_DB_NAME || ''}`;
+  if (ensuredComplianceDbs.has(dbKey)) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sms_opt_outs (
+      id TEXT PRIMARY KEY,
+      clinic_id TEXT NOT NULL,
+      phone_normalized TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'opted_out',
+      source_command TEXT NOT NULL DEFAULT '11',
+      reason TEXT NOT NULL DEFAULT '',
+      updated_at_iso TEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS sms_opt_outs_clinic_phone_unique ON sms_opt_outs (clinic_id, phone_normalized);
+    CREATE INDEX IF NOT EXISTS sms_opt_outs_clinic_status_idx ON sms_opt_outs (clinic_id, status);
+
+    CREATE TABLE IF NOT EXISTS dsar_requests (
+      id TEXT PRIMARY KEY,
+      clinic_id TEXT NOT NULL,
+      patient_id TEXT NOT NULL,
+      request_type TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      requested_at_iso TEXT NOT NULL,
+      due_at_iso TEXT NOT NULL,
+      fulfilled_at_iso TEXT NOT NULL DEFAULT '',
+      export_sha256 TEXT NOT NULL DEFAULT '',
+      handled_by_uid TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS dsar_clinic_patient_idx ON dsar_requests (clinic_id, patient_id);
+    CREATE INDEX IF NOT EXISTS dsar_clinic_status_idx ON dsar_requests (clinic_id, status);
+  `);
+  ensuredComplianceDbs.add(dbKey);
+}
+
+export async function isPhoneSmsOptedOutSql(rawPhone: string): Promise<boolean> {
+  await ensureComplianceTablesSql();
+  const clean = normalizePhoneDigits(rawPhone || '');
+  const suffix = clean.length >= 10 ? clean.slice(-10) : clean;
+  if (suffix.length < 9) return false;
+  const canonical = suffix.length === 10 && suffix.startsWith('9') ? `0${suffix}` : clean;
+  const rows = await db
+    .select()
+    .from(smsOptOuts)
+    .where(and(eq(smsOptOuts.clinicId, CLINIC_ID), eq(smsOptOuts.phoneNormalized, canonical)))
+    .limit(1);
+  return rows[0]?.status === 'opted_out';
+}
+
+export async function listSmsOptOutsSql() {
+  await ensureComplianceTablesSql();
+  return db
+    .select()
+    .from(smsOptOuts)
+    .where(eq(smsOptOuts.clinicId, CLINIC_ID))
+    .orderBy(desc(smsOptOuts.updatedAt))
+    .limit(200);
+}
+
+export async function recordPatientReadAuditSql(params: {
+  actorUid: string;
+  actorEmail: string;
+  action: 'READ_PATIENT_DOSSIER' | 'READ_PATIENT_HISTORY' | 'READ_PATIENT_ATTACHMENTS' | 'READ_PATIENT_CONSENTS';
+  patientId: string;
+  scope: string;
+}) {
+  await db.transaction(async (tx) => {
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: params.action,
+      entityType: 'patient',
+      entityId: params.patientId,
+    });
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: params.action,
+      entityType: 'patient',
+      entityId: params.patientId,
+      payload: {
+        patientId: params.patientId,
+        scope: params.scope,
+        readAtIso: new Date().toISOString(),
+      },
+    });
+  });
+}
+
+export async function listPatientReadAuditsSql(patientId?: string) {
+  const actions = [
+    'READ_PATIENT_DOSSIER',
+    'READ_PATIENT_HISTORY',
+    'READ_PATIENT_ATTACHMENTS',
+    'READ_PATIENT_CONSENTS',
+  ];
+  const whereClause = patientId
+    ? and(eq(auditLogs.clinicId, CLINIC_ID), eq(auditLogs.entityId, patientId), inArray(auditLogs.action, actions))
+    : and(eq(auditLogs.clinicId, CLINIC_ID), inArray(auditLogs.action, actions));
+  return db.select().from(auditLogs).where(whereClause).orderBy(desc(auditLogs.id)).limit(200);
+}
+
+export async function createDsarRequestSql(params: {
+  patientId: string;
+  requestType: 'access' | 'erasure';
+  slaHours?: number;
+  notes?: string;
+  actorUid: string;
+  actorEmail: string;
+  requestedAtMs?: number;
+}) {
+  await ensureComplianceTablesSql();
+  const patRows = await db
+    .select()
+    .from(patients)
+    .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, params.patientId)))
+    .limit(1);
+  if (!patRows[0]) {
+    throw new Error('NOT_FOUND_PATIENT');
+  }
+  const nowMs = params.requestedAtMs ?? Date.now();
+  const slaHours = Math.max(1, Math.min(720, Math.round(params.slaHours ?? DEFAULT_DSAR_SLA_HOURS)));
+  const requestedAtIso = new Date(nowMs).toISOString();
+  const dueAtIso = new Date(nowMs + slaHours * 3600_000).toISOString();
+  const id = `dsar_${nowMs}_${crypto.randomBytes(3).toString('hex')}`;
+
+  await db.transaction(async (tx) => {
+    await tx.insert(dsarRequests).values({
+      id,
+      clinicId: CLINIC_ID,
+      patientId: params.patientId,
+      requestType: params.requestType,
+      status: 'pending',
+      requestedAtIso,
+      dueAtIso,
+      fulfilledAtIso: '',
+      exportSha256: '',
+      handledByUid: params.actorUid,
+      notes: String(params.notes || '').slice(0, 400),
+      updatedAt: new Date(nowMs),
+    });
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DSAR_REQUEST_CREATED',
+      entityType: 'dsar',
+      entityId: id,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DSAR_REQUEST_CREATED',
+      entityType: 'dsar',
+      entityId: id,
+      payload: { patientId: params.patientId, requestType: params.requestType, dueAtIso },
+    });
+  });
+
+  const rows = await db
+    .select()
+    .from(dsarRequests)
+    .where(and(eq(dsarRequests.clinicId, CLINIC_ID), eq(dsarRequests.id, id)))
+    .limit(1);
+  return rows[0];
+}
+
+export async function fulfillDsarRequestSql(params: {
+  dsarId: string;
+  actorUid: string;
+  actorEmail: string;
+  nowMs?: number;
+}) {
+  await ensureComplianceTablesSql();
+  const reqRows = await db
+    .select()
+    .from(dsarRequests)
+    .where(and(eq(dsarRequests.clinicId, CLINIC_ID), eq(dsarRequests.id, params.dsarId)))
+    .limit(1);
+  const reqRow = reqRows[0];
+  if (!reqRow) throw new Error('NOT_FOUND_DSAR');
+
+  const nowMs = params.nowMs ?? Date.now();
+  const fulfilledAtIso = new Date(nowMs).toISOString();
+  const withinSla = nowMs <= Date.parse(reqRow.dueAtIso);
+  if (!withinSla) {
+    throw new Error(`DSAR_SLA_EXCEEDED: dueAt=${reqRow.dueAtIso}, attemptedAt=${fulfilledAtIso}`);
+  }
+
+  if (reqRow.requestType === 'access') {
+    const [dossier, attRows, conRows] = await Promise.all([
+      getPatientDossierSql(reqRow.patientId),
+      db
+        .select()
+        .from(patientAttachments)
+        .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, reqRow.patientId))),
+      db
+        .select()
+        .from(patientConsents)
+        .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, reqRow.patientId))),
+    ]);
+    if (!dossier) throw new Error('NOT_FOUND_PATIENT');
+
+    const exportBundle = {
+      generatedAtIso: fulfilledAtIso,
+      dsarId: reqRow.id,
+      patient: dossier.patient,
+      appointments: dossier.appointments,
+      treatments: dossier.treatments,
+      financials: dossier.financials,
+      labOrders: dossier.labOrders,
+      implants: dossier.implants,
+      attachmentsCount: attRows.length,
+      consentsCount: conRows.length,
+    };
+    const exportSha256 = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(exportBundle), 'utf8')
+      .digest('hex');
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(dsarRequests)
+        .set({
+          status: 'fulfilled',
+          fulfilledAtIso,
+          exportSha256,
+          handledByUid: params.actorUid,
+          updatedAt: new Date(nowMs),
+        })
+        .where(and(eq(dsarRequests.clinicId, CLINIC_ID), eq(dsarRequests.id, reqRow.id)));
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'DSAR_ACCESS_FULFILLED',
+        entityType: 'dsar',
+        entityId: reqRow.id,
+      });
+
+      await appendAuditHashChainTx(tx, {
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'DSAR_ACCESS_FULFILLED',
+        entityType: 'dsar',
+        entityId: reqRow.id,
+        payload: { patientId: reqRow.patientId, exportSha256, withinSla },
+      });
+    });
+
+    const updated = await db
+      .select()
+      .from(dsarRequests)
+      .where(and(eq(dsarRequests.clinicId, CLINIC_ID), eq(dsarRequests.id, reqRow.id)))
+      .limit(1);
+    return {
+      dsar: updated[0],
+      withinSla,
+      exportSha256,
+      exportBundle,
+    };
+  }
+
+  // Right of Erasure: anonymize direct PII while preserving statutory tax/financial ledger integrity (0 IRR diff)
+  const retentionNote =
+    'اسناد مالی، دفتر کل و صورتحساب مودیان طبق تکلیف قانونی نگهداری حفظ شده و داده‌های هویتی بیمار ناشناس‌سازی گردید.';
+  const erasureProof = {
+    dsarId: reqRow.id,
+    patientId: reqRow.patientId,
+    erasedAtIso: fulfilledAtIso,
+    anonymizedFields: ['fullName', 'phone', 'secondaryPhone', 'nationalId', 'birthYear', 'medicalAlerts', 'notes'],
+    statutoryRetentionPreserved: ['treatments', 'financial_items', 'ledger_entries', 'tax_invoices'],
+  };
+  const exportSha256 = crypto.createHash('sha256').update(JSON.stringify(erasureProof), 'utf8').digest('hex');
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(patients)
+      .set({
+        fullName: `بیمار حذف‌شده (DSAR-${reqRow.patientId.slice(-4)})`,
+        phone: '',
+        secondaryPhone: '',
+        nationalId: '',
+        birthYear: '',
+        medicalAlerts: 'حذف‌شده طبق درخواست حقوقی',
+        notes: packPatientNotesForSql({ notes: 'حذف‌شده طبق درخواست حقوقی (DSAR)' }),
+        archivedAt: new Date(nowMs),
+        updatedAt: new Date(nowMs),
+      })
+      .where(and(eq(patients.clinicId, CLINIC_ID), eq(patients.id, reqRow.patientId)));
+
+    await tx
+      .update(appointments)
+      .set({
+        patientName: 'بیمار حذف‌شده (DSAR)',
+        patientPhone: '',
+        updatedAt: new Date(nowMs),
+      })
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.patientId, reqRow.patientId)));
+
+    await tx
+      .update(dsarRequests)
+      .set({
+        status: 'fulfilled',
+        fulfilledAtIso,
+        exportSha256,
+        handledByUid: params.actorUid,
+        notes: retentionNote,
+        updatedAt: new Date(nowMs),
+      })
+      .where(and(eq(dsarRequests.clinicId, CLINIC_ID), eq(dsarRequests.id, reqRow.id)));
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DSAR_ERASURE_FULFILLED',
+      entityType: 'dsar',
+      entityId: reqRow.id,
+    });
+
+    await appendAuditHashChainTx(tx, {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'DSAR_ERASURE_FULFILLED',
+      entityType: 'dsar',
+      entityId: reqRow.id,
+      payload: { patientId: reqRow.patientId, exportSha256, withinSla },
+    });
+  });
+
+  const updated = await db
+    .select()
+    .from(dsarRequests)
+    .where(and(eq(dsarRequests.clinicId, CLINIC_ID), eq(dsarRequests.id, reqRow.id)))
+    .limit(1);
+  return {
+    dsar: updated[0],
+    withinSla,
+    exportSha256,
+    retentionNote,
+  };
+}
+
+export async function listDsarRequestsSql() {
+  await ensureComplianceTablesSql();
+  return db
+    .select()
+    .from(dsarRequests)
+    .where(eq(dsarRequests.clinicId, CLINIC_ID))
+    .orderBy(desc(dsarRequests.updatedAt))
+    .limit(200);
+}
+
 
 
 
