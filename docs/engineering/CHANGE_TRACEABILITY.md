@@ -252,3 +252,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 060 — archive server postpush verified; client receipt RED pending
 [Evidence](evidence/CONTINUITY-060.md). 474/474 exact engineering CI; DELETE-028/029 PASS. QA e8e789ee5580e099b93399161e844cb84a9bd017 mounted 030–033 pending, test-only. All OPEN retained, no release.
+
+
+### Continuity 061 — client receipt RED verified; GREEN candidate pending
+[Evidence](evidence/CONTINUITY-061.md). Exact RED 474/482, 030–033 fail in both mounted engines. Candidate 9472387d19e849d2dded5c9d7319ef069e41889e sends reserved UUID and validates fresh receipt; CI pending, NOT INTEGRATED. All OPEN retained, no release.
