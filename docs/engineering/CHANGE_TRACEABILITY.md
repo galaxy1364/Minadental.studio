@@ -272,3 +272,11 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 065 — read-only receipt recovery QA verified
 [Evidence](evidence/CONTINUITY-065.md). Exact candidate 8ab7f75467191da95457eec6c361dac2ef6b66b7: 485/485 executions, DELETE-034 PASS in PG and both bridges. Three exact tested blobs selected; CI filters preserved. Postpush and independent review remain required. All OPEN retained, release blocked.
+
+
+### Continuity 066 — server postpush verified; explicit client recovery candidate
+[Evidence](evidence/CONTINUITY-066.md). Engineering 485/485 exact postpush, DELETE-034 PASS. Candidate 649689944c3cb3cd5799f4fb3262216b4c8b26d6 adds read-only UI and DELETE-035–038, CI pending, NOT INTEGRATED. Main changed independently; review separately. All OPEN retained, release blocked.
+
+
+### Continuity 067 — explicit client recovery QA verified
+[Evidence](evidence/CONTINUITY-067.md). Exact candidate 649689944c3cb3cd5799f4fb3262216b4c8b26d6: 493/493 executions; DELETE-035–038 PASS both mounted browsers. Six exact tested blobs selected, workflow selectors preserved. Postpush and human review remain required. Main changed independently; review separately. All OPEN retained; release blocked.

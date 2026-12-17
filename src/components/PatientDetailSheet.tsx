@@ -258,6 +258,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     toggleCustomReminderDone,
     upsertPatient,
     deletePatient,
+    reviewPatientArchive,
     clinicName,
     reminderPrefs,
     canEditLockedPrices,
@@ -1180,6 +1181,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           </div>
         }
       >
+        {isAdminUser && (
+          <button type="button" onClick={()=>void reviewPatientArchive(patient.id)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+            بررسی نتیجه بایگانی قبلی
+          </button>
+        )}
         {/* Dismissible Clinical & Drug Allergy Red-Flag Banner */}
         {hasClinicalMedicalAlert && !medicalAlertDismissed && (
           <div className="rounded-[18px] bg-rose-50 border border-rose-200 px-3 py-2 space-y-1">

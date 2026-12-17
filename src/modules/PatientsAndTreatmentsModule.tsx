@@ -177,6 +177,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     canEditLockedPrices,
     upsertPatient,
     restoreArchivedPatient,
+    reviewPatientArchive,
     upsertAppointment,
     upsertTreatment,
     deleteTreatment,
@@ -2382,6 +2383,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     پرونده {toPersianDigits(ap.fileNumber)} · {toPersianDigits(ap.phone)}
                   </p>
                 </div>
+                <button type="button" onClick={()=>void reviewPatientArchive(ap.id)}
+                  className="px-2 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold">
+                  بررسی رسید
+                </button>
                 <button
                   type="button"
                   onClick={() => void restoreArchivedPatient(ap.id)}

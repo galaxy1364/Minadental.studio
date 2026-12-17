@@ -70,7 +70,7 @@ async function rawDeleteRows(corrupt=false){
   return rows.map(row=>({keys:Object.keys(row).sort(),id:row.id,format:row.encrypted.format,cipherLength:row.encrypted.cipher.length,serialized:JSON.stringify(row)}));
  }finally{db.close();}
 }
-globalThis.fixture={relock,mount,unmount,start,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={relock,mount,unmount,start,reviewArchive:id=>ctx.reviewPatientArchive(id),reviewMessage:()=>ctx.securityAlertMessage,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -104,9 +104,9 @@ const origin='http://127.0.0.1:'+server.address().port;
 const browser=await ({chromium,webkit})[engine].launch({headless:true});
 const counts={attachmentsCount:7,consentsCount:3};
 const dossier=id=>({patient:{id,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,archiveReceipt='matching'}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,archiveReceipt='matching',reviewMode='active'}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
- const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[];
+ const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],reviews=[];
  let holdWrites=false;
  page.setDefaultTimeout(8000);
  page.setDefaultNavigationTimeout(8000);
@@ -143,6 +143,14 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
      const receipt=archiveReceipt==='missing'?{}:{operationId:archiveReceipt==='wrong-key'?'00000000-0000-4000-8000-000000000000':headers['x-minadental-operation-id'],operationKind:'patient-archive',replayed:archiveReceipt==='historical'};
      await route.fulfill({status:deleteStatus,json:deleteStatus===200?{ok:!malformedDeleteAck,revision:'fixture-archive-ack',serverTime:'2026-01-01T00:00:00.000Z',...receipt}:{error:'fixture refusal'}});return;
    }
+   const review=/^\/api\/sql\/patients\/([^/]+)\/archive-receipt$/.exec(url.pathname);
+   if(review&&route.request().method()==='GET'){
+     const id=decodeURIComponent(review[1]),key=url.searchParams.get('operationId');
+     reviews.push({id,key,headers:route.request().headers()});
+     if(reviewMode==='unknown'){await route.fulfill({status:404,json:{status:'unknown'}});return;}
+     const stamp='2026-01-01T00:00:00.000Z';
+     await route.fulfill({status:200,json:{status:'committed',receipt:{operationId:reviewMode==='wrong-key'?'wrong':key,patientId:id,operationKind:'patient-archive',committedAt:stamp},current:{state:reviewMode==='archived'?'archived':'active',archivedAt:reviewMode==='archived'?stamp:null,updatedAt:stamp}}});return;
+   }
    // All unrelated requests remain isolated; no production services or real identity.
    await route.fulfill({status:503,json:{error:'fixture unrelated endpoint unavailable'}});
  });
@@ -162,7 +170,7 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
    if(outcome.network){await wait(startCount+1);pending[startCount].release();return evaluate(k=>fixture.result(k),key);}
    return outcome.value;
  }
-  await run({page,pending,wait,evaluate,settleOrRespond,context,writes,deletes,security,holdOnlineWrites:()=>{holdWrites=true;}});
+  await run({page,pending,wait,evaluate,settleOrRespond,context,writes,deletes,security,reviews,holdOnlineWrites:()=>{holdWrites=true;}});
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
  }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
@@ -529,4 +537,23 @@ for(const [number,mode] of [['031','wrong-key'],['032','historical'],['033','mis
  await evaluate(async id=>{let held=false;try{await fixture.reserveDelete(id);}catch(e){held=String(e).includes('PATIENT_DELETE_REVIEW_REQUIRED');}if(!held)throw Error('EXPECTED_HELD_INTENT');},id);
  },{admin:true,archiveReceipt:mode}));
 }
+for(const [number,mode,expected] of [['035','active','در زمان استعلام فعال است'],['036','unknown','نبود رسید دلیل عدم ثبت'],['037','wrong-key','استعلام بایگانی تأیید نشد']]){
+ test('MD-TST-017B-C07-C2B-DELETE-'+number+' mounted recovery observation '+mode+' preserves exact hold and local state',{timeout:60000},()=>fixture(async f=>{
+   const {page,evaluate,reviews,deletes,pending,wait}=f,id='p-observe-'+mode;
+   await evaluate(id=>fixture.start('seed-review',id),id);await wait(1);pending[0].release();await evaluate(()=>fixture.result('seed-review'));
+   await page.waitForFunction(id=>fixture.patientIds().includes(id),id);
+   const key=await evaluate(id=>fixture.reserveDelete(id),id);
+   const before=await evaluate(()=>fixture.rawDeleteRows());
+   await evaluate(id=>fixture.reviewArchive(id),id);
+   assert.equal(reviews.length,1);assert.equal(reviews[0].id,id);assert.equal(reviews[0].key,key);assert.equal(reviews[0].headers.authorization,'Bearer fixture-only-token');
+   await page.waitForFunction(expected=>fixture.reviewMessage()?.includes(expected),expected);
+   assert.deepEqual(await evaluate(()=>fixture.rawDeleteRows()),before);
+   assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);assert.equal(deletes.length,0);
+   await evaluate(id=>fixture.reviewArchive(id),id+'-unheld');assert.equal(reviews.length,1);
+ },{admin:true,reviewMode:mode}));
+}
+test('MD-TST-017B-C07-C2B-DELETE-038 nonadmin cannot observe a held archive receipt',{timeout:60000},()=>fixture(async({evaluate,reviews,deletes})=>{
+ const id='p-nonadmin-observe';await evaluate(id=>fixture.reserveDelete(id),id);
+ await evaluate(id=>fixture.reviewArchive(id),id);assert.equal(reviews.length,0);assert.equal(deletes.length,0);
+}));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

@@ -785,6 +785,19 @@ function validatePatientDeleteIntent(value:PatientDeleteIntent|undefined, patien
       !Number.isFinite(value.createdAt))) throw Error('PATIENT_DELETE_INTENT_INVALID');
   return value;
 }
+// Read only the held marker for this exact encrypted target. Never close or replay it.
+export async function readHeldPatientDeleteOperation(patientId:string):Promise<string|null> {
+  if(typeof patientId!=='string'||!patientId||patientId!==patientId.trim()||patientId.length>200) throw Error('PATIENT_DELETE_INTENT_INVALID');
+  const grant=requireVault(getClinicCacheScope());
+  const db=await openClinicDb(grant.scope);
+  try {
+    const token=await privateIndexToken(grant.indexKey,grant.scope,'patient-delete',patientId);
+    const row=await getPrivateRow(db,PRIVATE_PATIENT_DELETE,token);
+    const intent=validatePatientDeleteIntent(await decodePrivate<PatientDeleteIntent>(grant,PRIVATE_PATIENT_DELETE,row),patientId);
+    assertCurrentVault(grant);
+    return intent?.phase==='held'?intent.operationId:null;
+  }finally{db.close();}
+}
 export async function reservePatientDelete(patientId:string):Promise<string> {
   if(typeof patientId!=='string'||!patientId.trim()) throw Error('PATIENT_DELETE_INTENT_INVALID');
   const grant=requireVault(getClinicCacheScope());
