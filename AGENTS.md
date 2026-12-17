@@ -101,3 +101,6 @@ Latest continuation: [057](docs/engineering/evidence/CONTINUITY-057.md), [058](d
 
 
 Latest continuation: [060](docs/engineering/evidence/CONTINUITY-060.md), [061](docs/engineering/evidence/CONTINUITY-061.md), [062](docs/engineering/evidence/CONTINUITY-062.md), [063](docs/engineering/evidence/CONTINUITY-063.md). Client receipt QA verified; postpush and authoritative recovery remain open.
+
+
+Latest continuation: [064](docs/engineering/evidence/CONTINUITY-064.md), [065](docs/engineering/evidence/CONTINUITY-065.md). Read-only server recovery QA verified; postpush and client recovery remain open.

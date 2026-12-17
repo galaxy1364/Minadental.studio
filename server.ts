@@ -41,6 +41,7 @@ import {
   validFinancialOperationId,
   getOrCreateUser,
   getPatientAuditLogsSql,
+  getPatientArchiveReceiptSql,
   getPatientDossierSql,
   getPublicAvailableSlotsSql,
   getPublicBookingPortalDataSql,
@@ -1884,6 +1885,24 @@ async function startServer() {
       const code=error instanceof Error?error.message:'';
       if(code==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code,error:'شناسه عملیات نامعتبر است.'});return;}
       if(code==='CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE'){res.status(409).json({code,error:'مسدودکردن این عملیات ممکن نیست؛ نیاز به بررسی دارد.'});return;}
+      res.status(503).json({status:'unknown'});
+    }
+  });
+
+  // Read-only recovery observation; unknown is never proof of non-commit.
+  app.get('/api/sql/patients/:id/archive-receipt', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    if (!isClinicAdmin(ctx)) { res.status(403).json({status:'unknown'}); return; }
+    try {
+      const observation = await getPatientArchiveReceiptSql(req.params.id,req.query.operationId,req.user.uid,ctx);
+      if (!observation) {res.status(404).json({status:'unknown'});return;}
+      res.json({status:'committed',...observation});
+    } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_PATIENT_ARCHIVE_OPERATION_ID') {
+        res.status(400).json({code:error.message});return;
+      }
       res.status(503).json({status:'unknown'});
     }
   });
