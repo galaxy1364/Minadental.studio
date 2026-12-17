@@ -480,14 +480,14 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
           <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             {/* Dedicated right-hand stage box so 2x (Stage 2) and ~3x (Stage 3) 3D tooth pop-out never covers MinaDental or cards below */}
             <div
-              className="hidden min-[420px]:flex w-[48px] sm:w-[58px] h-[44px] items-center justify-center shrink-0 overflow-visible"
+              className="flex w-[44px] sm:w-[54px] h-[44px] items-center justify-center shrink-0 overflow-visible"
               title="کلیک برای مشاهده ۳ مرحله واکنش سه‌بعدی دندان (عادی، ناراحت، عصبانی)"
             >
               <ExpressiveToothMascot
                 mood={effectiveToothMood}
                 escalationStage={effectiveToothStage}
                 enableEscalationScale
-                size={36}
+                size={38}
                 interactive
                 onTap={() => {
                   setManualStageOverride((prev) => {
@@ -495,7 +495,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     return current === 1 ? 2 : current === 2 ? 3 : 1;
                   });
                 }}
-                showSparkles={false}
+                showSparkles={true}
                 label="کاراکتر سه‌بعدی دندان مینادنتال"
               />
             </div>
