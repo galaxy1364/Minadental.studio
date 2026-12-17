@@ -97,6 +97,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await pool.query(identityMigration);await pool.query(identityMigration);
     const archiveMigration=await readFile(new URL('../src/db/migrations/020_patient_archive_receipts.sql',import.meta.url),'utf8');
     await pool.query(archiveMigration);await pool.query(archiveMigration);
+    const archiveVersionMigration=await readFile(new URL('../src/db/migrations/021_patient_archive_version.sql',import.meta.url),'utf8');
+    await pool.query(archiveVersionMigration);await pool.query(archiveVersionMigration);
     await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
       const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
       assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
@@ -536,6 +538,25 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       await pool.query('DELETE FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic]);
       const missing=await read();assert.equal(missing.status,200);const absent=await missing.json();assert.deepEqual(absent.receipt,archived.receipt);assert.deepEqual(absent.current,{state:'missing',archivedAt:null,updatedAt:null});
       assert.equal((await pool.query('SELECT count(*)::int n FROM patients WHERE id=$1',[id])).rows[0].n,0);
+    });
+
+    await t.test('MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version',async()=>{
+      const id='archive-version-delayed-fixture',firstKey=randomUUID(),delayedKey=randomUUID();
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic delayed archive']);
+      const state=async()=>(await pool.query('SELECT archive_version::text AS version,archived_at,updated_at FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0];
+      const count=async()=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n;
+      const receipts=async key=>(await pool.query('SELECT count(*)::int n FROM patient_archive_receipts WHERE operation_id=$1',[key])).rows[0].n;
+      const remove=(key,expectedPatientVersion)=>repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId:key,expectedPatientVersion});
+      const original=await state();
+      assert.match(original.version,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      await remove(firstKey,original.version);
+      assert.notEqual((await state()).version,original.version);
+      await repo.restoreArchivedPatientSql({id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const restored=await state();assert.equal(restored.archived_at,null);assert.notEqual(restored.version,original.version);
+      assert.equal(await receipts(delayedKey),0);
+      await assert.rejects(remove(delayedKey,original.version),/CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED/);
+      assert.deepEqual(await state(),restored);assert.equal(await count(),1);assert.equal(await receipts(delayedKey),0);
+      const fresh=await remove(randomUUID(),restored.version);assert.equal(fresh.replayed,false);assert.equal(await count(),2);
     });
 
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{
