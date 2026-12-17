@@ -240,3 +240,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 057 — postpush partial; archive receipt RED candidate
 [Evidence](evidence/CONTINUITY-057.md) · [JSON](evidence/CONTINUITY-057.json). Seven raw jobs PASS 433/433 completed, WebKit bridge still running. DELETE-028 candidate 2a23dd35bf6eea4e570ac82e36fe2effcd7c5bf6 test-only, CI pending. Documentation staged separately to avoid canceling engineering runs. All OPEN retained, no release.
+
+
+### Continuity 058 — archive receipt RED verified, GREEN candidate pending
+[Evidence](evidence/CONTINUITY-058.md) · [JSON](evidence/CONTINUITY-058.json). DELETE-028 RED on 2a23dd35bf6eea4e570ac82e36fe2effcd7c5bf6: unsupported patient operation key, 465/471 executions. Candidate d6bd2b70552aceac51539b4199a0e884ed8e7747 creates independent historical receipt, atomic transaction and DELETE-029; CI pending, NOT INTEGRATED. Engineering WebKit bridge remains pending. All OPEN retained, no release.
