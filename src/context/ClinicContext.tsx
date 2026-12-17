@@ -2677,9 +2677,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
           void refreshOutboxCount();
         } else {
           try {
+            if (patientCurrent && (!patientCurrent() || !patientIntent)) return false;
+            const rev = patientCurrent ? await deleteSqlEntity(sqlType, id, undefined, patientIntent!, patientCurrent) : await deleteSqlEntity(sqlType, id);
             if (patientCurrent && !patientCurrent()) return false;
-            const rev = patientCurrent ? await deleteSqlEntity(sqlType, id, undefined, undefined, patientCurrent) : await deleteSqlEntity(sqlType, id);
-            if (patientCurrent && !patientCurrent()) return false;
+            if (patientCurrent && (rev?.operationId !== patientIntent || rev.operationKind !== 'patient-archive' || rev.replayed !== false)) {
+              // Historical or mismatched receipts are not authoritative current state.
+              // Keep the exact durable reservation held for reconciliation.
+              showSecurityAlert('رسید بایگانی نیازمند بررسی است؛ درخواست دوباره ارسال نشود.');
+              return false;
+            }
             if (rev?.ok !== true || typeof rev.revision !== 'string' || !rev.revision || typeof rev.serverTime !== 'string' || !rev.serverTime) {
               showSecurityAlert('نتیجه حذف تأیید نشد؛ وضعیت سرور را بررسی کنید و دوباره ارسال نکنید.');
               return false;

@@ -98,3 +98,6 @@ Mandatory release-first lock: [MD-ENG-RELEASE-LOCK-001](docs/engineering/RELEASE
 
 
 Latest continuation: [057](docs/engineering/evidence/CONTINUITY-057.md), [058](docs/engineering/evidence/CONTINUITY-058.md), [059](docs/engineering/evidence/CONTINUITY-059.md). Server receipt QA verified, postpush and client wiring remain. Read before continuing.
+
+
+Latest continuation: [060](docs/engineering/evidence/CONTINUITY-060.md), [061](docs/engineering/evidence/CONTINUITY-061.md), [062](docs/engineering/evidence/CONTINUITY-062.md), [063](docs/engineering/evidence/CONTINUITY-063.md). Client receipt QA verified; postpush and authoritative recovery remain open.

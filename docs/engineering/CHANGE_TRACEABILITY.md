@@ -248,3 +248,19 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 059 — durable archive server candidate verified
 [Evidence](evidence/CONTINUITY-059.md). 474/474 QA execution results, DELETE-028/029 PASS, exact five blobs selected. Prior engineering 433/433 plus cancelled WebKit bridge (not PASS). Preserve workflow filters; postpush evidence required. Client wiring/recovery and all OPEN items retained. No gate/release approval.
+
+
+### Continuity 060 — archive server postpush verified; client receipt RED pending
+[Evidence](evidence/CONTINUITY-060.md). 474/474 exact engineering CI; DELETE-028/029 PASS. QA e8e789ee5580e099b93399161e844cb84a9bd017 mounted 030–033 pending, test-only. All OPEN retained, no release.
+
+
+### Continuity 061 — client receipt RED verified; GREEN candidate pending
+[Evidence](evidence/CONTINUITY-061.md). Exact RED 474/482, 030–033 fail in both mounted engines. Candidate 9472387d19e849d2dded5c9d7319ef069e41889e sends reserved UUID and validates fresh receipt; CI pending, NOT INTEGRATED. All OPEN retained, no release.
+
+
+### Continuity 062 — mounted receipt tests pass; extracted fixture aligned
+[Evidence](evidence/CONTINUITY-062.md). QA 9472387d19e849d2dded5c9d7319ef069e41889e 476/482; DELETE-030–033 pass both browsers, six Node tests failed old ACK contract. Test-only candidate 2e5773badeaac2aff4fc832d6470ec478e64f43d aligns fixture, assertions retained; CI pending, NOT INTEGRATED. All OPEN retained, no release.
+
+
+### Continuity 063 — client receipt QA verified; exact integration
+[Evidence](evidence/CONTINUITY-063.md). 482/482 exact QA executions, four mounted cases and six fixture regressions PASS. Four tested blobs selected, branch filters preserved. Postpush and independent review required; all OPEN retained, no release.

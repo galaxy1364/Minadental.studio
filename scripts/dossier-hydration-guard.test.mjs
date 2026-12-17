@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
+import {randomUUID} from 'node:crypto';
 
 // Execute the actual provider callback, not a copy of its implementation.
 // Inject React/state/transport dependencies; this is NOT a mounted provider/browser E2E.
@@ -131,16 +132,18 @@ function deletionFixture({online=true,confirmed=true}={}){
  const original={id:'p1',fullName:'Synthetic patient',fileNumber:'p1',phone:''};
  let patients=[original],archived=[],total=1,locks=0,alerts=[],calls=0,notices=[],confirmOptions,valid=true;
  const google={emailVerified:true};
- let transport=async()=>({ok:true,revision:'r2',serverTime:'2026-01-01'});
+ const sentKeys=new Map();
+ const ack=(id='p1',revision='r2')=>({ok:true,revision,serverTime:'2026-01-01',operationId:sentKeys.get(id),operationKind:'patient-archive',replayed:false});
+ let transport=async(_type,id)=>ack(id);
  class SqlDeleteLockedError extends Error{}
  class SqlForbiddenError extends Error{}
  const held=new Map();let reservationFails=false;
  const deps={useCallback:fn=>fn,isAdminUser:true,actorUid:'actor',cacheScope:'scope',patientDeleteBarrierRef:{current:new Set()},
  dossierLifetimeRef:f.dossierLifetimeRef,captureClinicVaultGuard:()=>()=>valid,getCurrentClinicActorUid:()=> 'actor',getClinicCacheScope:()=> 'scope',getStaffPasswordSessionUser:()=>null,auth:{currentUser:google},
- reservePatientDelete:async id=>{if(reservationFails||held.has(id))throw Error('FIXTURE_RESERVATION_BLOCK');const key='op:'+id;held.set(id,key);return key;},rejectPatientDelete:async(id,key)=>{if(held.get(id)!==key)throw Error('FIXTURE_CONFLICT');held.delete(id);},showSecurityAlert:x=>alerts.push(x),ENTITY_TYPE_MAP:{patients:'patient'},firebaseUser:google,navigator:{onLine:online},enqueueActorOutbox:async()=>{throw Error('UNEXPECTED_QUEUE');},refreshOutboxCount:async()=>{},setHasPendingCloudWrites:()=>{},deleteSqlEntity:async(...args)=>{calls++;return transport(...args);},lastSqlRevisionRef:f.revision,lastSqlSyncTimeRef:{current:null},SqlDeleteLockedError,SqlForbiddenError,db:null,dossierQueueEpochRef:f.dossierQueueEpochRef,dossierQueueWritesRef:f.dossierQueueWritesRef};
+ reservePatientDelete:async id=>{if(reservationFails||held.has(id))throw Error('FIXTURE_RESERVATION_BLOCK');const key=randomUUID();held.set(id,key);return key;},rejectPatientDelete:async(id,key)=>{if(held.get(id)!==key)throw Error('FIXTURE_CONFLICT');held.delete(id);},showSecurityAlert:x=>alerts.push(x),ENTITY_TYPE_MAP:{patients:'patient'},firebaseUser:google,navigator:{onLine:online},enqueueActorOutbox:async()=>{throw Error('UNEXPECTED_QUEUE');},refreshOutboxCount:async()=>{},setHasPendingCloudWrites:()=>{},deleteSqlEntity:async(...args)=>{calls++;const id=args[1],key=args[3];assert.equal(key,held.get(id),'transport must send exact held reservation');assert.match(key??'',/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);sentKeys.set(id,key);return transport(...args);},lastSqlRevisionRef:f.revision,lastSqlSyncTimeRef:{current:null},SqlDeleteLockedError,SqlForbiddenError,db:null,dossierQueueEpochRef:f.dossierQueueEpochRef,dossierQueueWritesRef:f.dossierQueueWritesRef};
  const deleteDocCloud=extractDelete('deleteDocCloud','upsertPatient',deps);
  const deletePatient=extractDelete('deletePatient','upsertAppointment',{...deps,patients,deleteDocCloud,totalCloudPatients:total,requestTwoStepConfirmation:async opts=>{confirmOptions=opts;return confirmed;},assertCanDelete:()=>true,actorUid:'actor',cacheScope:'scope',dossierLifetimeRef:f.dossierLifetimeRef,captureClinicVaultGuard:()=>()=>valid,getCurrentClinicActorUid:()=> 'actor',getClinicCacheScope:()=> 'scope',getStaffPasswordSessionUser:()=>null,auth:{currentUser:google},showCommittedNotice:(...args)=>notices.push(args),lockDeleteNow:async()=>{locks++;},toPersianDigits:x=>x,createBackupRef:{current:async()=>{}},setArchivedPatients:fn=>{archived=fn(archived);},setPatients:fn=>{patients=fn(patients);},setTotalCloudPatients:fn=>{total=fn(total);}});
- return {f,original,deleteDocCloud,deletePatient,forbid:()=>{transport=async()=>{throw new SqlForbiddenError('fixture forbidden');};},fail:()=>{transport=async()=>{throw Error('fixture transport failure');};},transport:fn=>{transport=fn;},get calls(){return calls;},state:()=>({patients,archived,total}),get locks(){return locks;},alerts,notices,get confirmOptions(){return confirmOptions;},invalidate:()=>{valid=false;},failReservation:()=>{reservationFails=true;}};
+ return {f,original,deleteDocCloud,deletePatient,ack,forbid:()=>{transport=async()=>{throw new SqlForbiddenError('fixture forbidden');};},fail:()=>{transport=async()=>{throw Error('fixture transport failure');};},transport:fn=>{transport=fn;},get calls(){return calls;},state:()=>({patients,archived,total}),get locks(){return locks;},alerts,notices,get confirmOptions(){return confirmOptions;},invalidate:()=>{valid=false;},failReservation:()=>{reservationFails=true;}};
 }
 test('MD-TST-017B-C07-C2B-DELETE-001 rejected patient deletion must preserve active dossier and count',async()=>{
  const x=deletionFixture();x.forbid();await x.deletePatient('p1');
@@ -155,7 +158,7 @@ test('MD-TST-017B-C07-C2B-DELETE-003 in-flight online delete invalidates stale d
  const x=deletionFixture(),d=deferred();x.transport(()=>d.promise);
  const deletion=x.deleteDocCloud('patients','p1');for(let i=0;i<20&&!x.calls;i++)await Promise.resolve();assert.equal(x.calls,1);
  const result=await x.f.hydrate('p1');
- d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});
+ d.resolve(x.ack());
  assert.equal(await deletion,true);
  assert.equal(result,null);assert.deepEqual(x.f.changes,[]);
 });
@@ -165,7 +168,7 @@ test('MD-TST-017B-C07-C2B-DELETE-004 archive only after valid acknowledgement an
  const action=x.deletePatient('p1');for(let i=0;i<20&&!x.calls;i++)await Promise.resolve();
  assert.equal(x.calls,1);assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});
  assert.equal(x.confirmOptions.deferCommittedNotice,true);assert.equal(x.confirmOptions.resolveOnCancel,true);assert.deepEqual(x.notices,[]);
- d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});await action;
+ d.resolve(x.ack());await action;
  const state=x.state();assert.deepEqual(state.patients,[]);assert.equal(state.total,0);assert.equal(state.archived.length,1);assert.equal(state.archived[0].id,'p1');assert.equal(x.notices.length,1);assert.equal(x.locks,1);
 });
 test('MD-TST-017B-C07-C2B-DELETE-005 malformed acknowledgement preserves patient and emits no success',async()=>{
@@ -184,7 +187,7 @@ test('MD-TST-017B-C07-C2B-DELETE-007 cancelled confirmation never sends delete o
 test('MD-TST-017B-C07-C2B-DELETE-008 old vault response cannot archive into changed session',async()=>{
  const x=deletionFixture(),d=deferred();x.transport(()=>d.promise);
  const action=x.deletePatient('p1');for(let i=0;i<20&&!x.calls;i++)await Promise.resolve();assert.equal(x.calls,1);
- x.invalidate();d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});await action;
+ x.invalidate();d.resolve(x.ack());await action;
  assert.deepEqual(x.state(),{patients:[x.original],archived:[],total:1});assert.deepEqual(x.notices,[]);assert.equal(x.locks,0);
 });
 
@@ -194,7 +197,7 @@ test('MD-TST-017B-C07-C2B-DELETE-008 old vault response cannot archive into chan
 test('MD-TST-017B-C07-C2B-DELETE-011 unknown outcome blocks another request for the same patient',async()=>{
  const x=deletionFixture();x.fail();
  assert.equal(await x.deleteDocCloud('patients','p1'),false);
- x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ x.transport(async(_type,id)=>x.ack(id,'r3'));
  const retried=await x.deleteDocCloud('patients','p1');
  assert.equal(x.calls,1,'ambiguous first request must not be sent again');
  assert.equal(retried,false);
@@ -202,7 +205,7 @@ test('MD-TST-017B-C07-C2B-DELETE-011 unknown outcome blocks another request for 
 test('MD-TST-017B-C07-C2B-DELETE-012 malformed acknowledgement blocks retry for the same patient',async()=>{
  const x=deletionFixture();x.transport(async()=>({ok:false,revision:'r2',serverTime:'2026-01-01'}));
  assert.equal(await x.deleteDocCloud('patients','p1'),false);
- x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ x.transport(async(_type,id)=>x.ack(id,'r3'));
  const retried=await x.deleteDocCloud('patients','p1');
  assert.equal(x.calls,1,'malformed acknowledgement must leave an unresolved deletion');
  assert.equal(retried,false);
@@ -211,7 +214,8 @@ test('MD-TST-017B-C07-C2B-DELETE-013 concurrent requests for same patient must s
  const x=deletionFixture(),d=deferred();x.transport(()=>d.promise);
  const first=x.deleteDocCloud('patients','p1');
  const second=x.deleteDocCloud('patients','p1');
- d.resolve({ok:true,revision:'r2',serverTime:'2026-01-01'});
+ for(let i=0;i<20&&!x.calls;i++)await Promise.resolve();assert.equal(x.calls,1);
+ d.resolve(x.ack());
  const results=await Promise.all([first,second]);
  assert.equal(x.calls,1,'parallel same-target deletion must not duplicate transport');
  assert.deepEqual(results,[true,false]);
@@ -220,13 +224,13 @@ test('MD-TST-017B-C07-C2B-DELETE-013 concurrent requests for same patient must s
 test('MD-TST-017B-C07-C2B-DELETE-014 explicit forbidden rejection permits a fresh authorized request',async()=>{
  const x=deletionFixture();x.forbid();
  assert.equal(await x.deleteDocCloud('patients','p1'),false);
- x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ x.transport(async(_type,id)=>x.ack(id,'r3'));
  assert.equal(await x.deleteDocCloud('patients','p1'),true);assert.equal(x.calls,2);
 });
 test('MD-TST-017B-C07-C2B-DELETE-015 ambiguous target does not block a different patient',async()=>{
  const x=deletionFixture();x.fail();
  assert.equal(await x.deleteDocCloud('patients','p1'),false);
- x.transport(async()=>({ok:true,revision:'r3',serverTime:'2026-01-01'}));
+ x.transport(async(_type,id)=>x.ack(id,'r3'));
  assert.equal(await x.deleteDocCloud('patients','p2'),true);assert.equal(x.calls,2);
 });
 test('MD-TST-017B-C07-C2B-DELETE-016 acknowledged target remains guarded against stale repeat',async()=>{

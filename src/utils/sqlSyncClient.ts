@@ -335,13 +335,21 @@ export async function searchRemindersSqlApi(q: string): Promise<CustomReminder[]
   return res.reminders ?? [];
 }
 
+type SqlDeleteAck = { ok: boolean; revision: string; serverTime: string; operationId?:string; operationKind?:'upsert'|'delete'|'patient-archive'; replayed?:boolean };
+type SqlFinancialDeleteAck = Omit<SqlDeleteAck,'operationKind'> & {operationKind?:'upsert'|'delete'};
+export function deleteSqlEntity(
+  entityType: 'financial', id: string, unlockTokenOverride?: string, operationId?: string, isCurrent?: () => boolean
+): Promise<SqlFinancialDeleteAck>;
+export function deleteSqlEntity(
+  entityType: string, id: string, unlockTokenOverride?: string, operationId?: string, isCurrent?: () => boolean
+): Promise<SqlDeleteAck>;
 export async function deleteSqlEntity(
   entityType: string,
   id: string,
   unlockTokenOverride?: string,
   operationId?: string,
   isCurrent?: () => boolean
-): Promise<{ ok: boolean; revision: string; serverTime: string; operationId?:string; operationKind?:'upsert'|'delete'; replayed?:boolean }> {
+): Promise<SqlDeleteAck> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
   return sqlFetch(`/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`, {
     method: 'DELETE',
