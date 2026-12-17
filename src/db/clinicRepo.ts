@@ -2383,6 +2383,26 @@ export async function getArchivedPatientsSql(): Promise<Patient[]> {
   }
 }
 
+// A historical receipt and the current row are different facts. Read both in a
+// single SQL statement so the observation uses one database snapshot.
+export async function getPatientArchiveReceiptSql(patientId: string, operationId: unknown, actorUid: string, ctx: AuthorizedStaffContext) {
+  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+  if (!patientId || patientId !== patientId.trim() || patientId.length > 200 || !validFinancialOperationId(operationId))
+    throw Error('INVALID_PATIENT_ARCHIVE_OPERATION_ID');
+  const receipts = patientArchiveReceipts;
+  const [row] = await db.select({
+    operationId: receipts.operationId, patientId: receipts.patientId, committedAt: receipts.committedAt,
+    currentId: patients.id, archivedAt: patients.archivedAt, updatedAt: patients.updatedAt,
+  }).from(receipts).leftJoin(patients,and(eq(patients.clinicId,receipts.clinicId),eq(patients.id,receipts.patientId)))
+    .where(and(eq(receipts.operationId,operationId),eq(receipts.clinicId,CLINIC_ID),eq(receipts.actorUid,actorUid),eq(receipts.patientId,patientId))).limit(1);
+  if (!row) return null;
+  return {
+    receipt: {operationId:row.operationId, patientId:row.patientId, operationKind:'patient-archive' as const, committedAt:row.committedAt.toISOString()},
+    current: {state:row.currentId === null ? 'missing' as const : row.archivedAt ? 'archived' as const : 'active' as const,
+      archivedAt:row.archivedAt?.toISOString() ?? null, updatedAt:row.updatedAt?.toISOString() ?? null},
+  };
+}
+
 export async function restoreArchivedPatientSql(params: {
   id: string;
   actorUid: string;

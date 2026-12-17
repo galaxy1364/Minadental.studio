@@ -510,6 +510,34 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.deepEqual(await state(),archived);assert.equal(await audits(),1);assert.equal(await receiptCount(operationId),1);
     });
 
+    await t.test('MD-TST-017B-C07-C2B-DELETE-034 authenticated receipt observation separates historical commit from current patient state',async()=>{
+      const id='archive-observe-fixture',other='archive-observe-other',operationId=randomUUID(),foreignKey=randomUUID(),foreignClinicKey=randomUUID();
+      for(const target of [id,other]) await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[target,clinic,target,'Synthetic observation patient']);
+      const endpoint=(target,key)=>'/api/sql/patients/'+encodeURIComponent(target)+'/archive-receipt?operationId='+encodeURIComponent(key);
+      const read=(target=id,key=operationId,token=admin)=>request(endpoint(target,key),{token});
+      const unknown=async(target,key)=>{const r=await read(target,key);assert.equal(r.status,404);assert.equal(r.headers.get('cache-control'),'no-store');assert.deepEqual(await r.json(),{status:'unknown'});};
+      const denied=await read(id,operationId,current);assert.equal(denied.status,403);await denied.text();
+      const unauth=await request(endpoint(id,operationId));assert.equal(unauth.status,401);await unauth.text();
+      const malformed=await read(id,'invalid');assert.equal(malformed.status,400);await malformed.text();
+      await unknown(id,operationId);
+      await repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId});
+      const first=await read();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');
+      const archived=await first.json();assert.equal(archived.status,'committed');assert.equal(archived.receipt.operationId,operationId);assert.equal(archived.receipt.patientId,id);assert.equal(archived.receipt.operationKind,'patient-archive');
+      assert.equal(archived.current.state,'archived');assert.ok(archived.current.archivedAt);assert.ok(archived.current.updatedAt);assert.ok(archived.receipt.committedAt);
+      await unknown(other,operationId);
+      await pool.query('INSERT INTO patient_archive_receipts(operation_id,clinic_id,actor_uid,patient_id) VALUES($1,$2,$3,$4),($5,$6,$7,$4)',[foreignKey,clinic,'staff:synthetic-other-admin',id,foreignClinicKey,'synthetic-other-clinic','staff:'+adminId]);
+      await unknown(id,foreignKey);await unknown(id,foreignClinicKey);
+      await repo.restoreArchivedPatientSql({id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const state=async()=> (await pool.query('SELECT archived_at,updated_at FROM patients WHERE id=$1',[id])).rows[0];
+      const before=await state();const r=await read();assert.equal(r.status,200);const restored=await r.json();assert.deepEqual(restored.receipt,archived.receipt);assert.equal(restored.current.state,'active');assert.equal(restored.current.archivedAt,null);
+      assert.deepEqual(await state(),before);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,1);
+      // Simulate a missing row only in the disposable synthetic database.
+      await pool.query('DELETE FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic]);
+      const missing=await read();assert.equal(missing.status,200);const absent=await missing.json();assert.deepEqual(absent.receipt,archived.receipt);assert.deepEqual(absent.current,{state:'missing',archivedAt:null,updatedAt:null});
+      assert.equal((await pool.query('SELECT count(*)::int n FROM patients WHERE id=$1',[id])).rows[0].n,0);
+    });
+
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{
       await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES('settle-patient',$1,'settle-fixture','Synthetic settlement patient')",[clinic]);
       const p={id:'settle-source',patientId:'settle-patient',patientName:'Synthetic',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405-09-18',status:'pending'};
