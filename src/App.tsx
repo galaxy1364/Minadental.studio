@@ -368,7 +368,7 @@ const MinaDentalShell: React.FC = () => {
   const isFullScreenModuleOpen = activeModule !== 'dashboard' && activeModule !== 'more';
 
   return (
-    <div className="h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col minadental-canvas text-slate-900 dark:text-slate-100">
+    <div className="h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col minadental-canvas text-slate-900 dark:text-slate-100 pt-[env(safe-area-inset-top)]">
       <TopAndBottomDock
         activeModule={activeModule}
         onNavigate={navigate}

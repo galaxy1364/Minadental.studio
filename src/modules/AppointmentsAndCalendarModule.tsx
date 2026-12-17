@@ -4727,7 +4727,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   );
 
   // ============================================================================
-  // MODE 1: APPOINTMENTS — 100% MATCH TO Screenshot_20261203_235019_Chrome_18cf1864.jpg
+  // MODE 1: APPOINTMENTS — 100% UNIFIED WITH MODULE PAGE SHELL
   // ============================================================================
   if (mode === 'appointments') {
     return (
@@ -4914,45 +4914,6 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </button>
             </div>
           </div>
-
-          {/* 3. UNIFIED iOS 27 LIQUID GLASS SEGMENTED CHIP BAR (Unique Colors + Icons + Live Counts) */}
-          <IOS27ChipBar
-            size="sm"
-            stretch
-            layoutNamespace="appointments-main-tabs"
-            activeId={activeChip}
-            onSelect={setActiveChip}
-            items={[
-              {
-                id: 'today',
-                label: 'برنامه روز',
-                count: appointments.filter((a) => a.dateKey === ribbonDateKey).length,
-                icon: <CalendarDays className="w-3.5 h-3.5" />,
-                color: '#0284C7',
-              },
-              {
-                id: 'all',
-                label: 'همه',
-                count: appointments.length,
-                icon: <List className="w-3.5 h-3.5" />,
-                color: '#4F46E5',
-              },
-              {
-                id: 'waitlist',
-                label: 'انتظار',
-                count: waitlistAppointments.length,
-                icon: <Clock className="w-3.5 h-3.5" />,
-                color: '#D97706',
-              },
-              {
-                id: 'settings',
-                label: 'شیفت',
-                count: doctors.length,
-                icon: <Settings className="w-3.5 h-3.5" />,
-                color: '#64748B',
-              },
-            ]}
-          />
 
           {/* Compact Single-Line Utility Row (View Switch · Filter · Tomorrow SMS) — Uncluttered */}
           {(activeChip === 'today' || activeChip === 'all') && (
