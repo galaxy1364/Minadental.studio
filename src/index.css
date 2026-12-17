@@ -16,7 +16,7 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     scroll-behavior: smooth;
-    background-color: #eef5fb;
+    background: linear-gradient(180deg, #dce8f7 0%, #e7effa 50%, #edf2f9 100%);
   }
 
   @media (min-width: 640px) {
@@ -112,8 +112,7 @@
     overflow: hidden;
     touch-action: pan-y pinch-zoom;
     overscroll-behavior-y: none;
-    padding-top: env(safe-area-inset-top);
-    background-color: #eef5fb;
+    background: linear-gradient(180deg, #dce8f7 0%, #e7effa 50%, #edf2f9 100%);
   }
 
   #root {

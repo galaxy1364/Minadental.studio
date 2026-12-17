@@ -472,7 +472,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         className={
           isKeyboardOpen
             ? 'hidden'
-            : 'shrink-0 z-30 px-1.5 sm:px-3 pt-1 pb-0.5'
+            : 'shrink-0 z-30 px-1.5 sm:px-3 pt-[env(safe-area-inset-top)] pb-0.5'
         }
       >
         <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-2 sm:px-3.5 py-1.5 flex items-center justify-between gap-1.5">
