@@ -264,3 +264,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 063 — client receipt QA verified; exact integration
 [Evidence](evidence/CONTINUITY-063.md). 482/482 exact QA executions, four mounted cases and six fixture regressions PASS. Four tested blobs selected, branch filters preserved. Postpush and independent review required; all OPEN retained, no release.
+
+
+### Continuity 064 — client postpush verified; read-only recovery candidate
+[Evidence](evidence/CONTINUITY-064.md). Engineering 482/482 verified; candidate 8ab7f75467191da95457eec6c361dac2ef6b66b7 adds authenticated receipt observation and DELETE-034, CI pending, NOT INTEGRATED. Existing parallel SSE branch preserved for reuse review. All OPEN retained, no release.
