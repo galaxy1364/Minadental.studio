@@ -384,12 +384,13 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal((await pool.query("SELECT count(*)::int n FROM financial_items WHERE id=$1",[entityId])).rows[0].n,receipt);
     });
 
+    const fixtureDeletePassword=randomBytes(18).toString('hex');
     await t.test('keyed financial deletion requires unlock, preserves one receipt and never deletes recreated row on replay',async()=>{
       const entityId='keyed-delete-finance', operationId=randomUUID(), upsertKey=randomUUID();
       const p={id:entityId,patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic delete',amount:20,dueDateKey:'1405/09/18',status:'paid'};
       const save=key=>request('/api/sql/entity',{method:'POST',token:admin,body:{entityType:'financial',record:p,operationId:key}});
       const saved=await save(upsertKey);assert.equal(saved.status,200);await saved.text();
-      const password=randomBytes(18).toString('hex');
+      const password=fixtureDeletePassword;
       const set=await request('/api/sql/security/set-password',{method:'POST',token:admin,body:{newPassword:password}});assert.equal(set.status,200);await set.text();
       const endpoint=base+'/api/sql/entity/financial/'+entityId;
       const remove=(key,unlockToken,token=admin)=>fetch(endpoint,{method:'DELETE',headers:{...headers(token),'X-MinaDental-Operation-Id':key,...(unlockToken?{'X-MinaDental-Delete-Unlock':unlockToken}:{})},signal:AbortSignal.timeout(10000)});
@@ -448,7 +449,7 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const id='archive-http-rollback-fixture',missing='archive-http-missing-fixture';
       await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic archive HTTP']);
       const password=randomBytes(18).toString('hex');
-      const set=await request('/api/sql/security/set-password',{method:'POST',token:admin,body:{newPassword:password}});assert.equal(set.status,200);await set.text();
+      const set=await request('/api/sql/security/set-password',{method:'POST',token:admin,body:{newPassword:password,currentPassword:fixtureDeletePassword}});assert.equal(set.status,200);await set.text();
       const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
       const remove=(target,token=admin,unlock=true)=>fetch(base+'/api/sql/entity/patient/'+target,{method:'DELETE',headers:{...headers(token),...(unlock?{'X-MinaDental-Delete-Unlock':unlockToken}:{})},signal:AbortSignal.timeout(10000)});
       const auditCount=async target=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[target])).rows[0].n;
