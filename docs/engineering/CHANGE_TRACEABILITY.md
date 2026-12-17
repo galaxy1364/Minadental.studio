@@ -284,3 +284,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 068 — client observation postpush verified; stale first-arrival RED candidate
 [Evidence](evidence/CONTINUITY-068.md). Exact engineering 493/493, DELETE-035–038 PASS. QA 73661357ff9379caff726c57d0af4af588538e32 adds migration candidate 021 and DELETE-039; expected RED pending, no repository guard yet, NOT INTEGRATED. All OPEN retained; no release.
+
+
+### Continuity 069 — delayed first-arrival RED verified; version guard QA pending
+[Evidence](evidence/CONTINUITY-069.md). Exact RED 490/496; DELETE-039 missing expected rejection in PG and both bridges. Candidate 027c5af70af561a0f1239f09c896bfa55dd10d28 binds supplied version under row lock and in receipt, adds DELETE-040. Missing version still accepted temporarily, client and mandatory policy open. CI pending, NOT INTEGRATED. All OPEN retained; no release.
