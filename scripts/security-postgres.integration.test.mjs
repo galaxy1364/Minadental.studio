@@ -95,6 +95,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await pool.query(settlementMigration);await pool.query(settlementMigration);
     const identityMigration=await readFile(new URL('../src/db/migrations/019_settlement_operation_identity.sql',import.meta.url),'utf8');
     await pool.query(identityMigration);await pool.query(identityMigration);
+    const archiveMigration=await readFile(new URL('../src/db/migrations/020_patient_archive_receipts.sql',import.meta.url),'utf8');
+    await pool.query(archiveMigration);await pool.query(archiveMigration);
     await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
       const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
       assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
@@ -486,6 +488,26 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const otherBefore=await state(other);
       await assert.rejects(remove(other),/CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE/);
       assert.deepEqual(await state(other),otherBefore);assert.equal(await auditCount(other),0);
+    });
+
+    await t.test('MD-TST-017B-C07-C2B-DELETE-029 archive receipt rollback and actor/clinic binding',async()=>{
+      const id='archive-receipt-rollback-fixture',operationId=randomUUID(),foreignKey=randomUUID();
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic receipt rollback']);
+      const remove=(key=operationId,actorUid='staff:'+adminId)=>repo.deleteEntitySql({entityType:'patient',id,actorUid,actorEmail:adminEmail,ctx,operationId:key});
+      const receiptCount=async key=>(await pool.query('SELECT count(*)::int n FROM patient_archive_receipts WHERE operation_id=$1',[key])).rows[0].n;
+      const state=async()=>(await pool.query('SELECT archived_at,updated_at FROM patients WHERE id=$1',[id])).rows[0];
+      const audits=async()=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n;
+      const before=await state();
+      await assert.rejects(remove('not-a-uuid'),/INVALID_PATIENT_ARCHIVE_OPERATION_ID/);
+      await pool.query('INSERT INTO patient_archive_receipts(operation_id,clinic_id,actor_uid,patient_id) VALUES($1,$2,$3,$4)',[foreignKey,'synthetic-other-clinic','staff:'+adminId,id]);
+      await assert.rejects(remove(foreignKey),/CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE/);
+      await pool.query("ALTER TABLE patient_archive_receipts ADD CONSTRAINT fixture_reject_archive_receipt CHECK (patient_id <> 'archive-receipt-rollback-fixture') NOT VALID");
+      try {await assert.rejects(remove());}finally{await pool.query('ALTER TABLE patient_archive_receipts DROP CONSTRAINT fixture_reject_archive_receipt');}
+      assert.deepEqual(await state(),before);assert.equal(await audits(),0);assert.equal(await receiptCount(operationId),0);
+      const done=await remove();assert.equal(done.replayed,false);assert.equal(await receiptCount(operationId),1);assert.equal(await audits(),1);
+      const archived=await state();
+      await assert.rejects(remove(operationId,'staff:synthetic-other-admin'),/CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE/);
+      assert.deepEqual(await state(),archived);assert.equal(await audits(),1);assert.equal(await receiptCount(operationId),1);
     });
 
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{

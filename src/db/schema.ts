@@ -72,6 +72,15 @@ export const financialOperationReceipts = pgTable('financial_operation_receipts'
   committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// Historical patient archive receipt; intentionally separate from financial operations.
+export const patientArchiveReceipts = pgTable('patient_archive_receipts', {
+  operationId: text('operation_id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  patientId: text('patient_id').notNull(),
+  committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 // Durable cancellation barrier for an explicitly keyed uncommitted operation.
 export const financialOperationCancellations = pgTable('financial_operation_cancellations', {
   operationId: text('operation_id').primaryKey(),
