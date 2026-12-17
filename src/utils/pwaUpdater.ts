@@ -285,7 +285,14 @@ export function useLiveBuildSync() {
     justUpdated,
     clearJustUpdated: () => setJustUpdated(null),
     checkNow: check,
-    forceSyncNow: () => forceSyncPhoneUpdate(remoteBuild?.versionCode),
+    forceSyncNow: async () => {
+      let remote = remoteBuild;
+      if (!remote) {
+        remote = await fetchServerBuildInfo();
+      }
+      const targetCode = remote?.versionCode ?? (CURRENT_BUILD_INFO.versionCode + 1);
+      await forceSyncPhoneUpdate(targetCode);
+    },
   };
 }
 

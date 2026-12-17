@@ -313,7 +313,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`relative px-1.5 sm:px-3 pt-[calc(0.4rem+env(safe-area-inset-top,0px))] ${
+      className={`relative px-1.5 sm:px-3 pt-1 ${
         isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[100dvh] pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))]'
       }`}
     >

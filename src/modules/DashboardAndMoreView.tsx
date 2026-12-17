@@ -778,26 +778,8 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       {/* ==================== STREAMLINED 3D QBANK MODULE TILES (4+4 SWIPE CAROUSEL ON DASHBOARD) ==================== */}
       <section className="space-y-2.5">
         {mode === 'more' ? (
-          <>
-            <div className="glass-surface rounded-[20px] px-3 py-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-violet-600" />
-                <h2 className="text-xs sm:text-sm font-black text-slate-800">
-                  همه بخش‌ها و ماژول‌های تخصصی مطب ({toPersianDigits(allTiles.length)} ماژول)
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('dashboard')}
-                className="inline-flex items-center gap-1 text-[11px] font-extrabold text-sky-700 hover:text-sky-900 bg-white border border-slate-200 px-2.5 py-1 rounded-xl"
-              >
-                <span>بازگشت به داشبورد</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-              {allTiles.map(({ id, badge }, idx) => {
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            {allTiles.map(({ id, badge }, idx) => {
                 const theme = MODULE_THEMES[id];
                 return (
                   <CurvedModuleTile
@@ -811,7 +793,6 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                 );
               })}
             </div>
-          </>
         ) : (
           <div className="space-y-2" data-no-swipe="true">
             {/* Carousel Controls + Page Indicator */}
