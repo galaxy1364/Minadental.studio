@@ -97,6 +97,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await pool.query(identityMigration);await pool.query(identityMigration);
     const archiveMigration=await readFile(new URL('../src/db/migrations/020_patient_archive_receipts.sql',import.meta.url),'utf8');
     await pool.query(archiveMigration);await pool.query(archiveMigration);
+    const archiveVersionMigration=await readFile(new URL('../src/db/migrations/021_patient_archive_version.sql',import.meta.url),'utf8');
+    await pool.query(archiveVersionMigration);await pool.query(archiveVersionMigration);
     await t.test('reviewed migration applied twice; expected revocation columns exist',async()=>{
       const rows=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='revoked_staff_sessions' ORDER BY column_name");
       assert.deepEqual(rows.rows.map(x=>x.column_name),['expires_at','revoked_at','session_id','staff_id']);
@@ -387,6 +389,7 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     });
 
     const fixtureDeletePassword=randomBytes(18).toString('hex');
+    const archiveHttpPassword=randomBytes(18).toString('hex');
     await t.test('keyed financial deletion requires unlock, preserves one receipt and never deletes recreated row on replay',async()=>{
       const entityId='keyed-delete-finance', operationId=randomUUID(), upsertKey=randomUUID();
       const p={id:entityId,patientId:'fixture-patient',patientName:'Synthetic patient',kind:'payment',title:'Synthetic delete',amount:20,dueDateKey:'1405/09/18',status:'paid'};
@@ -450,7 +453,7 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await t.test('MD-TST-017B-C07-C2B-DELETE-027 HTTP archive conflicts and audit rollback preserve patient state',async()=>{
       const id='archive-http-rollback-fixture',missing='archive-http-missing-fixture';
       await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic archive HTTP']);
-      const password=randomBytes(18).toString('hex');
+      const password=archiveHttpPassword;
       const set=await request('/api/sql/security/set-password',{method:'POST',token:admin,body:{newPassword:password,currentPassword:fixtureDeletePassword}});assert.equal(set.status,200);await set.text();
       const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
       const remove=(target,token=admin,unlock=true)=>fetch(base+'/api/sql/entity/patient/'+target,{method:'DELETE',headers:{...headers(token),...(unlock?{'X-MinaDental-Delete-Unlock':unlockToken}:{})},signal:AbortSignal.timeout(10000)});
@@ -536,6 +539,48 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       await pool.query('DELETE FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic]);
       const missing=await read();assert.equal(missing.status,200);const absent=await missing.json();assert.deepEqual(absent.receipt,archived.receipt);assert.deepEqual(absent.current,{state:'missing',archivedAt:null,updatedAt:null});
       assert.equal((await pool.query('SELECT count(*)::int n FROM patients WHERE id=$1',[id])).rows[0].n,0);
+    });
+
+    await t.test('MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version',async()=>{
+      const id='archive-version-delayed-fixture',firstKey=randomUUID(),delayedKey=randomUUID();
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic delayed archive']);
+      const state=async()=>(await pool.query('SELECT archive_version::text AS version,archived_at,updated_at FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0];
+      const count=async()=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n;
+      const receipts=async key=>(await pool.query('SELECT count(*)::int n FROM patient_archive_receipts WHERE operation_id=$1',[key])).rows[0].n;
+      const remove=(key,expectedPatientVersion)=>repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId:key,expectedPatientVersion});
+      const original=await state();
+      assert.match(original.version,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      await remove(firstKey,original.version);
+      assert.notEqual((await state()).version,original.version);
+      await repo.restoreArchivedPatientSql({id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const restored=await state();assert.equal(restored.archived_at,null);assert.notEqual(restored.version,original.version);
+      assert.equal(await receipts(delayedKey),0);
+      await assert.rejects(remove(delayedKey,original.version),/CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED/);
+      assert.deepEqual(await state(),restored);assert.equal(await count(),1);assert.equal(await receipts(delayedKey),0);
+      const fresh=await remove(randomUUID(),restored.version);assert.equal(fresh.replayed,false);assert.equal(await count(),2);
+    });
+
+    await t.test('MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP',async()=>{
+      const id='archive-version-recreated-fixture',key=randomUUID(),delayedKey=randomUUID();
+      const insert=()=>pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic recreated patient']);
+      await insert();
+      const state=async()=>(await pool.query('SELECT archive_version::text AS version,archived_at,updated_at FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0];
+      const audits=async()=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n;
+      const receipts=async operationId=>(await pool.query('SELECT expected_patient_version::text AS version FROM patient_archive_receipts WHERE operation_id=$1',[operationId])).rows;
+      const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password:archiveHttpPassword}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
+      const remove=(operationId,version)=>fetch(base+'/api/sql/entity/patient/'+id,{method:'DELETE',headers:{...headers(admin),'X-MinaDental-Delete-Unlock':unlockToken,'X-MinaDental-Operation-Id':operationId,'X-MinaDental-Patient-Version':version},signal:AbortSignal.timeout(10000)});
+      const expectCode=async(response,status,code)=>{assert.equal(response.status,status);assert.equal((await response.json()).code,code);};
+      const original=await state();
+      await expectCode(await remove(key,'invalid'),400,'INVALID_PATIENT_ARCHIVE_VERSION');
+      assert.deepEqual(await state(),original);assert.equal(await audits(),0);
+      const first=await remove(key,original.version);assert.equal(first.status,200);assert.equal((await first.json()).replayed,false);assert.deepEqual(await receipts(key),[{version:original.version}]);
+      await pool.query('DELETE FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic]);
+      await insert();const recreated=await state();assert.notEqual(recreated.version,original.version);
+      const replay=await remove(key,original.version);assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+      await expectCode(await remove(key,recreated.version),409,'CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE');
+      await expectCode(await remove(delayedKey,original.version),409,'CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED');
+      assert.deepEqual(await state(),recreated);assert.equal(await audits(),1);assert.deepEqual(await receipts(delayedKey),[]);
+      const fresh=await remove(randomUUID(),recreated.version);assert.equal(fresh.status,200);assert.equal((await fresh.json()).replayed,false);assert.equal(await audits(),2);
     });
 
     await t.test('standalone installment settlement is atomic and duplicate-safe across concurrent requests',async()=>{

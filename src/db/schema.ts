@@ -8,6 +8,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from 'drizzle-orm/pg-core';
 
 // Authenticated clinic users linked to Firebase Auth UID
@@ -78,6 +79,7 @@ export const patientArchiveReceipts = pgTable('patient_archive_receipts', {
   clinicId: text('clinic_id').notNull(),
   actorUid: text('actor_uid').notNull(),
   patientId: text('patient_id').notNull(),
+  expectedPatientVersion: uuid('expected_patient_version'),
   committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -119,6 +121,7 @@ export const patients = pgTable(
     createdByUid: text('created_by_uid').default('').notNull(),
     isLocked: boolean('is_locked').default(true).notNull(),
     archivedAt: timestamp('archived_at'),
+    archiveVersion: uuid('archive_version').defaultRandom().notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },

@@ -2268,8 +2268,9 @@ export async function deleteEntitySql(params: {
   actorEmail: string;
   ctx: AuthorizedStaffContext;
   operationId?: unknown;
+  expectedPatientVersion?: unknown;
 }) {
-  const { entityType, id, actorUid, actorEmail, ctx, operationId } = params;
+  const { entityType, id, actorUid, actorEmail, ctx, operationId, expectedPatientVersion } = params;
   if (!isClinicAdmin(ctx)) {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
@@ -2280,6 +2281,11 @@ export async function deleteEntitySql(params: {
   if (operationId !== undefined && (entityType === 'patient' ? !validFinancialOperationId(operationId) : entityType !== 'financial' || !validFinancialOperationId(operationId)))
     throw Error(entityType === 'patient' ? 'INVALID_PATIENT_ARCHIVE_OPERATION_ID' : 'INVALID_FINANCIAL_OPERATION_ID');
   const key = typeof operationId === 'string' ? operationId : undefined;
+  // Compatibility only until the client captures a version before confirmation.
+  // A supplied version must never be ignored or refreshed at mutation time.
+  if (expectedPatientVersion !== undefined && (entityType !== 'patient' || !key || !validFinancialOperationId(expectedPatientVersion)))
+    throw Error('INVALID_PATIENT_ARCHIVE_VERSION');
+  const archiveVersion = typeof expectedPatientVersion === 'string' ? expectedPatientVersion : null;
   const requestHash = key && entityType === 'financial' ? crypto.createHash('sha256').update(stableFinancialRequest({operationKind:'delete',id})).digest('hex') : undefined;
   try {
     const replayed = await db.transaction(async (tx) => {
@@ -2302,15 +2308,17 @@ export async function deleteEntitySql(params: {
           const [receipt] = await tx.select().from(patientArchiveReceipts)
             .where(eq(patientArchiveReceipts.operationId,key)).limit(1);
           if (receipt) {
-            if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid || receipt.patientId !== id)
+            if (receipt.clinicId !== CLINIC_ID || receipt.actorUid !== actorUid || receipt.patientId !== id ||
+                receipt.expectedPatientVersion !== archiveVersion)
               throw Error('CONFLICT_PATIENT_ARCHIVE_OPERATION_REUSE');
             return true; // Historical acknowledgement, not proof of current archive state.
           }
         }
         // Serialize the archive state transition and its audit in this transaction.
-        const [patient] = await tx.select({ archivedAt: patients.archivedAt }).from(patients)
+        const [patient] = await tx.select({ archivedAt: patients.archivedAt, archiveVersion: patients.archiveVersion }).from(patients)
           .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID))).limit(1).for('update');
         if (!patient) throw Error('CONFLICT_PATIENT_DELETE_MISSING');
+        if (archiveVersion !== null && patient.archiveVersion !== archiveVersion) throw Error('CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED');
         if (patient.archivedAt !== null) throw Error('CONFLICT_PATIENT_ALREADY_ARCHIVED');
         const now = new Date();
         await tx.update(patients).set({ archivedAt: now, updatedAt: now })
@@ -2355,7 +2363,7 @@ export async function deleteEntitySql(params: {
         operationId:key, clinicId:CLINIC_ID, actorUid, entityId:id, requestHash, operationKind:'delete',
       });
       if (key && entityType === 'patient') await tx.insert(patientArchiveReceipts).values({
-        operationId:key, clinicId:CLINIC_ID, actorUid, patientId:id,
+        operationId:key, clinicId:CLINIC_ID, actorUid, patientId:id, expectedPatientVersion:archiveVersion,
       });
       return false;
     });

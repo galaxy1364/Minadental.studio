@@ -280,3 +280,15 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 067 — explicit client recovery QA verified
 [Evidence](evidence/CONTINUITY-067.md). Exact candidate 649689944c3cb3cd5799f4fb3262216b4c8b26d6: 493/493 executions; DELETE-035–038 PASS both mounted browsers. Six exact tested blobs selected, workflow selectors preserved. Postpush and human review remain required. Main changed independently; review separately. All OPEN retained; release blocked.
+
+
+### Continuity 068 — client observation postpush verified; stale first-arrival RED candidate
+[Evidence](evidence/CONTINUITY-068.md). Exact engineering 493/493, DELETE-035–038 PASS. QA 73661357ff9379caff726c57d0af4af588538e32 adds migration candidate 021 and DELETE-039; expected RED pending, no repository guard yet, NOT INTEGRATED. All OPEN retained; no release.
+
+
+### Continuity 069 — delayed first-arrival RED verified; version guard QA pending
+[Evidence](evidence/CONTINUITY-069.md). Exact RED 490/496; DELETE-039 missing expected rejection in PG and both bridges. Candidate 027c5af70af561a0f1239f09c896bfa55dd10d28 binds supplied version under row lock and in receipt, adds DELETE-040. Missing version still accepted temporarily, client and mandatory policy open. CI pending, NOT INTEGRATED. All OPEN retained; no release.
+
+
+### Continuity 070 — versioned archive guard QA verified
+[Evidence](evidence/CONTINUITY-070.md). Exact QA 027c5af70af561a0f1239f09c896bfa55dd10d28: 499/499 executions; DELETE-039/040 PASS. Five tested blobs selected, workflow selectors preserved. Postpush pending; version optional until client binding and mandatory policy completed. Migration 021 not production applied. All OPEN retained; release blocked.

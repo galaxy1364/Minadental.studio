@@ -107,3 +107,6 @@ Latest continuation: [064](docs/engineering/evidence/CONTINUITY-064.md), [065](d
 
 
 Latest continuation: [066](docs/engineering/evidence/CONTINUITY-066.md), [067](docs/engineering/evidence/CONTINUITY-067.md). Client observation QA verified; postpush and reconciliation/version binding remain open.
+
+
+Latest continuation: [068](docs/engineering/evidence/CONTINUITY-068.md), [069](docs/engineering/evidence/CONTINUITY-069.md), [070](docs/engineering/evidence/CONTINUITY-070.md). Versioned archive guard QA verified; postpush, client binding, mandatory version and deployment migration policy remain open.
