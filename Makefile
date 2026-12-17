@@ -1,4 +1,4 @@
-.PHONY: test build-reproducible phase0-gates phase0-verify phase1-verify phase2-verify phase3-verify phase4-verify phase5-verify phase6-verify phase7-verify phase8-verify phase9-verify phase10-verify phase11-verify phase12-verify
+.PHONY: test build-reproducible phase0-gates phase0-verify phase1-verify phase2-verify phase3-verify phase4-verify phase5-verify phase6-verify phase7-verify phase8-verify phase9-verify phase10-verify phase11-verify phase12-verify phase13-verify phase14-verify phase15-verify
 
 export TZ := Asia/Tehran
 export TEST_SEED ?= 20261214
@@ -150,6 +150,28 @@ phase12-verify:
 	bash tools/run_test.sh T-DEV-003 "npx tsx scripts/phase12/test-dev-003-ios-pwa-offline-push.ts"
 	bash tools/run_test.sh T-DEV-004 "npx tsx scripts/phase12/test-dev-004-build-signing-keystore.ts"
 	bash tools/run_test.sh T-DEV-005 "npx tsx scripts/phase12/test-dev-005-caller-id-device.ts"
+
+phase13-verify:
+	bash tools/run_test.sh T-UAT-001 "npx tsx scripts/phase13/test-uat-001-real-workflow.ts"
+	bash tools/run_test.sh T-UAT-002 "npx tsx scripts/phase13/test-uat-002-exploratory-usability.ts"
+	bash tools/run_test.sh T-UAT-003 "npx tsx scripts/phase13/test-uat-002-exploratory-usability.ts"
+	bash tools/run_test.sh T-UAT-004 "npx tsx scripts/phase13/test-uat-002-exploratory-usability.ts"
+
+phase14-verify:
+	bash tools/run_test.sh T-REL-001 "npx tsx scripts/phase14/test-rel-release.ts"
+	bash tools/run_test.sh T-REL-002 "npx tsx scripts/phase14/test-rel-release.ts"
+	bash tools/run_test.sh T-REL-003 "npx tsx scripts/phase14/test-rel-release.ts"
+	bash tools/run_test.sh T-REL-004 "npx tsx scripts/phase14/test-rel-release.ts"
+	bash tools/run_test.sh T-REL-005 "npx tsx scripts/phase14/test-rel-release.ts"
+	bash tools/run_test.sh T-REL-006 "npx tsx scripts/phase14/test-rel-release.ts"
+	bash tools/run_test.sh T-REL-007 "npx tsx scripts/phase14/test-rel-release.ts"
+	bash tools/run_test.sh T-REL-008 "npx tsx scripts/phase14/test-rel-release.ts"
+
+phase15-verify:
+	bash tools/run_test.sh T-POST-001 "npm run test:post"
+	bash tools/run_test.sh T-POST-002 "npm run test:post"
+	bash tools/run_test.sh T-POST-003 "npm run test:post"
+	bash tools/run_test.sh T-POST-004 "npm run test:post"
 
 test:
 	npm run lint

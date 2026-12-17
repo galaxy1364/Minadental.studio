@@ -2,7 +2,7 @@
   "app": "مینادنتال (MinaDental)",
   "version": "1.3.0",
   "apkVersionCode": 10301,
-  "signedAt": "2026-12-17T00:27:54.889Z",
+  "signedAt": "2026-12-17T15:49:37.551Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
     "keyAlias": "minadental-release-key",
@@ -17,18 +17,18 @@
     "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
   },
   "artifactSha256Checksums": {
-    "package.json": "9190ce53a8fc7b32292879c4ba2fdb379c9c4fb20db6226c8e0edec995157302",
+    "package.json": "02831f3d79586da776f197cc424456fa1e9fd9ba3c7ce87da592165f21530d97",
     "twa-manifest.json": "2f25e567eda242738b89bf53d5443804a5df7f64bd6dca9cc02003f6e915aea5",
     "ios-ipa-manifest.json": "df414eb816a78789d84311461f071fe6c224a4b68d1b59fe88a29583bd3b354a",
     "capacitor.config.json": "200db4cab629bddf12b640726b8f8bef28ffa4917e3d45f8c53e5789bfe706f5",
-    "public/version.json": "f884c8e8e3329f561c11cb032ec65123c42cf5339a6b95ff39d1850f52af2191",
+    "public/version.json": "78337829d6db4535ca0c9d3b923c46c42615c4586f9c2d14d934db0a1d373ebd",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "17a1fe004ec0312ad83e806d6343c5134f82688002276e31637f00732699f84c",
-    "dist/index.html": "d70f1582d07659192e7309c583dd039195d580bcd1e3d903434558b9072b198c"
+    "dist/index.html": "bc625e25f862c52a75103c4f6512cd92bea4b28fdc15ba95c89f054cb624f7af"
   },
-  "signatureHmacSha256": "17ac76019a81c95ffe00a6b747a8ffbbccc926b5def06c3e23a33b6678ac4e6f",
+  "signatureHmacSha256": "45df82b0c1ad334b275fb7a9cfd074c598280be5ef9bcdf30c3ac9e4f60112f8",
   "publicSigningMetadata": {
     "certificateSubject": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
     "androidKeyAlias": "minadental-release-key",

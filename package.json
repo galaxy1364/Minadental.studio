@@ -11,6 +11,7 @@
     "package:release": "node scripts/package-release-bundle.mjs",
     "verify:platforms": "node scripts/verify-platforms.mjs",
     "test": "npm run test:audit",
+    "test:post": "node ./node_modules/tsx/dist/cli.mjs scripts/phase15/test-post-monitoring.ts",
     "test:audit": "tsx scripts/run-domain-audit-tests.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
