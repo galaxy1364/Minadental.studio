@@ -92,3 +92,6 @@ Latest continuation: [053](docs/engineering/evidence/CONTINUITY-053.md). DELETE-
 
 
 Latest continuation: [055](docs/engineering/evidence/CONTINUITY-055.md). Server RED confirmed, isolated GREEN candidate pending. Read before continuing.
+
+
+Mandatory release-first lock: [MD-ENG-RELEASE-LOCK-001](docs/engineering/RELEASE_EXECUTION_LOCK.md) and [Continuity 056](docs/engineering/evidence/CONTINUITY-056.md). Read both before further engineering. No safety or publication gate waived.

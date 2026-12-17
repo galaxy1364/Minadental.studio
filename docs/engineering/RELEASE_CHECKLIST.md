@@ -16,3 +16,7 @@ Engineering baseline: 2026-12-09 · GATE 000 / Continuation 012 · draft governa
 - [ ] Update state, audit, release incidents and handoff
 
 NO MERGE — NO RELEASE — NO DEPLOY. Main baseline 11cc426394bc0fdaf14b4601d63cede8e89b3126; branch validation only.
+
+
+## Owner-approved release-first execution (2026-12-17)
+[MD-ENG-RELEASE-LOCK-001](RELEASE_EXECUTION_LOCK.md) governs prioritization, private synthetic preview, restricted beta and final publication. Existing checklist remains unchanged and unchecked until evidence. Current source version 1.2.0; release version/deployed SHA require verification.
