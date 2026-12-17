@@ -1,8 +1,8 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.3.0",
-  "apkVersionCode": 10301,
-  "signedAt": "2026-12-17T15:49:37.551Z",
+  "apkVersionCode": 10302,
+  "signedAt": "2026-12-17T20:39:21.234Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
     "keyAlias": "minadental-release-key",
@@ -18,15 +18,15 @@
   },
   "artifactSha256Checksums": {
     "package.json": "02831f3d79586da776f197cc424456fa1e9fd9ba3c7ce87da592165f21530d97",
-    "twa-manifest.json": "2f25e567eda242738b89bf53d5443804a5df7f64bd6dca9cc02003f6e915aea5",
-    "ios-ipa-manifest.json": "df414eb816a78789d84311461f071fe6c224a4b68d1b59fe88a29583bd3b354a",
-    "capacitor.config.json": "200db4cab629bddf12b640726b8f8bef28ffa4917e3d45f8c53e5789bfe706f5",
-    "public/version.json": "78337829d6db4535ca0c9d3b923c46c42615c4586f9c2d14d934db0a1d373ebd",
+    "twa-manifest.json": "70ac1bf208040cc25b7545d5237ee34bd5d767829e0a58cd1c21044d6451b5c6",
+    "ios-ipa-manifest.json": "db16c6d3b4465f5147919b04a0b95893e7ced0afa17ec1a13970c7bd88a1dbf6",
+    "capacitor.config.json": "07c344cdcb80f93ab65744371e8a225ca8a4773d46f654aa506f180cc3a13701",
+    "public/version.json": "6695b17f4c92634fdfccff04c3d0df3162493d3557b3684fad6d7db2106f5e57",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "17a1fe004ec0312ad83e806d6343c5134f82688002276e31637f00732699f84c",
-    "dist/index.html": "bc625e25f862c52a75103c4f6512cd92bea4b28fdc15ba95c89f054cb624f7af"
+    "dist/index.html": "ccbb5a438299dd534acd6cf0426b77681fbc4590e4bed3b657077b29816d5612"
   },
-  "signatureHmacSha256": "45df82b0c1ad334b275fb7a9cfd074c598280be5ef9bcdf30c3ac9e4f60112f8"
+  "signatureHmacSha256": "fb492cf3bb6df7b67f31f70f8aaed36ec7d12a15eac8932c24f3fc09143d64ac"
 }
