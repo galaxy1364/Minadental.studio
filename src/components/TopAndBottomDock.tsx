@@ -153,7 +153,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   const activeTheme = MODULE_THEMES[activeModule] ?? MODULE_THEMES.dashboard;
 
   useEffect(() => {
-    syncIOSThemeColor(activeModule === 'dashboard' ? clinicMood.themeColorHex : activeTheme.primaryHex);
+    syncIOSThemeColor('#dce8f7');
   }, [activeModule, activeTheme.primaryHex, clinicMood.themeColorHex]);
 
   useEffect(() => {
@@ -472,10 +472,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         className={
           isKeyboardOpen
             ? 'hidden'
-            : 'shrink-0 z-30 px-1.5 sm:px-3 pt-[env(safe-area-inset-top)] pb-0.5'
+            : 'shrink-0 z-30 px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] pb-1'
         }
       >
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[20px] px-2 sm:px-3.5 py-1.5 flex items-center justify-between gap-1.5">
+        <header className="max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
           {/* Right (RTL Start): Dedicated Non-Overlapping 3D Tooth Stage Slot + Compact Smooth Wave MinaDental + Live Clock & Date Underneath */}
           <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             {/* Dedicated right-hand stage box so 2x (Stage 2) and ~3x (Stage 3) 3D tooth pop-out never covers MinaDental or cards below */}

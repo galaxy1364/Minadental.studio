@@ -389,7 +389,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       dir="rtl"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="w-full max-w-6xl mx-auto px-1.5 sm:px-3 pt-1 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] space-y-2 text-right"
+      className="w-full max-w-6xl mx-auto px-1.5 sm:px-3 pt-1 pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] space-y-2.5 text-right"
     >
       {/* ==================== UNIFIED iOS 27 PASTEL GLASS LIVE HUB (MATCHES ALL MODULE HEADERS) ==================== */}
       {mode === 'dashboard' && (
@@ -453,10 +453,12 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="text-[10px] font-bold opacity-80 truncate mt-0.5 w-full">
+                    <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300 truncate mt-0.5 w-full tabular-nums">
                       {u.appointment
                         ? `${u.appointment.patientName} · ${u.appointment.reason}`
-                        : `آماده پذیرش (${toPersianDigits(u.countToday)} نوبت امروز)`}
+                        : u.countToday > 0
+                        ? `${toPersianDigits(u.countToday)} نوبت امروز`
+                        : 'آماده پذیرش'}
                     </div>
                   </button>
                 );
@@ -531,15 +533,15 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               >
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-sky-950 leading-tight">
+                    <span className="block text-[12.5px] sm:text-[13px] font-black text-sky-950 leading-tight whitespace-nowrap truncate">
                       صف نوبت امروز
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-sky-600 mt-0.5">
-                      <Maximize2 className="w-2.5 h-2.5" />
-                      <span>بازشدن تمام‌صفحه</span>
+                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-sky-600 mt-0.5 whitespace-nowrap">
+                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
+                      <span>تمام‌صفحه</span>
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[10.5px] font-black tabular-nums shrink-0">
+                  <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
                     {toPersianDigits(todayAppointments.length)} نوبت
                   </span>
                 </div>
@@ -593,15 +595,15 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               >
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-violet-950 leading-tight">
+                    <span className="block text-[12.5px] sm:text-[13px] font-black text-violet-950 leading-tight whitespace-nowrap truncate">
                       میز درمان پزشک
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-violet-600 mt-0.5">
-                      <Maximize2 className="w-2.5 h-2.5" />
-                      <span>بازشدن تمام‌صفحه</span>
+                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-violet-600 mt-0.5 whitespace-nowrap">
+                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
+                      <span>تمام‌صفحه</span>
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10.5px] font-black tabular-nums shrink-0">
+                  <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
                     {toPersianDigits(treatments.length)} درمان
                   </span>
                 </div>
@@ -647,15 +649,15 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               >
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-emerald-950 leading-tight">
+                    <span className="block text-[12.5px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap truncate">
                       مالی و سررسیدها
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-emerald-600 mt-0.5">
-                      <Maximize2 className="w-2.5 h-2.5" />
-                      <span>بازشدن تمام‌صفحه</span>
+                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-emerald-600 mt-0.5 whitespace-nowrap">
+                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
+                      <span>تمام‌صفحه</span>
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black tabular-nums shrink-0">
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
                     {toPersianDigits(dueTodayOrOverdueFinancials.length)} سررسید
                   </span>
                 </div>
@@ -668,21 +670,21 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                           : '۰ تومان'
                       }`}
                 </p>
-                <div className="flex items-center gap-1.5 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                <div className="flex flex-col sm:flex-row items-stretch gap-1.5 pt-0.5" onClick={(e) => e.stopPropagation()}>
                   {nextDueFinancial && canManageFinance ? (
                     <button
                       type="button"
                       disabled={busyActionId === nextDueFinancial.id}
                       onClick={() => void handleQuickClearFinancialItem(nextDueFinancial.id)}
-                      className="flex-1 py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black truncate transition active:scale-95"
+                      className="flex-1 py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black whitespace-nowrap transition active:scale-95"
                     >
-                      وصول چک/قسط ✓
+                      وصول چک/قسط
                     </button>
                   ) : null}
                   <button
                     type="button"
                     onClick={() => setFullScreenCard('finance')}
-                    className="flex-1 py-1.5 px-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-[10.5px] font-black truncate transition active:scale-95"
+                    className="flex-1 py-1.5 px-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-[10.5px] font-black whitespace-nowrap transition active:scale-95"
                   >
                     صندوق / پوز
                   </button>
@@ -707,15 +709,15 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               >
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-rose-950 leading-tight">
+                    <span className="block text-[12.5px] sm:text-[13px] font-black text-rose-950 leading-tight whitespace-nowrap truncate">
                       پیگیری‌های فوری
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-rose-600 mt-0.5">
-                      <Maximize2 className="w-2.5 h-2.5" />
-                      <span>بازشدن تمام‌صفحه</span>
+                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-rose-600 mt-0.5 whitespace-nowrap">
+                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
+                      <span>تمام‌صفحه</span>
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10.5px] font-black tabular-nums shrink-0">
+                  <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
                     {toPersianDigits(
                       overdueLabOrders.length + activeImplants.length + lowStockItems.length
                     )}{' '}

@@ -230,9 +230,15 @@ export function downloadReminderIcs(rem: {
  */
 export function syncIOSThemeColor(colorHex: string): void {
   if (typeof document === 'undefined') return;
+  const isDark = document.documentElement.classList.contains('dark');
+  const resolvedColor = isDark ? '#0b1220' : colorHex;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', colorHex);
+    meta.setAttribute('content', resolvedColor);
+  }
+  const appleMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (appleMeta) {
+    appleMeta.setAttribute('content', isDark ? 'black' : 'default');
   }
 }
 

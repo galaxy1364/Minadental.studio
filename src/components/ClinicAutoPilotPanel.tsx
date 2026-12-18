@@ -191,13 +191,13 @@ export const ClinicAutoPilotPanel: React.FC<{
       const marker = `[AP-FIN-${fin.id}]`;
       const tier = isBounced || dLeft <= 3 ? 'سطح ۲ · ارجاع به مدیر مطب' : 'سطح ۱ · پیگیری منشی';
       const smsBody = isBounced
-        ? `بیمار گرامی ${fin.patientName}، چک به مبلغ ${Number(fin.amount || 0).toLocaleString(
-            'fa-IR'
+        ? `بیمار گرامی ${fin.patientName}، چک به مبلغ ${toPersianDigits(
+            Number(fin.amount || 0).toLocaleString('fa-IR')
           )} تومان برگشت خورده است. لطفاً امروز جهت تعیین تکلیف با مطب مینادنتال تماس بگیرید.`
         : `بیمار گرامی ${fin.patientName}، لطفاً چک صیادی سررسید ${formatJalaliDisplay(
             fin.dueDateKey
-          )} به مبلغ ${Number(fin.amount || 0).toLocaleString(
-            'fa-IR'
+          )} به مبلغ ${toPersianDigits(
+            Number(fin.amount || 0).toLocaleString('fa-IR')
           )} تومان را حداکثر تا ۴۸ ساعت آینده در سامانه صیاد ثبت فرمایید. کلینیک مینادنتال`;
 
       list.push({

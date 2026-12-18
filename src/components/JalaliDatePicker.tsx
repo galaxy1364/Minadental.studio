@@ -80,8 +80,8 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
     <div
       className={
         modal
-          ? 'w-full rounded-[28px] bg-white border border-slate-200 shadow-2xl p-4 sm:p-5 space-y-3.5'
-          : 'absolute z-40 mt-1.5 right-0 w-[300px] sm:w-[320px] max-w-[calc(100vw-24px)] rounded-2xl bg-white border border-slate-200 shadow-xl p-3.5 space-y-3'
+          ? 'w-full rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-4 sm:p-5 space-y-3.5'
+          : 'absolute z-40 mt-1.5 right-0 w-[304px] sm:w-[328px] max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-3.5 space-y-3'
       }
     >
       <div className="flex items-center justify-between gap-2">
@@ -232,12 +232,12 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
         data-required-field={required ? 'true' : undefined}
         data-required-filled={valid ? 'true' : 'false'}
         onClick={openPicker}
-        className={`w-full rounded-2xl border bg-white text-right flex items-center justify-between gap-2 transition ${
-          compact ? 'px-2.5 py-2 text-xs' : 'px-3 py-2.5 text-xs sm:text-sm'
+        className={`w-full min-h-[44px] rounded-2xl border bg-white dark:bg-slate-900 text-right flex items-center justify-between gap-2 transition ${
+          compact ? 'px-3 py-2 text-xs' : 'px-3.5 py-2.5 text-[13px]'
         } ${
           valid
-            ? 'border-slate-200 hover:border-sky-400 text-slate-900'
-            : 'border-rose-400 bg-rose-50 text-rose-800'
+            ? 'border-slate-200 dark:border-slate-700 hover:border-sky-400 text-slate-900 dark:text-slate-100'
+            : 'border-rose-400 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
         }`}
       >
         <span className="font-extrabold truncate tabular-nums">

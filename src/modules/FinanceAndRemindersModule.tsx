@@ -2058,9 +2058,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-black text-slate-800">{currentMonthLabel}</span>
-              <span className="text-[11px] font-black text-emerald-600 tabular-nums">
-                +{toPersianDigits(monthlyWeeklyStats.monthTotal.toLocaleString('en-US'))}
+              <span className="text-sm font-black text-slate-900 dark:text-slate-50">{currentMonthLabel}</span>
+              <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums inline-flex items-center gap-1">
+                <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">دریافتی ماه:</span>
+                <span className="dir-ltr">+{toPersianDigits(monthlyWeeklyStats.monthTotal.toLocaleString('en-US'))}</span>
+                <span className="text-[10.5px]">ت</span>
               </span>
             </div>
 
@@ -2190,7 +2192,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   dateLabel="تاریخ"
                   dateText={formatJalaliDisplay(f.dueDateKey)}
                   amountLabel="مبلغ"
-                  amountText={`${isExpense ? '−' : '+'}${toPersianDigits(f.amount.toLocaleString('en-US'))}`}
+                  amountText={`${isExpense ? '−' : '+'}${toPersianDigits(f.amount.toLocaleString('en-US'))} ت`}
                   amountTone={isExpense ? 'danger' : 'success'}
                   balanceLabel="وضعیت"
                   balanceText={f.status === 'paid' ? 'تسویه' : 'در انتظار'}

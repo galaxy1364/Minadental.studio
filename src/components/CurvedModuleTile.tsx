@@ -158,7 +158,7 @@ export const CurvedModuleTile: React.FC<CurvedModuleTileProps> = ({
             <h3 className="text-[13.5px] sm:text-[14px] font-black leading-tight truncate text-slate-900">
               {theme.title}
             </h3>
-            <p className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 truncate mt-0.5 leading-tight">
+            <p className="text-[10px] sm:text-[10.5px] font-bold text-slate-600 truncate mt-0.5 leading-tight">
               {theme.subtitle}
             </p>
           </div>

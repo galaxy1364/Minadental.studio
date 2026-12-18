@@ -1700,7 +1700,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   statusTone={balance > 0 ? 'danger' : 'success'}
                   doctorName={latestTrt?.doctorName || ''}
                   dateLabel="پرونده"
-                  dateText={p.fileNumber ? `${toPersianDigits(p.fileNumber)}${ageVal !== null ? ` · ${toPersianDigits(ageVal)}س` : ''}` : '—'}
+                  dateText={p.fileNumber ? `\u2066${p.fileNumber}\u2069${ageVal !== null ? ` · ${toPersianDigits(ageVal)}س` : ''}` : '—'}
                   amountLabel="هزینه کل"
                   amountText={shortToman(totalFee)}
                   balanceLabel="مانده"

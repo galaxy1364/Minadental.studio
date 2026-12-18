@@ -4731,7 +4731,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   // ============================================================================
   if (mode === 'appointments') {
     return (
-      <div className="relative min-h-[calc(100vh-56px)] pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-1">
+      <div className="relative min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
         <div className="max-w-6xl mx-auto space-y-2">
           {/* 1. CLEAN COMPACT HEADER */}
           <div className="px-1 pt-0.5 flex items-center justify-between gap-2">

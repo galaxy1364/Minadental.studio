@@ -2464,11 +2464,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <p className="text-xs font-black text-indigo-700 tabular-nums mt-0.5">
                   شماره بیلد فعال روی گوشی: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} (نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)})
                 </p>
-                <p className="text-[10.5px] font-bold text-slate-500 tabular-nums">
-                  تاریخ انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)} · APK:{' '}
-                  {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} · IPA:{' '}
-                  {toPersianDigits(CURRENT_BUILD_INFO.ipaBuildNumber)}
-                </p>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-bold text-slate-500 tabular-nums mt-1">
+                  <span>انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)}</span>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span className="dir-ltr inline-block">
+                    APK: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)}
+                  </span>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span className="dir-ltr inline-block">
+                    IPA: {toPersianDigits(CURRENT_BUILD_INFO.ipaBuildNumber)}
+                  </span>
+                </div>
                 {justUpdated && (
                   <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -2488,7 +2494,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={async () => {
@@ -2496,11 +2502,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   setFeedback('در حال بازنشانی کش، دریافت آخرین فایل‌ها و همگام‌سازی گوشی...');
                   await forceSyncNow();
                 }}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition"
+                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap shadow-sm active:scale-95 transition"
                 title="پاکسازی کامل حافظه پنهان مرورگر و بارگذاری مجدد فایل‌های جدید سرور"
               >
-                <RefreshCw className="w-4 h-4" />
-                نصب و همگام‌سازی فوری
+                <RefreshCw className="w-4 h-4 shrink-0" />
+                <span>نصب و همگام‌سازی فوری</span>
               </button>
 
               <button
@@ -2511,10 +2517,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   await checkNow();
                   setFeedback('استعلام آخرین بیلد با سرور انجام شد.');
                 }}
-                className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-black flex items-center gap-1.5 transition"
+                className="w-full justify-center px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-black flex items-center gap-1.5 whitespace-nowrap transition"
               >
-                <RefreshCw className={`w-4 h-4 ${isChecking ? 'animate-spin' : ''}`} />
-                استعلام بیلد سرور
+                <RefreshCw className={`w-4 h-4 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
+                <span>استعلام بیلد سرور</span>
               </button>
 
               <button
@@ -2529,10 +2535,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   const passedCount = results.filter((r) => r.passed).length;
                   setFeedback(`تست پلتفرم‌ها: ${toPersianDigits(passedCount)} از ${toPersianDigits(results.length)} موفق`);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5"
+                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap transition"
               >
-                <ShieldCheck className="w-4 h-4" />
-                تست APK / IPA / PWA
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>تست APK / IPA / PWA</span>
               </button>
             </div>
           </div>
@@ -2672,10 +2678,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <a
                   href="/api/platform/download-pwa-zip"
                   download="MinaDental-Web-Release.zip"
-                  className="px-2.5 py-1.5 rounded-xl bg-indigo-800 hover:bg-indigo-700 text-indigo-200 text-xs font-bold flex items-center gap-1 border border-indigo-700 transition"
+                  className="px-3 py-1.5 rounded-xl bg-indigo-800 hover:bg-indigo-700 text-indigo-100 text-xs font-bold flex items-center gap-1.5 border border-indigo-700 whitespace-nowrap shrink-0 transition"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  دانلود Zip وب
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>دانلود Zip وب</span>
                 </a>
               </div>
 

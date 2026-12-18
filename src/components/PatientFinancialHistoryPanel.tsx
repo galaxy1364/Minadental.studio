@@ -202,29 +202,29 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
               </div>
 
               {/* Daily summary KPIs: Charges today | Paid today | Balance on that exact day */}
-              <div className="px-3.5 py-2.5 grid grid-cols-3 gap-1.5 bg-white border-b border-slate-100 text-[10.5px] tabular-nums">
-                <div className="rounded-xl bg-slate-50 px-2.5 py-1.5">
-                  <span className="block text-[9.5px] font-bold text-slate-400">هزینه آن روز</span>
-                  <span className="font-black text-slate-900">
+              <div className="px-3.5 py-2.5 grid grid-cols-3 gap-1.5 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 text-[11px] tabular-nums">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5">
+                  <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400">هزینه آن روز</span>
+                  <span className="font-black text-slate-900 dark:text-slate-50">
                     {day.dayCharges > 0 ? formatToman(day.dayCharges) : '—'}
                   </span>
                 </div>
-                <div className="rounded-xl bg-emerald-50/80 px-2.5 py-1.5">
-                  <span className="block text-[9.5px] font-bold text-emerald-700">پرداختی آن روز</span>
-                  <span className="font-black text-emerald-700">
+                <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1.5">
+                  <span className="block text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">پرداختی آن روز</span>
+                  <span className="font-black text-emerald-700 dark:text-emerald-300">
                     {day.dayPaid > 0 ? formatToman(day.dayPaid) : '۰ تومان'}
                   </span>
                 </div>
                 <div
                   className={`rounded-xl px-2.5 py-1.5 ${
                     day.endOfDayBalance > 0
-                      ? 'bg-rose-50'
+                      ? 'bg-rose-50 dark:bg-rose-950/40'
                       : day.endOfDayBalance < 0
-                      ? 'bg-sky-50'
-                      : 'bg-emerald-50'
+                      ? 'bg-sky-50 dark:bg-sky-950/40'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40'
                   }`}
                 >
-                  <span className="block text-[9.5px] font-bold text-slate-500">مانده آن روز</span>
+                  <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400">مانده آن روز</span>
                   <span
                     className={`font-black ${
                       day.endOfDayBalance > 0

@@ -201,7 +201,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
       <article
         data-mina-card="true"
         data-mina-module={moduleId}
-        className="w-full rounded-[22px] bg-white/95 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
+        className="w-full rounded-[22px] bg-white/95 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_6px_20px_-8px_rgba(15,23,42,0.08)] overflow-hidden transition-shadow duration-150 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.12)]"
       >
         {/* FIXED 9-SLOT GEOMETRIC HEADER (Zero nested interactive elements, <=1px cross-module parity) */}
         <div className="px-3 pt-2 pb-2 space-y-1.5">
@@ -218,7 +218,13 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                 {safeName}
               </h3>
               <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 leading-[14px] h-[14px] truncate tabular-nums">
-                {resolvedFileNumber || (balanceTone === 'danger' ? 'بدهکار' : 'پرونده فعال')}
+                {resolvedFileNumber ? (
+                  <span className="dir-ltr inline-block">{resolvedFileNumber}</span>
+                ) : balanceTone === 'danger' ? (
+                  'بدهکار'
+                ) : (
+                  'پرونده فعال'
+                )}
               </span>
             </button>
 
@@ -302,50 +308,52 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
         </div>
 
         {/* ROW 3: FIXED 4-SLOT METADATA STRIP — Slot 6 (Doctor) | Slot 7 (Date) | Slot 8 (Amount) | Slot 9 (Balance) */}
-        <div className="mx-3 mb-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/90 px-2.5 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-y-1.5 gap-x-2">
-          <div data-mina-slot="6" className="min-w-0 h-[32px] flex flex-col justify-between">
-            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+        <div className="mx-3 mb-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/90 px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-y-2 gap-x-2">
+          <div data-mina-slot="6" className="min-w-0 h-[35px] flex flex-col justify-between">
+            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
               پزشک معالج
             </span>
             <p
               title={safeDoctor}
-              className="text-[11px] font-extrabold text-slate-900 dark:text-slate-50 leading-[16px] truncate"
+              className="text-[11.5px] font-extrabold text-slate-900 dark:text-slate-50 leading-[17px] truncate"
             >
               {safeDoctor}
             </p>
           </div>
 
-          <div data-mina-slot="7" className="min-w-0 h-[32px] flex flex-col justify-between">
-            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+          <div data-mina-slot="7" className="min-w-0 h-[35px] flex flex-col justify-between">
+            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
               {dateLabel}
             </span>
             <p
               title={safeDate}
-              className="text-[11px] font-extrabold text-slate-900 dark:text-slate-50 tabular-nums leading-[16px] truncate"
+              className="text-[11.5px] font-extrabold text-slate-900 dark:text-slate-50 tabular-nums leading-[17px] truncate"
             >
               {safeDate}
             </p>
           </div>
 
-          <div data-mina-slot="8" className="min-w-0 h-[32px] flex flex-col justify-between">
-            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+          <div data-mina-slot="8" className="min-w-0 h-[35px] flex flex-col justify-between">
+            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
               {amountLabel}
             </span>
             <p
               title={safeAmount}
-              className={`text-[11px] font-extrabold tabular-nums leading-[16px] truncate ${BALANCE_TEXT_COLORS[amountTone]}`}
+              className={`text-[11.5px] font-extrabold tabular-nums leading-[17px] truncate ${BALANCE_TEXT_COLORS[amountTone]}`}
             >
-              {safeAmount}
+              <span className={safeAmount.startsWith('+') || safeAmount.startsWith('−') || safeAmount.startsWith('-') ? 'dir-ltr inline-block' : ''}>
+                {safeAmount}
+              </span>
             </p>
           </div>
 
-          <div data-mina-slot="9" className="min-w-0 h-[32px] flex flex-col justify-between">
-            <span className="block text-[9.5px] font-bold text-slate-600 dark:text-slate-300 leading-[13px] truncate">
+          <div data-mina-slot="9" className="min-w-0 h-[35px] flex flex-col justify-between">
+            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
               {balanceLabel}
             </span>
             <p
               title={safeBalance}
-              className={`text-[11px] font-black tabular-nums leading-[16px] truncate ${BALANCE_TEXT_COLORS[balanceTone]}`}
+              className={`text-[11.5px] font-black tabular-nums leading-[17px] truncate ${BALANCE_TEXT_COLORS[balanceTone]}`}
             >
               {safeBalance}
             </p>

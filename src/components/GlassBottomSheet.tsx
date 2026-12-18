@@ -134,12 +134,12 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                 : fullHeightMobile || compactTyping
                 ? 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
                 : 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
-            } bg-[#EAF0F6] shadow-[0_28px_70px_rgba(15,23,42,0.46)] flex flex-col overflow-hidden`}
+            } bg-[#EAF0F6] dark:bg-slate-950 shadow-[0_28px_70px_rgba(15,23,42,0.46)] flex flex-col overflow-hidden`}
             style={{ borderTop: `3.5px solid ${accentHex}` }}
           >
             {/* iOS 27 Liquid Glass Compact Header */}
             <div
-              className={`relative z-20 shrink-0 bg-white/94 backdrop-blur-2xl px-3 sm:px-4 border-b border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] ${
+              className={`relative z-20 shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl px-3 sm:px-4 border-b border-slate-200/80 dark:border-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-none ${
                 compactTyping
                   ? 'py-1.5 pt-[max(6px,env(safe-area-inset-top))]'
                   : isStacked
@@ -162,7 +162,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                         triggerHaptic('light');
                         onClose();
                       }}
-                      className="h-8.5 px-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black flex items-center gap-0.5 shrink-0 transition"
+                      className="h-10 px-3 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black flex items-center gap-0.5 shrink-0 transition"
                     >
                       <ChevronRight className="w-4 h-4" />
                       <span>بازگشت</span>
@@ -171,7 +171,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                     icon &&
                     !compactTyping && (
                       <div
-                        className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-[13px] text-white flex items-center justify-center shrink-0"
+                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-[13px] text-white flex items-center justify-center shrink-0"
                         style={{
                           background: `linear-gradient(145deg, ${accentHex}, ${accentHex}dd)`,
                           boxShadow: `0 5px 14px ${accentHex}45, inset 0 1px 0 rgba(255,255,255,0.4)`,
@@ -182,11 +182,11 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                     )
                   )}
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-[14.5px] sm:text-[15.5px] font-black text-slate-900 leading-snug truncate">
+                    <h2 className="text-[15px] sm:text-[16px] font-black text-slate-900 dark:text-slate-50 leading-snug truncate">
                       {title}
                     </h2>
                     {subtitle && !compactTyping && (
-                      <p className="text-[11px] font-bold text-slate-500 leading-snug truncate mt-0.5 tabular-nums">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-snug truncate mt-0.5 tabular-nums">
                         {subtitle}
                       </p>
                     )}
@@ -200,7 +200,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={dismissKeyboard}
-                      className="h-8 px-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black flex items-center gap-1 transition"
+                      className="h-9 px-3 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-[11px] font-black flex items-center gap-1 transition"
                     >
                       <ChevronDown className="w-3.5 h-3.5" />
                       <span>کیبورد</span>
@@ -215,9 +215,9 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                         onClose();
                       }}
                       aria-label="بستن"
-                      className="w-8.5 h-8.5 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition"
+                      className="w-10 h-10 rounded-full bg-slate-100/95 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition"
                     >
-                      <X className="w-4 h-4" />
+                      <X className="w-4.5 h-4.5" />
                     </motion.button>
                   )}
                 </div>
@@ -241,7 +241,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
 
             {/* Pinned iOS 27 Frosted Bottom Footer */}
             {footer && !compactTyping && (
-              <div className="relative z-20 shrink-0 bg-white/94 backdrop-blur-2xl px-3 sm:px-4 py-2.5 border-t border-slate-200/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] pb-[max(10px,env(safe-area-inset-bottom))]">
+              <div className="relative z-20 shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl px-3 sm:px-4 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-none pb-[max(10px,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}
@@ -292,20 +292,20 @@ export const SheetDrillRow: React.FC<SheetDrillRowProps> = ({
       triggerHaptic('selection');
       onClick();
     }}
-    className="w-full rounded-2xl bg-white border border-slate-200/85 hover:border-slate-300 active:scale-[0.99] px-3 py-2.5 flex items-center justify-between gap-2.5 transition shadow-[0_1px_4px_rgba(15,23,42,0.03)]"
+    className="w-full min-h-[50px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600 active:scale-[0.99] px-3 py-2.5 flex items-center justify-between gap-2.5 transition shadow-[0_2px_8px_rgba(15,23,42,0.03)]"
   >
     <div className="flex items-center gap-2.5 min-w-0">
       {icon && (
-        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${iconBgClass}`}>
+        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconBgClass}`}>
           {icon}
         </div>
       )}
-      <span className="text-xs font-black text-slate-800 truncate">{label}</span>
+      <span className="text-[12.5px] font-black text-slate-800 dark:text-slate-100 truncate">{label}</span>
     </div>
     <div className="flex items-center gap-1.5 shrink-0">
       {value && (
         <span
-          className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black tabular-nums max-w-[140px] truncate ${VALUE_TONE_CLASSES[valueTone]}`}
+          className={`px-2 py-0.5 rounded-lg text-[11px] font-black tabular-nums max-w-[140px] truncate ${VALUE_TONE_CLASSES[valueTone]}`}
         >
           {value}
         </span>
