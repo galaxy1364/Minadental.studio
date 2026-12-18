@@ -106,7 +106,7 @@ const counts={attachmentsCount:7,consentsCount:3};
 const fixtureArchiveVersion='3a28fbc2-2b27-4afc-8c3a-5bc9994ece01';
 const fixtureRevisedArchiveVersion='8ae1be93-e185-4e21-ba03-75f1129b61e8';
 const dossier=(id,archiveVersion=fixtureArchiveVersion)=>({patient:{id,archiveVersion,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
-async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,archiveReceipt='matching',reviewMode='active'}={}){
+async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,archiveReceipt='matching',reviewMode='active',restoreStatus=200}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
  const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],reviews=[],restores=[];
  let holdWrites=false, currentArchiveVersion=fixtureArchiveVersion;
@@ -140,7 +140,7 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
    }
    if(admin&&url.pathname==='/api/sql/restore'&&route.request().method()==='POST'){
      const body=route.request().postDataJSON();await new Promise(resolve=>restores.push({body,release:resolve}));
-     await route.fulfill({status:200,json:{ok:true,revision:'fixture-restore-ack'}});return;
+     await route.fulfill({status:restoreStatus,json:restoreStatus===200?{ok:true,revision:'fixture-restore-ack'}:{error:'fixture restore unavailable'}});return;
    }
    if(admin&&url.pathname==='/api/sql/backups'&&route.request().method()==='POST'){await route.fulfill({status:200,json:{ok:true,revision:'fixture-backup'}});return;}
    if(admin&&url.pathname.startsWith('/api/sql/entity/patient/')&&route.request().method()==='DELETE'){
@@ -631,6 +631,33 @@ test('MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-
   await page.waitForFunction(id=>fixture.patientIds().includes(id),id);
   const result=await evaluate(async id=>({version:fixture.patientArchiveVersion(id)??null,cached:await fixture.cachedPatientVersion(id),name:fixture.patientName(id)}),id);
   assert.deepEqual({beforeDecision,delayed,sentVersion,result,deletes:deletes.length},{beforeDecision:false,delayed:null,sentVersion:null,result:{version:null,cached:null,name:'Synthetic restored fixture'},deletes:0});
+},{admin:true}));
+
+
+test('MD-TST-017B-C07-C2B-DELETE-054 unsuccessful authenticated restore does not publish imported patient',{timeout:60000},()=>fixture(async f=>{
+  const {page,evaluate,pending,wait,restores,deletes}=f,old='p-restore-previous',incoming='p-restore-rejected';
+  await evaluate(id=>fixture.start('before-failed-restore',id),old);await wait(1);pending[0].release();assert.deepEqual(await evaluate(()=>fixture.result('before-failed-restore')),counts);
+  await page.waitForFunction(id=>fixture.patientIds().includes(id),old);
+  const backup={clinicName:'Synthetic rejected fixture',reminderPrefs:{},patients:[{id:incoming,fileNumber:incoming,fullName:'Synthetic rejected fixture',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',archiveVersion:fixtureArchiveVersion}]};
+  await evaluate(payload=>fixture.startRestore('failed-restore',payload),backup);
+  const end=Date.now()+10000;while(!restores.length&&Date.now()<end)await new Promise(r=>setTimeout(r,20));assert.equal(restores.length,1);
+  assert.deepEqual(await evaluate(()=>fixture.patientIds()),[old]);
+  const outcome=evaluate(()=>fixture.result('failed-restore').then(()=> 'resolved',()=> 'rejected'));
+  restores[0].release();assert.equal(await outcome,'rejected');
+  assert.deepEqual(await evaluate(()=>fixture.patientIds()),[old]);assert.equal(deletes.length,0);
+  assert.equal(await evaluate(id=>fixture.patientName(id),incoming),undefined);
+},{admin:true,restoreStatus:503}));
+test('MD-TST-017B-C07-C2B-DELETE-055 confirmation opened before restore cannot dispatch archive during restore',{timeout:60000},()=>fixture(async f=>{
+  const {page,evaluate,restores,deletes,security}=f,id='p-restore-old-confirmation';
+  const final=await prepareArchive(f,id);
+  const backup={clinicName:'Synthetic restore fixture',reminderPrefs:{},patients:[{id,fileNumber:id,fullName:'Synthetic restore fixture',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',archiveVersion:fixtureArchiveVersion}]};
+  await evaluate(payload=>fixture.startRestore('restore-during-confirmation',payload),backup);
+  const end=Date.now()+10000;while(!restores.length&&Date.now()<end)await new Promise(r=>setTimeout(r,20));assert.equal(restores.length,1);
+  await final.click();await expectNoDelete(f,'archive',0);
+  assert.equal((await evaluate(()=>fixture.rawDeleteRows())).length,0);assert.ok(security.includes('lock'),'same actor delete unlock must be revoked');
+  restores[0].release();await evaluate(()=>fixture.result('restore-during-confirmation'));
+  await page.waitForFunction(id=>fixture.patientArchiveVersion(id)===undefined,id);
+  assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);assert.equal(deletes.length,0);
 },{admin:true}));
 
  test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

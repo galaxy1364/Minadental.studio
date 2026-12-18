@@ -2402,6 +2402,10 @@ async function startServer() {
         res.status(403).json({ error: 'فقط مدیر مجاز به بازیابی نسخه پشتیبان است.' });
         return;
       }
+      if (msg.startsWith('CONFLICT_RESTORE_')) {
+        res.status(409).json({ error: 'بازیابی به علت ناسازگاری نسخه پشتیبان یا پرونده متوقف شد.', code: msg });
+        return;
+      }
       res.status(500).json({ error: msg });
     }
   });
