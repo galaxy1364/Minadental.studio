@@ -70,7 +70,7 @@ async function rawDeleteRows(corrupt=false){
   return rows.map(row=>({keys:Object.keys(row).sort(),id:row.id,format:row.encrypted.format,cipherLength:row.encrypted.cipher.length,serialized:JSON.stringify(row)}));
  }finally{db.close();}
 }
-globalThis.fixture={relock,mount,unmount,start,reviewArchive:id=>ctx.reviewPatientArchive(id),startSync:key=>{requests.set(key,ctx.syncNow());},reviewMessage:()=>ctx.securityAlertMessage,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,patientArchiveVersion:id=>ctx.patients.find(p=>p.id===id)?.archiveVersion,heldArchiveOperation:id=>storage.readHeldPatientDeleteOperation(id),ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={startRestore:(key,payload)=>{requests.set(key,ctx.restoreFromBackupPayload(payload));},cachedPatientVersion:async id=>(await storage.idbReadSnapshot())?.patients?.find(p=>p.id===id)?.archiveVersion??null,relock,mount,unmount,start,reviewArchive:id=>ctx.reviewPatientArchive(id),startSync:key=>{requests.set(key,ctx.syncNow());},reviewMessage:()=>ctx.securityAlertMessage,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,patientArchiveVersion:id=>ctx.patients.find(p=>p.id===id)?.archiveVersion,heldArchiveOperation:id=>storage.readHeldPatientDeleteOperation(id),ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -108,7 +108,7 @@ const fixtureRevisedArchiveVersion='8ae1be93-e185-4e21-ba03-75f1129b61e8';
 const dossier=(id,archiveVersion=fixtureArchiveVersion)=>({patient:{id,archiveVersion,fileNumber:id,fullName:'Synthetic patient',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor'},appointments:[],treatments:[],financials:[],labOrders:[],implants:[],messages:[],...counts});
 async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=false,archiveReceipt='matching',reviewMode='active'}={}){
  const context=await browser.newContext({serviceWorkers:'block'});
- const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],reviews=[];
+ const page=await context.newPage(),pending=[],errors=[],writes=[],deletes=[],security=[],reviews=[],restores=[];
  let holdWrites=false, currentArchiveVersion=fixtureArchiveVersion;
  page.setDefaultTimeout(8000);
  page.setDefaultNavigationTimeout(8000);
@@ -137,6 +137,10 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
      const action=url.pathname.split('/').pop();security.push(action);
      if(action==='unlock') {assert.equal(route.request().postDataJSON().password,'fixture-only-pass');await route.fulfill({status:200,json:{ok:true,unlockToken:'fixture-only-unlock',expiresAtMs:Date.now()+60000}});return;}
      if(action==='set-password'||action==='lock'){await route.fulfill({status:200,json:{ok:true}});return;}
+   }
+   if(admin&&url.pathname==='/api/sql/restore'&&route.request().method()==='POST'){
+     const body=route.request().postDataJSON();await new Promise(resolve=>restores.push({body,release:resolve}));
+     await route.fulfill({status:200,json:{ok:true,revision:'fixture-restore-ack'}});return;
    }
    if(admin&&url.pathname==='/api/sql/backups'&&route.request().method()==='POST'){await route.fulfill({status:200,json:{ok:true,revision:'fixture-backup'}});return;}
    if(admin&&url.pathname.startsWith('/api/sql/entity/patient/')&&route.request().method()==='DELETE'){
@@ -172,9 +176,9 @@ async function fixture(run,{admin=false,deleteStatus=200,malformedDeleteAck=fals
    if(outcome.network){await wait(startCount+1);pending[startCount].release();return evaluate(k=>fixture.result(k),key);}
    return outcome.value;
  }
-  await run({page,pending,wait,evaluate,settleOrRespond,context,writes,deletes,security,reviews,holdOnlineWrites:()=>{holdWrites=true;},setArchiveVersion:version=>{currentArchiveVersion=version;}});
+  await run({page,pending,wait,evaluate,settleOrRespond,context,writes,deletes,security,reviews,restores,holdOnlineWrites:()=>{holdWrites=true;},setArchiveVersion:version=>{currentArchiveVersion=version;}});
   assert.deepEqual(errors,[],'unexpected browser runtime errors');
- }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());await step('context close',()=>context.close());}
+ }finally{pending.forEach(x=>x.release());writes.forEach(x=>x.release());deletes.forEach(x=>x.release());restores.forEach(x=>x.release());await step('context close',()=>context.close());}
 }
 test('MD-TST-017B-C07-C2A-013 response after provider unmount is invalid even with same grant',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
  await evaluate(()=>fixture.start('old','p-old'));await wait(1);
@@ -611,5 +615,22 @@ test('MD-TST-017B-C07-C2B-DELETE-038 nonadmin cannot observe a held archive rece
   await evaluate(()=>fixture.result('legacy-archive-sync'));
   assert.equal(deletes.length,0);
  },{admin:true}));
+
+
+test('MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive',{timeout:60000},()=>fixture(async f=>{
+  const {page,evaluate,pending,wait,restores,deletes}=f,id='p-restore-generation';
+  await evaluate(id=>fixture.start('pre-restore-dossier',id),id);await wait(1);
+  const imported={clinicName:'Synthetic restored fixture',reminderPrefs:{},patients:[{id,fileNumber:id,fullName:'Synthetic restored fixture',phone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'fixture-mounted-actor',archiveVersion:fixtureArchiveVersion}]};
+  await evaluate(payload=>fixture.startRestore('restore',payload),imported);
+  const end=Date.now()+10000;while(!restores.length&&Date.now()<end)await new Promise(r=>setTimeout(r,20));
+  assert.equal(restores.length,1,'actual restore HTTP must be reached');
+  const beforeDecision=await evaluate(id=>fixture.patientIds().includes(id),id);
+  pending[0].release();const delayed=await evaluate(()=>fixture.result('pre-restore-dossier'));
+  const sentVersion=restores[0].body.payload.patients[0].archiveVersion??null;
+  restores[0].release();await evaluate(()=>fixture.result('restore'));
+  await page.waitForFunction(id=>fixture.patientIds().includes(id),id);
+  const result=await evaluate(async id=>({version:fixture.patientArchiveVersion(id)??null,cached:await fixture.cachedPatientVersion(id),name:fixture.patientName(id)}),id);
+  assert.deepEqual({beforeDecision,delayed,sentVersion,result,deletes:deletes.length},{beforeDecision:false,delayed:null,sentVersion:null,result:{version:null,cached:null,name:'Synthetic restored fixture'},deletes:0});
+},{admin:true}));
 
  test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

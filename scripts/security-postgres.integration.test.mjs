@@ -964,6 +964,66 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.ok(max<=5000,'provisional isolated workload max budget 5000 ms');
       assert.equal(connections.idle_tx,0,'completed requests must not leave idle transactions');
     });
+
+    // Synthetic patient-only backup restore: use the actual saved checkpoint and production HTTP.
+    const snapshotPatient=(id,fullName,archiveVersion)=>({id,fileNumber:id,fullName,phone:'',secondaryPhone:'',nationalId:'',birthYear:'',medicalAlerts:'',notes:'',createdByUid:'staff:'+adminId,archiveVersion});
+    const checkpoint=id=>({id,label:'Synthetic pre-restore checkpoint',jalaliDateKey:'1405/09/27',jalaliTime:'12:00',createdBy:'Synthetic admin',summary:'Synthetic patient-only restore',payloadJson:JSON.stringify({clinicName:'Synthetic test clinic',patients:[]})});
+    const restore=(patients,preRestoreBackup)=>request('/api/sql/restore',{token:admin,method:'POST',body:{payload:{clinicName:'Synthetic test clinic',reminderPrefs:{},patients},preRestoreBackup}});
+    const saveCheckpoint=async backup=>{const res=await request('/api/sql/backups',{token:admin,method:'POST',body:backup});assert.equal(res.status,200);assert.equal((await res.json()).ok,true);};
+    const patientState=async id=>(await pool.query('SELECT clinic_id,full_name,archive_version::text AS version,archived_at,updated_at FROM patients WHERE id=$1',[id])).rows[0];
+    const restoreAudits=async id=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='RESTORE_SNAPSHOT' AND entity_type='backup' AND entity_id=$1",[id])).rows[0].n;
+    const checkpointState=async id=>(await pool.query('SELECT * FROM clinic_backups WHERE id=$1',[id])).rows;
+    await t.test('MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive',async()=>{
+      const id='restore-checkpoint-fixture',backup=checkpoint('restore-checkpoint-049'),key=randomUUID();
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$1,$3)',[id,clinic,'Synthetic pre-restore patient']);
+      const original=await patientState(id);
+      const remove=(operationId,expectedPatientVersion)=>repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId,expectedPatientVersion});
+      await remove(key,original.version);
+      const archived=await patientState(id);assert.ok(archived.archived_at);
+      await saveCheckpoint(backup);const saved=await checkpointState(backup.id);assert.equal(saved.length,1);
+      const response=await restore([snapshotPatient(id,'Synthetic restored patient',original.version)],backup);
+      const body=await response.json();assert.equal(response.status,200,JSON.stringify({status:response.status,body}));
+      assert.equal(body.ok,true);const restored=await patientState(id);
+      assert.equal(restored.archived_at,null);assert.equal(restored.full_name,'Synthetic restored patient');
+      assert.notEqual(restored.version,original.version);assert.notEqual(restored.version,archived.version);
+      assert.deepEqual(await checkpointState(backup.id),saved);assert.equal(await restoreAudits(backup.id),1);
+      const replay=await remove(key,original.version);assert.equal(replay.replayed,true);
+      await assert.rejects(remove(randomUUID(),original.version),/CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED/);
+      assert.deepEqual(await patientState(id),restored);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='ARCHIVE_PATIENT' AND entity_id=$1",[id])).rows[0].n,1);
+    });
+    await t.test('MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit',async()=>{
+      const own='restore-collision-own-050',foreign='restore-collision-foreign-050',backup=checkpoint('restore-checkpoint-050');
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$3,$1,'Synthetic own'),($2,'fixture-other-clinic',$2,'Synthetic other')",[own,foreign,clinic]);
+      const before={own:await patientState(own),foreign:await patientState(foreign),checkpoint:await checkpointState(backup.id),audit:await restoreAudits(backup.id)};
+      const response=await restore([snapshotPatient(own,'Synthetic should roll back',before.own.version),snapshotPatient(foreign,'Synthetic unauthorized replacement',before.foreign.version)],backup);
+      const body=await response.json();
+      const after={own:await patientState(own),foreign:await patientState(foreign),checkpoint:await checkpointState(backup.id),audit:await restoreAudits(backup.id)};
+      assert.deepEqual({status:response.status,code:body.code,state:after},{status:409,code:'CONFLICT_RESTORE_PATIENT_CLINIC',state:before});
+    });
+    await t.test('MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable',async()=>{
+      const id='restore-concurrent-051',backup=checkpoint('restore-checkpoint-051');
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$1,'Synthetic original')",[id,clinic]);const before=await patientState(id);
+      await saveCheckpoint(backup);const saved=await checkpointState(backup.id);
+      const result=await Promise.all([restore([snapshotPatient(id,'Synthetic concurrent A',before.version)],backup),restore([snapshotPatient(id,'Synthetic concurrent B',before.version)],backup)]);
+      const responses=await Promise.all(result.map(async r=>({status:r.status,body:await r.json()})));
+      assert.deepEqual(responses.map(r=>r.status).sort(),[200,409],JSON.stringify(responses));
+      assert.equal(responses.find(r=>r.status===409).body.code,'CONFLICT_RESTORE_CHECKPOINT_USED');
+      const winner=responses[0].status===200?'Synthetic concurrent A':'Synthetic concurrent B';
+      const after=await patientState(id);assert.equal(after.full_name,winner);assert.notEqual(after.version,before.version);
+      assert.deepEqual(await checkpointState(backup.id),saved);assert.equal(await restoreAudits(backup.id),1);
+      const repeat=await restore([snapshotPatient(id,'Synthetic replay must not write',before.version)],backup);
+      assert.equal(repeat.status,409);assert.equal((await repeat.json()).code,'CONFLICT_RESTORE_CHECKPOINT_USED');assert.deepEqual(await patientState(id),after);
+    });
+    await t.test('MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation',async()=>{
+      const id='restore-mismatch-053',backup=checkpoint('restore-checkpoint-053');
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$1,'Synthetic original')",[id,clinic]);const before=await patientState(id);
+      await saveCheckpoint(backup);const saved=await checkpointState(backup.id);
+      const response=await restore([snapshotPatient(id,'Synthetic must not write',before.version)],{...backup,payloadJson:'{"patients":[{"id":"mismatch"}]}'});
+      const body=await response.json();assert.equal(response.status,409);assert.equal(body.code,'CONFLICT_RESTORE_CHECKPOINT_MISMATCH');
+      assert.deepEqual(await patientState(id),before);assert.deepEqual(await checkpointState(backup.id),saved);assert.equal(await restoreAudits(backup.id),0);
+    });
+
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{
