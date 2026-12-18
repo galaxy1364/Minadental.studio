@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 200 200" fill="none">
+  <defs>
+    <radialGradient id="enamel-happy" cx="35%" cy="22%" r="74%" fx="30%" fy="18%">
+      <stop offset="0%" stop-color="#F8F5FF"/>
+      <stop offset="48%" stop-color="#EAE2FF"/>
+      <stop offset="84%" stop-color="#C0A9FD"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.62"/>
+    </radialGradient>
+    <linearGradient id="gloss-happy" x1="52" y1="26" x2="112" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bounce-happy" x1="100" y1="115" x2="100" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.38"/>
+    </linearGradient>
+    <radialGradient id="eye-happy" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="65%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+    <linearGradient id="tear-happy" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="60%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <radialGradient id="cheek-happy" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.64"/>
+      <stop offset="100%" stop-color="#FB7185" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  
+  <g transform="translate(-6.000000000000005 -6.000000000000005) scale(1.06)">
+    <ellipse cx="100" cy="183" rx="46" ry="8.5" fill="rgba(124, 58, 237, 0.24)"/>
+    
+        <path d="M26 44 L30 54 L40 58 L30 62 L26 72 L22 62 L12 58 L22 54 Z" fill="#FBBF24"/>
+        <path d="M172 34 L175.5 42 L183 45.5 L175.5 49 L172 57 L168.5 49 L161 45.5 L168.5 42 Z" fill="#34D399"/>
+        <circle cx="181" cy="86" r="5" fill="#8B5CF6" opacity="0.9"/>
+      
+    <path d="M66 26 C42 26 28 47 29 76 C30 107 46 127 52 156 C56 173 66 179 75 179 C84 179 90 157 96 143 C98 138 102 138 104 143 C110 157 116 179 125 179 C134 179 144 173 148 156 C154 127 170 107 171 76 C172 47 158 26 134 26 C120 26 111 35 100 35 C89 35 80 26 66 26 Z" fill="url(#enamel-happy)" stroke="#7C3AED" stroke-opacity="0.52" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M66 26 C42 26 28 47 29 76 C30 107 46 127 52 156 C56 173 66 179 75 179 C84 179 90 157 96 143 C98 138 102 138 104 143 C110 157 116 179 125 179 C134 179 144 173 148 156 C154 127 170 107 171 76 C172 47 158 26 134 26 C120 26 111 35 100 35 C89 35 80 26 66 26 Z" fill="url(#bounce-happy)"/>
+    <path d="M47 51 C47 39 58 33 70 34 C78 35 84 39 86 45 C72 46 58 53 52 66 C47 62 46 56 47 51 Z" fill="url(#gloss-happy)"/>
+    <ellipse cx="133" cy="43" rx="12" ry="6" transform="rotate(24 133 43)" fill="#FFFFFF" opacity="0.86"/>
+    <ellipse cx="55" cy="101" rx="13.5" ry="8" fill="url(#cheek-happy)"/>
+    <ellipse cx="145" cy="101" rx="13.5" ry="8" fill="url(#cheek-happy)"/>
+    
+        <path d="M56 59 Q71 50 84 58" stroke="#4C1D95" stroke-width="5.2" stroke-linecap="round"/>
+        <path d="M116 58 Q129 50 144 59" stroke="#4C1D95" stroke-width="5.2" stroke-linecap="round"/>
+        <ellipse cx="73" cy="82" rx="14.5" ry="16" fill="url(#eye-happy)"/>
+        <ellipse cx="127" cy="82" rx="14.5" ry="16" fill="url(#eye-happy)"/>
+        <circle cx="68" cy="75.5" r="5.6" fill="#FFFFFF"/>
+        <circle cx="78" cy="87.5" r="2.5" fill="#FFFFFF" opacity="0.92"/>
+        <circle cx="122" cy="75.5" r="5.6" fill="#FFFFFF"/>
+        <circle cx="132" cy="87.5" r="2.5" fill="#FFFFFF" opacity="0.92"/>
+        <path d="M78 105 Q100 131 122 105 Z" fill="#BE123C" stroke="#1E1B4B" stroke-width="4.2" stroke-linejoin="round"/>
+        <path d="M88 115 Q100 125 112 115 Q100 110 88 115 Z" fill="#FB7185"/>
+      
+  </g>
+</svg>

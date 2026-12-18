@@ -1,0 +1,9 @@
+{
+  "version": "1.3.0",
+  "versionCode": 10551,
+  "ipaBuildNumber": 10551,
+  "buildTime": "2026-12-18T00:37:18.970Z",
+  "apkPackageId": "ir.minadental.app",
+  "ipaBundleId": "ir.minadental.ios",
+  "pwaManifestUrl": "./manifest.webmanifest"
+}

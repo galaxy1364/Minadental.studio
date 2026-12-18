@@ -1,0 +1,175 @@
+{
+  "ok": true,
+  "version": {
+    "version": "1.3.0",
+    "versionCode": 10551,
+    "ipaBuildNumber": 10551,
+    "buildTime": "2026-12-18T00:37:18.970Z",
+    "apkPackageId": "ir.minadental.app",
+    "ipaBundleId": "ir.minadental.ios",
+    "pwaManifestUrl": "./manifest.webmanifest"
+  },
+  "apk": {
+    "packageId": "ir.minadental.app",
+    "name": "مینادنتال",
+    "launcherName": "مینادنتال",
+    "display": "fullscreen",
+    "themeColor": "#8B5CF6",
+    "navigationColor": "#F6F5FB",
+    "navigationColorDark": "#0F172A",
+    "navigationDividerColor": "#E2E8F0",
+    "backgroundColor": "#F6F5FB",
+    "enableNotifications": true,
+    "startUrl": "/",
+    "iconUrl": "/pwa-512x512.png?v=4",
+    "maskableIconUrl": "/pwa-maskable-512x512.png?v=4",
+    "splashScreenFadeOutDuration": 250,
+    "appVersion": "1.3.0",
+    "appVersionCode": 10551,
+    "orientation": "portrait",
+    "fallbackType": "customtabs",
+    "enableSiteSettingsShortcut": true,
+    "isChromeOSOnly": false,
+    "minSdkVersion": 23,
+    "targetSdkVersion": 35,
+    "shortcuts": [
+      {
+        "name": "ثبت نوبت جدید",
+        "shortName": "نوبت جدید",
+        "url": "./?module=appointments",
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
+      },
+      {
+        "name": "پرونده بیماران و پالمر",
+        "shortName": "بیماران",
+        "url": "./?module=patients",
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
+      },
+      {
+        "name": "چک، اقساط و مالی",
+        "shortName": "مالی",
+        "url": "./?module=finance",
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
+      },
+      {
+        "name": "تقویم شمسی مطب",
+        "shortName": "تقویم",
+        "url": "./?module=calendar",
+        "chosenIconUrl": "/pwa-192x192.png?v=4"
+      }
+    ],
+    "androidWidgetProvider": {
+      "className": "ir.minadental.app.widget.MinaDentalHomeWidgetProvider",
+      "autoReactive": true,
+      "userConfigurable": false,
+      "updatePeriodMillis": 900000,
+      "dataSourceUrl": "/api/widget/live"
+    },
+    "generatorApp": "MinaDental-PWA-APK-IPA-Sync",
+    "webManifestUrl": "/manifest.webmanifest",
+    "signingKey": {
+      "path": "./android-keystore/minadental-release.keystore",
+      "alias": "minadental-release-key",
+      "subject": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
+      "algorithm": "RSA-2048 / SHA256withRSA (APK Signature Scheme v2 & v3)",
+      "sha256Fingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+    }
+  },
+  "ipa": {
+    "bundleId": "ir.minadental.ios",
+    "appName": "مینادنتال",
+    "displayName": "مینادنتال",
+    "version": "1.3.0",
+    "buildNumber": 10551,
+    "minimumOSVersion": "15.0",
+    "targetPlatform": "iOS",
+    "supportsIOS27GlassAndHaptics": true,
+    "ios27Capabilities": {
+      "liquidGlassUI": true,
+      "hardwareTapticEngine": true,
+      "interactiveSplashScreen": true,
+      "widgetKitSizes": [
+        "systemSmall-2x2",
+        "systemMedium-4x2"
+      ],
+      "widgetKitAutoReactive": true,
+      "widgetKitUserConfigurable": false,
+      "dynamicAppIconBadge": true,
+      "universalLinks": true,
+      "appleCalendarICS": true,
+      "airDropShareSheet": true
+    },
+    "supportsRTL": true,
+    "orientation": [
+      "UIInterfaceOrientationPortrait"
+    ],
+    "iconAsset": "/apple-touch-icon.png",
+    "splashAsset": "/apple-splash-1179x2556.png",
+    "statusBarStyle": "UIStatusBarStyleLightContent",
+    "capabilities": [
+      "push-notifications",
+      "background-fetch",
+      "associated-domains",
+      "widget-kit"
+    ],
+    "webFallbackUrl": "/",
+    "webClipProfileEndpoint": "/api/ios/webclip.mobileconfig",
+    "manifestUrl": "/manifest.webmanifest",
+    "generatorApp": "MinaDental-PWA-APK-IPA-Sync",
+    "signingIdentity": {
+      "teamId": "MINADENTAL",
+      "bundleId": "ir.minadental.ios",
+      "appIdentifierPrefix": "MINADENTAL.",
+      "provisioningProfileUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
+      "certificateSubject": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
+      "codeSignAlgorithm": "Apple Distribution / SHA-256 CMS Signature",
+      "sha256Fingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+    }
+  },
+  "capacitor": {
+    "appId": "ir.minadental.app",
+    "appName": "مینادنتال",
+    "webDir": "dist",
+    "bundledWebRuntime": false,
+    "server": {
+      "androidScheme": "https",
+      "iosScheme": "https",
+      "cleartext": false
+    },
+    "android": {
+      "packageId": "ir.minadental.app",
+      "versionName": "1.3.0",
+      "versionCode": 10551,
+      "minWebViewVersion": 90,
+      "allowMixedContent": false,
+      "webContentsDebuggingEnabled": false,
+      "allowBackup": false,
+      "cleartextTrafficPermitted": false,
+      "signing": {
+        "keystoreAlias": "minadental-release-key",
+        "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF",
+        "signatureScheme": "v2+v3"
+      }
+    },
+    "ios": {
+      "bundleId": "ir.minadental.ios",
+      "version": "1.3.0",
+      "buildNumber": "10551",
+      "contentInset": "always",
+      "limitsNavigationsToAppBoundDomains": true,
+      "allowsLinkPreview": false,
+      "atsAllowsArbitraryLoads": false,
+      "signing": {
+        "teamId": "MINADENTAL",
+        "provisioningProfileUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
+        "sha256CertFingerprint": "C2:FC:F2:67:59:9B:7B:BD:2D:C8:00:DC:D5:8E:19:F6:ED:03:B9:31:6E:BE:3A:0F:AC:95:C4:A5:6D:C7:18:EF"
+      }
+    },
+    "security": {
+      "masvsLevel": "L2",
+      "encryptedLocalStorage": "AES-256-GCM",
+      "remoteWipeSupported": true,
+      "tlsMinVersion": "1.2"
+    }
+  }
+}
