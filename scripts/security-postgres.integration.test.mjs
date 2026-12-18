@@ -602,16 +602,6 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     });
 
 
-    await t.test('MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit',async()=>{
-      const id='archive-projection-fixture';
-      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic projection']);
-      const expected=async()=>(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0].version;
-      const read=async()=>{const response=await request('/api/sql/patients/'+id+'/dossier',{token:admin});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');const result=await response.json();assert.equal(result.patient.id,id);return result.patient.archiveVersion;};
-      const original=await expected();assert.equal(await read(),original);
-      await pool.query('UPDATE patients SET full_name=$1 WHERE id=$2 AND clinic_id=$3',['Synthetic revised projection',id,clinic]);
-      const revised=await expected();assert.notEqual(revised,original);assert.equal(await read(),revised);
-    });
-
     await t.test('MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP',async()=>{
       const id='archive-version-recreated-fixture',key=randomUUID(),delayedKey=randomUUID();
       const insert=()=>pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic recreated patient']);
@@ -852,6 +842,16 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const denied=await fetchDossier(current);assert.equal(denied.balanceInputTruncation,null);assert.deepEqual(denied.financials,[]);
       const unknown=await request('/api/sql/patients/no-such-coverage-patient/dossier',{token:admin});assert.equal(unknown.status,404);await unknown.text();
     });
+    await t.test('MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit',async()=>{
+      const id='archive-projection-fixture';
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic projection']);
+      const expected=async()=>(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0].version;
+      const read=async()=>{const response=await request('/api/sql/patients/'+id+'/dossier',{token:admin});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');const result=await response.json();assert.equal(result.patient.id,id);return result.patient.archiveVersion;};
+      const original=await expected();assert.equal(await read(),original);
+      await pool.query('UPDATE patients SET full_name=$1 WHERE id=$2 AND clinic_id=$3',['Synthetic revised projection',id,clinic]);
+      const revised=await expected();assert.notEqual(revised,original);assert.equal(await read(),revised);
+    });
+
     await t.test('MD-TST-017B-C07-C1-001 admin dossier exposes exact snapshot coverage without claiming monetary authority',async()=>{
       // C07-B has already created the synthetic tables and seeded overflow + isolated patient.
       const patientId='synthetic-dossier-coverage', otherId='synthetic-dossier-other';
