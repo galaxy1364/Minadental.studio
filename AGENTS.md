@@ -110,3 +110,6 @@ Latest continuation: [066](docs/engineering/evidence/CONTINUITY-066.md), [067](d
 
 
 Latest continuation: [068](docs/engineering/evidence/CONTINUITY-068.md), [069](docs/engineering/evidence/CONTINUITY-069.md), [070](docs/engineering/evidence/CONTINUITY-070.md). Versioned archive guard QA verified; postpush, client binding, mandatory version and deployment migration policy remain open.
+
+
+Latest continuation: [071](docs/engineering/evidence/CONTINUITY-071.md) / [JSON](docs/engineering/evidence/CONTINUITY-071.json). 070 exact postpush 499/499; 071 isolated G02 518/518. Mandatory archive intent version+key and legacy/outbox safe rejection; engineering postpush raw audit and independent acceptance pending. No gate/package closure, main mutation or release.

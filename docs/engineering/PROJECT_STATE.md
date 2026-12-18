@@ -318,3 +318,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 ## Continuity 027 — MD-CHG-TRACE-027
 
 [Postpush verification and C2A RED](evidence/CONTINUITY-027.md) · [test records](evidence/CONTINUITY-027.json). Exact applied C07-C1 verified 318/318 ordinary and 31/31 each bridge; bounded snapshot scope only. C2A six behavioral RED cases queued on isolated branch. Preserve OPEN-001..020, history and all gates.
+
+
+### Continuity 071 — confirmed archive intent, mandatory version/key (QA verified)
+[Evidence](evidence/CONTINUITY-071.md) · [Machine-readable records](evidence/CONTINUITY-071.json). MD-CHG-TRACE-071; 070 exact postpush raw logs 499/499; isolated RED 499/510, G01 496/517 and G02 518/518, all preserved. G02 `9d7387b4e9476e8e05638b0778adf77aba0b67df` selected nine exact code/test blobs, no QA workflow selector changes. Permanent engineering CI must be independently verified postpush; independent human acceptance still pending. All OPEN-001..020 retained. GATE 000 active; B ACTIVE, A/C PARTIAL, D/E/F OPEN; 0/6 accepted. No main merge, force push, production migration, deployment, signing or release.

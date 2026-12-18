@@ -283,6 +283,7 @@ function unpackPatientSqlRow(p: typeof patients.$inferSelect): Patient {
     notes: p.notes,
     createdByUid: p.createdByUid,
     archivedAt: p.archivedAt ? p.archivedAt.toISOString() : undefined,
+    archiveVersion: p.archiveVersion,
   });
 }
 
@@ -2278,11 +2279,13 @@ export async function deleteEntitySql(params: {
     throw new Error('BAD_REQUEST_MISSING_ID');
   }
 
-  if (operationId !== undefined && (entityType === 'patient' ? !validFinancialOperationId(operationId) : entityType !== 'financial' || !validFinancialOperationId(operationId)))
-    throw Error(entityType === 'patient' ? 'INVALID_PATIENT_ARCHIVE_OPERATION_ID' : 'INVALID_FINANCIAL_OPERATION_ID');
+  if (entityType === 'patient' && !validFinancialOperationId(operationId))
+    throw Error('INVALID_PATIENT_ARCHIVE_OPERATION_ID');
+  if (entityType !== 'patient' && operationId !== undefined && (entityType !== 'financial' || !validFinancialOperationId(operationId)))
+    throw Error('INVALID_FINANCIAL_OPERATION_ID');
   const key = typeof operationId === 'string' ? operationId : undefined;
-  // Compatibility only until the client captures a version before confirmation.
-  // A supplied version must never be ignored or refreshed at mutation time.
+  // Missing version is allowed only for exact historical unversioned receipt readback.
+  // Never let an unversioned first arrival mutate a patient.
   if (expectedPatientVersion !== undefined && (entityType !== 'patient' || !key || !validFinancialOperationId(expectedPatientVersion)))
     throw Error('INVALID_PATIENT_ARCHIVE_VERSION');
   const archiveVersion = typeof expectedPatientVersion === 'string' ? expectedPatientVersion : null;
@@ -2314,12 +2317,13 @@ export async function deleteEntitySql(params: {
             return true; // Historical acknowledgement, not proof of current archive state.
           }
         }
-        // Serialize the archive state transition and its audit in this transaction.
+        if (archiveVersion === null) throw Error('INVALID_PATIENT_ARCHIVE_VERSION');
+        // Serialize the version-bound archive state transition and its audit in this transaction.
         const [patient] = await tx.select({ archivedAt: patients.archivedAt, archiveVersion: patients.archiveVersion }).from(patients)
           .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID))).limit(1).for('update');
         if (!patient) throw Error('CONFLICT_PATIENT_DELETE_MISSING');
-        if (archiveVersion !== null && patient.archiveVersion !== archiveVersion) throw Error('CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED');
         if (patient.archivedAt !== null) throw Error('CONFLICT_PATIENT_ALREADY_ARCHIVED');
+        if (patient.archiveVersion !== archiveVersion) throw Error('CONFLICT_PATIENT_ARCHIVE_VERSION_CHANGED');
         const now = new Date();
         await tx.update(patients).set({ archivedAt: now, updatedAt: now })
           .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt)));

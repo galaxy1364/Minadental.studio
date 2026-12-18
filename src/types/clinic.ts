@@ -504,6 +504,8 @@ export interface ToothEndoRecord {
 
 export interface Patient {
   id: string;
+  /** Server-issued row generation; local writes must not reuse it as a fresh confirmation. */
+  archiveVersion?: string;
   fileNumber: string;
   fullName: string;
   phone: string;

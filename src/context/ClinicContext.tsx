@@ -1,5 +1,6 @@
 import { guaranteeChangeBlocked, GUARANTEE_HOLD_CODE, GUARANTEE_HOLD_MESSAGE } from '../lib/guaranteeReleaseHold.mjs';
 import { canonicalPatientKey } from '../lib/patientIdentityPolicy.mjs';
+import { isPatientArchiveBindingValue } from '../utils/patientArchiveBinding';
 import { runConfirmedFinancialMutation } from '../lib/financialAcknowledgement.mjs';
 import { runStandaloneSettlement, assertGenericFinancialIntent } from '../lib/standaloneSettlementFlow.mjs';
 import {recoverStandaloneSettlement} from '../lib/standaloneSettlementRecovery.mjs';
@@ -1732,6 +1733,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       for (const item of ordered) {
         if (getCurrentClinicActorUid() !== actor || item.ownerUid !== actor || item.vaultScope !== cacheScope) break;
         try {
+          if (item.entityType === 'patient' && item.method === 'DELETE') {
+            // Legacy queue entries cannot recreate the original user confirmation/version.
+            await idbBlockOutboxItem(item, 'invalid');
+            showSecurityAlert('درخواست بایگانی آفلاین قبلی برای بررسی محفوظ ماند؛ ارسال خودکار انجام نشد.');
+            continue;
+          }
           if (item.entityType === 'financial') {
             await idbBlockOutboxItem(item, 'invalid');
             showSecurityAlert('عملیات مالی آفلاین قبلی برای بررسی مستقل محفوظ ماند؛ ارسال خودکار انجام نشد.');
@@ -2424,6 +2431,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
 
       const restored: Patient = { ...target };
       delete restored.archivedAt;
+      // Restore rotates the server generation; an optimistic local row is not archive authority.
+      delete restored.archiveVersion;
 
       setArchivedPatients((prev) => prev.filter((p) => p.id !== id));
       setPatients((prev) => mergeById(prev, [restored]));
@@ -2604,12 +2613,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   );
 
   const deleteDocCloud = useCallback(
-    async (colName: string, id: string): Promise<boolean> => {
+    async (colName: string, id: string, confirmedPatientVersion?: string): Promise<boolean> => {
       if (!isAdminUser) {
         showSecurityAlert('حذف فقط توسط مدیر کلینیک مجاز است.');
         return false;
       }
       const sqlType = ENTITY_TYPE_MAP[colName];
+      // Patient archive requires the exact generation from confirmation, never a refreshed version.
+      if (colName === 'patients' && !isPatientArchiveBindingValue(confirmedPatientVersion)) {
+        showSecurityAlert('نسخه معتبر پرونده برای بایگانی لازم است؛ اطلاعات بیمار را دوباره دریافت کنید.');
+        return false;
+      }
       // Patient archive requires a live authoritative acknowledgement, never a queued success.
       if (colName === 'patients' && (!firebaseUser?.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine))) {
         showSecurityAlert('بایگانی پرونده فقط با ارتباط فعال و تأیید سرور امکان‌پذیر است.');
@@ -2641,7 +2655,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if (sqlType) { dossierQueueEpochRef.current += 1; dossierQueueWritesRef.current += 1; }
       try {
       if (patientDeleteKey !== null) {
-        try { patientIntent = await reservePatientDelete(id); }
+        try { patientIntent = await reservePatientDelete(id, confirmedPatientVersion); }
         catch {
           // Storage failure, conflict or unresolved outcome: never send the mutation.
           patientDeleteBarrierRef.current.delete(patientDeleteKey);
@@ -2681,7 +2695,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         } else {
           try {
             if (patientCurrent && (!patientCurrent() || !patientIntent)) return false;
-            const rev = patientCurrent ? await deleteSqlEntity(sqlType, id, undefined, patientIntent!, patientCurrent) : await deleteSqlEntity(sqlType, id);
+            const rev = patientCurrent ? await deleteSqlEntity(sqlType, id, undefined, patientIntent!, patientCurrent, confirmedPatientVersion) : await deleteSqlEntity(sqlType, id);
             if (patientCurrent && !patientCurrent()) return false;
             if (patientCurrent && (rev?.operationId !== patientIntent || rev.operationKind !== 'patient-archive' || rev.replayed !== false)) {
               // Historical or mismatched receipts are not authoritative current state.
@@ -2750,6 +2764,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         id: input.id ?? genId('pat'),
         createdByUid: existing?.createdByUid ?? firebaseUser?.uid ?? 'local',
       };
+      // Local create/edit is not a server-issued version projection.
+      delete record.archiveVersion;
 
       const fields: PreviewFieldItem[] = [
         {
@@ -2816,6 +2832,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
         getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle;
       if (!isCurrent()) return;
+      const confirmedPatientVersion = target.archiveVersion;
+      if (!isPatientArchiveBindingValue(confirmedPatientVersion)) {
+        showSecurityAlert('نسخه معتبر پرونده در دسترس نیست؛ اطلاعات بیمار را دوباره دریافت کنید.');
+        return;
+      }
       try {
       const confirmed = await requestTwoStepConfirmation({
         kind: 'delete',
@@ -2837,10 +2858,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
         await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`).catch(() => {});
       }
       if (!isCurrent()) return;
-      const committed = await deleteDocCloud('patients', id);
+      const committed = await deleteDocCloud('patients', id, confirmedPatientVersion);
       if (!committed || !isCurrent()) return;
       if (target) {
         const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
+        delete archivedRecord.archiveVersion;
         setArchivedPatients((prev) => isCurrent() ? [archivedRecord, ...prev.filter((x) => x.id !== id)] : prev);
       }
       setPatients((prev) => isCurrent() ? prev.filter((x) => x.id !== id) : prev);

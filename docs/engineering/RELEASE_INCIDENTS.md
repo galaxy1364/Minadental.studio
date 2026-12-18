@@ -35,3 +35,9 @@ New scope: canonical exact patient ID for clinical/financial filters in patient 
 
 ### Continuity 050 — G02 verified and applied; durable reload RED candidate
 [Evidence](evidence/CONTINUITY-050.md) · [JSON](evidence/CONTINUITY-050.json). 049 docs-head eight raw jobs PASS 438/438. DELETE-RETRY G02 eight raw jobs PASS 448/448; DELETE-011..018 PASS. Exact three tested runtime/test blobs applied to engineering c07daabcef7cf0cfb2a980504eea46634b932339; postpush CI pending. Provider-lifetime scope only. DELETE-DURABLE RED 019 full document reload test candidate 19cacaa951bdae9ee04f5240725207b782cdd93a, queued, NOT VERIFIED. Owner explicitly confirmed PR3 was merged by himself; incident actor uncertainty resolved, protection/deployment/release risk remains OPEN, no rollback or main change. All OPEN items retained.
+
+
+### Continuity 071 — confirmed archive intent, mandatory version/key (QA verified)
+[Evidence](evidence/CONTINUITY-071.md) · [Machine-readable records](evidence/CONTINUITY-071.json). MD-CHG-TRACE-071; 070 exact postpush raw logs 499/499; isolated RED 499/510, G01 496/517 and G02 518/518, all preserved. G02 `9d7387b4e9476e8e05638b0778adf77aba0b67df` selected nine exact code/test blobs, no QA workflow selector changes. Permanent engineering CI must be independently verified postpush; independent human acceptance still pending. All OPEN-001..020 retained. GATE 000 active; B ACTIVE, A/C PARTIAL, D/E/F OPEN; 0/6 accepted. No main merge, force push, production migration, deployment, signing or release.
+
+Main `73d1fd632b8fb34cfec96bd3d85a898d5c3aad3d` last commit modifies only two PWA metadata fields in index.html; divergent history remains OPEN; both branch protected flags false, detailed endpoint inaccessible. No main changes authorized or performed.

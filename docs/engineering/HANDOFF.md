@@ -457,3 +457,9 @@ Mandatory startup for every engineering turn: read [MASTER_EXECUTION_PROTOCOL.md
 
 ### Continuity 053 — durable G02 integrated; server RED candidate
 [Evidence](evidence/CONTINUITY-053.md) · [JSON](evidence/CONTINUITY-053.json). DELETE-DURABLE G02 eight raw jobs PASS 459/459; DELETE-019..024 PASS within same browser/vault scope. Exact five tested blobs integrated at 7c5d5299d8ac80a9b1a843554d71886cbbdf11e0; postpush CI pending. 052 docs-head WebKit storage cancelled, other jobs successful by metadata, not full raw verification. DELETE-SERVER RED candidate b54e56158a815f93fc028d2fb8c521bbe2ca52e8 adds PostgreSQL 025/026 duplicate archive and missing target; NOT VERIFIED or integrated. Server receipt/reconciliation and cross-device/session/backup remain OPEN. All OPEN items retained.
+
+
+### Continuity 071 — confirmed archive intent, mandatory version/key (QA verified)
+[Evidence](evidence/CONTINUITY-071.md) · [Machine-readable records](evidence/CONTINUITY-071.json). MD-CHG-TRACE-071; 070 exact postpush raw logs 499/499; isolated RED 499/510, G01 496/517 and G02 518/518, all preserved. G02 `9d7387b4e9476e8e05638b0778adf77aba0b67df` selected nine exact code/test blobs, no QA workflow selector changes. Permanent engineering CI must be independently verified postpush; independent human acceptance still pending. All OPEN-001..020 retained. GATE 000 active; B ACTIVE, A/C PARTIAL, D/E/F OPEN; 0/6 accepted. No main merge, force push, production migration, deployment, signing or release.
+
+Next: exact permanent postpush eight-job log audit; then concurrent restore/backup generation, fencing, safe hold closure, SSE parallel branch and main review, no automatic retry. Follow existing B→D→E→A→C→F.

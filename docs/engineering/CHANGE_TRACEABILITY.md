@@ -292,3 +292,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 070 — versioned archive guard QA verified
 [Evidence](evidence/CONTINUITY-070.md). Exact QA 027c5af70af561a0f1239f09c896bfa55dd10d28: 499/499 executions; DELETE-039/040 PASS. Five tested blobs selected, workflow selectors preserved. Postpush pending; version optional until client binding and mandatory policy completed. Migration 021 not production applied. All OPEN retained; release blocked.
+
+
+### Continuity 071 — confirmed archive intent, mandatory version/key (QA verified)
+[Evidence](evidence/CONTINUITY-071.md) · [Machine-readable records](evidence/CONTINUITY-071.json). MD-CHG-TRACE-071; 070 exact postpush raw logs 499/499; isolated RED 499/510, G01 496/517 and G02 518/518, all preserved. G02 `9d7387b4e9476e8e05638b0778adf77aba0b67df` selected nine exact code/test blobs, no QA workflow selector changes. Permanent engineering CI must be independently verified postpush; independent human acceptance still pending. All OPEN-001..020 retained. GATE 000 active; B ACTIVE, A/C PARTIAL, D/E/F OPEN; 0/6 accepted. No main merge, force push, production migration, deployment, signing or release.
