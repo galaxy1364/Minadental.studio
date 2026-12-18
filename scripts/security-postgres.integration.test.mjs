@@ -1024,6 +1024,137 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.deepEqual(await patientState(id),before);assert.deepEqual(await checkpointState(backup.id),saved);assert.equal(await restoreAudits(backup.id),0);
     });
 
+
+    // 073: Synthetic ownership fixture. All dynamic SQL identifiers come only from the fixed descriptors below.
+    await pool.query(await readFile(new URL('./fixtures/restore-ownership-fixture.sql',import.meta.url),'utf8'));
+    const foreignClinic='fixture-other-restore-clinic',ownPatient='restore-073-own-patient',foreignPatient='restore-073-other-patient',foreignStaff='restore-073-other-staff';
+    await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$3,$1,'Synthetic own patient'),($2,$4,$2,'Synthetic foreign patient')",[ownPatient,foreignPatient,clinic,foreignClinic]);
+    await pool.query("INSERT INTO staff_members(id,clinic_id,name,email,role,share_model) VALUES($1,$2,'Synthetic foreign staff','restore-other@fixture.invalid','doctor','percent')",[foreignStaff,foreignClinic]);
+    const entities=[
+      {key:'appointments',table:'appointments',label:'appointment',linked:true,marker:'reason',required:{patient_id:ownPatient}},
+      {key:'treatments',table:'treatments',label:'treatment',linked:true,marker:'title',required:{patient_id:ownPatient}},
+      {key:'labOrders',table:'lab_orders',label:'lab order',linked:true,marker:'work_type',required:{patient_id:ownPatient}},
+      {key:'implants',table:'implant_cases',label:'implant',linked:true,marker:'brand',required:{patient_id:ownPatient}},
+      {key:'financials',table:'financial_items',label:'financial',linked:true,marker:'title',required:{patient_id:ownPatient,patient_name:'Synthetic patient',kind:'installment',title:'Synthetic old',due_date_key:'1405/09/27'}},
+      {key:'inventory',table:'inventory_items',label:'inventory',linked:false,marker:'name',required:{name:'Synthetic old',category:'Synthetic category'}},
+      {key:'messages',table:'clinic_messages',label:'message',linked:false,marker:'title',required:{}},
+      {key:'customReminders',table:'reminders',label:'reminder',linked:true,marker:'title',required:{title:'Synthetic old',due_date_key:'1405/09/27',patient_id:ownPatient}},
+    ];
+    const entityRow=async(d,id)=>(await pool.query('SELECT * FROM '+d.table+' WHERE id=$1',[id])).rows;
+    const seedEntity=async(d,id,owner,patientId=ownPatient)=>{
+      const values={id,clinic_id:owner,...d.required,[d.marker]:'Synthetic old'};
+      if(d.linked)values.patient_id=patientId;
+      const cols=Object.keys(values);
+      await pool.query('INSERT INTO '+d.table+'('+cols.join(',')+') VALUES('+cols.map((_,i)=>',async()=>{
+      const stream=await openStream(current);
+      try{
+        await pool.query('UPDATE staff_members SET permissions_json=$1 WHERE id=$2',[JSON.stringify(['patients_view','finance_view']),doctorId]);
+        await expectStreamClosed(stream);
+        await pool.query('UPDATE staff_members SET active=false WHERE id=$1',[doctorId]);
+        await revision(current,401);await login(doctorEmail,newPassword,403);
+      }finally{stream.close();}
+    });
+  }finally{
+    if(child&&child.exitCode===null){child.kill('SIGTERM');await Promise.race([childExit,delay(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}
+    await pool.end();
+  }
+});
++(i+1)).join(',')+')',Object.values(values));
+    };
+    const restoreRecord=(d,id,patientId=ownPatient,change='Synthetic restored')=>({
+      id,patientId,patientName:'Synthetic patient',patientPhone:'',doctorName:'Synthetic doctor',doctorId:'',title:change,name:change,reason:change,workType:change,brand:change,category:'Synthetic category',kind:'installment',dateKey:'1405/09/27',dueDateKey:'1405/09/27',sendDateKey:'1405/09/27',sentDateKey:'1405/09/27',time:'10:00',amount:17,quantity:3,basePrice:17,finalPrice:17,notes:'Synthetic fixture',assignedToStaffId:'',targetName:'Synthetic recipient',body:'Synthetic message'
+    });
+    const restorePayload=(payload,backup)=>request('/api/sql/restore',{token:admin,method:'POST',body:{payload:{clinicName:'Synthetic ownership restore',reminderPrefs:{},...payload},preRestoreBackup:backup}});
+    const clinicStamp=async()=>(await pool.query('SELECT updated_at FROM clinics WHERE clinic_id=$1',[clinic])).rows[0];
+    const assertRestoreConflict=async({d,id,payload,backup,expected})=>{
+      const before={patient:await patientState(ownPatient),foreignPatient:await patientState(foreignPatient),row:await entityRow(d,id),checkpoint:await checkpointState(backup.id),audit:await restoreAudits(backup.id),clinic:await clinicStamp()};
+      const response=await restorePayload({patients:[snapshotPatient(ownPatient,'Synthetic preceding write must roll back',before.patient.version)],...payload},backup);
+      const body=await response.json();
+      const after={patient:await patientState(ownPatient),foreignPatient:await patientState(foreignPatient),row:await entityRow(d,id),checkpoint:await checkpointState(backup.id),audit:await restoreAudits(backup.id),clinic:await clinicStamp()};
+      assert.deepEqual({status:response.status,code:body.code,state:after},{status:409,code:expected,state:before});
+    };
+    for(const [index,d] of entities.entries()){
+      const number=String(index+1).padStart(3,'0');
+      await t.test('MD-TST-017B-C07-C2B-RESTORE-'+number+' '+d.label+' foreign row collision aborts checkpoint and prior patient write',async()=>{
+        const id='restore-073-foreign-row-'+number,backup=checkpoint('restore-073-checkpoint-'+number);
+        await seedEntity(d,id,foreignClinic,foreignPatient);
+        await assertRestoreConflict({d,id,payload:{[d.key]:[restoreRecord(d,id)]},backup,expected:'CONFLICT_RESTORE_ENTITY_CLINIC'});
+      });
+    }
+    for(const [index,d] of entities.filter(x=>x.linked).entries()){
+      const number=String(index+9).padStart(3,'0');
+      await t.test('MD-TST-017B-C07-C2B-RESTORE-'+number+' '+d.label+' rejects foreign patient reference in a new row',async()=>{
+        const id='restore-073-foreign-reference-'+number,backup=checkpoint('restore-073-checkpoint-'+number);
+        await assertRestoreConflict({d,id,payload:{[d.key]:[restoreRecord(d,id,foreignPatient)]},backup,expected:'CONFLICT_RESTORE_PATIENT_REFERENCE'});
+      });
+    }
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient',async()=>{
+      const d=entities.find(x=>x.key==='customReminders'),id='restore-073-legacy-reminder',backup=checkpoint('restore-073-checkpoint-015');
+      await assertRestoreConflict({d,id,payload:{reminderPrefs:{customReminders:[restoreRecord(d,id,foreignPatient)]}},backup,expected:'CONFLICT_RESTORE_PATIENT_REFERENCE'});
+    });
+    for(const [number,key,field] of [['016','treatments','doctorId'],['017','customReminders','assignedToStaffId']]){
+      await t.test('MD-TST-017B-C07-C2B-RESTORE-'+number+' '+key+' cannot reference staff from a different clinic',async()=>{
+        const d=entities.find(x=>x.key===key),id='restore-073-foreign-staff-'+number,backup=checkpoint('restore-073-checkpoint-'+number);
+        await assertRestoreConflict({d,id,payload:{[key]:[{...restoreRecord(d,id),[field]:foreignStaff}]},backup,expected:'CONFLICT_RESTORE_STAFF_REFERENCE'});
+      });
+    }
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed',async()=>{
+      const d=entities.find(x=>x.key==='financials'),id='restore-073-missing-patient',backup=checkpoint('restore-073-checkpoint-018');
+      await assertRestoreConflict({d,id,payload:{financials:[restoreRecord(d,id,'restore-073-never-present')]},backup,expected:'CONFLICT_RESTORE_PATIENT_REFERENCE'});
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot',async()=>{
+      const newPatient='restore-073-created-patient',backup=checkpoint('restore-073-checkpoint-019');
+      const payload={patients:[snapshotPatient(newPatient,'Synthetic new patient',undefined)],reminderPrefs:{}};
+      for(const d of entities){
+        const updateId='restore-073-own-update-'+d.key,newId='restore-073-own-new-'+d.key;
+        await seedEntity(d,updateId,clinic);
+        payload[d.key]=[restoreRecord(d,updateId,ownPatient),restoreRecord(d,newId,newPatient)];
+        if(d.key==='treatments')payload[d.key][0].doctorId=adminId;
+        if(d.key==='customReminders')payload[d.key][0].assignedToStaffId=adminId;
+      }
+      payload.financials.push({...restoreRecord(entities.find(x=>x.key==='financials'),'restore-073-unlinked-expense',''),kind:'expense'});
+      payload.reminderPrefs.customReminders=[restoreRecord(entities.find(x=>x.key==='customReminders'),'restore-073-legacy-own-reminder','')];
+      const response=await restorePayload(payload,backup);const body=await response.json();assert.equal(response.status,200,JSON.stringify({status:response.status,body}));assert.equal(body.ok,true);
+      assert.equal((await patientState(newPatient)).clinic_id,clinic);
+      for(const d of entities)for(const [prefix,patientId] of [['update',ownPatient],['new',newPatient]]){
+        const [row]=await entityRow(d,'restore-073-own-'+prefix+'-'+d.key);
+        assert.equal(row.clinic_id,clinic);assert.equal(row[d.marker],'Synthetic restored');if(d.linked)assert.equal(row.patient_id,patientId);
+      }
+      assert.equal((await entityRow(entities[4],'restore-073-unlinked-expense'))[0].patient_id,'');
+      assert.equal((await entityRow(entities[7],'restore-073-legacy-own-reminder'))[0].patient_id,'');
+      assert.equal((await checkpointState(backup.id)).length,1);assert.equal(await restoreAudits(backup.id),1);
+    });
+    const backupAuditCount=async id=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='BACKUP' AND entity_type='backup' AND entity_id=$1",[id])).rows[0].n;
+    const postBackup=backup=>request('/api/sql/backups',{token:admin,method:'POST',body:backup});
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit',async()=>{
+      const original=checkpoint('restore-073-backup-foreign');
+      await pool.query('INSERT INTO clinic_backups(id,clinic_id,label,jalali_date_key,jalali_time,created_by,summary,drive_file_id,payload_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[original.id,foreignClinic,original.label,original.jalaliDateKey,original.jalaliTime,original.createdBy,original.summary,'synthetic-original-drive',original.payloadJson]);
+      const before={row:await checkpointState(original.id),audit:await backupAuditCount(original.id)};
+      const response=await postBackup({...original,summary:'Synthetic forbidden change',driveFileId:'synthetic-foreign-drive'});const body=await response.json();
+      assert.deepEqual({status:response.status,code:body.code,row:await checkpointState(original.id),audit:await backupAuditCount(original.id)},{status:409,code:'CONFLICT_BACKUP_CHECKPOINT',...before});
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite',async()=>{
+      const original=checkpoint('restore-073-backup-mismatch');await saveCheckpoint(original);
+      const before={row:await checkpointState(original.id),audit:await backupAuditCount(original.id)};
+      const response=await postBackup({...original,payloadJson:'{"patients":[{"id":"mismatch"}]}',summary:'Synthetic forbidden change',driveFileId:'synthetic-mismatch-drive'});const body=await response.json();
+      assert.deepEqual({status:response.status,code:body.code,row:await checkpointState(original.id),audit:await backupAuditCount(original.id)},{status:409,code:'CONFLICT_BACKUP_CHECKPOINT',...before});
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails',async()=>{
+      const original=checkpoint('restore-073-backup-audit');await saveCheckpoint(original);
+      const before={row:await checkpointState(original.id),audit:await backupAuditCount(original.id)};
+      await pool.query("ALTER TABLE audit_logs ADD CONSTRAINT fixture_073_backup_audit_failure CHECK (action <> 'BACKUP' OR entity_id <> 'restore-073-backup-audit') NOT VALID");
+      let response;try{response=await postBackup({...original,summary:'Synthetic should roll back',driveFileId:'synthetic-rollback-drive'});await response.json();}
+      finally{await pool.query('ALTER TABLE audit_logs DROP CONSTRAINT fixture_073_backup_audit_failure');}
+      assert.deepEqual({status:response.status,row:await checkpointState(original.id),audit:await backupAuditCount(original.id)},{status:500,...before});
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit',async()=>{
+      const original=checkpoint('restore-073-backup-exact');await saveCheckpoint(original);
+      const [before]=await checkpointState(original.id);const audit=await backupAuditCount(original.id);
+      const response=await postBackup({...original,summary:'Synthetic revised summary',driveFileId:'synthetic-exact-drive'});assert.equal(response.status,200);assert.equal((await response.json()).ok,true);
+      const [after]=await checkpointState(original.id);
+      assert.deepEqual(after,{...before,summary:'Synthetic revised summary',drive_file_id:'synthetic-exact-drive'});assert.equal(await backupAuditCount(original.id),audit+1);
+    });
+
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{
