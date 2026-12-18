@@ -1,0 +1,974 @@
+{
+  "id": "CONTINUITY-073-POSTPUSH",
+  "change": "MD-CHG-TRACE-073",
+  "date": "2026-12-18",
+  "repo": "galaxy1364/Minadental.studio",
+  "verifiedEngineering": {
+    "sha": "ae8cee0b924b3e40328b2103a36a5b8640765fc5",
+    "tree": "ed91ef6f8c72027366441022c80d6c637095ae84",
+    "parent": "1cc56ac5980284da7c024a742ce2a545d678d797",
+    "branch": "security/gate-000-release-safety",
+    "exactBlobs": [
+      {
+        "path": "src/db/clinicRepo.ts",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "9312ada6aa7c8f0f747292769656e5f8ac590087"
+      },
+      {
+        "path": "server.ts",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "2e899bf42f022597bca9a056cc872aa411a84cf9"
+      },
+      {
+        "path": "scripts/security-postgres.integration.test.mjs",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "84d443acf4496269c979beb6f10f51dbe73f10ba"
+      },
+      {
+        "path": "scripts/fixtures/restore-ownership-fixture.sql",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "0c7df4f4624d7da672999d75f3b2f2b0957e6204"
+      }
+    ],
+    "docBlobChanges": [
+      {
+        "path": "AGENTS.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "77feb180563229d42986ba575edc08705b0fdb1e"
+      },
+      {
+        "path": "docs/engineering/CHANGE_TRACEABILITY.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "fad40324c04500dfd9346b48051aac23689c42df"
+      },
+      {
+        "path": "docs/engineering/PROJECT_STATE.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "8c5539b82e124fc1a5fab6d422598558f9f13a86"
+      },
+      {
+        "path": "docs/engineering/HANDOFF.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "5b5320040d6b5c13acf0ab2aec101bf08b1650ca"
+      },
+      {
+        "path": "docs/engineering/ROADMAP.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "d4243827e7aff778cf8ccbbadad103f61f40015a"
+      },
+      {
+        "path": "docs/engineering/INCOMPLETE_WORK.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "60e84d04c1f9688c57910317b6294a80e0da0744"
+      },
+      {
+        "path": "docs/engineering/TEST_MATRIX.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "c02c365764f931d24cdb87f579a08210c2d8c84a"
+      },
+      {
+        "path": "docs/engineering/REGRESSION_REGISTRY.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b14272c455932f9fead584960df7c0694be8e26d"
+      },
+      {
+        "path": "docs/engineering/IMPLEMENTATION_REGISTER.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "f96f6ea0881cc5b09306bbf81afe268bc06219e8"
+      },
+      {
+        "path": "docs/engineering/AUDIT_LOG.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "e8bd03b567676d0bc975bd63a87fd9c5a5de33a2"
+      },
+      {
+        "path": "docs/engineering/KNOWN_ISSUES.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "a02b07e1b05766e74fb95a4e67aa808ac9749d3e"
+      },
+      {
+        "path": "docs/engineering/API_CONTRACTS.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "49411305961f7f451e11915fc8d71984486fc774"
+      },
+      {
+        "path": "docs/engineering/DATA_MODEL.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "8f58990ca00746bcabd4c9d5c6730dae820e7a70"
+      },
+      {
+        "path": "docs/engineering/INFRASTRUCTURE_CLOSURE.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "ba6f680727d4da80930a4eae944ee9d58c2ee6df"
+      },
+      {
+        "path": "docs/engineering/SECURITY_SPEC.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b9927f5720818fc2e75159ff2466861441e37e6e"
+      },
+      {
+        "path": "docs/engineering/QUALITY_GATES.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7dc36cb9340fbe98460a23bd85130acfb279db4c"
+      },
+      {
+        "path": "docs/engineering/RELEASE_CHECKLIST.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "ddfcb1e97b006ce4ba3077c44018440d658ed4f5"
+      },
+      {
+        "path": "docs/engineering/evidence/CONTINUITY-073.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "a01e74568eda57cbf0378bec404cf3b7c35319a8"
+      },
+      {
+        "path": "docs/engineering/evidence/CONTINUITY-073.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "5845e37f9b156e2e19d1347bbab8462755ece2ee"
+      }
+    ]
+  },
+  "main": {
+    "name": "main",
+    "sha": "73d1fd632b8fb34cfec96bd3d85a898d5c3aad3d",
+    "tree": "b71c19410a9fa15c7f0d9d9556989a5de8effe03",
+    "parent": "5101f2f419e4c556159616aefcc126f817d7f077",
+    "protected": false
+  },
+  "sourceVersion": "1.2.0",
+  "installedVersion": "NOT VERIFIED",
+  "verification": {
+    "total": 605,
+    "pass": 605,
+    "check": [
+      {
+        "name": "postgres-security-integration",
+        "count": 23,
+        "all": true
+      },
+      {
+        "name": "bridge (chromium)",
+        "count": 23,
+        "all": true
+      },
+      {
+        "name": "bridge (webkit)",
+        "count": 23,
+        "all": true
+      }
+    ],
+    "runs": [
+      {
+        "id": 50339010566,
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": "ae8cee0b924b3e40328b2103a36a5b8640765fc5",
+        "head_branch": "security/gate-000-release-safety",
+        "run_attempt": 1
+      },
+      {
+        "id": 50339008465,
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": "ae8cee0b924b3e40328b2103a36a5b8640765fc5",
+        "head_branch": "security/gate-000-release-safety",
+        "run_attempt": 1
+      },
+      {
+        "id": 50339008915,
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": "ae8cee0b924b3e40328b2103a36a5b8640765fc5",
+        "head_branch": "security/gate-000-release-safety",
+        "run_attempt": 1
+      }
+    ]
+  },
+  "records": [
+    {
+      "id": 155286250644,
+      "run": 50339008465,
+      "name": "validate",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "846e103a3694187692d0e54668c778a7e0a4cf7a261ff78e02056611df222593",
+      "summary": [
+        "ok 44 - MD-TST-017B-C07-C2B-DELETE-001 rejected patient deletion must preserve active dossier and count",
+        "ok 45 - MD-TST-017B-C07-C2B-DELETE-002 unknown online deletion outcome must not report success",
+        "ok 46 - MD-TST-017B-C07-C2B-DELETE-003 in-flight online delete invalidates stale dossier response",
+        "ok 47 - MD-TST-017B-C07-C2B-DELETE-004 archive only after valid acknowledgement and deferred notice",
+        "ok 48 - MD-TST-017B-C07-C2B-DELETE-005 malformed acknowledgement preserves patient and emits no success",
+        "ok 49 - MD-TST-017B-C07-C2B-DELETE-006 offline patient archive refused without queue or state change",
+        "ok 50 - MD-TST-017B-C07-C2B-DELETE-007 cancelled confirmation never sends delete or shows success",
+        "ok 51 - MD-TST-017B-C07-C2B-DELETE-008 old vault response cannot archive into changed session",
+        "ok 52 - MD-TST-017B-C07-C2B-DELETE-011 unknown outcome blocks another request for the same patient",
+        "ok 53 - MD-TST-017B-C07-C2B-DELETE-012 malformed acknowledgement blocks retry for the same patient",
+        "ok 54 - MD-TST-017B-C07-C2B-DELETE-013 concurrent requests for same patient must send once",
+        "ok 55 - MD-TST-017B-C07-C2B-DELETE-014 explicit forbidden rejection permits a fresh authorized request",
+        "ok 56 - MD-TST-017B-C07-C2B-DELETE-015 ambiguous target does not block a different patient",
+        "ok 57 - MD-TST-017B-C07-C2B-DELETE-016 acknowledged target remains guarded against stale repeat",
+        "ok 58 - MD-TST-017B-C07-C2B-DELETE-020 storage reservation failure blocks transport and preserves patient",
+        "ok 59 - MD-TST-017B-C07-C2B-DELETE-048 extracted legacy archive without version fails before transport",
+        "# tests 257",
+        "# pass 257",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 257,
+        "pass": 257,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Public metadata regression tests",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies",
+          "conclusion": "success"
+        },
+        {
+          "name": "TypeScript typecheck",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build PWA and unsigned platform metadata",
+          "conclusion": "success"
+        },
+        {
+          "name": "Existing fixture, static and HTTP smoke regression suite",
+          "conclusion": "success"
+        },
+        {
+          "name": "Release status",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 155286251261,
+      "run": 50339008465,
+      "name": "postgres-security-integration",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "c8fcc1ca8bd76c0895c0672f1fa2e4b7c60850265845be106980c579c47429e7",
+      "summary": [
+        "ok 20 - MD-TST-017B-C07-C2B-DELETE-025 concurrent independent patient archive requests must commit only once",
+        "ok 21 - MD-TST-017B-C07-C2B-DELETE-026 missing patient must not emit a successful archive or audit",
+        "ok 22 - MD-TST-017B-C07-C2B-DELETE-027 HTTP archive conflicts and audit rollback preserve patient state",
+        "ok 23 - MD-TST-017B-C07-C2B-DELETE-028 keyed archive receipt is historical and cannot archive a restored patient on replay",
+        "ok 24 - MD-TST-017B-C07-C2B-DELETE-029 archive receipt rollback and actor/clinic binding",
+        "ok 25 - MD-TST-017B-C07-C2B-DELETE-034 authenticated receipt observation separates historical commit from current patient state",
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version",
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP",
+        "ok 37 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit",
+        "ok 42 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+        "ok 43 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+        "ok 44 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+        "ok 45 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+        "ok 46 - MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+        "ok 47 - MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+        "ok 48 - MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+        "ok 49 - MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+        "ok 50 - MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+        "ok 51 - MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+        "ok 52 - MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+        "ok 53 - MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+        "ok 54 - MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+        "ok 55 - MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+        "ok 56 - MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+        "ok 57 - MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+        "ok 58 - MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+        "ok 59 - MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+        "ok 60 - MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+        "ok 61 - MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+        "ok 62 - MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+        "ok 63 - MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+        "ok 64 - MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+        "ok 65 - MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+        "ok 66 - MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+        "ok 67 - MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+        "ok 68 - MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+        "# tests 70",
+        "# pass 70",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 70,
+        "pass": 70,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test real PostgreSQL and staff HTTP/SSE using only synthetic fixtures",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 155286251359,
+      "run": 50339008465,
+      "name": "browser-storage-integration (webkit)",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "ef7cf4473d446040cbd4125b2564c0de602b3746a3df846284d646da2b3f646c",
+      "summary": [
+        "# tests 32",
+        "# pass 32",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 32,
+        "pass": 32,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies and pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify pinned browser environment",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install actual browser engine",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run real IndexedDB and Web Crypto integration",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 155286251348,
+      "run": 50339008465,
+      "name": "browser-storage-integration (chromium)",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "e5a3338b2b49f7a5d30ecc6c48345b337c6682d0d8620ba1897fc1ec874c7f66",
+      "summary": [
+        "# tests 32",
+        "# pass 32",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 32,
+        "pass": 32,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies and pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify pinned browser environment",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install actual browser engine",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run real IndexedDB and Web Crypto integration",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 155286251840,
+      "run": 50339008915,
+      "name": "mounted (chromium)",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "1625cd1fb8c91522e186cb3708b6569477005b63378539716b356e8bb59c4515",
+      "summary": [
+        "ok 14 - MD-TST-017B-C07-C2B-DELETE-009 actual confirmation and delayed archive acknowledgement",
+        "ok 15 - MD-TST-017B-C07-C2B-DELETE-010 server refusal preserves patient after actual confirmation",
+        "ok 16 - MD-TST-017B-C07-C2B-DELETE-017 mounted repeated confirmation after ambiguous HTTP outcome does not resend",
+        "ok 17 - MD-TST-017B-C07-C2B-DELETE-018 mounted repeated confirmation after malformed acknowledgement does not resend",
+        "ok 18 - MD-TST-017B-C07-C2B-DELETE-019 ambiguous delete must remain blocked after full page reload",
+        "ok 19 - MD-TST-017B-C07-C2B-DELETE-021 actual encrypted reservation CAS across tabs and exact rejection release",
+        "ok 20 - MD-TST-017B-C07-C2B-DELETE-022 actual reservation transaction abort blocks archive transport",
+        "ok 21 - MD-TST-017B-C07-C2B-DELETE-023 corrupt encrypted reservation fails closed without plaintext identity",
+        "ok 22 - MD-TST-017B-C07-C2B-DELETE-024 actual second-tab archive cannot duplicate held network request",
+        "ok 23 - MD-TST-017B-C07-C2B-DELETE-030 actual archive transport binds encrypted reservation UUID",
+        "ok 24 - MD-TST-017B-C07-C2B-DELETE-031 refuses wrong-key archive receipt without local success",
+        "ok 25 - MD-TST-017B-C07-C2B-DELETE-032 refuses historical archive receipt without local success",
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-033 refuses missing archive receipt without local success",
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-035 mounted recovery observation active preserves exact hold and local state",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-036 mounted recovery observation unknown preserves exact hold and local state",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-037 mounted recovery observation wrong-key preserves exact hold and local state",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-038 nonadmin cannot observe a held archive receipt",
+        "ok 31 - MD-TST-017B-C07-C2B-DELETE-044 actual confirmation transports the original server-issued patient version and held operation key even after a newer dossier refresh",
+        "ok 32 - MD-TST-017B-C07-C2B-DELETE-046 missing row generation refuses archive before opening confirmation",
+        "ok 33 - MD-TST-017B-C07-C2B-DELETE-047 legacy patient DELETE in durable outbox is blocked and retained without HTTP dispatch",
+        "ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+        "ok 35 - MD-TST-017B-C07-C2B-DELETE-054 unsuccessful authenticated restore does not publish imported patient",
+        "ok 36 - MD-TST-017B-C07-C2B-DELETE-055 confirmation opened before restore cannot dispatch archive during restore",
+        "# tests 36",
+        "# pass 36",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 36,
+        "pass": 36,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Identity and syntax",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute mounted provider behavior tests",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 155286251213,
+      "run": 50339008915,
+      "name": "mounted (webkit)",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "8e2b0f1882788302185358858cfa4b9bef7c3c49146f4a4ab4b7c465b34a88be",
+      "summary": [
+        "ok 14 - MD-TST-017B-C07-C2B-DELETE-009 actual confirmation and delayed archive acknowledgement",
+        "ok 15 - MD-TST-017B-C07-C2B-DELETE-010 server refusal preserves patient after actual confirmation",
+        "ok 16 - MD-TST-017B-C07-C2B-DELETE-017 mounted repeated confirmation after ambiguous HTTP outcome does not resend",
+        "ok 17 - MD-TST-017B-C07-C2B-DELETE-018 mounted repeated confirmation after malformed acknowledgement does not resend",
+        "ok 18 - MD-TST-017B-C07-C2B-DELETE-019 ambiguous delete must remain blocked after full page reload",
+        "ok 19 - MD-TST-017B-C07-C2B-DELETE-021 actual encrypted reservation CAS across tabs and exact rejection release",
+        "ok 20 - MD-TST-017B-C07-C2B-DELETE-022 actual reservation transaction abort blocks archive transport",
+        "ok 21 - MD-TST-017B-C07-C2B-DELETE-023 corrupt encrypted reservation fails closed without plaintext identity",
+        "ok 22 - MD-TST-017B-C07-C2B-DELETE-024 actual second-tab archive cannot duplicate held network request",
+        "ok 23 - MD-TST-017B-C07-C2B-DELETE-030 actual archive transport binds encrypted reservation UUID",
+        "ok 24 - MD-TST-017B-C07-C2B-DELETE-031 refuses wrong-key archive receipt without local success",
+        "ok 25 - MD-TST-017B-C07-C2B-DELETE-032 refuses historical archive receipt without local success",
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-033 refuses missing archive receipt without local success",
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-035 mounted recovery observation active preserves exact hold and local state",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-036 mounted recovery observation unknown preserves exact hold and local state",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-037 mounted recovery observation wrong-key preserves exact hold and local state",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-038 nonadmin cannot observe a held archive receipt",
+        "ok 31 - MD-TST-017B-C07-C2B-DELETE-044 actual confirmation transports the original server-issued patient version and held operation key even after a newer dossier refresh",
+        "ok 32 - MD-TST-017B-C07-C2B-DELETE-046 missing row generation refuses archive before opening confirmation",
+        "ok 33 - MD-TST-017B-C07-C2B-DELETE-047 legacy patient DELETE in durable outbox is blocked and retained without HTTP dispatch",
+        "ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+        "ok 35 - MD-TST-017B-C07-C2B-DELETE-054 unsuccessful authenticated restore does not publish imported patient",
+        "ok 36 - MD-TST-017B-C07-C2B-DELETE-055 confirmation opened before restore cannot dispatch archive during restore",
+        "# tests 36",
+        "# pass 36",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 36,
+        "pass": 36,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Identity and syntax",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute mounted provider behavior tests",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 155286262463,
+      "run": 50339010566,
+      "name": "bridge (chromium)",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "2d04f73a27629bf1e4ec542ea1c7bac3e43f59286f01b170dcc5734974601ee7",
+      "summary": [
+        "ok 20 - MD-TST-017B-C07-C2B-DELETE-025 concurrent independent patient archive requests must commit only once",
+        "ok 21 - MD-TST-017B-C07-C2B-DELETE-026 missing patient must not emit a successful archive or audit",
+        "ok 22 - MD-TST-017B-C07-C2B-DELETE-027 HTTP archive conflicts and audit rollback preserve patient state",
+        "ok 23 - MD-TST-017B-C07-C2B-DELETE-028 keyed archive receipt is historical and cannot archive a restored patient on replay",
+        "ok 24 - MD-TST-017B-C07-C2B-DELETE-029 archive receipt rollback and actor/clinic binding",
+        "ok 25 - MD-TST-017B-C07-C2B-DELETE-034 authenticated receipt observation separates historical commit from current patient state",
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version",
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP",
+        "ok 38 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit",
+        "ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+        "ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+        "ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+        "ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+        "ok 47 - MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+        "ok 48 - MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+        "ok 49 - MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+        "ok 50 - MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+        "ok 51 - MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+        "ok 52 - MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+        "ok 53 - MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+        "ok 54 - MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+        "ok 55 - MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+        "ok 56 - MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+        "ok 57 - MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+        "ok 58 - MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+        "ok 59 - MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+        "ok 60 - MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+        "ok 61 - MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+        "ok 62 - MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+        "ok 63 - MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+        "ok 64 - MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+        "ok 65 - MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+        "ok 66 - MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+        "ok 67 - MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+        "ok 68 - MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+        "ok 69 - MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+        "# tests 71",
+        "# pass 71",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 71,
+        "pass": 71,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Syntax and exact candidate identity",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute isolated PostgreSQL suite plus actual browser bridge",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 155286261739,
+      "run": 50339010566,
+      "name": "bridge (webkit)",
+      "conclusion": "success",
+      "exact": true,
+      "sha256": "149e33a096385ee91f9a5d29ecb62e7300ff370c6aac5f7b946acd593d612ca6",
+      "summary": [
+        "ok 20 - MD-TST-017B-C07-C2B-DELETE-025 concurrent independent patient archive requests must commit only once",
+        "ok 21 - MD-TST-017B-C07-C2B-DELETE-026 missing patient must not emit a successful archive or audit",
+        "ok 22 - MD-TST-017B-C07-C2B-DELETE-027 HTTP archive conflicts and audit rollback preserve patient state",
+        "ok 23 - MD-TST-017B-C07-C2B-DELETE-028 keyed archive receipt is historical and cannot archive a restored patient on replay",
+        "ok 24 - MD-TST-017B-C07-C2B-DELETE-029 archive receipt rollback and actor/clinic binding",
+        "ok 25 - MD-TST-017B-C07-C2B-DELETE-034 authenticated receipt observation separates historical commit from current patient state",
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version",
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP",
+        "ok 38 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit",
+        "ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+        "ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+        "ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+        "ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+        "ok 47 - MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+        "ok 48 - MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+        "ok 49 - MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+        "ok 50 - MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+        "ok 51 - MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+        "ok 52 - MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+        "ok 53 - MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+        "ok 54 - MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+        "ok 55 - MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+        "ok 56 - MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+        "ok 57 - MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+        "ok 58 - MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+        "ok 59 - MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+        "ok 60 - MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+        "ok 61 - MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+        "ok 62 - MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+        "ok 63 - MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+        "ok 64 - MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+        "ok 65 - MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+        "ok 66 - MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+        "ok 67 - MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+        "ok 68 - MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+        "ok 69 - MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+        "# tests 71",
+        "# pass 71",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "counts": {
+        "tests": 71,
+        "pass": 71,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "stepConclusions": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Syntax and exact candidate identity",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute isolated PostgreSQL suite plus actual browser bridge",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "Synthetic minimal schema and real PostgreSQL/HTTP, bridge and mounted harness scope only; not actual whole-product restore or real devices.",
+    "Blank legacy IDs permitted, nonempty patient/staff IDs checked and share-locked after patient upsert; no full referential/active staff semantics, universal session fencing or data generation fence claimed.",
+    "Backup content is still client-supplied; exact stored label/date/time/creator/payload enforced; metadata summary/driveFileId may change; audit atomic; no authoritative full-schema or conflict readback.",
+    "Financial receipt/settlement/guarantee/hold coupling and restore integrity, different-checkpoint concurrency, archive-vs-restore, complete backups/Vault/RPO/RTO, session/legacy/Firestore parity, UI rejection/reconciliation, real devices remain OPEN.",
+    "Node 22 runtime/dependency warnings OPEN-020; no production migration, signing, install, merge, deployment, or release."
+  ],
+  "gate": {
+    "GATE000": "ACTIVE",
+    "acceptedPackages": 0,
+    "totalPackages": 6,
+    "A": "PARTIAL",
+    "B": "ACTIVE",
+    "C": "PARTIAL",
+    "D": "OPEN",
+    "E": "OPEN",
+    "F": "OPEN",
+    "order": "B→D→E→A→C→F",
+    "open": "OPEN-001..020 retained",
+    "independentHuman": "PENDING",
+    "release": "BLOCKED"
+  },
+  "next": "Audit separate documentation HEAD workflow before CONTINUITY-074; financial/clinical receipts settlement and guarantee/hold consistency under restore."
+}
