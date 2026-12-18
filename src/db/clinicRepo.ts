@@ -2872,38 +2872,49 @@ export async function saveBackupSql(params: {
     throw new Error('FORBIDDEN_PERMISSION');
   }
   try {
-    await db
-      .insert(clinicBackups)
-      .values({
-        id: params.backup.id,
-        clinicId: CLINIC_ID,
-        label: params.backup.label,
-        jalaliDateKey: params.backup.jalaliDateKey,
-        jalaliTime: params.backup.jalaliTime,
-        createdBy: params.backup.createdBy,
-        summary: params.backup.summary,
-        driveFileId: params.backup.driveFileId || '',
-        payloadJson: params.backup.payloadJson,
-      })
-      .onConflictDoUpdate({
-        target: clinicBackups.id,
-        set: {
-          driveFileId: params.backup.driveFileId || '',
-          summary: params.backup.summary,
-        },
-      });
-
-    await db.insert(auditLogs).values({
+    const backupValues = {
+      id: params.backup.id,
       clinicId: CLINIC_ID,
-      actorUid: params.actorUid,
-      actorEmail: params.actorEmail,
-      action: 'BACKUP',
-      entityType: 'backup',
-      entityId: params.backup.id,
+      label: params.backup.label,
+      jalaliDateKey: params.backup.jalaliDateKey,
+      jalaliTime: params.backup.jalaliTime,
+      createdBy: params.backup.createdBy,
+      summary: params.backup.summary,
+      driveFileId: params.backup.driveFileId || '',
+      payloadJson: params.backup.payloadJson,
+    };
+    await db.transaction(async (tx) => {
+      const saved = await tx.insert(clinicBackups).values(backupValues)
+        .onConflictDoUpdate({
+          target: clinicBackups.id,
+          set: {
+            driveFileId: backupValues.driveFileId,
+            summary: backupValues.summary,
+          },
+          // Only metadata may change for exactly the same owned checkpoint.
+          setWhere: and(
+            eq(clinicBackups.clinicId, CLINIC_ID),
+            eq(clinicBackups.label, backupValues.label),
+            eq(clinicBackups.jalaliDateKey, backupValues.jalaliDateKey),
+            eq(clinicBackups.jalaliTime, backupValues.jalaliTime),
+            eq(clinicBackups.createdBy, backupValues.createdBy),
+            eq(clinicBackups.payloadJson, backupValues.payloadJson),
+          ),
+        }).returning({ id: clinicBackups.id });
+      if (saved.length !== 1) throw Error('CONFLICT_BACKUP_CHECKPOINT');
+
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID,
+        actorUid: params.actorUid,
+        actorEmail: params.actorEmail,
+        action: 'BACKUP',
+        entityType: 'backup',
+        entityId: params.backup.id,
+      });
     });
     return await getClinicRevision();
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('FORBIDDEN_')) {
+    if (error instanceof Error && (error.message.startsWith('FORBIDDEN_') || error.message.startsWith('CONFLICT_BACKUP_'))) {
       throw error;
     }
     console.error('Database saveBackup failed:', error);
@@ -3026,6 +3037,39 @@ export async function restoreSnapshotSql(params: {
         if (restoredPatient.length !== 1) throw Error('CONFLICT_RESTORE_PATIENT_CLINIC');
       }
 
+      const restoredReminders = [
+        ...(payload.customReminders || []),
+        ...(payload.reminderPrefs?.customReminders || []),
+      ];
+      // Resolve ownership inside this transaction after patient upserts so a
+      // patient introduced by this very snapshot can be referenced. Empty legacy
+      // references remain allowed; nonempty references must exist in this clinic.
+      const patientIds = [...new Set([
+        ...(payload.appointments || []), ...(payload.treatments || []),
+        ...(payload.labOrders || []), ...(payload.implants || []),
+        ...(payload.financials || []), ...restoredReminders,
+      ].map(row => String(row.patientId || '')).filter(Boolean))].sort();
+      const staffIds = [...new Set([
+        ...(payload.treatments || []).map(row => String(row.doctorId || '')),
+        ...restoredReminders.map(row => String(row.assignedToStaffId || '')),
+      ].filter(Boolean))].sort();
+      // Bound SQL parameter counts for large snapshots and hold referenced
+      // rows against concurrent ownership-changing updates until commit.
+      for (let start = 0; start < patientIds.length; start += 250) {
+        const ids = patientIds.slice(start, start + 250);
+        const owned = await tx.select({ id: patients.id }).from(patients)
+          .where(and(eq(patients.clinicId, CLINIC_ID), inArray(patients.id, ids)))
+          .orderBy(asc(patients.id)).for('share');
+        if (owned.length !== ids.length) throw Error('CONFLICT_RESTORE_PATIENT_REFERENCE');
+      }
+      for (let start = 0; start < staffIds.length; start += 250) {
+        const ids = staffIds.slice(start, start + 250);
+        const owned = await tx.select({ id: staffMembers.id }).from(staffMembers)
+          .where(and(eq(staffMembers.clinicId, CLINIC_ID), inArray(staffMembers.id, ids)))
+          .orderBy(asc(staffMembers.id)).for('share');
+        if (owned.length !== ids.length) throw Error('CONFLICT_RESTORE_STAFF_REFERENCE');
+      }
+
       for (const a of payload.appointments || []) {
         const aptPayload = {
           id: String(a.id),
@@ -3047,10 +3091,14 @@ export async function restoreSnapshotSql(params: {
           notes: String(a.notes || ''),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(appointments)
           .values(aptPayload)
-          .onConflictDoUpdate({ target: appointments.id, set: aptPayload });
+          .onConflictDoUpdate({
+            target: appointments.id, set: aptPayload,
+            setWhere: eq(appointments.clinicId, CLINIC_ID),
+          }).returning({ id: appointments.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
       for (const t of payload.treatments || []) {
@@ -3075,10 +3123,14 @@ export async function restoreSnapshotSql(params: {
           notes: packTreatmentNotesForSql(t),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(treatments)
           .values(trtPayload)
-          .onConflictDoUpdate({ target: treatments.id, set: trtPayload });
+          .onConflictDoUpdate({
+            target: treatments.id, set: trtPayload,
+            setWhere: eq(treatments.clinicId, CLINIC_ID),
+          }).returning({ id: treatments.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
       for (const l of payload.labOrders || []) {
@@ -3102,10 +3154,14 @@ export async function restoreSnapshotSql(params: {
           notes: packLabNotesForSql(l),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(labOrders)
           .values(labPayload)
-          .onConflictDoUpdate({ target: labOrders.id, set: labPayload });
+          .onConflictDoUpdate({
+            target: labOrders.id, set: labPayload,
+            setWhere: eq(labOrders.clinicId, CLINIC_ID),
+          }).returning({ id: labOrders.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
       for (const im of payload.implants || []) {
@@ -3127,10 +3183,14 @@ export async function restoreSnapshotSql(params: {
           notes: packImplantNotesForSql(im),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(implantCases)
           .values(impPayload)
-          .onConflictDoUpdate({ target: implantCases.id, set: impPayload });
+          .onConflictDoUpdate({
+            target: implantCases.id, set: impPayload,
+            setWhere: eq(implantCases.clinicId, CLINIC_ID),
+          }).returning({ id: implantCases.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
       for (const f of payload.financials || []) {
@@ -3152,10 +3212,14 @@ export async function restoreSnapshotSql(params: {
           notes: packFinancialNotesForSql(f),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(financialItems)
           .values(finPayload)
-          .onConflictDoUpdate({ target: financialItems.id, set: finPayload });
+          .onConflictDoUpdate({
+            target: financialItems.id, set: finPayload,
+            setWhere: eq(financialItems.clinicId, CLINIC_ID),
+          }).returning({ id: financialItems.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
       for (const inv of payload.inventory || []) {
@@ -3171,10 +3235,14 @@ export async function restoreSnapshotSql(params: {
           supplier: packInventorySupplierForSql(inv),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(inventoryItems)
           .values(invPayload)
-          .onConflictDoUpdate({ target: inventoryItems.id, set: invPayload });
+          .onConflictDoUpdate({
+            target: inventoryItems.id, set: invPayload,
+            setWhere: eq(inventoryItems.clinicId, CLINIC_ID),
+          }).returning({ id: inventoryItems.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
       for (const msg of payload.messages || []) {
@@ -3190,16 +3258,16 @@ export async function restoreSnapshotSql(params: {
           status: String(msg.status || 'sent'),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(clinicMessages)
           .values(msgPayload)
-          .onConflictDoUpdate({ target: clinicMessages.id, set: msgPayload });
+          .onConflictDoUpdate({
+            target: clinicMessages.id, set: msgPayload,
+            setWhere: eq(clinicMessages.clinicId, CLINIC_ID),
+          }).returning({ id: clinicMessages.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
-      const restoredReminders = [
-        ...(payload.customReminders || []),
-        ...(payload.reminderPrefs?.customReminders || []),
-      ];
       for (const cr of restoredReminders) {
         const remPayload = {
           id: String(cr.id),
@@ -3219,10 +3287,14 @@ export async function restoreSnapshotSql(params: {
           completedAtKey: String(cr.completedAtKey || ''),
           updatedAt: new Date(),
         };
-        await tx
+        const restored = await tx
           .insert(clinicReminders)
           .values(remPayload)
-          .onConflictDoUpdate({ target: clinicReminders.id, set: remPayload });
+          .onConflictDoUpdate({
+            target: clinicReminders.id, set: remPayload,
+            setWhere: eq(clinicReminders.clinicId, CLINIC_ID),
+          }).returning({ id: clinicReminders.id });
+        if (restored.length !== 1) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
       }
 
       await tx.insert(auditLogs).values({
