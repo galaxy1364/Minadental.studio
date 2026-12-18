@@ -2367,6 +2367,10 @@ async function startServer() {
         res.status(403).json({ error: 'شما مجوز ثبت نسخه پشتیبان را ندارید.' });
         return;
       }
+      if (msg.startsWith('CONFLICT_BACKUP_')) {
+        res.status(409).json({ error: 'نسخه پشتیبان با اطلاعات ذخیره‌شده سازگار نیست.', code: msg });
+        return;
+      }
       res.status(500).json({ error: msg });
     }
   });

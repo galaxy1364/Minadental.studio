@@ -122,3 +122,6 @@ Latest continuation: [072](docs/engineering/evidence/CONTINUITY-072.md) · [JSON
 
 
 Latest 072 postpush: [verified raw logs](docs/engineering/evidence/CONTINUITY-072-POSTPUSH.md) — exact engineering `6d1f95afe15a6f280401afdf859135779c06de03`, 536/536. Evidence-only successor CI separate. All OPEN retained; remaining restore-entity ownership P0 first before broader restore, session and hold acceptance.
+
+
+Latest continuation: [073](docs/engineering/evidence/CONTINUITY-073.md) · [JSON](docs/engineering/evidence/CONTINUITY-073.json). 072 docs-head 536/536; 073 isolated G01 605/605, RESTORE-001–023. Exact four tested source/test/fixture blobs selected, engineering raw postpush verification pending; remaining financial/clinical receipt integrity and restore concurrency/authoritative checkpoint/session/hold issues OPEN. GATE000 active, all OPEN retained, no release.

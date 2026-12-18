@@ -452,3 +452,13 @@ No historical IDs removed.
 - MD-TST-017B-C07-C2B-DELETE-053: pre-existing checkpoint with different content; RED HTTP 500; G01 PASS in all applicable suites.
 - MD-TST-017B-C07-C2B-DELETE-054: authenticated failed restore; RED NOT RUN separately in RED; supplemental G01 coverage; G01 PASS in all applicable suites.
 - MD-TST-017B-C07-C2B-DELETE-055: actual two-step archive confirmation opened before restore; RED NOT RUN separately in RED; supplemental G01 coverage; G01 PASS in all applicable suites.
+
+
+### Continuity 073 — MD-CHG-TRACE-073 — restore entity ownership and atomic backup save
+[Evidence](evidence/CONTINUITY-073.md) · [JSON](evidence/CONTINUITY-073.json). 072 documents-head exact raw audit 536/536. Focused RED first harness syntax failure preserved; behavioral RED 48/70, 21 negative scenarios failed plus parent, positive controls passed. G01 `469abaed06e4b2003614631d21595065b23b5cf9` 605/605 on eight exact raw jobs; RESTORE-001–023 PASS in PG and both bridges. Four exact product/test/fixture blobs selected; QA-only workflow selectors excluded. Permanent engineering postpush raw audit and independent human acceptance pending. Ownership/foreign or missing nonempty references and immutable backup fields/atomic audit guarded in SQL; full-schema, financial receipt/settlement/guarantee consistency, authoritative checkpoint, session fencing and UI recovery remain OPEN. GATE000 active; 0/6 accepted, B ACTIVE A/C PARTIAL D/E/F OPEN; OPEN-001..020 and prior evidence retained. No release or production access.
+
+- RESTORE-001–008: appointment/treatment/lab/implant/financial/inventory/message/reminder foreign row collision.
+- RESTORE-009–014: patient reference ownership, six linked record types.
+- RESTORE-015: legacy preference reminder foreign patient; 016–017: foreign treatment doctor and reminder assigned staff; 018: nonexistent nonempty patient ID.
+- RESTORE-019: positive mixed new/existing own records, valid staff and empty references; 020–021: foreign/immutable checkpoint mismatch; 022: audit failure atomic rollback; 023: exact checkpoint metadata update positive control.
+All new IDs prefixed MD-TST-017B-C07-C2B-. 019/023 RED controls PASS; all others behavioral RED failed and all 23 GREEN PASS in PG and both bridge jobs.

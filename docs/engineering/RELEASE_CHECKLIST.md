@@ -20,3 +20,7 @@ NO MERGE — NO RELEASE — NO DEPLOY. Main baseline 11cc426394bc0fdaf14b4601d63
 
 ## Owner-approved release-first execution (2026-12-17)
 [MD-ENG-RELEASE-LOCK-001](RELEASE_EXECUTION_LOCK.md) governs prioritization, private synthetic preview, restricted beta and final publication. Existing checklist remains unchanged and unchecked until evidence. Current source version 1.2.0; release version/deployed SHA require verification.
+
+
+### Continuity 073 — MD-CHG-TRACE-073 — restore entity ownership and atomic backup save
+[Evidence](evidence/CONTINUITY-073.md) · [JSON](evidence/CONTINUITY-073.json). 072 documents-head exact raw audit 536/536. Focused RED first harness syntax failure preserved; behavioral RED 48/70, 21 negative scenarios failed plus parent, positive controls passed. G01 `469abaed06e4b2003614631d21595065b23b5cf9` 605/605 on eight exact raw jobs; RESTORE-001–023 PASS in PG and both bridges. Four exact product/test/fixture blobs selected; QA-only workflow selectors excluded. Permanent engineering postpush raw audit and independent human acceptance pending. Ownership/foreign or missing nonempty references and immutable backup fields/atomic audit guarded in SQL; full-schema, financial receipt/settlement/guarantee consistency, authoritative checkpoint, session fencing and UI recovery remain OPEN. GATE000 active; 0/6 accepted, B ACTIVE A/C PARTIAL D/E/F OPEN; OPEN-001..020 and prior evidence retained. No release or production access.
