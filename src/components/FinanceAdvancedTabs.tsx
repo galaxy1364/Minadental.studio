@@ -40,6 +40,7 @@ import {
 } from '../utils/financeEngine';
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, buildWhatsAppHref } from '../utils/iosCapabilities';
+import { isValidIranianSheba, normalizeIranianSheba } from '../utils/iranValidation';
 import {
   formatJalaliDisplay,
   formatToman,
@@ -136,6 +137,11 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       onFeedback('لطفاً عنوان، نوع حساب و نام بانک را انتخاب و تکمیل کنید.');
       return;
     }
+    const normalizedSheba = accSheba.trim() ? normalizeIranianSheba(accSheba) : '';
+    if (normalizedSheba && !isValidIranianSheba(normalizedSheba)) {
+      onFeedback('شماره شبا نامعتبر است (باید شامل IR و ۲۴ رقم با رقم کنترلی معتبر باشد).');
+      return;
+    }
     const entry: ClinicBankAccount = {
       id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       label: accLabel.trim(),
@@ -144,7 +150,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       terminalId: accTerminalId.trim() || undefined,
       posBridgeHost: accPosBridgeHost.trim() || undefined,
       cardLast4: accCardLast4.trim() || undefined,
-      sheba: accSheba.trim() || undefined,
+      sheba: normalizedSheba || undefined,
       active: true,
     };
     await updateClinicCatalogs({
@@ -596,15 +602,34 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">شماره شبا</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                شماره شبا (اختیاری — ۲۴ رقم با پیشوند IR)
+              </label>
               <input
                 type="text"
                 dir="ltr"
                 value={accSheba}
                 onChange={(e) => setAccSheba(e.target.value)}
-                placeholder="IR..."
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-mono"
+                placeholder="IR00 0000 0000 0000 0000 0000 00"
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-mono tabular-nums ${
+                  accSheba.trim()
+                    ? isValidIranianSheba(accSheba)
+                      ? 'border-emerald-400 focus:border-emerald-500'
+                      : 'border-rose-400 focus:border-rose-500'
+                    : 'border-slate-200 focus:border-sky-500'
+                }`}
               />
+              {accSheba.trim() && (
+                <p
+                  className={`mt-1 text-[11px] font-bold ${
+                    isValidIranianSheba(accSheba) ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {isValidIranianSheba(accSheba)
+                    ? `شبا معتبر است: ${normalizeIranianSheba(accSheba)}`
+                    : 'فرمت یا رقم کنترلی شماره شبا معتبر نیست.'}
+                </p>
+              )}
             </div>
           </form>
         </GlassBottomSheet>
@@ -761,7 +786,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                         : 'زیر ۳۰ روز'}
                     </span>
                     {row.hasBouncedCheck && (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9.5px] font-black">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
                         چک برگشتی
                       </span>
                     )}

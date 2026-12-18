@@ -117,7 +117,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
                   <span
                     className={`relative z-10 ${
                       isSmall
-                        ? 'text-[9.5px] min-w-[18px] h-[18px] px-1'
+                        ? 'text-[10px] min-w-[18px] h-[18px] px-1'
                         : 'text-[10px] min-w-[20px] h-[20px] px-1.5'
                     } font-black tabular-nums rounded-full flex items-center justify-center`}
                     style={{

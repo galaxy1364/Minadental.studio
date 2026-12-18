@@ -35,6 +35,72 @@ export function isValidForeignId(raw: string): boolean {
 }
 
 /**
+ * Normalizes an Iranian mobile number (converts Persian/Arabic digits, +98/0098/98 prefix -> 09xxxxxxxxx).
+ */
+export function normalizeIranianMobile(raw: string): string {
+  let digits = toAsciiDigits(String(raw ?? '')).replace(/\D/g, '');
+  if (digits.startsWith('0098')) {
+    digits = '0' + digits.slice(4);
+  } else if (digits.startsWith('98') && digits.length === 12) {
+    digits = '0' + digits.slice(2);
+  } else if (digits.startsWith('9') && digits.length === 10) {
+    digits = '0' + digits;
+  }
+  return digits;
+}
+
+/**
+ * Validates Iranian 11-digit mobile number starting with 09.
+ */
+export function isValidIranianMobile(raw: string): boolean {
+  return /^09\d{9}$/.test(normalizeIranianMobile(raw));
+}
+
+/**
+ * Normalizes an Iranian Sheba (IBAN) to uppercase "IR" + 24 ASCII digits (strips spaces/hyphens).
+ */
+export function normalizeIranianSheba(raw: string): string {
+  const clean = toAsciiDigits(String(raw ?? '')).toUpperCase().replace(/[\s-]/g, '');
+  if (!clean) return '';
+  if (/^\d{24}$/.test(clean)) return `IR${clean}`;
+  return clean;
+}
+
+/**
+ * Validates Iranian Sheba (IBAN) using official ISO 7064 mod-97-10 checksum.
+ * Accepts with or without "IR" prefix and Persian/Arabic digits or spaces.
+ */
+export function isValidIranianSheba(raw: string): boolean {
+  const iban = normalizeIranianSheba(raw);
+  if (!/^IR\d{24}$/.test(iban)) return false;
+  const rearranged = `${iban.slice(4)}1827${iban.slice(2, 4)}`; // I=18, R=27
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i += 1) {
+    const digit = rearranged.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return false;
+    remainder = (remainder * 10 + digit) % 97;
+  }
+  return remainder === 1;
+}
+
+/**
+ * Normalizes a 16-digit Sayadi check ID to ASCII digits only.
+ */
+export function normalizeSayadiId(raw: string): string {
+  return toAsciiDigits(String(raw ?? '')).replace(/\D/g, '').slice(0, 16);
+}
+
+/**
+ * Validates Sayadi check ID format (16 ASCII digits, rejects repeated digits like 0000...0000).
+ */
+export function isValidSayadiIdFormat(raw: string): boolean {
+  const clean = toAsciiDigits(String(raw ?? '')).replace(/[\s-]/g, '');
+  if (!/^\d{16}$/.test(clean)) return false;
+  if (/^(\d)\1{15}$/.test(clean)) return false;
+  return true;
+}
+
+/**
  * Computes patient's approximate Jalali age given 4-digit Jalali birth year (e.g. 1364 -> 41).
  */
 export function calculateJalaliAge(birthYearRaw?: string, currentJalaliYear = 1405): number | null {

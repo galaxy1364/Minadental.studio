@@ -348,7 +348,7 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
 
         {endoRecords?.[code]?.canals?.length ? (
           <span
-            className={`absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full text-[8px] font-black leading-tight tabular-nums ${
+            className={`absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full text-[10px] font-black leading-tight tabular-nums ${
               isSelected ? 'bg-white text-purple-700' : 'bg-purple-600 text-white'
             }`}
             title={`${toPersianDigits(endoRecords[code].canals.length)} کانال ریشه`}
@@ -388,7 +388,7 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
         )}
 
         {info && info.count > 0 && (
-          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full bg-slate-900/85 text-white text-[8.5px] font-black leading-tight tabular-nums shadow-xs">
+          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full bg-slate-900/85 text-white text-[10px] font-black leading-tight tabular-nums shadow-xs">
             {toPersianDigits(info.count)}
           </span>
         )}

@@ -4373,7 +4373,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             }`}
                           />
                           <span
-                            className={`block text-[9px] font-bold truncate ${
+                            className={`block text-[10px] font-bold truncate ${
                               sIdx === stageIdx ? 'text-pink-700 font-black' : 'text-slate-400'
                             }`}
                           >
@@ -5445,7 +5445,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 ? 'اسکن زنده بارکد جعبه فیکسچر ایمپلنت'
                 : 'اسکن بارکد و ثبت خروجی فیکسچر بعد از کاشت'
             }
-            subtitle="دوربین را مقابل بارکد جعبه فیکسچر (Biotem / AnyOne / Osstem / SIC / B&B) بگیرید یا کد را دستی وارد کنید"
+            subtitle="اسکن بارکد جعبه یا ورود کد"
             onDetected={(res: ScannedImplantBarcodeResult) => {
               const target = impScannerTarget;
               setImpScannerTarget(null);

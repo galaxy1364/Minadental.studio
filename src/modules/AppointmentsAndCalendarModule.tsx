@@ -80,6 +80,7 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { advanceToNextEmptyControl, advanceToNextRequiredStep } from '../utils/formAutoAdvance';
 import { buildSmsHref, downloadAppointmentIcs } from '../utils/iosCapabilities';
+import { isValidIranianMobile } from '../utils/iranValidation';
 import {
   addJalaliDays,
   formatGregorianDisplay,
@@ -1104,7 +1105,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const resolvedBookingReason = (aptIsOtherReason ? aptCustomReason : aptReason).trim();
   const normalizedBookingPhone = normalizeIranPhoneDigits(aptPhone);
   const bookingPhoneExistingPatient = useMemo(() => {
-    if (bookingPatientMode !== 'new' || !/^09\d{9}$/.test(normalizedBookingPhone)) return null;
+    if (bookingPatientMode !== 'new' || !isValidIranianMobile(normalizedBookingPhone)) return null;
     return (
       patients.find((p) => normalizeIranPhoneDigits(p.phone) === normalizedBookingPhone) || null
     );
@@ -1116,7 +1117,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     } else {
       if (!newPatientFirstName.trim()) missing.push('نام');
       if (!newPatientLastName.trim()) missing.push('نام خانوادگی');
-      if (!/^09\d{9}$/.test(normalizedBookingPhone)) missing.push('موبایل');
+      if (!isValidIranianMobile(normalizedBookingPhone)) missing.push('موبایل');
     }
     if (!aptDoctor) missing.push('پزشک');
     if (!aptUnit) missing.push('یونیت');
@@ -2876,7 +2877,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   onChange={(e) => {
                     const digits = normalizeIranPhoneDigits(e.target.value).slice(0, 11);
                     setAptPhone(digits);
-                    if (/^09\d{9}$/.test(digits)) {
+                    if (isValidIranianMobile(digits)) {
                       newNotesRef.current?.focus();
                     }
                   }}
@@ -2926,12 +2927,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     بدهی بیمار: {formatToman(selectedBookingDebt.totalDebt)}
                   </p>
                   {selectedBookingAging?.isHighRisk && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-700 text-white text-[9.5px] font-black">
+                    <span className="px-2 py-0.5 rounded-full bg-rose-700 text-white text-[10px] font-black">
                       هشدار بدحساب
                     </span>
                   )}
                   {selectedBookingAging?.hasBouncedCheck && (
-                    <span className="px-2 py-0.5 rounded-full bg-red-900 text-white text-[9.5px] font-black">
+                    <span className="px-2 py-0.5 rounded-full bg-red-900 text-white text-[10px] font-black">
                       چک برگشتی
                     </span>
                   )}
@@ -3372,7 +3373,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               <SheetDrillRow
                 icon={<Repeat className="w-4 h-4" />}
                 iconBgClass="bg-blue-50 text-[#0066FF]"
-                label="دندان پالمر، تعرفه، چندجلسه‌ای و بیعانه"
+                label="دندان، تعرفه و بیعانه"
                 value={parts.length > 0 ? parts.slice(0, 2).join(' · ') : 'اختیاری'}
                 valueTone={parts.length > 0 ? 'cyan' : 'slate'}
                 onClick={() => {
@@ -3391,7 +3392,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         onClose={() => setBookingAdvancedOpen(false)}
         stackLevel={1}
         title="جزئیات نوبت"
-        subtitle="دندان پالمر، تعرفه، چندجلسه‌ای و بیعانه"
+        subtitle="دندان، تعرفه و بیعانه"
         accentHex="#0066FF"
         icon={<Repeat className="w-5 h-5" />}
         maxWidthClass="max-w-xl"
@@ -4871,7 +4872,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       }`}
                     >
                       <span
-                        className={`block text-[9.5px] font-bold truncate ${
+                        className={`block text-[10px] font-bold truncate ${
                           active
                             ? isPastDay
                               ? 'text-slate-200'
@@ -5639,7 +5640,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           open={onlineBookingShareOpen}
           onClose={() => setOnlineBookingShareOpen(false)}
           title="پورتال رزرو آنلاین نوبت بیمار"
-          subtitle="لینک اختصاصی و بارکد QR برای وب‌سایت و اینستاگرام مطب"
+          subtitle="لینک و QR رزرو"
           icon={<QrCode className="w-5 h-5" />}
           accentHex="#0284C7"
         >
@@ -5835,7 +5836,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       {toPersianDigits(day)}
                     </span>
                     {ev && (
-                      <div className="flex items-center gap-0.5 text-[9px] font-black">
+                      <div className="flex items-center gap-0.5 text-[10px] font-black">
                         {ev.apts > 0 && (
                           <span
                             className={`px-1 rounded ${

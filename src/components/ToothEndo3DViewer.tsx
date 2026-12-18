@@ -557,7 +557,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
         {activeCanal && (
           <div className="pointer-events-none absolute top-2.5 right-2.5 rounded-xl bg-slate-900/90 border border-white/15 px-2.5 py-1.5 text-[10px] font-bold text-slate-200">
             <p className="font-black text-purple-300">{activeCanal.label}</p>
-            <p className="text-[9.5px] text-slate-400">{activeStageMeta.hint}</p>
+            <p className="text-[10px] text-slate-400">{activeStageMeta.hint}</p>
           </div>
         )}
       </div>
@@ -622,7 +622,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
           </div>
 
           {/* Real Cusp Anatomy Chips */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-[9.5px] font-bold text-slate-300 pt-0.5">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-[10px] font-bold text-slate-300 pt-0.5">
             <span className="text-slate-400 shrink-0">کاسپ‌ها:</span>
             {spec.cusps.map((cusp) => (
               <span

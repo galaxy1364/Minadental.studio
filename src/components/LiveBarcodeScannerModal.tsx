@@ -522,7 +522,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-4">
                 <div className="w-4/5 h-32 rounded-2xl border-2 border-cyan-400/90 shadow-[0_0_24px_rgba(34,211,238,0.45)] relative overflow-hidden flex items-center justify-center">
                   <div className="w-full h-0.5 bg-rose-500 shadow-[0_0_12px_#f43f5e] animate-pulse" />
-                  <span className="absolute bottom-1.5 inset-x-2 text-center text-[9px] font-black text-cyan-100 bg-slate-950/75 px-2 py-0.5 rounded-full truncate">
+                  <span className="absolute bottom-1.5 inset-x-2 text-center text-[10px] font-black text-cyan-100 bg-slate-950/75 px-2 py-0.5 rounded-full truncate">
                     {engineLabel}
                   </span>
                 </div>

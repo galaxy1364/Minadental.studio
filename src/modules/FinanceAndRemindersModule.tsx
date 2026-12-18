@@ -99,6 +99,7 @@ import {
   computeImplantCaseEconomics,
   ensureImplantSurgeryItems,
 } from '../utils/implantShareCalc';
+import { isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
 import {
   getNotificationPermissionState,
   isGlobalRemindersEnabled,
@@ -552,23 +553,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     mode === 'finance'
       ? [
           { id: 'overview', label: 'تراکنش‌ها', count: visibleFinancialsCount },
-          { id: 'patient_ledger', label: 'تاریخچه مالی بیماران', count: patients.length },
-          { id: 'cash_register', label: 'صندوق و شیفت' },
-          { id: 'bank_accounts', label: 'حساب و POS', count: bankAccounts.length },
+          { id: 'patient_ledger', label: 'سابقه مالی', count: patients.length },
+          { id: 'cash_register', label: 'صندوق' },
+          { id: 'bank_accounts', label: 'حساب‌ها', count: bankAccounts.length },
           { id: 'installments', label: 'اقساط', count: finCounts.installments },
-          { id: 'checks', label: 'چک پاس‌شدنی', count: finCounts.checks },
-          { id: 'guarantee', label: 'چک ضمانت', count: finCounts.guarantee },
+          { id: 'checks', label: 'چک‌ها', count: finCounts.checks },
+          { id: 'guarantee', label: 'ضمانت', count: finCounts.guarantee },
           { id: 'promissory', label: 'سفته', count: finCounts.promissory },
           { id: 'debtors', label: 'بدهکاران', count: totalDebtorsCount },
-          { id: 'aging', label: 'عمر بدهی', count: totalDebtorsCount },
-          { id: 'wallets_refunds', label: 'بستانکاری و عودت', count: walletPatientsCount },
-          { id: 'expenses_payroll', label: 'هزینه و حقوق', count: expensesPayrollCount },
-          { id: 'ap_vendors', label: 'طلب لب و فروشنده' },
-          { id: 'insurance', label: 'مطالبات بیمه', count: openInsuranceClaimsCount },
-          ...(canViewShares ? [{ id: 'shares', label: 'کارکرد پزشک', count: activeDoctorsCount }] : []),
-          ...(canViewShares || isAdminUser ? [{ id: 'profitability', label: 'سود درمان‌ها' }] : []),
-          ...(canViewShares || isAdminUser ? [{ id: 'pnl_report', label: 'سود و زیان' }] : []),
-          ...(canViewShares || isAdminUser ? [{ id: 'tax_report', label: 'مالیات فصلی' }] : []),
+          { id: 'aging', label: 'سررسیدها', count: totalDebtorsCount },
+          { id: 'wallets_refunds', label: 'کیف پول', count: walletPatientsCount },
+          { id: 'expenses_payroll', label: 'هزینه‌ها', count: expensesPayrollCount },
+          { id: 'ap_vendors', label: 'بدهی‌ها' },
+          { id: 'insurance', label: 'بیمه', count: openInsuranceClaimsCount },
+          ...(canViewShares ? [{ id: 'shares', label: 'کارکرد', count: activeDoctorsCount }] : []),
+          ...(canViewShares || isAdminUser ? [{ id: 'profitability', label: 'سودآوری' }] : []),
+          ...(canViewShares || isAdminUser ? [{ id: 'pnl_report', label: 'تراز' }] : []),
+          ...(canViewShares || isAdminUser ? [{ id: 'tax_report', label: 'مالیات' }] : []),
           ...(isAdminUser
             ? [
                 {
@@ -581,16 +582,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         ]
       : [
           { id: 'all_rem', label: 'همه', count: notifications.length },
-          { id: 'autopilot', label: 'هوشمند ۳۶۰°' },
+          { id: 'autopilot', label: 'خودکار' },
           { id: 'today_rem', label: 'امروز', count: todayRemCount },
           { id: 'overdue_rem', label: 'گذشته', count: overdueRemCount },
-          { id: 'my_rem', label: 'کارهای من', count: myAssignedCount },
-          { id: 'fin_rem', label: 'چک و اقساط', count: finRemCount },
+          { id: 'my_rem', label: 'کارها', count: myAssignedCount },
+          { id: 'fin_rem', label: 'مالی', count: finRemCount },
           { id: 'clin_rem', label: 'درمانی', count: clinRemCount },
-          { id: 'inv_rem', label: 'انبار و اتوکلاو', count: invRemCount },
+          { id: 'inv_rem', label: 'انبار', count: invRemCount },
           {
             id: 'compliance',
-            label: 'مجوز و تجهیزات',
+            label: 'مجوزها',
             count: (reminderPrefs.complianceItems ?? []).length,
           },
           {
@@ -1164,9 +1165,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const handleSaveSayadiLifecycle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sayadiTargetCheck) return;
-    const cleanSayadi = toEnglishDigits(sayadiEditId).replace(/[^0-9]/g, '').slice(0, 16);
-    if (cleanSayadi.length > 0 && cleanSayadi.length !== 16) {
-      setFeedback('شناسه صیادی باید دقیقاً ۱۶ رقم باشد.');
+    const cleanSayadi = normalizeSayadiId(sayadiEditId);
+    if (cleanSayadi.length > 0 && !isValidSayadiIdFormat(cleanSayadi)) {
+      setFeedback('شناسه صیادی باید دقیقاً ۱۶ رقم معتبر باشد.');
       return;
     }
     const nextStatus: FinancialItem['status'] =
@@ -1484,13 +1485,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       return;
     }
 
-    const cleanSayadi = toEnglishDigits(finSayadiId).replace(/[^0-9]/g, '').slice(0, 16);
+    const cleanSayadi = normalizeSayadiId(finSayadiId);
     if (
       (finKind === 'check' || finKind === 'guarantee_check') &&
       cleanSayadi.length > 0 &&
-      cleanSayadi.length !== 16
+      !isValidSayadiIdFormat(cleanSayadi)
     ) {
-      setFinFormError('شناسه صیادی در صورت ثبت باید دقیقاً ۱۶ رقم باشد.');
+      setFinFormError('شناسه صیادی در صورت ثبت باید دقیقاً ۱۶ رقم معتبر باشد.');
       return;
     }
     const saved = await upsertFinancial({
@@ -2361,7 +2362,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               <PalmerBadge code={f.toothPalmer} accentHex={theme.primaryHex} size="xs" />
                             )}
                             {grp.isPlanGroup && (
-                              <span className="px-1.5 py-0 rounded-full bg-emerald-50 text-emerald-700 text-[9.5px] font-black">
+                              <span className="px-1.5 py-0 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black">
                                 {toPersianDigits(grp.totalSteps)} ماهه
                               </span>
                             )}
@@ -2644,7 +2645,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             {f.bounceReason ? ` · ${f.bounceReason}` : ''}
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-black shrink-0 ${
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                               f.sayadiStatus === 'confirmed' || f.sayadiStatus === 'cleared'
                                 ? 'bg-emerald-50 text-emerald-700'
                                 : f.sayadiStatus === 'deposited' || f.sayadiStatus === 'registered'
@@ -2877,12 +2878,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       <span>· {toPersianDigits(d.implants.length)} ایمپلنت</span>
                     )}
                     {d.debtInfo.financialDebt > 0 && (
-                      <span className="px-1.5 py-0 rounded-full bg-amber-50 text-amber-800 text-[9.5px] font-black">
+                      <span className="px-1.5 py-0 rounded-full bg-amber-50 text-amber-800 text-[10px] font-black">
                         چک/قسط باز: {shortToman(d.debtInfo.financialDebt)}
                       </span>
                     )}
                     {d.coverage.isExceeded && (
-                      <span className="px-1.5 py-0 rounded-full bg-rose-100 text-rose-700 text-[9.5px] font-black">
+                      <span className="px-1.5 py-0 rounded-full bg-rose-100 text-rose-700 text-[10px] font-black">
                         عبور از سقف ضمانت ۱۲۰٪
                       </span>
                     )}

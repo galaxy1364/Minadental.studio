@@ -704,11 +704,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           },
           {
             id: 'delivered',
-            label: 'تحویل بیمار',
+            label: 'تحویل',
             count: labOrders.filter((l) => l.stage === 'delivered').length,
           },
-          { id: 'doctor_lab', label: 'لب به تفکیک پزشک', count: perDoctorLabLedger.length },
-          { id: 'accounting', label: 'حساب لابراتوار', count: unpaidLabsCount },
+          { id: 'doctor_lab', label: 'پزشکان', count: perDoctorLabLedger.length },
+          { id: 'accounting', label: 'حساب', count: unpaidLabsCount },
           { id: 'labs_dir', label: 'لابراتوارها', count: labs.length },
           { id: 'settings', label: 'تنظیمات' },
         ]
@@ -716,22 +716,22 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           { id: 'cases', label: 'پرونده‌ها', count: implants.length },
           {
             id: 'barcodes',
-            label: 'بارکد و خروجی فیکسچر',
+            label: 'بارکدها',
             count: implants.filter((i) => i.barcodeCheckedOut).length,
           },
           {
             id: 'schedule',
-            label: 'زمان‌بندی ۳ و ۴ ماهه',
+            label: 'زمان‌بندی',
             count: implants.filter((i) => i.stage !== 'delivered').length,
           },
           {
             id: 'payments',
-            label: 'دریافتی جلسات',
+            label: 'پرداخت‌ها',
             count: totalImplantSessionPaymentsCount,
           },
           {
             id: 'shares',
-            label: 'کارکرد و سهم ایمپلنت',
+            label: 'کارکرد',
             count: implants.length,
           },
           { id: 'settings', label: 'تنظیمات' },
@@ -3021,7 +3021,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                     : 'bg-white text-slate-500 border border-slate-200/80 hover:border-pink-300 hover:text-pink-700'
                                 }`}
                               >
-                                <span className="tabular-nums text-[9px] opacity-80">
+                                <span className="tabular-nums text-[10px] opacity-80">
                                   {isDone ? '✓' : toPersianDigits(idx + 1)}
                                 </span>
                                 <span className="leading-tight">{st.shortLabel}</span>
@@ -3400,7 +3400,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <h4 className="text-[13.5px] font-black text-slate-900">{docRow.doctorName}</h4>
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[9.5px] font-black">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-black">
                               {modelBadge}
                             </span>
                           </div>
@@ -3494,7 +3494,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                 <span className="text-slate-400">·</span>
                                 <span className="font-bold text-slate-700">{ord.workType}</span>
                                 <PalmerBadge code={ord.toothPalmer} accentHex="#EC4899" size="xs" />
-                                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[9.5px] font-bold">
+                                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
                                   {ord.labName} · {formatJalaliDisplay(ord.sendDateKey)}
                                 </span>
                               </div>
@@ -3525,7 +3525,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               className="rounded-xl bg-cyan-50/50 border border-cyan-200/80 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
                             >
                               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                <span className="px-1.5 py-0.5 rounded-md bg-cyan-600 text-white text-[9px] font-black">
+                                <span className="px-1.5 py-0.5 rounded-md bg-cyan-600 text-white text-[10px] font-black">
                                   روکش ایمپلنت
                                 </span>
                                 <span className="font-black text-slate-900">{impLab.patientName}</span>
@@ -3625,7 +3625,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               ? `مانده: ${shortToman(partner.unpaidCost)}`
                               : 'تسویه کامل'}
                           </span>
-                          <span className="block text-[9.5px] font-bold text-slate-400 whitespace-nowrap">
+                          <span className="block text-[10px] font-bold text-slate-400 whitespace-nowrap">
                             کل: {shortToman(partner.totalCost)}
                           </span>
                         </div>
@@ -3861,7 +3861,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           {lb.name}
                         </h4>
                         <span
-                          className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-black ${
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
                             isActive
                               ? 'bg-emerald-50 text-emerald-700'
                               : 'bg-slate-200 text-slate-600'
@@ -4691,7 +4691,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                         } تغییر یافت.`
                                       );
                                     }}
-                                    className={`shrink-0 whitespace-nowrap px-2 py-1 rounded-lg text-[9.5px] font-black flex items-center gap-0.5 transition ${
+                                    className={`shrink-0 whitespace-nowrap px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-0.5 transition ${
                                       row.isPerformed
                                         ? 'bg-emerald-600 text-white'
                                         : 'bg-slate-200 text-slate-700'
@@ -4702,7 +4702,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   </button>
                                 ) : (
                                   <span
-                                    className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-black ${
+                                    className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-black ${
                                       row.isPerformed
                                         ? 'bg-emerald-100 text-emerald-800'
                                         : 'bg-slate-200 text-slate-600'
@@ -4807,11 +4807,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                     <span className="font-black text-emerald-800 block truncate">
                                       {shortToman(sp.amount)} · {PAYMENT_METHOD_LABELS[methodKey]}
                                     </span>
-                                    <span className="text-[9.5px] font-bold text-slate-500 block truncate">
+                                    <span className="text-[10px] font-bold text-slate-500 block truncate">
                                       {stLabel} · {formatJalaliDisplay(sp.dateKey)}
                                     </span>
                                   </div>
-                                  <span className="text-[9.5px] font-black text-emerald-700 shrink-0">
+                                  <span className="text-[10px] font-black text-emerald-700 shrink-0">
                                     ثبت ✓
                                   </span>
                                 </div>
@@ -4839,24 +4839,24 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                       {kindLabel}: {shortToman(fin.amount)}
                                       {fin.bankName ? ` · ${fin.bankName}` : ''}
                                     </span>
-                                    <span className="text-[9.5px] font-bold text-slate-500 block truncate">
+                                    <span className="text-[10px] font-bold text-slate-500 block truncate">
                                       سررسید: {formatJalaliDisplay(fin.dueDateKey)}
                                     </span>
                                   </div>
                                   {fin.status === 'paid' ? (
-                                    <span className="text-[9.5px] font-black text-emerald-700 shrink-0">
+                                    <span className="text-[10px] font-black text-emerald-700 shrink-0">
                                       وصول ✓
                                     </span>
                                   ) : canManageFinance && fin.kind !== 'guarantee_check' ? (
                                     <button
                                       type="button"
                                       onClick={() => void handleClearImplantFinancialItem(im, fin)}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[9.5px] font-black shrink-0"
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black shrink-0"
                                     >
                                       وصول ✓
                                     </button>
                                   ) : (
-                                    <span className="text-[9.5px] font-black text-amber-700 shrink-0">
+                                    <span className="text-[10px] font-black text-amber-700 shrink-0">
                                       {fin.kind === 'guarantee_check' ? 'نزد مطب' : 'در انتظار'}
                                     </span>
                                   )}
@@ -4882,7 +4882,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       <div className="space-y-1.5 text-[10.5px] tabular-nums">
                         <div className="grid grid-cols-2 gap-1.5">
                           <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[9px] font-bold text-slate-400">
+                            <span className="block text-[10px] font-bold text-slate-400">
                               تراکم و ثبات
                             </span>
                             <span className="font-black text-slate-800 dir-ltr inline-block">
@@ -4891,7 +4891,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             </span>
                           </div>
                           <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[9px] font-bold text-slate-400">
+                            <span className="block text-[10px] font-bold text-slate-400">
                               هیلینگ و بخیه
                             </span>
                             <span className="font-black text-slate-800 block truncate">
@@ -4900,7 +4900,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             </span>
                           </div>
                           <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[9px] font-bold text-slate-400">
+                            <span className="block text-[10px] font-bold text-slate-400">
                               قالب و اتصال
                             </span>
                             <span className="font-black text-slate-800 block truncate">
@@ -4911,7 +4911,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             </span>
                           </div>
                           <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[9px] font-bold text-slate-400">
+                            <span className="block text-[10px] font-bold text-slate-400">
                               گارانتی و فیکسچر
                             </span>
                             <span className="font-black text-emerald-700 block truncate">
@@ -4926,7 +4926,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[9.5px] font-bold text-slate-500">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-bold text-slate-500">
                           <span>
                             پروتکل {toPersianDigits(im.osseoMonths || 3)} ماهه
                             {im.preOpChecklist?.cbctBoneVerified !== false ? ' · CBCT ✓' : ''}
@@ -5695,7 +5695,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         value={labDoctor}
                         onChange={setLabDoctor}
                         doctors={doctors}
-                        label="پزشک مسئول لابراتوار (قابل تغییر)"
+                        label="پزشک مسئول"
                         defaultUnlocked
                         allowOverrideCheckbox
                         overrideLabel="تغییر پزشک (انجام توسط پزشک دیگر)"
@@ -5837,7 +5837,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       onClick={() => setLabSubSheet('courier_link')}
                     />
                     <SheetDrillRow
-                      label="مرحله شروع، یادآور و یادداشت"
+                      label="تنظیمات ثبت"
                       value={`${currentStageLabel} · ${toPersianDigits(labRemDays)} روز`}
                       valueTone="violet"
                       icon={<Clock className="w-4 h-4" />}
@@ -6073,7 +6073,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               open={labSheetOpen && labSubSheet === 'notes_stage'}
               onClose={() => setLabSubSheet(null)}
               stackLevel={1}
-              title="مرحله شروع، یادآور و یادداشت"
+              title="تنظیمات ثبت"
               accentHex="#7C3AED"
               footer={
                 <button
@@ -6657,7 +6657,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         }));
                       }}
                       doctors={doctors}
-                      label="پزشک ایمپلنت (قابل تغییر)"
+                      label="پزشک ایمپلنت"
                       defaultUnlocked
                       allowOverrideCheckbox
                       overrideLabel="تغییر پزشک (انجام ایمپلنت توسط پزشک دیگر)"
@@ -6795,7 +6795,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 {/* iOS 27 Stacked Sub-Sheet Drill Rows */}
                 <div className="space-y-2">
                   <SheetDrillRow
-                    label="جراحی مکمل (سینوس‌لیفت / GBR / پیوند)"
+                    label="جراحی مکمل"
                     value={`${toPersianDigits(impSurgeryItems.length)} مورد · ${shortToman(totalImpFee)}`}
                     valueTone="cyan"
                     icon={<Stethoscope className="w-4 h-4" />}

@@ -90,7 +90,9 @@ import {
   IRAN_BASE_INSURANCES,
   IRAN_SUPPLEMENTARY_INSURANCES,
   isValidForeignId,
+  isValidIranianMobile,
   isValidIranianNationalId,
+  normalizeIranianMobile,
   PATIENT_REFERRAL_SOURCES,
 } from '../utils/iranValidation';
 import {
@@ -864,7 +866,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setSharedPhoneMatch(null);
 
     const cleanName = fullName.trim();
-    const cleanPhone = toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, '');
+    const cleanPhone = normalizeIranianMobile(phone);
     const cleanSecondary = toEnglishDigits(secondaryPhone.trim()).replace(/[\s\-()]/g, '');
     const cleanNat =
       idType === 'foreign'
@@ -877,7 +879,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setPatientFormError('نام و نام خانوادگی بیمار الزامی است.');
       return;
     }
-    if (!/^09\d{9}$/.test(cleanPhone)) {
+    if (!isValidIranianMobile(cleanPhone)) {
       setPatientFormError('شماره موبایل معتبر ۱۱ رقمی با شروع ۰۹ وارد کنید (مثلاً 09123456789).');
       return;
     }
@@ -1749,7 +1751,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           return (
                             <span
                               key={tid}
-                              className={`px-1.5 py-0 rounded-md border text-[9.5px] font-black ${meta.chipCls}`}
+                              className={`px-1.5 py-0 rounded-md border text-[10px] font-black ${meta.chipCls}`}
                             >
                               {meta.shortLabel}
                             </span>
@@ -1857,7 +1859,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             <span className="block text-xs font-black tabular-nums">
                               {toPersianDigits(cell.count)}
                             </span>
-                            <span className="block text-[9.5px] font-bold">{cell.label}</span>
+                            <span className="block text-[10px] font-bold">{cell.label}</span>
                           </button>
                         ))}
                       </div>
@@ -1889,7 +1891,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                     {shortToman(t.finalPrice)}
                                   </span>
                                   <span
-                                    className={`block text-[9.5px] font-bold ${
+                                    className={`block text-[10px] font-bold ${
                                       trtRem > 0 ? 'text-rose-500' : 'text-emerald-600'
                                     }`}
                                   >
@@ -2987,7 +2989,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         }}
                         placeholder="0912..."
                         className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums dir-ltr text-right ${
-                          !/^09\d{9}$/.test(toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, ''))
+                          !isValidIranianMobile(phone)
                             ? 'border-rose-300'
                             : 'border-slate-200'
                         }`}
@@ -3162,7 +3164,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     onClick={() => setPatientSubSheet('insurance')}
                   />
                   <SheetDrillRow
-                    label="چکاپ دوره‌ای، معرف و آدرس"
+                    label="اطلاعات تکمیلی"
                     value={`${toPersianDigits(recallMonths)} ماهه`}
                     valueTone="emerald"
                     icon={<Clock className="w-4 h-4" />}
@@ -3174,7 +3176,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 {(() => {
                   const missing: string[] = [];
                   if (!fullName.trim()) missing.push('نام و نام خانوادگی');
-                  if (!/^09\d{9}$/.test(toEnglishDigits(phone.trim()).replace(/[\s\-()]/g, ''))) {
+                  if (!isValidIranianMobile(phone)) {
                     missing.push('موبایل');
                   }
                   if (
@@ -3913,7 +3915,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               <SheetDrillRow
                 icon={<Wallet className="w-4 h-4" />}
                 iconBgClass="bg-violet-50 text-violet-600"
-                label="لابراتوار، مواد مصرفی انبار، تخفیف و بیمه"
+                label="لابراتوار، مواد و بیمه"
                 value={parts.length > 0 ? parts.slice(0, 2).join(' · ') : 'اختیاری'}
                 valueTone={parts.length > 0 ? 'violet' : 'slate'}
                 onClick={() => {
@@ -3979,7 +3981,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         onClose={() => setTrtSubSheetOpen(false)}
         stackLevel={1}
         title="جزئیات مالی و طرح درمان"
-        subtitle="لابراتوار، مواد، تخفیف و بیمه"
+        subtitle="لابراتوار، مواد و بیمه"
         accentHex="#7C3AED"
         icon={<Wallet className="w-5 h-5" />}
         footer={

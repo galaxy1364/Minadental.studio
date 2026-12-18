@@ -347,7 +347,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           },
           { id: 'settings', label: 'تنظیمات' },
         ]
-      : [{ id: 'agent', label: 'دستیار هوشمند مینادنتال' }];
+      : [{ id: 'agent', label: 'دستیار' }];
 
   const filteredInventory = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1363,7 +1363,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                             {im.brand} {im.implantSize ? `(${im.implantSize})` : ''}
                           </span>
                           {unitsCount > 1 && (
-                            <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-900 text-[9.5px] font-black">
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-900 text-[10px] font-black">
                               {toPersianDigits(unitsCount)} واحد همزمان
                             </span>
                           )}
@@ -1382,7 +1382,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                             {im.fixtureLotNumber ? ` | LOT: ${im.fixtureLotNumber}` : ''}
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[9.5px] font-black ${
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                               im.barcodeCheckedOut
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-amber-100 text-amber-800'
@@ -2240,10 +2240,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               {(
                 [
                   { id: 'inactive_6m', label: 'غیرفعال ۶ ماهه' },
-                  { id: 'overdue_recall', label: 'نیازمند ریکال دوره‌ای' },
-                  { id: 'debtors', label: 'دارای مانده بدهی' },
-                  { id: 'incomplete_planned', label: 'طرح درمان ناتمام' },
-                  { id: 'vip_patients', label: 'بیماران VIP' },
+                  { id: 'overdue_recall', label: 'ریکال' },
+                  { id: 'debtors', label: 'بدهکار' },
+                  { id: 'incomplete_planned', label: 'درمان ناتمام' },
+                  { id: 'vip_patients', label: 'ویژه (VIP)' },
                 ] as const
               ).map((seg) => (
                 <button

@@ -131,7 +131,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
             const list = DENTAL_SHADE_OPTIONS.filter((s) => s.group === grp.key);
             return (
               <div key={grp.key} className="flex items-center gap-1.5">
-                <span className="text-[9.5px] font-black text-slate-400 w-20 shrink-0 truncate">
+                <span className="text-[10px] font-black text-slate-400 w-20 shrink-0 truncate">
                   {grp.label}
                 </span>
                 <div className="flex flex-wrap gap-1 flex-1">

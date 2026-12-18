@@ -1878,7 +1878,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       {df.name}
                     </p>
                     <p className="text-[11px] text-slate-500 tabular-nums">
-                      {df.modifiedTime ? new Date(df.modifiedTime).toLocaleString('fa-IR') : '—'}
+                      {df.modifiedTime
+                        ? toPersianDigits(
+                            new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                              timeZone: 'Asia/Tehran',
+                            }).format(new Date(df.modifiedTime))
+                          )
+                        : '—'}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -2503,7 +2511,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   await forceSyncNow();
                 }}
                 className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap shadow-sm active:scale-95 transition"
-                title="پاکسازی کامل حافظه پنهان مرورگر و بارگذاری مجدد فایل‌های جدید سرور"
+                title="پاکسازی کش و بارگذاری مجدد"
               >
                 <RefreshCw className="w-4 h-4 shrink-0" />
                 <span>نصب و همگام‌سازی فوری</span>

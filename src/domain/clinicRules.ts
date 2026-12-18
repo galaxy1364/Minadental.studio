@@ -517,11 +517,11 @@ export function validateFinancialDomainRules(input: DomainFinancialCandidate): F
     };
   }
   const sayadi = toAsciiDigitsPure(String(input.sayadiId || '').trim()).replace(/[^\d]/g, '');
-  if (sayadi.length > 0 && sayadi.length !== 16) {
+  if (sayadi.length > 0 && (sayadi.length !== 16 || /^(\d)\1{15}$/.test(sayadi))) {
     return {
       ok: false,
       code: 'INVALID_FINANCIAL_DATA',
-      message: 'شناسه صیادی در صورت ثبت باید دقیقاً ۱۶ رقم باشد.',
+      message: 'شناسه صیادی در صورت ثبت باید دقیقاً ۱۶ رقم معتبر باشد.',
     };
   }
   return { ok: true };

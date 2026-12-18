@@ -253,7 +253,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
-                          className={`px-1.5 py-0.5 rounded-lg text-[9.5px] font-black shrink-0 ${
+                          className={`px-1.5 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${
                             row.kind === 'treatment'
                               ? 'bg-violet-100 text-violet-700'
                               : row.kind === 'check_cleared'
@@ -289,7 +289,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                         </p>
                       )}
                       <p
-                        className={`text-[9.5px] font-extrabold ${
+                        className={`text-[10px] font-extrabold ${
                           row.runningBalance > 0
                             ? 'text-rose-600'
                             : row.runningBalance < 0
@@ -683,15 +683,15 @@ export const PatientFinancialHistoryDirectory: React.FC<
                   {/* Quick mini summary row */}
                   <div className="grid grid-cols-3 gap-1.5 mt-2.5 pt-2.5 border-t border-slate-100 text-[10.5px] tabular-nums">
                     <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                      <span className="block text-[9.5px] text-slate-400 font-bold">کل کارکرد</span>
+                      <span className="block text-[10px] text-slate-400 font-bold">کل کارکرد</span>
                       <span className="font-black text-slate-800">{formatToman(ledger.totalCharges)}</span>
                     </div>
                     <div className="rounded-xl bg-emerald-50/70 px-2 py-1.5">
-                      <span className="block text-[9.5px] text-emerald-700 font-bold">کل پرداختی</span>
+                      <span className="block text-[10px] text-emerald-700 font-bold">کل پرداختی</span>
                       <span className="font-black text-emerald-700">{formatToman(ledger.totalPayments)}</span>
                     </div>
                     <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                      <span className="block text-[9.5px] text-slate-400 font-bold">تعداد ردیف</span>
+                      <span className="block text-[10px] text-slate-400 font-bold">تعداد ردیف</span>
                       <span className="font-black text-slate-800">
                         {toPersianDigits(ledger.chronological.length)} مورد
                       </span>

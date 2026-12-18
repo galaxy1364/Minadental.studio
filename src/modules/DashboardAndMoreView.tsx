@@ -433,7 +433,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       </div>
 
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-black shrink-0 ${
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
                           isTreating
                             ? 'bg-emerald-600 text-white'
                             : isArrived
@@ -472,7 +472,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                 onOpenIncomingCall();
               }}
               className="px-2.5 py-2 rounded-[14px] bg-emerald-50/95 hover:bg-emerald-100/80 border border-emerald-200/90 text-emerald-900 text-[10.5px] font-black flex items-center gap-1 shrink-0 transition-transform duration-100 active:scale-95"
-              title="تشخیص هوشمند تماس ورودی بیمار"
+              title="تماس ورودی"
             >
               <PhoneIncoming className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>تماس ورودی</span>
@@ -536,7 +536,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     <span className="block text-[12.5px] sm:text-[13px] font-black text-sky-950 leading-tight whitespace-nowrap truncate">
                       صف نوبت امروز
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-sky-600 mt-0.5 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-sky-600 mt-0.5 whitespace-nowrap">
                       <Maximize2 className="w-2.5 h-2.5 shrink-0" />
                       <span>تمام‌صفحه</span>
                     </span>
@@ -598,7 +598,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     <span className="block text-[12.5px] sm:text-[13px] font-black text-violet-950 leading-tight whitespace-nowrap truncate">
                       میز درمان پزشک
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-violet-600 mt-0.5 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-violet-600 mt-0.5 whitespace-nowrap">
                       <Maximize2 className="w-2.5 h-2.5 shrink-0" />
                       <span>تمام‌صفحه</span>
                     </span>
@@ -613,7 +613,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       <span className="line-clamp-2 flex-1">
                         {latestTreatment.patientName} · {formatTreatmentInvoiceDetail(latestTreatment).fullTitle}
                       </span>
-                      <PalmerInline code={latestTreatment.toothPalmer} className="text-[9.5px] shrink-0" />
+                      <PalmerInline code={latestTreatment.toothPalmer} className="text-[10px] shrink-0" />
                     </>
                   ) : (
                     <span>آماده ثبت درمان جدید</span>
@@ -652,7 +652,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     <span className="block text-[12.5px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap truncate">
                       مالی و سررسیدها
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-emerald-600 mt-0.5 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-emerald-600 mt-0.5 whitespace-nowrap">
                       <Maximize2 className="w-2.5 h-2.5 shrink-0" />
                       <span>تمام‌صفحه</span>
                     </span>
@@ -712,7 +712,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     <span className="block text-[12.5px] sm:text-[13px] font-black text-rose-950 leading-tight whitespace-nowrap truncate">
                       پیگیری‌های فوری
                     </span>
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-rose-600 mt-0.5 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-rose-600 mt-0.5 whitespace-nowrap">
                       <Maximize2 className="w-2.5 h-2.5 shrink-0" />
                       <span>تمام‌صفحه</span>
                     </span>

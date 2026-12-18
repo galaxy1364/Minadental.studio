@@ -9,7 +9,13 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { PatientMedicalChecklist } from '../types/clinic';
-import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation';
+import {
+  isValidForeignId,
+  isValidIranianMobile,
+  isValidIranianNationalId,
+  normalizeIranianMobile,
+  toAsciiDigits,
+} from '../utils/iranValidation';
 import {
   fetchPublicIntakeByToken,
   PublicIntakeView,
@@ -109,8 +115,8 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
       return;
     }
 
-    const cleanPhone = toAsciiDigits(phone).replace(/\D/g, '');
-    if (!/^09\d{9}$/.test(cleanPhone)) {
+    const cleanPhone = normalizeIranianMobile(phone);
+    if (!isValidIranianMobile(cleanPhone)) {
       setFormError('شماره موبایل معتبر نیست (۱۱ رقم با ۰۹ شروع شود).');
       return;
     }

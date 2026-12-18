@@ -839,7 +839,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                         )}
                       </span>
                       {c.trackingCode && (
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[9.5px] font-mono font-bold dir-ltr">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-mono font-bold dir-ltr">
                           {c.trackingCode}
                         </span>
                       )}
@@ -854,7 +854,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
                   {c.status === 'signed' ? (
                     <span
-                      className="px-2 py-1 rounded-xl bg-slate-100 text-slate-600 text-[9.5px] font-black flex items-center gap-1 shrink-0"
+                      className="px-2 py-1 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-black flex items-center gap-1 shrink-0"
                       title="مطابق ماده ۱۲ قانون تجارت الکترونیک، سند امضاشده غیرقابل حذف و تغییر است"
                     >
                       <Lock className="w-3 h-3" />
@@ -957,7 +957,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                       </button>
                     </div>
                     {c.documentSha256 && (
-                      <p className="text-[9px] font-mono text-slate-400 truncate dir-ltr select-all">
+                      <p className="text-[10px] font-mono text-slate-400 truncate dir-ltr select-all">
                         SHA-256: {c.documentSha256}
                       </p>
                     )}

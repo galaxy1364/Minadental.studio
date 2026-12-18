@@ -282,7 +282,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
                     : 'هشدار عدم تطابق اصالت داده‌پیام'}
                 </span>
               </div>
-              <p className="text-[9.5px] font-mono text-emerald-900/80 break-all dir-ltr select-all">
+              <p className="text-[10px] font-mono text-emerald-900/80 break-all dir-ltr select-all">
                 SHA-256: {consent.documentSha256}
               </p>
             </div>
@@ -340,7 +340,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
               سند قانونی معتبر
             </span>
             {consent.trackingCode && (
-              <span className="text-[9.5px] font-mono font-bold text-slate-500 dir-ltr block">
+              <span className="text-[10px] font-mono font-bold text-slate-500 dir-ltr block">
                 {consent.trackingCode}
               </span>
             )}

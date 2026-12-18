@@ -779,7 +779,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                   className="rounded-xl bg-white border border-purple-100 p-2 grid grid-cols-12 gap-1.5 items-center"
                 >
                   <div className="col-span-3 sm:col-span-2">
-                    <label className="block text-[9px] font-bold text-slate-400">کانال</label>
+                    <label className="block text-[10px] font-bold text-slate-400">کانال</label>
                     <input
                       type="text"
                       value={canal.canalName}
@@ -793,7 +793,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     />
                   </div>
                   <div className="col-span-3 sm:col-span-2">
-                    <label className="block text-[9px] font-bold text-slate-400">WL (mm)</label>
+                    <label className="block text-[10px] font-bold text-slate-400">WL (mm)</label>
                     <input
                       type="number"
                       step="0.5"
@@ -814,7 +814,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     />
                   </div>
                   <div className="col-span-6 sm:col-span-3">
-                    <label className="block text-[9px] font-bold text-slate-400">نقطه مرجع</label>
+                    <label className="block text-[10px] font-bold text-slate-400">نقطه مرجع</label>
                     <input
                       type="text"
                       value={canal.referencePoint || ''}
@@ -831,7 +831,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     />
                   </div>
                   <div className="col-span-5 sm:col-span-2">
-                    <label className="block text-[9px] font-bold text-slate-400">MAF / Taper</label>
+                    <label className="block text-[10px] font-bold text-slate-400">MAF / Taper</label>
                     <select
                       value={canal.mafSize || '25/.06'}
                       disabled={!canEdit}
@@ -853,7 +853,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     </select>
                   </div>
                   <div className="col-span-5 sm:col-span-2">
-                    <label className="block text-[9px] font-bold text-slate-400">Obturation</label>
+                    <label className="block text-[10px] font-bold text-slate-400">Obturation</label>
                     <input
                       type="text"
                       value={canal.obturationSize || ''}

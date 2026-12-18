@@ -602,7 +602,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   style={{
                     background: 'linear-gradient(135deg, #F43F5E 0%, #BE123C 100%)',
                   }}
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[9.5px] font-black flex items-center justify-center tabular-nums ring-1.5 ring-white"
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-black flex items-center justify-center tabular-nums ring-1.5 ring-white"
                 >
                   {toPersianDigits(notifications.length)}
                 </span>
@@ -1473,7 +1473,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         open={aiSheetOpen}
         onClose={() => setAiSheetOpen(false)}
         title="دستیار فوری مینادنتال"
-        subtitle="فرمان عامیانه، ویس و اسکن تصویر با پیش‌نمایش ثبت"
+        subtitle="متن، صدا و تصویر"
         accentHex="#7C3AED"
         icon={<Sparkles className="w-5 h-5" />}
       >

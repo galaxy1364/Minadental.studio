@@ -357,7 +357,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                       <span className="font-bold text-slate-500 shrink-0">
                         {field.label}
                         {field.isChanged && (
-                          <span className="mr-1 px-1.5 py-0.2 rounded-md bg-amber-200/80 text-amber-900 text-[9.5px] font-black">
+                          <span className="mr-1 px-1.5 py-0.2 rounded-md bg-amber-200/80 text-amber-900 text-[10px] font-black">
                             تغییریافته
                           </span>
                         )}

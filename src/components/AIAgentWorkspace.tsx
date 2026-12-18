@@ -1409,7 +1409,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               <h3 className="text-xs sm:text-sm font-black text-slate-900 truncate">
                 دستیار هوشمند دستوری مینادنتال
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[9.5px] font-black shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[10px] font-black shrink-0">
                 زنده و واقعی
               </span>
             </div>

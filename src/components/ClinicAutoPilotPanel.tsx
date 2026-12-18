@@ -101,7 +101,7 @@ export const ClinicAutoPilotPanel: React.FC<{
       if (res?.ok) {
         triggerHaptic('success');
         onFeedback(
-          `اسکن ۳۶۰ درجه سرور انجام شد: ${toPersianDigits(res.evaluatedCount)} مورد بررسی · ${toPersianDigits(
+          `بررسی سرور انجام شد: ${toPersianDigits(res.evaluatedCount)} مورد · ${toPersianDigits(
             res.dueNowCount
           )} سررسید فعال.`
         );
@@ -192,12 +192,12 @@ export const ClinicAutoPilotPanel: React.FC<{
       const tier = isBounced || dLeft <= 3 ? 'سطح ۲ · ارجاع به مدیر مطب' : 'سطح ۱ · پیگیری منشی';
       const smsBody = isBounced
         ? `بیمار گرامی ${fin.patientName}، چک به مبلغ ${toPersianDigits(
-            Number(fin.amount || 0).toLocaleString('fa-IR')
+            Math.round(Number(fin.amount || 0)).toLocaleString('en-US')
           )} تومان برگشت خورده است. لطفاً امروز جهت تعیین تکلیف با مطب مینادنتال تماس بگیرید.`
         : `بیمار گرامی ${fin.patientName}، لطفاً چک صیادی سررسید ${formatJalaliDisplay(
             fin.dueDateKey
           )} به مبلغ ${toPersianDigits(
-            Number(fin.amount || 0).toLocaleString('fa-IR')
+            Math.round(Number(fin.amount || 0)).toLocaleString('en-US')
           )} تومان را حداکثر تا ۴۸ ساعت آینده در سامانه صیاد ثبت فرمایید. کلینیک مینادنتال`;
 
       list.push({
@@ -208,7 +208,7 @@ export const ClinicAutoPilotPanel: React.FC<{
         title: isBounced
           ? `چک برگشتی فوری · ${fin.patientName}`
           : `چک صیادی ثبت‌نشده · ${fin.patientName}`,
-        subtitle: `مبلغ ${toPersianDigits(Number(fin.amount || 0).toLocaleString('fa-IR'))} تومان · سررسید ${formatJalaliDisplay(
+        subtitle: `مبلغ ${toPersianDigits(Math.round(Number(fin.amount || 0)).toLocaleString('en-US'))} تومان · سررسید ${formatJalaliDisplay(
           fin.dueDateKey
         )} (${dLeft < 0 ? `${toPersianDigits(Math.abs(dLeft))} روز گذشته` : `${toPersianDigits(dLeft)} روز مانده`})`,
         patientName: fin.patientName,
@@ -267,7 +267,7 @@ export const ClinicAutoPilotPanel: React.FC<{
             toothPalmer: lab.toothPalmer,
             status: 'scheduled',
             reminderDaysBefore: 1,
-            notes: 'ایجادشده توسط موتور ۳۶۰ درجه پس از دریافت از لابراتوار',
+            notes: 'ثبت خودکار پس از دریافت از لابراتوار',
           });
           return `نوبت تحویل ${lab.workType} برای ${lab.patientName} در تاریخ ${formatJalaliDisplay(tomorrow)} ثبت شد ✓`;
         },
@@ -357,7 +357,7 @@ export const ClinicAutoPilotPanel: React.FC<{
             toothPalmer: imp.toothPalmer,
             status: 'scheduled',
             reminderDaysBefore: 2,
-            notes: 'ایجادشده توسط موتور ۳۶۰ درجه چرخه ایمپلنت',
+            notes: 'ثبت خودکار چرخه ایمپلنت',
           });
           return `نوبت ${stageMeta.label} برای ${imp.patientName} در تاریخ ${formatJalaliDisplay(targetDate)} ثبت شد ✓`;
         },
@@ -463,14 +463,14 @@ export const ClinicAutoPilotPanel: React.FC<{
             </div>
             <div>
               <h3 className="text-sm font-black tracking-tight">
-                موتور فوق‌هوشمند ۳۶۰ درجه مطب (۲۴ ساعته)
+                پیگیری خودکار مطب
               </h3>
               <p className="text-[11px] font-bold text-violet-200 mt-0.5 tabular-nums">
                 {serverStatus?.iranJalaliToday
-                  ? `تاریخ زنده سرور (ایران): ${formatJalaliDisplay(serverStatus.iranJalaliToday)} · ساعت ${toPersianDigits(
+                  ? `${formatJalaliDisplay(serverStatus.iranJalaliToday)} · ساعت ${toPersianDigits(
                       serverStatus.iranTimeLabel || ''
                     )}`
-                  : 'محاسبه خودکار سررسیدها بدون نیاز به باز بودن اپ'}
+                  : 'پایش مداوم سررسیدها'}
               </p>
             </div>
           </div>
@@ -481,7 +481,7 @@ export const ClinicAutoPilotPanel: React.FC<{
             className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-black flex items-center gap-1.5 shrink-0 transition disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${sweeping ? 'animate-spin' : ''}`} />
-            <span>{sweeping ? 'در حال اسکن...' : 'اسکن زنده سرور'}</span>
+            <span>{sweeping ? 'در حال بررسی...' : 'بررسی اکنون'}</span>
           </button>
         </div>
 
@@ -489,34 +489,34 @@ export const ClinicAutoPilotPanel: React.FC<{
           <div className="rounded-2xl bg-white/10 border border-white/10 px-2 py-2">
             <Server className="w-3.5 h-3.5 text-emerald-300 mx-auto mb-0.5" />
             <span className="block text-[11px] font-black text-emerald-300">
-              {serverStatus?.durableStoreActive ? 'ذخیره دائمی فعال' : 'آماده اتصال'}
+              {serverStatus?.durableStoreActive ? 'فعال' : 'آماده'}
             </span>
-            <span className="block text-[9.5px] font-bold text-violet-200/80">مقاوم در ری‌استارت</span>
+            <span className="block text-[10px] font-bold text-violet-200/80">ذخیره‌سازی پایدار</span>
           </div>
           <div className="rounded-2xl bg-white/10 border border-white/10 px-2 py-2 tabular-nums">
             <Zap className="w-3.5 h-3.5 text-amber-300 mx-auto mb-0.5" />
             <span className="block text-[11px] font-black text-white">
               هر {toPersianDigits(serverStatus?.schedulerIntervalMin ?? 1)} دقیقه
             </span>
-            <span className="block text-[9.5px] font-bold text-violet-200/80">
-              {toPersianDigits(serverStatus?.totalClinicDevicesCount ?? 0)} گوشی متصل
+            <span className="block text-[10px] font-bold text-violet-200/80">
+              {toPersianDigits(serverStatus?.totalClinicDevicesCount ?? 0)} دستگاه
             </span>
           </div>
           <div className="rounded-2xl bg-white/10 border border-white/10 px-2 py-2 tabular-nums">
             <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 mx-auto mb-0.5" />
             <span className="block text-[11px] font-black text-white">
-              {toPersianDigits(visibleActions.length)} اقدام آماده
+              {toPersianDigits(visibleActions.length)} مورد
             </span>
-            <span className="block text-[9.5px] font-bold text-violet-200/80">چرخه ۳۶۰ درجه</span>
+            <span className="block text-[10px] font-bold text-violet-200/80">نیازمند اقدام</span>
           </div>
         </div>
 
         {sweepResult && (
           <div className="rounded-xl bg-emerald-500/20 border border-emerald-300/30 px-3 py-2 text-[11px] font-black text-emerald-100 tabular-nums">
-            اسکن ۳۶۰ درجه سرور ({formatJalaliDisplay(sweepResult.iranJalaliToday)} ·{' '}
-            {toPersianDigits(sweepResult.iranTimeLabel)}): {toPersianDigits(sweepResult.evaluatedCount)} مورد
-            پایش شد · {toPersianDigits(sweepResult.dueNowCount)} سررسید فعال ·{' '}
-            {toPersianDigits(sweepResult.deliveredCount)} پوش ارسال شد ✓
+            نتیجه بررسی ({formatJalaliDisplay(sweepResult.iranJalaliToday)} ·{' '}
+            {toPersianDigits(sweepResult.iranTimeLabel)}): {toPersianDigits(sweepResult.evaluatedCount)} مورد ·{' '}
+            {toPersianDigits(sweepResult.dueNowCount)} سررسید ·{' '}
+            {toPersianDigits(sweepResult.deliveredCount)} اعلان
           </div>
         )}
       </div>
@@ -554,11 +554,10 @@ export const ClinicAutoPilotPanel: React.FC<{
         <div className="rounded-[22px] bg-emerald-50/90 border border-emerald-200 p-5 text-center space-y-1.5">
           <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
           <p className="text-xs font-black text-emerald-950">
-            چرخه ۳۶۰ درجه مطب کاملاً همگام و بدون گلوگاه است ✓
+            مورد بازی وجود ندارد
           </p>
           <p className="text-[11px] font-bold text-emerald-700">
-            هر زمان نوبت کنسل شود، چک صیادی ثبت نشود، کار لابراتوار برسد یا مرحله ایمپلنت نزدیک شود،
-            اقدام ۱کلیکی هوشمند اینجا ظاهر می‌شود.
+            نوبت لغو‌شده، چک صیادی، کار لابراتوار و پیگیری ایمپلنت اینجا نمایش داده می‌شود.
           </p>
         </div>
       ) : (
