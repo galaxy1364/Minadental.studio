@@ -274,3 +274,9 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 [Evidence](evidence/CONTINUITY-071.md) · [Machine-readable records](evidence/CONTINUITY-071.json). MD-CHG-TRACE-071; 070 exact postpush raw logs 499/499; isolated RED 499/510, G01 496/517 and G02 518/518, all preserved. G02 `9d7387b4e9476e8e05638b0778adf77aba0b67df` selected nine exact code/test blobs, no QA workflow selector changes. Permanent engineering CI must be independently verified postpush; independent human acceptance still pending. All OPEN-001..020 retained. GATE 000 active; B ACTIVE, A/C PARTIAL, D/E/F OPEN; 0/6 accepted. No main merge, force push, production migration, deployment, signing or release.
 
 Main and engineering report unprotected, no rulesets returned, detailed protection GET 403; full divergence audit, local full runtime blocked, Firestore deployed parity and human verification remain OPEN.
+
+
+### Continuity 072 — MD-CHG-TRACE-072 — patient restore checkpoint and historical generation safety
+[Evidence](evidence/CONTINUITY-072.md) · [JSON](evidence/CONTINUITY-072.json). 071 documentation-head exact raw audit 518/518. 072 RED 515/532; G01 08681ab1a7b28ffd028cf1ac4e4d982a7896370b 536/536 on eight jobs. Exact seven source/test/fixture blobs selected; QA selectors excluded. Engineering postpush raw audit and independent human acceptance pending. Patient-only clinic collision and checkpoint single-use; remaining restore entity ownership, backup save collision, full schema/financial/clinical/receipt integrity, session fencing and readback remain OPEN. GATE000 active; 0/6; B ACTIVE; all OPEN-001..020 retained; no release or production access.
+
+P0: source-only finding other restore entity upserts lack patient-equivalent ownership check. Restore UI failure feedback, authoritative checkpoint, backup collisions and full restore fencing remain OPEN.

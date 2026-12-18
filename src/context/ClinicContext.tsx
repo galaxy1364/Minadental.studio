@@ -546,6 +546,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const hydratedDossierGenerationRef = useRef<Map<string, object>>(new Map());
   const dossierQueueEpochRef = useRef(0);
   const dossierQueueWritesRef = useRef(0);
+  const clinicRestoreEpochRef = useRef(0);
+  const clinicRestoreInProgressRef = useRef(false);
   // Provider-lifetime only; durable recovery and cross-tab coordination are separate gates.
   const patientDeleteBarrierRef = useRef<Set<string>>(new Set());
   // Only committed provider lifetimes can issue or apply a dossier request.
@@ -2819,6 +2821,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
   const deletePatient = useCallback(
     async (id: string) => {
       if (!assertCanDelete('بایگانی پرونده بیمار')) return;
+      if (clinicRestoreInProgressRef.current) {
+        showSecurityAlert('تا پایان بررسی بازیابی، بایگانی پرونده متوقف است.'); return;
+      }
+      const restoreEpoch = clinicRestoreEpochRef.current;
       const target = patients.find((p) => p.id === id);
       const lifetime = dossierLifetimeRef.current;
       if (!target || !lifetime || !firebaseUser?.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -2828,9 +2834,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       try { vaultCurrent = captureClinicVaultGuard(cacheScope); } catch { return; }
       const capturedStaff = getStaffPasswordSessionUser();
       const capturedGoogle = auth.currentUser;
-      const isCurrent = () => dossierLifetimeRef.current === lifetime && vaultCurrent() &&
+      const actorCurrent = () => dossierLifetimeRef.current === lifetime && vaultCurrent() &&
         getCurrentClinicActorUid() === actorUid && getClinicCacheScope() === cacheScope &&
         getStaffPasswordSessionUser() === capturedStaff && auth.currentUser === capturedGoogle;
+      const isCurrent = () => actorCurrent() &&
+        clinicRestoreEpochRef.current === restoreEpoch && !clinicRestoreInProgressRef.current;
       if (!isCurrent()) return;
       const confirmedPatientVersion = target.archiveVersion;
       if (!isPatientArchiveBindingValue(confirmedPatientVersion)) {
@@ -2871,7 +2879,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       }
       if (isCurrent()) showCommittedNotice('بایگانی پرونده بیمار', 'تأیید بایگانی از سرور دریافت شد.', 'delete');
       } finally {
-        if (isCurrent()) await lockDeleteNow();
+        if (actorCurrent()) await lockDeleteNow();
       }
     },
     [patients, deleteDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow, firebaseUser, actorUid, cacheScope, showSecurityAlert, showCommittedNotice]
@@ -5204,110 +5212,127 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode; actorUid: str
       if ((payload as unknown as { mode?: string }).mode === 'indexeddb_and_file_offload') {
         return;
       }
-      const preRestoreBackup = await createBackup('پشتیبان خودکار قبل از بازیابی');
+      if (clinicRestoreInProgressRef.current) throw Error('CLINIC_RESTORE_IN_PROGRESS');
+      clinicRestoreInProgressRef.current = true;
+      clinicRestoreEpochRef.current += 1;
+      dossierQueueEpochRef.current += 1;
+      dossierQueueWritesRef.current += 1;
+      try {
+        const preRestoreBackup = await createBackup('پشتیبان خودکار قبل از بازیابی');
 
-      const nextClinicName = payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
-      const nextServices = payload.services || [];
-      const nextLabs = payload.labs || [];
-      const rawPrefs = payload.reminderPrefs || reminderPrefs;
-      const { customReminders: legacyCustomReminders, ...nextPrefs } = rawPrefs;
-      const nextCustomReminders = payload.customReminders ?? legacyCustomReminders ?? [];
-      const nextStaff = payload.staff || staff;
-      const nextPatients = payload.patients || [];
-      const nextAppointments = payload.appointments || [];
-      const nextTreatments = payload.treatments || [];
-      const nextLabOrders = payload.labOrders || [];
-      const nextImplants = payload.implants || [];
-      const nextFinancials = payload.financials || [];
-      const nextInventory = payload.inventory || [];
-      const nextMessages = payload.messages || [];
+        const nextClinicName = payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
+        const nextServices = payload.services || [];
+        const nextLabs = payload.labs || [];
+        const rawPrefs = payload.reminderPrefs || reminderPrefs;
+        const { customReminders: legacyCustomReminders, ...nextPrefs } = rawPrefs;
+        const nextCustomReminders = payload.customReminders ?? legacyCustomReminders ?? [];
+        const nextStaff = payload.staff || staff;
+        // A backup is historical input, not a current server-issued archive grant.
+        // Do not let its version authorize archive in memory, cache, or mirrors.
+        const nextPatients = (payload.patients || []).map(({ archiveVersion: _historicalVersion, ...patient }) => patient);
+        const nextAppointments = payload.appointments || [];
+        const nextTreatments = payload.treatments || [];
+        const nextLabOrders = payload.labOrders || [];
+        const nextImplants = payload.implants || [];
+        const nextFinancials = payload.financials || [];
+        const nextInventory = payload.inventory || [];
+        const nextMessages = payload.messages || [];
 
-      setClinicName(nextClinicName);
-      setServices(nextServices);
-      setLabs(nextLabs);
-      setReminderPrefs(nextPrefs);
-      setCustomReminders(nextCustomReminders);
-      setTotalCloudReminders(nextCustomReminders.length);
-      setStaff(nextStaff);
-      setPatients(nextPatients);
-      setAppointments(nextAppointments);
-      setTreatments(nextTreatments);
-      setLabOrders(nextLabOrders);
-      setImplants(nextImplants);
-      setFinancials(nextFinancials);
-      setInventory(nextInventory);
-      setMessages(nextMessages);
-
-      const localRestoreSaved = await idbWriteSnapshot({
-        clinicName: nextClinicName,
-        services: nextServices,
-        labs: nextLabs,
-        reminderPrefs: nextPrefs,
-        staff: nextStaff,
-        patients: nextPatients,
-        appointments: nextAppointments,
-        treatments: nextTreatments,
-        labOrders: nextLabOrders,
-        implants: nextImplants,
-        financials: nextFinancials,
-        inventory: nextInventory,
-        messages: nextMessages,
-        customReminders: nextCustomReminders,
-      }, cacheScope);
-      if (!localRestoreSaved) showSecurityAlert('ذخیره نسخه بازیابی‌شده روی دستگاه ناموفق بود.');
-
-      if (firebaseUser && firebaseUser.emailVerified) {
-        try {
-          const rev = await restoreSqlSnapshot(
-            { ...payload, reminderPrefs: nextPrefs, customReminders: nextCustomReminders },
-            preRestoreBackup
-          );
-          lastSqlRevisionRef.current = rev.revision;
-        } catch {
-          // ignore if offline
+        // An authenticated restore is not projected as successful until SQL acknowledges.
+        if (firebaseUser?.emailVerified) {
+          try {
+            const rev = await restoreSqlSnapshot(
+              { ...payload, patients: nextPatients, reminderPrefs: nextPrefs, customReminders: nextCustomReminders },
+              preRestoreBackup
+            );
+            if (rev.ok !== true || typeof rev.revision !== 'string' || !rev.revision) throw Error('RESTORE_ACK_INVALID');
+            lastSqlRevisionRef.current = rev.revision;
+          } catch (error) {
+            showSecurityAlert('بازیابی از سرور تأیید نشد؛ پیش از اقدام جدید وضعیت را بررسی کنید.');
+            throw error;
+          }
         }
-      }
 
-      if (
-        db &&
-        firebaseUser &&
-        firebaseUser.emailVerified &&
-        firebaseUser.email?.toLowerCase() === OWNER_EMAIL
-      ) {
-        const firestoreDb = db;
-        const staffEmails = getStaffEmails(nextStaff);
-        const queue: { col: string; id: string; data: Record<string, unknown> }[] = [
-          ...nextPatients.map(({ id, ...p }) => ({
-            col: 'patients',
-            id,
-            data: { ...p, createdByUid: p.createdByUid || firebaseUser.uid },
-          })),
-          ...nextAppointments.map(({ id, ...a }) => ({ col: 'appointments', id, data: { ...a } })),
-          ...nextTreatments.map(({ id, ...t }) => ({ col: 'treatments', id, data: { ...t } })),
-          ...nextLabOrders.map(({ id, ...l }) => ({ col: 'labOrders', id, data: { ...l } })),
-          ...nextImplants.map(({ id, ...im }) => ({ col: 'implants', id, data: { ...im } })),
-          ...nextFinancials.map(({ id, ...f }) => ({ col: 'financials', id, data: { ...f } })),
-          ...nextInventory.map(({ id, ...inv }) => ({ col: 'inventory', id, data: { ...inv } })),
-          ...nextMessages.map(({ id, ...msg }) => ({ col: 'messages', id, data: { ...msg } })),
-        ];
+        setClinicName(nextClinicName);
+        setServices(nextServices);
+        setLabs(nextLabs);
+        setReminderPrefs(nextPrefs);
+        setCustomReminders(nextCustomReminders);
+        setTotalCloudReminders(nextCustomReminders.length);
+        setStaff(nextStaff);
+        setPatients(nextPatients);
+        setAppointments(nextAppointments);
+        setTreatments(nextTreatments);
+        setLabOrders(nextLabOrders);
+        setImplants(nextImplants);
+        setFinancials(nextFinancials);
+        setInventory(nextInventory);
+        setMessages(nextMessages);
 
-        for (let i = 0; i < queue.length; i += 350) {
-          const chunk = queue.slice(i, i + 350);
-          const batch = writeBatch(firestoreDb);
-          chunk.forEach((item) => {
-            batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, item.col, item.id), {
-              ...item.data,
-              clinicId: CLINIC_ID,
-              staffEmails,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
+        const localRestoreSaved = await idbWriteSnapshot({
+          clinicName: nextClinicName,
+          services: nextServices,
+          labs: nextLabs,
+          reminderPrefs: nextPrefs,
+          staff: nextStaff,
+          patients: nextPatients,
+          appointments: nextAppointments,
+          treatments: nextTreatments,
+          labOrders: nextLabOrders,
+          implants: nextImplants,
+          financials: nextFinancials,
+          inventory: nextInventory,
+          messages: nextMessages,
+          customReminders: nextCustomReminders,
+        }, cacheScope);
+        if (!localRestoreSaved) showSecurityAlert('ذخیره نسخه بازیابی‌شده روی دستگاه ناموفق بود.');
+
+        if (
+          db &&
+          firebaseUser &&
+          firebaseUser.emailVerified &&
+          firebaseUser.email?.toLowerCase() === OWNER_EMAIL
+        ) {
+          const firestoreDb = db;
+          const staffEmails = getStaffEmails(nextStaff);
+          const queue: { col: string; id: string; data: Record<string, unknown> }[] = [
+            ...nextPatients.map(({ id, ...p }) => ({
+              col: 'patients',
+              id,
+              data: { ...p, createdByUid: p.createdByUid || firebaseUser.uid },
+            })),
+            ...nextAppointments.map(({ id, ...a }) => ({ col: 'appointments', id, data: { ...a } })),
+            ...nextTreatments.map(({ id, ...t }) => ({ col: 'treatments', id, data: { ...t } })),
+            ...nextLabOrders.map(({ id, ...l }) => ({ col: 'labOrders', id, data: { ...l } })),
+            ...nextImplants.map(({ id, ...im }) => ({ col: 'implants', id, data: { ...im } })),
+            ...nextFinancials.map(({ id, ...f }) => ({ col: 'financials', id, data: { ...f } })),
+            ...nextInventory.map(({ id, ...inv }) => ({ col: 'inventory', id, data: { ...inv } })),
+            ...nextMessages.map(({ id, ...msg }) => ({ col: 'messages', id, data: { ...msg } })),
+          ];
+
+          for (let i = 0; i < queue.length; i += 350) {
+            const chunk = queue.slice(i, i + 350);
+            const batch = writeBatch(firestoreDb);
+            chunk.forEach((item) => {
+              batch.set(doc(firestoreDb, 'clinics', CLINIC_ID, item.col, item.id), {
+                ...item.data,
+                clinicId: CLINIC_ID,
+                staffEmails,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
             });
-          });
-          await batch.commit().catch(() => {});
+            await batch.commit().catch(() => {});
+          }
         }
+      } finally {
+        dossierQueueWritesRef.current -= 1;
+        dossierQueueEpochRef.current += 1;
+        clinicRestoreEpochRef.current += 1;
+        clinicRestoreInProgressRef.current = false;
       }
     },
-    [createBackup, reminderPrefs, staff, firebaseUser, getStaffEmails]
+    [createBackup, reminderPrefs, staff, firebaseUser, getStaffEmails, cacheScope, showSecurityAlert]
   );
 
   const restoreFromGoogleDriveFile = useCallback(

@@ -116,3 +116,6 @@ Latest continuation: [071](docs/engineering/evidence/CONTINUITY-071.md) / [JSON]
 
 
 Latest 071 postpush: [verified raw logs](docs/engineering/evidence/CONTINUITY-071-POSTPUSH.md) — exact engineering `f8a565a9c87a150e42d0217ecfa543cabed2e7b9`, 518/518; evidence-only successor CI separate, all gates remain open.
+
+
+Latest continuation: [072](docs/engineering/evidence/CONTINUITY-072.md) · [JSON](docs/engineering/evidence/CONTINUITY-072.json). 071 docs-head raw audit 518/518; 072 patient restore G01 536/536, exact tested blobs only; engineering postpush pending. Other restore entity tenant guards and all independent acceptance/release gates remain open.

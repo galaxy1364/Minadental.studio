@@ -49,3 +49,10 @@ CREATE TABLE implant_cases (
 CREATE TABLE lab_orders (
  id text PRIMARY KEY, clinic_id text NOT NULL, patient_id text NOT NULL
 );
+
+-- Patient-only snapshot restore checkpoint fixture; mirrors the relevant production table fields.
+CREATE TABLE clinic_backups (
+ id text PRIMARY KEY, clinic_id text NOT NULL, label text NOT NULL, jalali_date_key text NOT NULL,
+ jalali_time text NOT NULL, created_by text NOT NULL, summary text NOT NULL DEFAULT '',
+ drive_file_id text NOT NULL DEFAULT '', payload_json text NOT NULL, created_at timestamp NOT NULL DEFAULT now()
+);

@@ -1,0 +1,1037 @@
+{
+  "continuity": "072",
+  "date": "2026-12-18",
+  "repo": "galaxy1364/Minadental.studio",
+  "version": "1.2.0",
+  "installed_version": "NOT VERIFIED",
+  "base": {
+    "name": "security/gate-000-release-safety",
+    "sha": "1e8f22dc519df9436035e1f4451657562b3be81f",
+    "tree": "1d4f1a7d25be2df406a8740d45c926942a0b7ed4",
+    "parent": "f8a565a9c87a150e42d0217ecfa543cabed2e7b9",
+    "protected": false
+  },
+  "main": {
+    "name": "main",
+    "sha": "73d1fd632b8fb34cfec96bd3d85a898d5c3aad3d",
+    "tree": "b71c19410a9fa15c7f0d9d9556989a5de8effe03",
+    "parent": "5101f2f419e4c556159616aefcc126f817d7f077",
+    "protected": false
+  },
+  "historical_verification": {
+    "oldTree": "e0123e6d7323326db8ba295335dd90b1ba48a622",
+    "historicalBlobs": 118,
+    "unchanged": 118,
+    "changed": []
+  },
+  "qa_branch": "qa/continuity-072-restore-checkpoint",
+  "prior": {
+    "records": [
+      {
+        "id": 155228132009,
+        "run": 50322323390,
+        "name": "bridge (webkit)",
+        "exact": true,
+        "summary": [
+          "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+          "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+          "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+          "ok 38 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit",
+          "# tests 44",
+          "# pass 44",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "e31b8d711f5835c6eb0ea295701e953a4b4b37ff1ee2cb730fa1f71b889abecf",
+        "counts": {
+          "tests": 44,
+          "pass": 44,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155228132960,
+        "run": 50322323390,
+        "name": "bridge (chromium)",
+        "exact": true,
+        "summary": [
+          "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+          "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+          "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+          "ok 38 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit",
+          "# tests 44",
+          "# pass 44",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "8a75f017693f75c99a5b1fa640df21c63fd0e0064f6e96c1605df24cbe77b9a0",
+        "counts": {
+          "tests": 44,
+          "pass": 44,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155228132093,
+        "run": 50322323640,
+        "name": "mounted (webkit)",
+        "exact": true,
+        "summary": [
+          "ok 31 - MD-TST-017B-C07-C2B-DELETE-044 actual confirmation transports the original server-issued patient version and held operation key even after a newer dossier refresh",
+          "ok 32 - MD-TST-017B-C07-C2B-DELETE-046 missing row generation refuses archive before opening confirmation",
+          "ok 33 - MD-TST-017B-C07-C2B-DELETE-047 legacy patient DELETE in durable outbox is blocked and retained without HTTP dispatch",
+          "# tests 33",
+          "# pass 33",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "be043ada6d922939a8744715eb813049c87296bcbbce3edb15cfce4111a56d68",
+        "counts": {
+          "tests": 33,
+          "pass": 33,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155228132462,
+        "run": 50322323640,
+        "name": "mounted (chromium)",
+        "exact": true,
+        "summary": [
+          "ok 31 - MD-TST-017B-C07-C2B-DELETE-044 actual confirmation transports the original server-issued patient version and held operation key even after a newer dossier refresh",
+          "ok 32 - MD-TST-017B-C07-C2B-DELETE-046 missing row generation refuses archive before opening confirmation",
+          "ok 33 - MD-TST-017B-C07-C2B-DELETE-047 legacy patient DELETE in durable outbox is blocked and retained without HTTP dispatch",
+          "# tests 33",
+          "# pass 33",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "25e47950bf0995813fa2a03a8d4cd14d058f38d82b596725d8dacec20065a7d1",
+        "counts": {
+          "tests": 33,
+          "pass": 33,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155228132333,
+        "run": 50322323397,
+        "name": "validate",
+        "exact": true,
+        "summary": [
+          "ok 59 - MD-TST-017B-C07-C2B-DELETE-048 extracted legacy archive without version fails before transport",
+          "# tests 257",
+          "# pass 257",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "0886d2d3155c8677174fcf04d6bb3a89cb8a05f18a8fb6327ae0258dbcd83bd6",
+        "counts": {
+          "tests": 257,
+          "pass": 257,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155228132883,
+        "run": 50322323397,
+        "name": "postgres-security-integration",
+        "exact": true,
+        "summary": [
+          "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+          "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+          "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+          "ok 37 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit",
+          "# tests 43",
+          "# pass 43",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "e4787c101c9df9d6044bb8ef7a90640436ff216e5290ef77407c5573dcf3132f",
+        "counts": {
+          "tests": 43,
+          "pass": 43,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155228133067,
+        "run": 50322323397,
+        "name": "browser-storage-integration (chromium)",
+        "exact": true,
+        "summary": [
+          "# tests 32",
+          "# pass 32",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "05d94cb6029139ad9bbb46d12713131449efb975594a051490cf190bcff6834b",
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155228133198,
+        "run": 50322323397,
+        "name": "browser-storage-integration (webkit)",
+        "exact": true,
+        "summary": [
+          "# tests 32",
+          "# pass 32",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "sha256": "b4a4f590ac21fe0cdc3bbb5bccd4dc4f282705f8ce0d73003b34d3654071a430",
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      }
+    ],
+    "totals": {
+      "tests": 518,
+      "pass": 518,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  },
+  "red": {
+    "sha": "ac645d107874d7f2bdaffc8e903fd141c32d322f",
+    "tree": "94a47ad1b7f36928adb5102f851249bc650998ff",
+    "parent": "1e8f22dc519df9436035e1f4451657562b3be81f",
+    "branch": "qa/continuity-072-restore-checkpoint",
+    "records": [
+      {
+        "id": 155264125900,
+        "run": 50332653073,
+        "name": "mounted (webkit)",
+        "status": "completed",
+        "conclusion": "failure",
+        "exact": true,
+        "sha256": "1740cfc93985f9866578e9451364c1c5d0d8d54d9e81837c024e0e0f917b6d58",
+        "summary": [
+          "not ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+          "# tests 34",
+          "# pass 33",
+          "# fail 1",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [
+          "not ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive\n---\nduration_ms: 733.176608\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/dossier-mounted-provider.test.mjs:620:1'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   beforeDecision: true,\n+   delayed: {\n+     attachmentsCount: 7,\n+     consentsCount: 3\n+   },\n-   beforeDecision: false,\n-   delayed: null,\ndeletes: 0,\nresult: {\n+     cached: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01',\n+     name: 'Synthetic patient',\n+     version: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\n-     cached: null,\n-     name: 'Synthetic restored fixture',\n-     version: null\n},\n+   sentVersion: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\n-   sentVersion: null\n}\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\nbeforeDecision: false\ndelayed: ~\nsentVersion: ~\nresult:\nversion: ~\ncached: ~\nname: 'Synthetic restored fixture'\ndeletes: 0\nactual:\nbeforeDecision: true\ndelayed:\nattachmentsCount: 7\nconsentsCount: 3\nsentVersion: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\nresult:\nversion: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\ncached: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\nname: 'Synthetic patient'\ndeletes: 0\noperator: 'deepStrictEqual'\nstack: |-\nfixture.admin (file:///home/runner/work/Minadental.studio/Minadental.studio/scripts/dossier-mounted-provider.test.mjs:633:10)\nasync fixture (file:///home/runner/work/Minadental.studio/Minadental.studio/scripts/dossier-mounted-provider.test.mjs:179:3)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync Test.processPendingSubtests (node:internal/test_runner/test:744:7)\n..."
+        ],
+        "counts": {
+          "tests": 34,
+          "pass": 33,
+          "fail": 1,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155264126572,
+        "run": 50332653073,
+        "name": "mounted (chromium)",
+        "status": "completed",
+        "conclusion": "failure",
+        "exact": true,
+        "sha256": "6b80193a388ac8f8f326c2e4f25627240e9d17a627754005e1b7ab9ccb8f8bb5",
+        "summary": [
+          "not ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+          "# tests 34",
+          "# pass 33",
+          "# fail 1",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [
+          "not ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive\n---\nduration_ms: 422.561981\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/dossier-mounted-provider.test.mjs:620:1'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   beforeDecision: true,\n+   delayed: {\n+     attachmentsCount: 7,\n+     consentsCount: 3\n+   },\n-   beforeDecision: false,\n-   delayed: null,\ndeletes: 0,\nresult: {\n+     cached: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01',\n+     name: 'Synthetic patient',\n+     version: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\n-     cached: null,\n-     name: 'Synthetic restored fixture',\n-     version: null\n},\n+   sentVersion: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\n-   sentVersion: null\n}\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\nbeforeDecision: false\ndelayed: ~\nsentVersion: ~\nresult:\nversion: ~\ncached: ~\nname: 'Synthetic restored fixture'\ndeletes: 0\nactual:\nbeforeDecision: true\ndelayed:\nattachmentsCount: 7\nconsentsCount: 3\nsentVersion: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\nresult:\nversion: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\ncached: '3a28fbc2-2b27-4afc-8c3a-5bc9994ece01'\nname: 'Synthetic patient'\ndeletes: 0\noperator: 'deepStrictEqual'\nstack: |-\nfixture.admin (file:///home/runner/work/Minadental.studio/Minadental.studio/scripts/dossier-mounted-provider.test.mjs:633:10)\nasync fixture (file:///home/runner/work/Minadental.studio/Minadental.studio/scripts/dossier-mounted-provider.test.mjs:179:3)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync Test.processPendingSubtests (node:internal/test_runner/test:744:7)\n..."
+        ],
+        "counts": {
+          "tests": 34,
+          "pass": 33,
+          "fail": 1,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155264126741,
+        "run": 50332653195,
+        "name": "bridge (chromium)",
+        "status": "completed",
+        "conclusion": "failure",
+        "exact": true,
+        "sha256": "0e1c27ea734bfce8b650e2fe975f52cc55870f7e77462e4338744121fae1c6ab",
+        "summary": [
+          "not ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+          "not ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+          "not ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+          "not ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+          "# tests 48",
+          "# pass 43",
+          "# fail 5",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [
+          "not ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive\n---\nduration_ms: 19.912823\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:976:13'\nfailureType: 'testCodeFailure'\nerror: |-\n{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}}\n\n500 !== 200\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 200\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:985:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:976:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\nnot ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\n---\nduration_ms: 11.578149\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:995:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   code: undefined,\n-   code: 'CONFLICT_RESTORE_PATIENT_CLINIC',\nstate: {\n+     audit: 1,\n+     checkpoint: [\n+       {\n+         clinic_id: 'minadental_main',\n+         created_at: 2026-12-18T16:00:26.781Z,\n+         created_by: 'Synthetic admin',\n+         drive_file_id: '',\n+         id: 'restore-checkpoint-050',\n+         jalali_date_key: '1405/09/27',\n+         jalali_time: '12:00',\n+         label: 'Synthetic pre-restore checkpoint',\n+         payload_json: '{\"clinicName\":\"Synthetic test clinic\",\"patients\":[]}',\n+         summary: 'Synthetic patient-only restore'\n+       }\n+     ],\n-     audit: 0,\n-     checkpoint: [],\nforeign: {\narchived_at: null,\nclinic_id: 'fixture-other-clinic',\n+       full_name: 'Synthetic unauthorized replacement',",
+          "not ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\n---\nduration_ms: 11.578149\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:995:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   code: undefined,\n-   code: 'CONFLICT_RESTORE_PATIENT_CLINIC',\nstate: {\n+     audit: 1,\n+     checkpoint: [\n+       {\n+         clinic_id: 'minadental_main',\n+         created_at: 2026-12-18T16:00:26.781Z,\n+         created_by: 'Synthetic admin',\n+         drive_file_id: '',\n+         id: 'restore-checkpoint-050',\n+         jalali_date_key: '1405/09/27',\n+         jalali_time: '12:00',\n+         label: 'Synthetic pre-restore checkpoint',\n+         payload_json: '{\"clinicName\":\"Synthetic test clinic\",\"patients\":[]}',\n+         summary: 'Synthetic patient-only restore'\n+       }\n+     ],\n-     audit: 0,\n-     checkpoint: [],\nforeign: {\narchived_at: null,\nclinic_id: 'fixture-other-clinic',\n+       full_name: 'Synthetic unauthorized replacement',\n+       updated_at: 2026-12-18T16:00:26.783Z,\n+       version: 'edf5c23e-66e5-4569-8e93-6896232c3e6d'\n-       full_name: 'Synthetic other',\n-       updated_at: 2026-12-18T16:00:26.776Z,\n-       version: 'e3a0ea6f-e6dc-4d4e-b5a3-a2895c46b0a1'\n},\nown: {\narchived_at: null,\nclinic_id: 'minadental_main',\n+       full_name: 'Synthetic should roll back',\n+       updated_at: 2026-12-18T16:00:26.782Z,\n+       version: '8fd55745-2670-4193-9ef1-34dc925e91ef'\n-       full_name: 'Synthetic own',\n-       updated_at: 2026-12-18T16:00:26.776Z,\n-       version: '287bda53-b2d5-4da1-accb-f7c6b9667fae'\n}\n},\n+   status: 200\n-   status: 409\n}\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\nstatus: 409",
+          "not ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable\n---\nduration_ms: 14.204756\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1004:13'\nfailureType: 'testCodeFailure'\nerror: |-\n[{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}},{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}}]\n+ actual - expected\n\n[\n+   500,\n+   500\n-   200,\n-   409\n]\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\n0: 200\n1: 409\nactual:\n0: 500\n1: 500\noperator: 'deepStrictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1010:14)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1004:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\nnot ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\n---\nduration_ms: 10.150506\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly equal:\n\n500 !== 409\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 409\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1023:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: permission change closes SSE on heartbeat; disabled account rejected",
+          "not ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\n---\nduration_ms: 10.150506\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly equal:\n\n500 !== 409\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 409\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1023:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: permission change closes SSE on heartbeat; disabled account rejected\nok 47 - permission change closes SSE on heartbeat; disabled account rejected\n---\nduration_ms: 25028.633346\ntype: 'test'\n...\n1..47\nnot ok 1 - isolated PostgreSQL + production staff HTTP lifecycle\n---\nduration_ms: 34628.066833\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:78:1'\nfailureType: 'subtestsFailed'\nerror: '4 subtests failed'\ncode: 'ERR_TEST_FAILURE'\n...\n1..1\n# tests 48\n# suites 0\n# pass 43\n# fail 5\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 38168.671503\n##[error]Process completed with exit code 1.\nPost job cleanup.\n[command]/usr/bin/git version\ngit version 2.56.1\nTemporarily overriding HOME='/home/runner/work/_temp/16f507cc-f0ef-4135-9a79-7ef2bf99be66' before making global git config changes\nAdding repository directory to the temporary git global config as a safe directory\n[command]/usr/bin/git config --global --add safe.directory /home/runner/work/Minadental.studio/Minadental.studio\n[command]/usr/bin/git config --local --name-only --get-regexp core\\.sshCommand\n[command]/usr/bin/git submodule foreach --recursive sh -c \"git config --local --name-only --get-regexp 'core\\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\"\n[command]/usr/bin/git config --local --name-only --get-regexp http\\.https\\:\\/\\/github\\.com\\/\\.extraheader\n[command]/usr/bin/git submodule foreach --recursive sh -c \"git config --local --name-only --get-regexp 'http\\.https\\:\\/\\/github\\.com\\/\\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+        ],
+        "counts": {
+          "tests": 48,
+          "pass": 43,
+          "fail": 5,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155264127546,
+        "run": 50332653195,
+        "name": "bridge (webkit)",
+        "status": "completed",
+        "conclusion": "failure",
+        "exact": true,
+        "sha256": "c4f53b6b60b6588e3aa946350677530c8bab3edb508fe65508ab1e0417832f32",
+        "summary": [
+          "not ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+          "not ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+          "not ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+          "not ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+          "# tests 48",
+          "# pass 43",
+          "# fail 5",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [
+          "not ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive\n---\nduration_ms: 32.047349\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:976:13'\nfailureType: 'testCodeFailure'\nerror: |-\n{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}}\n\n500 !== 200\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 200\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:985:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:976:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\nnot ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\n---\nduration_ms: 27.064758\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:995:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   code: undefined,\n-   code: 'CONFLICT_RESTORE_PATIENT_CLINIC',\nstate: {\n+     audit: 1,\n+     checkpoint: [\n+       {\n+         clinic_id: 'minadental_main',\n+         created_at: 2026-12-18T16:00:45.619Z,\n+         created_by: 'Synthetic admin',\n+         drive_file_id: '',\n+         id: 'restore-checkpoint-050',\n+         jalali_date_key: '1405/09/27',\n+         jalali_time: '12:00',\n+         label: 'Synthetic pre-restore checkpoint',\n+         payload_json: '{\"clinicName\":\"Synthetic test clinic\",\"patients\":[]}',\n+         summary: 'Synthetic patient-only restore'\n+       }\n+     ],\n-     audit: 0,\n-     checkpoint: [],\nforeign: {\narchived_at: null,\nclinic_id: 'fixture-other-clinic',\n+       full_name: 'Synthetic unauthorized replacement',",
+          "not ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\n---\nduration_ms: 27.064758\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:995:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   code: undefined,\n-   code: 'CONFLICT_RESTORE_PATIENT_CLINIC',\nstate: {\n+     audit: 1,\n+     checkpoint: [\n+       {\n+         clinic_id: 'minadental_main',\n+         created_at: 2026-12-18T16:00:45.619Z,\n+         created_by: 'Synthetic admin',\n+         drive_file_id: '',\n+         id: 'restore-checkpoint-050',\n+         jalali_date_key: '1405/09/27',\n+         jalali_time: '12:00',\n+         label: 'Synthetic pre-restore checkpoint',\n+         payload_json: '{\"clinicName\":\"Synthetic test clinic\",\"patients\":[]}',\n+         summary: 'Synthetic patient-only restore'\n+       }\n+     ],\n-     audit: 0,\n-     checkpoint: [],\nforeign: {\narchived_at: null,\nclinic_id: 'fixture-other-clinic',\n+       full_name: 'Synthetic unauthorized replacement',\n+       updated_at: 2026-12-18T16:00:45.623Z,\n+       version: 'befd17e5-ae6d-4fb2-b0ab-b4ceb3198f2e'\n-       full_name: 'Synthetic other',\n-       updated_at: 2026-12-18T16:00:45.607Z,\n-       version: '52ca7095-6a5a-453c-8078-b71f5b5aa792'\n},\nown: {\narchived_at: null,\nclinic_id: 'minadental_main',\n+       full_name: 'Synthetic should roll back',\n+       updated_at: 2026-12-18T16:00:45.621Z,\n+       version: '724ee94c-31d3-4496-a252-bd023c1a90aa'\n-       full_name: 'Synthetic own',\n-       updated_at: 2026-12-18T16:00:45.607Z,\n-       version: '2670e764-5685-4a06-b81c-7eb1e8b7ebaa'\n}\n},\n+   status: 200\n-   status: 409\n}\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\nstatus: 409",
+          "not ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable\n---\nduration_ms: 20.151462\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1004:13'\nfailureType: 'testCodeFailure'\nerror: |-\n[{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}},{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}}]\n+ actual - expected\n\n[\n+   500,\n+   500\n-   200,\n-   409\n]\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\n0: 200\n1: 409\nactual:\n0: 500\n1: 500\noperator: 'deepStrictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1010:14)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1004:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\nnot ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\n---\nduration_ms: 14.07935\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly equal:\n\n500 !== 409\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 409\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1023:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: permission change closes SSE on heartbeat; disabled account rejected",
+          "not ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\n---\nduration_ms: 14.07935\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly equal:\n\n500 !== 409\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 409\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1023:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: permission change closes SSE on heartbeat; disabled account rejected\nok 47 - permission change closes SSE on heartbeat; disabled account rejected\n---\nduration_ms: 25034.80286\ntype: 'test'\n...\n1..47\nnot ok 1 - isolated PostgreSQL + production staff HTTP lifecycle\n---\nduration_ms: 34876.507231\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:78:1'\nfailureType: 'subtestsFailed'\nerror: '4 subtests failed'\ncode: 'ERR_TEST_FAILURE'\n...\n1..1\n# tests 48\n# suites 0\n# pass 43\n# fail 5\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 38441.46556\n##[error]Process completed with exit code 1.\nPost job cleanup.\n[command]/usr/bin/git version\ngit version 2.56.1\nTemporarily overriding HOME='/home/runner/work/_temp/8aa8a246-1827-41fe-9a67-4fb64de476a6' before making global git config changes\nAdding repository directory to the temporary git global config as a safe directory\n[command]/usr/bin/git config --global --add safe.directory /home/runner/work/Minadental.studio/Minadental.studio\n[command]/usr/bin/git config --local --name-only --get-regexp core\\.sshCommand\n[command]/usr/bin/git submodule foreach --recursive sh -c \"git config --local --name-only --get-regexp 'core\\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\"\n[command]/usr/bin/git config --local --name-only --get-regexp http\\.https\\:\\/\\/github\\.com\\/\\.extraheader\n[command]/usr/bin/git submodule foreach --recursive sh -c \"git config --local --name-only --get-regexp 'http\\.https\\:\\/\\/github\\.com\\/\\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+        ],
+        "counts": {
+          "tests": 48,
+          "pass": 43,
+          "fail": 5,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155264128280,
+        "run": 50332653092,
+        "name": "validate",
+        "status": "completed",
+        "conclusion": "success",
+        "exact": true,
+        "sha256": "b37269e217f225998a17ae4214ff9635835e719e0cd108c14299b9ea2ee02ea6",
+        "summary": [
+          "# tests 257",
+          "# pass 257",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "counts": {
+          "tests": 257,
+          "pass": 257,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155264128651,
+        "run": 50332653092,
+        "name": "browser-storage-integration (chromium)",
+        "status": "completed",
+        "conclusion": "success",
+        "exact": true,
+        "sha256": "1bc6b0f43bc8b3179cf55e8131de19c2a39257550ab3290671ff1a23b205efa1",
+        "summary": [
+          "# tests 32",
+          "# pass 32",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155264128699,
+        "run": 50332653092,
+        "name": "browser-storage-integration (webkit)",
+        "status": "completed",
+        "conclusion": "success",
+        "exact": true,
+        "sha256": "45eb93990ee97f4cd3ce478e378693b490af8f04866ef1ae61b4dae3eabb1596",
+        "summary": [
+          "# tests 32",
+          "# pass 32",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155264128731,
+        "run": 50332653092,
+        "name": "postgres-security-integration",
+        "status": "completed",
+        "conclusion": "failure",
+        "exact": true,
+        "sha256": "886514e77a7799851ed7fdbc292dc0c9ca736b46e8ff8570d1fb05fd26fe8b59",
+        "summary": [
+          "not ok 42 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+          "not ok 43 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+          "not ok 44 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+          "not ok 45 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+          "# tests 47",
+          "# pass 42",
+          "# fail 5",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [
+          "not ok 42 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive\n---\nduration_ms: 55.219605\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:976:13'\nfailureType: 'testCodeFailure'\nerror: |-\n{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}}\n\n500 !== 200\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 200\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:985:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:976:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\nnot ok 43 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\n---\nduration_ms: 52.044889\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:995:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   code: undefined,\n-   code: 'CONFLICT_RESTORE_PATIENT_CLINIC',\nstate: {\n+     audit: 1,\n+     checkpoint: [\n+       {\n+         clinic_id: 'minadental_main',\n+         created_at: 2026-12-18T16:00:07.934Z,\n+         created_by: 'Synthetic admin',\n+         drive_file_id: '',\n+         id: 'restore-checkpoint-050',\n+         jalali_date_key: '1405/09/27',\n+         jalali_time: '12:00',\n+         label: 'Synthetic pre-restore checkpoint',\n+         payload_json: '{\"clinicName\":\"Synthetic test clinic\",\"patients\":[]}',\n+         summary: 'Synthetic patient-only restore'\n+       }\n+     ],\n-     audit: 0,\n-     checkpoint: [],\nforeign: {\narchived_at: null,\nclinic_id: 'fixture-other-clinic',\n+       full_name: 'Synthetic unauthorized replacement',",
+          "not ok 43 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit\n---\nduration_ms: 52.044889\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:995:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly deep-equal:\n+ actual - expected\n\n{\n+   code: undefined,\n-   code: 'CONFLICT_RESTORE_PATIENT_CLINIC',\nstate: {\n+     audit: 1,\n+     checkpoint: [\n+       {\n+         clinic_id: 'minadental_main',\n+         created_at: 2026-12-18T16:00:07.934Z,\n+         created_by: 'Synthetic admin',\n+         drive_file_id: '',\n+         id: 'restore-checkpoint-050',\n+         jalali_date_key: '1405/09/27',\n+         jalali_time: '12:00',\n+         label: 'Synthetic pre-restore checkpoint',\n+         payload_json: '{\"clinicName\":\"Synthetic test clinic\",\"patients\":[]}',\n+         summary: 'Synthetic patient-only restore'\n+       }\n+     ],\n-     audit: 0,\n-     checkpoint: [],\nforeign: {\narchived_at: null,\nclinic_id: 'fixture-other-clinic',\n+       full_name: 'Synthetic unauthorized replacement',\n+       updated_at: 2026-12-18T16:00:07.936Z,\n+       version: '1799bd60-7062-4f3d-adcf-14519f42a8bf'\n-       full_name: 'Synthetic other',\n-       updated_at: 2026-12-18T16:00:07.912Z,\n-       version: 'f9981c93-ccfa-4976-80b5-1b1bf5ace8f6'\n},\nown: {\narchived_at: null,\nclinic_id: 'minadental_main',\n+       full_name: 'Synthetic should roll back',\n+       updated_at: 2026-12-18T16:00:07.935Z,\n+       version: '93aee7ba-b038-46aa-aeda-a198ec64335a'\n-       full_name: 'Synthetic own',\n-       updated_at: 2026-12-18T16:00:07.912Z,\n-       version: '6b8f9a88-e66b-4374-bbc7-d72b4c1168aa'\n}\n},\n+   status: 200\n-   status: 409\n}\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\nstatus: 409",
+          "not ok 44 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable\n---\nduration_ms: 46.699274\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1004:13'\nfailureType: 'testCodeFailure'\nerror: |-\n[{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}},{\"status\":500,\"body\":{\"error\":\"خطا در بازیابی اطلاعات نسخه پشتیبان\"}}]\n+ actual - expected\n\n[\n+   500,\n+   500\n-   200,\n-   409\n]\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected:\n0: 200\n1: 409\nactual:\n0: 500\n1: 500\noperator: 'deepStrictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1010:14)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1004:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\nnot ok 45 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\n---\nduration_ms: 47.900519\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly equal:\n\n500 !== 409\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 409\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1023:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: permission change closes SSE on heartbeat; disabled account rejected",
+          "not ok 45 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation\n---\nduration_ms: 47.900519\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:13'\nfailureType: 'testCodeFailure'\nerror: |-\nExpected values to be strictly equal:\n\n500 !== 409\n\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'\nexpected: 409\nactual: 500\noperator: 'strictEqual'\nstack: |-\nTestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1023:47)\nprocess.processTicksAndRejections (node:internal/process/task_queues:103:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync TestContext.<anonymous> (/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:1018:5)\nasync Test.run (node:internal/test_runner/test:1054:7)\nasync startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n...\n# Subtest: permission change closes SSE on heartbeat; disabled account rejected\nok 46 - permission change closes SSE on heartbeat; disabled account rejected\n---\nduration_ms: 25033.724837\ntype: 'test'\n...\n1..46\nnot ok 1 - isolated PostgreSQL + production staff HTTP lifecycle\n---\nduration_ms: 30296.912396\ntype: 'test'\nlocation: '/home/runner/work/Minadental.studio/Minadental.studio/scripts/security-postgres.integration.test.mjs:78:1'\nfailureType: 'subtestsFailed'\nerror: '4 subtests failed'\ncode: 'ERR_TEST_FAILURE'\n...\n1..1\n# tests 47\n# suites 0\n# pass 42\n# fail 5\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 33936.333034\n##[error]Process completed with exit code 1.\nPost job cleanup.\n[command]/usr/bin/git version\ngit version 2.56.1\nTemporarily overriding HOME='/home/runner/work/_temp/725b586e-b30c-4772-9366-fe3b14631c34' before making global git config changes\nAdding repository directory to the temporary git global config as a safe directory\n[command]/usr/bin/git config --global --add safe.directory /home/runner/work/Minadental.studio/Minadental.studio\n[command]/usr/bin/git config --local --name-only --get-regexp core\\.sshCommand\n[command]/usr/bin/git submodule foreach --recursive sh -c \"git config --local --name-only --get-regexp 'core\\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\"\n[command]/usr/bin/git config --local --name-only --get-regexp http\\.https\\:\\/\\/github\\.com\\/\\.extraheader\n[command]/usr/bin/git submodule foreach --recursive sh -c \"git config --local --name-only --get-regexp 'http\\.https\\:\\/\\/github\\.com\\/\\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+        ],
+        "counts": {
+          "tests": 47,
+          "pass": 42,
+          "fail": 5,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      }
+    ],
+    "totals": {
+      "tests": 532,
+      "pass": 515,
+      "fail": 17,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  },
+  "green": {
+    "sha": "08681ab1a7b28ffd028cf1ac4e4d982a7896370b",
+    "tree": "766e5cc6f165f07c5abdabe42c7f9b108e1ac66c",
+    "parent": "ac645d107874d7f2bdaffc8e903fd141c32d322f",
+    "branch": "qa/continuity-072-restore-checkpoint",
+    "records": [
+      {
+        "id": 155267043549,
+        "run": 50333491271,
+        "name": "browser-storage-integration (chromium)",
+        "status": "completed",
+        "conclusion": "success",
+        "exact": true,
+        "treeSeen": false,
+        "sha256": "544a7569a362f12ee72b6d71223921945fa75f4a34b0e73544599966d90576e4",
+        "summary": [
+          "# tests 32",
+          "# pass 32",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155267043972,
+        "run": 50333491271,
+        "name": "validate",
+        "conclusion": "success",
+        "exact": true,
+        "sha256": "8b8052f01e3b70dadf3568c494624b1783e14c016480b053e1b417b2636f806d",
+        "summary": [
+          "# tests 257",
+          "# pass 257",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "counts": {
+          "tests": 257,
+          "pass": 257,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "build": [
+          "> tsc --noEmit",
+          "✓ built in 1.67s",
+          "PASS [fixture/static assertions + HTTP smoke + manifest metadata v10458]: native binary signing, browser E2E and physical devices NOT certified.",
+          "##[group]Run echo \"RELEASE BLOCKED - no deployment or native signing authorized\"",
+          "echo \"RELEASE BLOCKED - no deployment or native signing authorized\"",
+          "RELEASE BLOCKED - no deployment or native signing authorized"
+        ]
+      },
+      {
+        "id": 155267044144,
+        "run": 50333491271,
+        "name": "postgres-security-integration",
+        "conclusion": "success",
+        "exact": true,
+        "sha256": "e06ddb1e374688b61e47b83a9fb5fbd2a9e5b3cf8c01d0a8f51874ce38b3f65a",
+        "summary": [
+          "ok 42 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+          "ok 43 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+          "ok 44 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+          "ok 45 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+          "# tests 47",
+          "# pass 47",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "counts": {
+          "tests": 47,
+          "pass": 47,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "failures": []
+      },
+      {
+        "id": 155267044283,
+        "run": 50333491271,
+        "name": "browser-storage-integration (webkit)",
+        "status": "completed",
+        "conclusion": "success",
+        "exact": true,
+        "treeSeen": false,
+        "sha256": "ebd6e233dc6e6a2a8539917a578fcb94166e5ee8c57e64393d99679f6cf556ae",
+        "summary": [
+          "# tests 32",
+          "# pass 32",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155267043162,
+        "run": 50333491116,
+        "name": "bridge (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "treeSeen": true,
+        "sha256": "677c84b7859f18c25774746df3f1d9783df59a42db27011f45ef9ef66f3de175",
+        "summary": [
+          "ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+          "ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+          "ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+          "ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+          "# tests 48",
+          "# pass 48",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "counts": {
+          "tests": 48,
+          "pass": 48,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "failures": []
+      },
+      {
+        "id": 155267043462,
+        "run": 50333491116,
+        "name": "bridge (chromium)",
+        "status": "completed",
+        "conclusion": "success",
+        "exact": true,
+        "treeSeen": true,
+        "sha256": "d273080b7f560eb0f825be54efea4d21f0bbde4257538329e255491d11c081a6",
+        "summary": [
+          "ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+          "ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+          "ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+          "ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+          "# tests 48",
+          "# pass 48",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "counts": {
+          "tests": 48,
+          "pass": 48,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "id": 155267042945,
+        "run": 50333491155,
+        "name": "mounted (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "treeSeen": true,
+        "sha256": "aba0998a8d6ad33dd77d63c74f0b87669af320ff49c736c002531701cb3980e3",
+        "summary": [
+          "ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+          "ok 35 - MD-TST-017B-C07-C2B-DELETE-054 unsuccessful authenticated restore does not publish imported patient",
+          "ok 36 - MD-TST-017B-C07-C2B-DELETE-055 confirmation opened before restore cannot dispatch archive during restore",
+          "# tests 36",
+          "# pass 36",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "counts": {
+          "tests": 36,
+          "pass": 36,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "failures": []
+      },
+      {
+        "id": 155267043379,
+        "run": 50333491155,
+        "name": "mounted (chromium)",
+        "status": "completed",
+        "conclusion": "success",
+        "exact": true,
+        "treeSeen": true,
+        "sha256": "a5e76ac60a606476bed63e0f1c0872981e4dd30b7bcd7b75ad920e3ce9fff497",
+        "summary": [
+          "ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+          "ok 35 - MD-TST-017B-C07-C2B-DELETE-054 unsuccessful authenticated restore does not publish imported patient",
+          "ok 36 - MD-TST-017B-C07-C2B-DELETE-055 confirmation opened before restore cannot dispatch archive during restore",
+          "# tests 36",
+          "# pass 36",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0",
+          "# todo 0"
+        ],
+        "failures": [],
+        "counts": {
+          "tests": 36,
+          "pass": 36,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      }
+    ],
+    "totals": {
+      "tests": 536,
+      "pass": 536,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  },
+  "tests": [
+    {
+      "test_id": "MD-TST-017B-C07-C2B-DELETE-049",
+      "change_id": "MD-CHG-TRACE-072",
+      "requirement_ids": [
+        "OPEN-004",
+        "OPEN-006",
+        "OPEN-007",
+        "OPEN-008",
+        "OPEN-011",
+        "OPEN-014",
+        "OPEN-016"
+      ],
+      "priority": "P0",
+      "scope": "checkpoint already saved; restore generation; historical receipt and stale new key",
+      "category": "CAT11/CAT12/CAT14/CAT44/CAT45/CAT50",
+      "expected": "HTTP 200; immutable checkpoint; rotated server version; historical replay read-only; stale new key conflict",
+      "red": "HTTP 500",
+      "g01": "PASS in all applicable suites"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2B-DELETE-050",
+      "change_id": "MD-CHG-TRACE-072",
+      "requirement_ids": [
+        "OPEN-004",
+        "OPEN-006",
+        "OPEN-007",
+        "OPEN-008",
+        "OPEN-011",
+        "OPEN-014",
+        "OPEN-016"
+      ],
+      "priority": "P0",
+      "scope": "foreign-clinic patient ID collision including preceding own patient in same transaction",
+      "category": "CAT11/CAT12/CAT14/CAT17/CAT22/CAT45/CAT50",
+      "expected": "HTTP 409 CONFLICT_RESTORE_PATIENT_CLINIC; both rows, checkpoint and restore audit unchanged",
+      "red": "HTTP 200; own and other synthetic clinic patient changed, checkpoint and audit written",
+      "g01": "PASS in all applicable suites"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2B-DELETE-051",
+      "change_id": "MD-CHG-TRACE-072",
+      "requirement_ids": [
+        "OPEN-004",
+        "OPEN-006",
+        "OPEN-007",
+        "OPEN-008",
+        "OPEN-011",
+        "OPEN-014",
+        "OPEN-016"
+      ],
+      "priority": "P0",
+      "scope": "two concurrently submitted restore requests reusing already-saved checkpoint",
+      "category": "CAT11/CAT12/CAT14/CAT41/CAT42/CAT44/CAT50",
+      "expected": "exactly one HTTP 200 and one HTTP 409 CHECKPOINT_USED; one audit and later replay rejected",
+      "red": "two HTTP 500",
+      "g01": "PASS in all applicable suites"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2B-DELETE-052",
+      "change_id": "MD-CHG-TRACE-072",
+      "requirement_ids": [
+        "OPEN-004",
+        "OPEN-006",
+        "OPEN-007",
+        "OPEN-008",
+        "OPEN-011",
+        "OPEN-014",
+        "OPEN-016"
+      ],
+      "priority": "P0",
+      "scope": "mounted provider historical backup version and delayed pre-restore dossier",
+      "category": "CAT08/CAT10/CAT35/CAT42/CAT44/CAT45/CAT50",
+      "expected": "no local projection before acknowledgement, stale dossier null, no backup version in memory/cache/HTTP, restored content preserved",
+      "red": "old dossier accepted; patient published before SQL response, version in cache and transport",
+      "g01": "PASS in all applicable suites"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2B-DELETE-053",
+      "change_id": "MD-CHG-TRACE-072",
+      "requirement_ids": [
+        "OPEN-004",
+        "OPEN-006",
+        "OPEN-007",
+        "OPEN-008",
+        "OPEN-011",
+        "OPEN-014",
+        "OPEN-016"
+      ],
+      "priority": "P0",
+      "scope": "pre-existing checkpoint with different content",
+      "category": "CAT11/CAT12/CAT14/CAT17/CAT44/CAT45/CAT50",
+      "expected": "HTTP 409 CHECKPOINT_MISMATCH; checkpoint, patient, audit unchanged",
+      "red": "HTTP 500",
+      "g01": "PASS in all applicable suites"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2B-DELETE-054",
+      "change_id": "MD-CHG-TRACE-072",
+      "requirement_ids": [
+        "OPEN-004",
+        "OPEN-006",
+        "OPEN-007",
+        "OPEN-008",
+        "OPEN-011",
+        "OPEN-014",
+        "OPEN-016"
+      ],
+      "priority": "P0",
+      "scope": "authenticated failed restore",
+      "category": "CAT08/CAT11/CAT35/CAT44/CAT50",
+      "expected": "HTTP failure rejected; original patient list preserved; no archive transport",
+      "red": "NOT RUN separately in RED; supplemental G01 coverage",
+      "g01": "PASS in all applicable suites"
+    },
+    {
+      "test_id": "MD-TST-017B-C07-C2B-DELETE-055",
+      "change_id": "MD-CHG-TRACE-072",
+      "requirement_ids": [
+        "OPEN-004",
+        "OPEN-006",
+        "OPEN-007",
+        "OPEN-008",
+        "OPEN-011",
+        "OPEN-014",
+        "OPEN-016"
+      ],
+      "priority": "P0",
+      "scope": "actual two-step archive confirmation opened before restore",
+      "category": "CAT08/CAT17/CAT35/CAT41/CAT42/CAT50",
+      "expected": "no archive request or durable hold when restore intervenes; same-actor delete unlock revoked",
+      "red": "NOT RUN separately in RED; supplemental G01 coverage",
+      "g01": "PASS in all applicable suites"
+    }
+  ],
+  "selected_blobs": [
+    {
+      "path": "scripts/dossier-hydration-guard.test.mjs",
+      "old": "e27ab6e972587094e909fce4a3e1d4e20cb86f91",
+      "new": "3bbc99712a6ac6b8e9aa714cf5e5d3a9e3545171",
+      "exact": true
+    },
+    {
+      "path": "scripts/dossier-mounted-provider.test.mjs",
+      "old": "1302c0c8389cdd3ad09d3a087e26b134e2e6a7ec",
+      "new": "5b1d66ec59227662eff3675de08394af8cc0a7fd",
+      "exact": true
+    },
+    {
+      "path": "scripts/fixtures/security-integration-schema.sql",
+      "old": "21a7a3d3deecaf26b7fe7501f1c577644115b971",
+      "new": "55ce4ad7bd6cdc2188c66fc0c2432c829f7febfd",
+      "exact": true
+    },
+    {
+      "path": "scripts/security-postgres.integration.test.mjs",
+      "old": "bd29dcaa06b01a962df174d118d5fa05f3fec201",
+      "new": "346ffb72233a6242f57d9ecfdafe96ddc5b0d865",
+      "exact": true
+    },
+    {
+      "path": "server.ts",
+      "old": "c70dc310f48c26dc36f2d054fa21d48744a403c5",
+      "new": "6594ac47f9d113e085cf1431f58bbc26347a4dc3",
+      "exact": true
+    },
+    {
+      "path": "src/context/ClinicContext.tsx",
+      "old": "5651e1a5a60c0cde7cbeb54353e3d354a86792a0",
+      "new": "4b88075500a73531a8b4564c10f8cadbc26328e4",
+      "exact": true
+    },
+    {
+      "path": "src/db/clinicRepo.ts",
+      "old": "242a7f9381646edde601aa2063dd91beeab94b1a",
+      "new": "e41f522c018d9821eeb20715cdafce73287179b0",
+      "exact": true
+    }
+  ],
+  "qa_workflow_selectors_not_to_integrate": [
+    {
+      "path": ".github/workflows/qa-017b-c07-a.yml",
+      "old": "3d6174a5abd2e36475bb27bc66cb7ff160b840d1",
+      "new": "9ac924578238d4b1b94b821a58d009fcc1fd8acd"
+    },
+    {
+      "path": ".github/workflows/qa-017b-c07-c2a-mounted.yml",
+      "old": "0374842d3af06789a5fb3ddfd9bb99ba12e0486f",
+      "new": "0cb07ba777dd5a360bfab43909f734159f48d95a"
+    },
+    {
+      "path": ".github/workflows/release-platforms.yml",
+      "old": "bf7d4a21789c20c3bb2b572bbf7e0328d58f24a3",
+      "new": "cf67d626df57f4a41a9c3cde47030908c6dc94f4"
+    }
+  ],
+  "local": {
+    "node": "v24.24.0",
+    "extracted_callback_counts": {
+      "tests": 33,
+      "pass": 33,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "exit_code": 0,
+    "log_sha256": "181b5faaf624964f42cff97546855bff69849dcb2016966c6d0fc92ed44dfd5d",
+    "exact_blobs": [
+      {
+        "path": "scripts/dossier-hydration-guard.test.mjs",
+        "old": "e27ab6e972587094e909fce4a3e1d4e20cb86f91",
+        "new": "3bbc99712a6ac6b8e9aa714cf5e5d3a9e3545171",
+        "exact": true
+      },
+      {
+        "path": "src/context/ClinicContext.tsx",
+        "old": "5651e1a5a60c0cde7cbeb54353e3d354a86792a0",
+        "new": "4b88075500a73531a8b4564c10f8cadbc26328e4",
+        "exact": true
+      }
+    ],
+    "full_local": "BLOCKED"
+  },
+  "gate": {
+    "id": "GATE000",
+    "accepted": 0,
+    "total": 6,
+    "packages": {
+      "A": "PARTIAL",
+      "B": "ACTIVE",
+      "C": "PARTIAL",
+      "D": "OPEN",
+      "E": "OPEN",
+      "F": "OPEN"
+    },
+    "order": [
+      "B",
+      "D",
+      "E",
+      "A",
+      "C",
+      "F"
+    ],
+    "open": [
+      "OPEN-001",
+      "OPEN-002",
+      "OPEN-003",
+      "OPEN-004",
+      "OPEN-005",
+      "OPEN-006",
+      "OPEN-007",
+      "OPEN-008",
+      "OPEN-009",
+      "OPEN-010",
+      "OPEN-011",
+      "OPEN-012",
+      "OPEN-013",
+      "OPEN-014",
+      "OPEN-015",
+      "OPEN-016",
+      "OPEN-017",
+      "OPEN-018",
+      "OPEN-019",
+      "OPEN-020"
+    ],
+    "independent_human_acceptance": "NOT OBTAINED"
+  },
+  "limits": [
+    "Full local checkout BLOCKED: Git TLS self-signed certificate chain; no bypass; no local psql/docker. Local Node v24.24.0 extracted callback suite PASS 33/33 exit 0, not mounted or E2E; RED MJS syntax checks exit 0.",
+    "Historical evidence/candidate 118 blobs compared unchanged against 070 tree; current mandatory 28 records and 068–071 latest evidence retrieved; full semantic historical review incomplete.",
+    "Restore checkpoint is supplied client content, not verified complete server-side backup. Keep E open. Single use chosen fail-closed; lost restore acknowledgement readback/reconciliation, different checkpoint concurrent restore, archive-vs-restore explicit lock barrier, authoritative all-schema rollback/RPO/RTO still open.",
+    "Patient-only upsert has tenant collision guard. Source inspection found other restore entity upserts (appointment, treatment, lab, implant, financial, inventory, message, reminder) still lack equivalent ownership predicate; urgent P0 unresolved, not claimed independently reproduced. Backup save metadata collision, financial/clinical integrity and receipt coupling require audit before accepting restore.",
+    "Provider-mounted fixture uses actual React + encrypted IndexedDB + isolated mocked HTTP/identity. PostgreSQL suite actual repository and authenticated HTTP against synthetic minimal schema. Not full combined restore product E2E or physical devices. Deployed Firestore and cross-tab/session/vault fencing remain OPEN.",
+    "Authenticated restore failure now rejected before local publication; SettingsBackupStaffModule inspection shows generic confirmation callback lacks a rejection catch and upload feedback conflates network failure with invalid file. Global provider security alert exists, but UI feedback/reconciliation requires separate tested correction; no full UX acceptance. Anonymous/local path and full backup validation/offload behavior not certified.",
+    "No production migration 021, no real patients, no main mutation, no deployment, signing, release, force push or independent human acceptance."
+  ],
+  "next": "After exact engineering postpush and independent review: P0 audit+RED/GREEN tenant ownership for all remaining restore entities and backup-save collisions; full-schema receipt/financial consistency, concurrent distinct restores/restore-vs-archive, safe user-facing failure/recovery and session fencing/hold reconciliation, SSE/main divergence. No repeat of verified patient restore absent regression; keep B ACTIVE."
+}

@@ -2928,8 +2928,10 @@ export async function restoreSnapshotSql(params: {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:clinic-prefs:${CLINIC_ID}`}))`);
       const [currentClinic] = await tx.select().from(clinics).where(eq(clinics.clinicId,CLINIC_ID)).limit(1);
       const currentPrefs = parseStoredClinicPrefs(currentClinic?.reminderPrefsJson);
-      // 1. Always preserve a pre-restore safety snapshot inside PostgreSQL so patient data is NEVER lost
-      await tx.insert(clinicBackups).values({
+      // The caller may already have saved this exact checkpoint. Preserve it
+      // rather than inserting twice or replacing a different/foreign backup.
+      // This is a supplied checkpoint, not proof of a complete server-side backup.
+      const checkpointValues = {
         id: preRestoreBackup.id,
         clinicId: CLINIC_ID,
         label: preRestoreBackup.label,
@@ -2939,7 +2941,27 @@ export async function restoreSnapshotSql(params: {
         summary: preRestoreBackup.summary,
         driveFileId: preRestoreBackup.driveFileId || '',
         payloadJson: preRestoreBackup.payloadJson,
-      });
+      };
+      await tx.insert(clinicBackups).values(checkpointValues)
+        .onConflictDoNothing({ target: clinicBackups.id });
+      const [checkpoint] = await tx.select().from(clinicBackups)
+        .where(eq(clinicBackups.id, checkpointValues.id)).limit(1).for('update');
+      if (!checkpoint || checkpoint.clinicId !== CLINIC_ID ||
+          checkpoint.label !== checkpointValues.label ||
+          checkpoint.jalaliDateKey !== checkpointValues.jalaliDateKey ||
+          checkpoint.jalaliTime !== checkpointValues.jalaliTime ||
+          checkpoint.createdBy !== checkpointValues.createdBy ||
+          checkpoint.summary !== checkpointValues.summary ||
+          checkpoint.driveFileId !== checkpointValues.driveFileId ||
+          checkpoint.payloadJson !== checkpointValues.payloadJson) {
+        throw Error('CONFLICT_RESTORE_CHECKPOINT_MISMATCH');
+      }
+      // The existing clinic advisory lock serializes restore attempts. The audit
+      // row commits atomically with the restored rows and consumes the checkpoint.
+      const [usedCheckpoint] = await tx.select({ id: auditLogs.id }).from(auditLogs)
+        .where(and(eq(auditLogs.clinicId, CLINIC_ID), eq(auditLogs.action, 'RESTORE_SNAPSHOT'),
+          eq(auditLogs.entityType, 'backup'), eq(auditLogs.entityId, checkpointValues.id))).limit(1);
+      if (usedCheckpoint) throw Error('CONFLICT_RESTORE_CHECKPOINT_USED');
 
       const restoredCleanPrefs = restoreClinicPrefs(currentPrefs, stripTransientFieldsFromReminderPrefs(payload.reminderPrefs));
       await tx
@@ -2966,7 +2988,7 @@ export async function restoreSnapshotSql(params: {
 
       for (const p of payload.patients || []) {
         const packedNotes = packPatientNotesForSql(p);
-        await tx
+        const restoredPatient = await tx
           .insert(patients)
           .values({
             id: String(p.id),
@@ -2998,7 +3020,10 @@ export async function restoreSnapshotSql(params: {
               archivedAt: null,
               updatedAt: new Date(),
             },
-          });
+            // An ID collision across clinics is never an update authorization.
+            setWhere: eq(patients.clinicId, CLINIC_ID),
+          }).returning({ id: patients.id });
+        if (restoredPatient.length !== 1) throw Error('CONFLICT_RESTORE_PATIENT_CLINIC');
       }
 
       for (const a of payload.appointments || []) {
@@ -3212,6 +3237,7 @@ export async function restoreSnapshotSql(params: {
 
     return await getClinicRevision();
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('CONFLICT_RESTORE_')) throw error;
     console.error('Database restore failed:', error);
     throw new Error('خطا در بازیابی اطلاعات نسخه پشتیبان', { cause: error });
   }

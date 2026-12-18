@@ -440,3 +440,15 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 - MD-TST-017B-C07-C2B-DELETE-047: legacy durable patient DELETE queue. G01/G02 PASS in both engines; initial RED not separately executed.
 - MD-TST-017B-C07-C2B-DELETE-048: extracted legacy callback missing version. local 33/33 and G02 PASS; added control, initial RED not separately executed.
 No historical IDs removed.
+
+
+### Continuity 072 — MD-CHG-TRACE-072 — patient restore checkpoint and historical generation safety
+[Evidence](evidence/CONTINUITY-072.md) · [JSON](evidence/CONTINUITY-072.json). 071 documentation-head exact raw audit 518/518. 072 RED 515/532; G01 08681ab1a7b28ffd028cf1ac4e4d982a7896370b 536/536 on eight jobs. Exact seven source/test/fixture blobs selected; QA selectors excluded. Engineering postpush raw audit and independent human acceptance pending. Patient-only clinic collision and checkpoint single-use; remaining restore entity ownership, backup save collision, full schema/financial/clinical/receipt integrity, session fencing and readback remain OPEN. GATE000 active; 0/6; B ACTIVE; all OPEN-001..020 retained; no release or production access.
+
+- MD-TST-017B-C07-C2B-DELETE-049: checkpoint already saved; restore generation; historical receipt and stale new key; RED HTTP 500; G01 PASS in all applicable suites.
+- MD-TST-017B-C07-C2B-DELETE-050: foreign-clinic patient ID collision including preceding own patient in same transaction; RED HTTP 200; own and other synthetic clinic patient changed, checkpoint and audit written; G01 PASS in all applicable suites.
+- MD-TST-017B-C07-C2B-DELETE-051: two concurrently submitted restore requests reusing already-saved checkpoint; RED two HTTP 500; G01 PASS in all applicable suites.
+- MD-TST-017B-C07-C2B-DELETE-052: mounted provider historical backup version and delayed pre-restore dossier; RED old dossier accepted; patient published before SQL response, version in cache and transport; G01 PASS in all applicable suites.
+- MD-TST-017B-C07-C2B-DELETE-053: pre-existing checkpoint with different content; RED HTTP 500; G01 PASS in all applicable suites.
+- MD-TST-017B-C07-C2B-DELETE-054: authenticated failed restore; RED NOT RUN separately in RED; supplemental G01 coverage; G01 PASS in all applicable suites.
+- MD-TST-017B-C07-C2B-DELETE-055: actual two-step archive confirmation opened before restore; RED NOT RUN separately in RED; supplemental G01 coverage; G01 PASS in all applicable suites.
