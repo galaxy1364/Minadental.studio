@@ -304,3 +304,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 072 — MD-CHG-TRACE-072 — patient restore checkpoint and historical generation safety
 [Evidence](evidence/CONTINUITY-072.md) · [JSON](evidence/CONTINUITY-072.json). 071 documentation-head exact raw audit 518/518. 072 RED 515/532; G01 08681ab1a7b28ffd028cf1ac4e4d982a7896370b 536/536 on eight jobs. Exact seven source/test/fixture blobs selected; QA selectors excluded. Engineering postpush raw audit and independent human acceptance pending. Patient-only clinic collision and checkpoint single-use; remaining restore entity ownership, backup save collision, full schema/financial/clinical/receipt integrity, session fencing and readback remain OPEN. GATE000 active; 0/6; B ACTIVE; all OPEN-001..020 retained; no release or production access.
+
+
+### Continuity 072 — exact engineering postpush raw audit
+[Evidence](evidence/CONTINUITY-072-POSTPUSH.md) · [JSON](evidence/CONTINUITY-072-POSTPUSH.json). Runtime/test integration `6d1f95afe15a6f280401afdf859135779c06de03` raw eight jobs 536/536, no failed/cancelled/skipped/todo; DELETE-049–055 PASS. Evidence-only successor does not modify tested code, fixture, or workflow. Its automatic CI is separate; all OPEN retained, 0/6 accepted, no independent human acceptance or release.

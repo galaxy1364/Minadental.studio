@@ -1,0 +1,368 @@
+{
+  "continuity": "072",
+  "change_id": "MD-CHG-TRACE-072",
+  "date": "2026-12-18",
+  "repo": "galaxy1364/Minadental.studio",
+  "version": "1.2.0",
+  "tested_engineering_commit": "6d1f95afe15a6f280401afdf859135779c06de03",
+  "tested_tree": "c53784b277d86a6be7b5d16ec1296d35d1ad3643",
+  "parent": "1e8f22dc519df9436035e1f4451657562b3be81f",
+  "totals": {
+    "tests": 536,
+    "pass": 536,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "scope": "execution instances, not unique or cumulative tests",
+  "jobs": [
+    {
+      "id": 155272153629,
+      "run": 50334935841,
+      "name": "postgres-security-integration",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": false,
+      "sha256": "41413d2af1d358da89b8a77b77ccfe65cd023285d1e5c0d9a45e98e930d1db4f",
+      "summary": [
+        "ok 42 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+        "ok 43 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+        "ok 44 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+        "ok 45 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+        "# tests 47",
+        "# pass 47",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 47,
+        "pass": 47,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": 155272154018,
+      "run": 50334935841,
+      "name": "validate",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": false,
+      "sha256": "cc438bc50449998a032498fcec3c6a4e05c8d78bdfd8d16b4da97bfee330a94a",
+      "summary": [
+        "# tests 257",
+        "# pass 257",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 257,
+        "pass": 257,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "build": [
+        "> tsc --noEmit",
+        "✓ built in 1.67s",
+        "PASS [fixture/static assertions + HTTP smoke + manifest metadata v10459]: native binary signing, browser E2E and physical devices NOT certified.",
+        "##[group]Run echo \"RELEASE BLOCKED - no deployment or native signing authorized\"",
+        "echo \"RELEASE BLOCKED - no deployment or native signing authorized\"",
+        "RELEASE BLOCKED - no deployment or native signing authorized"
+      ]
+    },
+    {
+      "id": 155272154044,
+      "run": 50334935841,
+      "name": "browser-storage-integration (chromium)",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": false,
+      "sha256": "ad359c49c4c297d7c9cc3abd32b54fbc1f4bf59716c2a8f51bc71e5f88e3008b",
+      "summary": [
+        "# tests 32",
+        "# pass 32",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 32,
+        "pass": 32,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": 155272154351,
+      "run": 50334935841,
+      "name": "browser-storage-integration (webkit)",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": false,
+      "sha256": "08577782834ecb428e868c8e693313ef7acec10c44a441b3896fd321a3fb5885",
+      "summary": [
+        "# tests 32",
+        "# pass 32",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 32,
+        "pass": 32,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": 155272153525,
+      "run": 50334935760,
+      "name": "bridge (chromium)",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": true,
+      "sha256": "22d54950445434b945b7eb23a825c0cade60670462e4803df8e5e5548b4b9a81",
+      "summary": [
+        "ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+        "ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+        "ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+        "ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+        "# tests 48",
+        "# pass 48",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 48,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": 155272154153,
+      "run": 50334935760,
+      "name": "bridge (webkit)",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": true,
+      "sha256": "2c1e12975992e3b7d7e559081b28f4c7f4ff47c8d48bf5b69b5f0576284fb52c",
+      "summary": [
+        "ok 43 - MD-TST-017B-C07-C2B-DELETE-049 saved checkpoint can restore patient and rotates generation without replaying historical archive",
+        "ok 44 - MD-TST-017B-C07-C2B-DELETE-050 snapshot collision with another clinic rolls back patient changes checkpoint and restore audit",
+        "ok 45 - MD-TST-017B-C07-C2B-DELETE-051 concurrent reuse of already-saved checkpoint is single-use and immutable",
+        "ok 46 - MD-TST-017B-C07-C2B-DELETE-053 mismatched pre-existing checkpoint fails without mutation",
+        "# tests 48",
+        "# pass 48",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 48,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": 155272153398,
+      "run": 50334935732,
+      "name": "mounted (webkit)",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": true,
+      "sha256": "e1b8853888ddf91d38e992d042bd0ac5908ba9c5d301f90f7f76e694eb52dc0f",
+      "summary": [
+        "ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+        "ok 35 - MD-TST-017B-C07-C2B-DELETE-054 unsuccessful authenticated restore does not publish imported patient",
+        "ok 36 - MD-TST-017B-C07-C2B-DELETE-055 confirmation opened before restore cannot dispatch archive during restore",
+        "# tests 36",
+        "# pass 36",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 36,
+        "pass": 36,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": 155272153899,
+      "run": 50334935732,
+      "name": "mounted (chromium)",
+      "status": "completed",
+      "conclusion": "success",
+      "exact": true,
+      "treeSeen": true,
+      "sha256": "dfb0f73c4b7a7ce2dbe6bd6cd8d9e1d976f6887f88b5177a0bcb9d7b83d52f57",
+      "summary": [
+        "ok 34 - MD-TST-017B-C07-C2B-DELETE-052 imported backup generation and delayed pre-restore dossier cannot authorize archive",
+        "ok 35 - MD-TST-017B-C07-C2B-DELETE-054 unsuccessful authenticated restore does not publish imported patient",
+        "ok 36 - MD-TST-017B-C07-C2B-DELETE-055 confirmation opened before restore cannot dispatch archive during restore",
+        "# tests 36",
+        "# pass 36",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "failures": [],
+      "counts": {
+        "tests": 36,
+        "pass": 36,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    }
+  ],
+  "gate": {
+    "id": "GATE000",
+    "accepted": 0,
+    "total": 6,
+    "packages": {
+      "A": "PARTIAL",
+      "B": "ACTIVE",
+      "C": "PARTIAL",
+      "D": "OPEN",
+      "E": "OPEN",
+      "F": "OPEN"
+    },
+    "order": [
+      "B",
+      "D",
+      "E",
+      "A",
+      "C",
+      "F"
+    ],
+    "open": [
+      "OPEN-001",
+      "OPEN-002",
+      "OPEN-003",
+      "OPEN-004",
+      "OPEN-005",
+      "OPEN-006",
+      "OPEN-007",
+      "OPEN-008",
+      "OPEN-009",
+      "OPEN-010",
+      "OPEN-011",
+      "OPEN-012",
+      "OPEN-013",
+      "OPEN-014",
+      "OPEN-015",
+      "OPEN-016",
+      "OPEN-017",
+      "OPEN-018",
+      "OPEN-019",
+      "OPEN-020"
+    ],
+    "independent_human_acceptance": "NOT OBTAINED"
+  },
+  "limits": [
+    "Full local checkout BLOCKED: Git TLS self-signed certificate chain; no bypass; no local psql/docker. Local Node v24.24.0 extracted callback suite PASS 33/33 exit 0, not mounted or E2E; RED MJS syntax checks exit 0.",
+    "Historical evidence/candidate 118 blobs compared unchanged against 070 tree; current mandatory 28 records and 068–071 latest evidence retrieved; full semantic historical review incomplete.",
+    "Restore checkpoint is supplied client content, not verified complete server-side backup. Keep E open. Single use chosen fail-closed; lost restore acknowledgement readback/reconciliation, different checkpoint concurrent restore, archive-vs-restore explicit lock barrier, authoritative all-schema rollback/RPO/RTO still open.",
+    "Patient-only upsert has tenant collision guard. Source inspection found other restore entity upserts (appointment, treatment, lab, implant, financial, inventory, message, reminder) still lack equivalent ownership predicate; urgent P0 unresolved, not claimed independently reproduced. Backup save metadata collision, financial/clinical integrity and receipt coupling require audit before accepting restore.",
+    "Provider-mounted fixture uses actual React + encrypted IndexedDB + isolated mocked HTTP/identity. PostgreSQL suite actual repository and authenticated HTTP against synthetic minimal schema. Not full combined restore product E2E or physical devices. Deployed Firestore and cross-tab/session/vault fencing remain OPEN.",
+    "Authenticated restore failure now rejected before local publication; SettingsBackupStaffModule inspection shows generic confirmation callback lacks a rejection catch and upload feedback conflates network failure with invalid file. Global provider security alert exists, but UI feedback/reconciliation requires separate tested correction; no full UX acceptance. Anonymous/local path and full backup validation/offload behavior not certified.",
+    "No production migration 021, no real patients, no main mutation, no deployment, signing, release, force push or independent human acceptance."
+  ],
+  "next": "After exact engineering postpush and independent review: P0 audit+RED/GREEN tenant ownership for all remaining restore entities and backup-save collisions; full-schema receipt/financial consistency, concurrent distinct restores/restore-vs-archive, safe user-facing failure/recovery and session fencing/hold reconciliation, SSE/main divergence. No repeat of verified patient restore absent regression; keep B ACTIVE.",
+  "main": {
+    "name": "main",
+    "sha": "73d1fd632b8fb34cfec96bd3d85a898d5c3aad3d",
+    "tree": "b71c19410a9fa15c7f0d9d9556989a5de8effe03",
+    "parent": "5101f2f419e4c556159616aefcc126f817d7f077",
+    "protected": false
+  },
+  "selected_blobs": [
+    {
+      "path": "scripts/dossier-hydration-guard.test.mjs",
+      "old": "e27ab6e972587094e909fce4a3e1d4e20cb86f91",
+      "new": "3bbc99712a6ac6b8e9aa714cf5e5d3a9e3545171",
+      "exact": true
+    },
+    {
+      "path": "scripts/dossier-mounted-provider.test.mjs",
+      "old": "1302c0c8389cdd3ad09d3a087e26b134e2e6a7ec",
+      "new": "5b1d66ec59227662eff3675de08394af8cc0a7fd",
+      "exact": true
+    },
+    {
+      "path": "scripts/fixtures/security-integration-schema.sql",
+      "old": "21a7a3d3deecaf26b7fe7501f1c577644115b971",
+      "new": "55ce4ad7bd6cdc2188c66fc0c2432c829f7febfd",
+      "exact": true
+    },
+    {
+      "path": "scripts/security-postgres.integration.test.mjs",
+      "old": "bd29dcaa06b01a962df174d118d5fa05f3fec201",
+      "new": "346ffb72233a6242f57d9ecfdafe96ddc5b0d865",
+      "exact": true
+    },
+    {
+      "path": "server.ts",
+      "old": "c70dc310f48c26dc36f2d054fa21d48744a403c5",
+      "new": "6594ac47f9d113e085cf1431f58bbc26347a4dc3",
+      "exact": true
+    },
+    {
+      "path": "src/context/ClinicContext.tsx",
+      "old": "5651e1a5a60c0cde7cbeb54353e3d354a86792a0",
+      "new": "4b88075500a73531a8b4564c10f8cadbc26328e4",
+      "exact": true
+    },
+    {
+      "path": "src/db/clinicRepo.ts",
+      "old": "242a7f9381646edde601aa2063dd91beeab94b1a",
+      "new": "e41f522c018d9821eeb20715cdafce73287179b0",
+      "exact": true
+    }
+  ]
+}
