@@ -113,3 +113,6 @@ Latest continuation: [068](docs/engineering/evidence/CONTINUITY-068.md), [069](d
 
 
 Latest continuation: [071](docs/engineering/evidence/CONTINUITY-071.md) / [JSON](docs/engineering/evidence/CONTINUITY-071.json). 070 exact postpush 499/499; 071 isolated G02 518/518. Mandatory archive intent version+key and legacy/outbox safe rejection; engineering postpush raw audit and independent acceptance pending. No gate/package closure, main mutation or release.
+
+
+Latest 071 postpush: [verified raw logs](docs/engineering/evidence/CONTINUITY-071-POSTPUSH.md) — exact engineering `f8a565a9c87a150e42d0217ecfa543cabed2e7b9`, 518/518; evidence-only successor CI separate, all gates remain open.

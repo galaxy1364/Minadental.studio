@@ -1,0 +1,692 @@
+{
+  "continuity": "071",
+  "change_id": "MD-CHG-TRACE-071",
+  "date": "2026-12-18",
+  "tested_engineering_commit": "f8a565a9c87a150e42d0217ecfa543cabed2e7b9",
+  "tested_tree": "ae71eee54675567189c8283870e79fbf3348e2dc",
+  "parent": "5b6d9a6b3b9c12002094b3f0c92f9529b4353f64",
+  "version": "1.2.0",
+  "runs": [
+    50321401356,
+    50321401446,
+    50321401090
+  ],
+  "totals": {
+    "tests": 518,
+    "pass": 518,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "scope": "execution instances, not unique or cumulative tests",
+  "job_records": [
+    {
+      "name": "validate",
+      "id": 155224955930,
+      "run": 50321401356,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 257,
+        "pass": 257,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "63b7f04cd485bb34264a9cb499fce93217a5e63847b8a4573f20aac2430ce2d8",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": false,
+      "new_cases": [
+        "ok 59 - MD-TST-017B-C07-C2B-DELETE-048 extracted legacy archive without version fails before transport"
+      ],
+      "prior_cases": [],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Public metadata regression tests",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies",
+          "conclusion": "success"
+        },
+        {
+          "name": "TypeScript typecheck",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build PWA and unsigned platform metadata",
+          "conclusion": "success"
+        },
+        {
+          "name": "Existing fixture, static and HTTP smoke regression suite",
+          "conclusion": "success"
+        },
+        {
+          "name": "Release status",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "browser-storage-integration (chromium)",
+      "id": 155224956416,
+      "run": 50321401356,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 32,
+        "pass": 32,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "1f81c0693239be9d564a16a86edc8656c39ca43c44981e2486f550195d70e2a1",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": false,
+      "new_cases": [],
+      "prior_cases": [],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies and pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify pinned browser environment",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install actual browser engine",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run real IndexedDB and Web Crypto integration",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "postgres-security-integration",
+      "id": 155224956459,
+      "run": 50321401356,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 43,
+        "pass": 43,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "e803a6dc7e5da4ad31b1f95f2b280dd94955731e9912b44700847f65c67de28d",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": false,
+      "new_cases": [
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+        "ok 37 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit"
+      ],
+      "prior_cases": [
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP"
+      ],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies",
+          "conclusion": "success"
+        },
+        {
+          "name": "Test real PostgreSQL and staff HTTP/SSE using only synthetic fixtures",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "browser-storage-integration (webkit)",
+      "id": 155224956667,
+      "run": 50321401356,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 32,
+        "pass": 32,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "3d16eec3159256a7fa84110fab8d279cfa04995fdb59ff22f826d085439cb5c7",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": false,
+      "new_cases": [],
+      "prior_cases": [],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install existing dependencies and pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify pinned browser environment",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install actual browser engine",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run real IndexedDB and Web Crypto integration",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Setup Node.js 22",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Checkout",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "mounted (webkit)",
+      "id": 155224954160,
+      "run": 50321401090,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 33,
+        "pass": 33,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "3ae39572fb351d25fd5639b8d0e4671081cac16b1d5ea0cd2f23a1dc4f77ecd8",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": true,
+      "new_cases": [
+        "ok 31 - MD-TST-017B-C07-C2B-DELETE-044 actual confirmation transports the original server-issued patient version and held operation key even after a newer dossier refresh",
+        "ok 32 - MD-TST-017B-C07-C2B-DELETE-046 missing row generation refuses archive before opening confirmation",
+        "ok 33 - MD-TST-017B-C07-C2B-DELETE-047 legacy patient DELETE in durable outbox is blocked and retained without HTTP dispatch"
+      ],
+      "prior_cases": [],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Identity and syntax",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute mounted provider behavior tests",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "mounted (chromium)",
+      "id": 155224954804,
+      "run": 50321401090,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 33,
+        "pass": 33,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "c018fe1532275c533aae5140f758fa31064de6409069b665071084dcc0b9ccd0",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": true,
+      "new_cases": [
+        "ok 31 - MD-TST-017B-C07-C2B-DELETE-044 actual confirmation transports the original server-issued patient version and held operation key even after a newer dossier refresh",
+        "ok 32 - MD-TST-017B-C07-C2B-DELETE-046 missing row generation refuses archive before opening confirmation",
+        "ok 33 - MD-TST-017B-C07-C2B-DELETE-047 legacy patient DELETE in durable outbox is blocked and retained without HTTP dispatch"
+      ],
+      "prior_cases": [],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Identity and syntax",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute mounted provider behavior tests",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "bridge (chromium)",
+      "id": 155224955352,
+      "run": 50321401446,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 44,
+        "pass": 44,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "b16405bfb553482b4992168f27185e367a2aa79ef1569f548edbe04aadd0afc2",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": true,
+      "new_cases": [
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+        "ok 38 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit"
+      ],
+      "prior_cases": [
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP"
+      ],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Syntax and exact candidate identity",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute isolated PostgreSQL suite plus actual browser bridge",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "bridge (webkit)",
+      "id": 155224956091,
+      "run": 50321401446,
+      "status": "completed",
+      "conclusion": "success",
+      "counts": {
+        "tests": 44,
+        "pass": 44,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "sha256": "f34f06a3e582c5a0f4a3127456abd2cf9fad879866ddde4f2f1a44c6b9c2d94f",
+      "checkout": [
+        "[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f8a565a9c87a150e42d0217ecfa543cabed2e7b9:refs/remotes/origin/security/gate-000-release-safety",
+        "* [new ref]         f8a565a9c87a150e42d0217ecfa543cabed2e7b9 -> origin/security/gate-000-release-safety",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9",
+        "f8a565a9c87a150e42d0217ecfa543cabed2e7b9"
+      ],
+      "tree_seen": true,
+      "new_cases": [
+        "ok 27 - MD-TST-017B-C07-C2B-DELETE-041 refuses legacy request without operation key and version without changing patient, audit or receipt",
+        "ok 28 - MD-TST-017B-C07-C2B-DELETE-042 refuses new operation key without confirmed patient version without changing patient, audit or receipt",
+        "ok 29 - MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient",
+        "ok 38 - MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit"
+      ],
+      "prior_cases": [
+        "ok 26 - MD-TST-017B-C07-C2B-DELETE-039 delayed first archive request cannot cross restored record version",
+        "ok 30 - MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP"
+      ],
+      "failure_lines": [],
+      "step_results": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install pinned browser harness",
+          "conclusion": "success"
+        },
+        {
+          "name": "Syntax and exact candidate identity",
+          "conclusion": "success"
+        },
+        {
+          "name": "Install browser",
+          "conclusion": "success"
+        },
+        {
+          "name": "Execute isolated PostgreSQL suite plus actual browser bridge",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "id": "GATE000",
+    "accepted": 0,
+    "total": 6,
+    "packages": {
+      "A": "PARTIAL",
+      "B": "ACTIVE",
+      "C": "PARTIAL",
+      "D": "OPEN",
+      "E": "OPEN",
+      "F": "OPEN"
+    },
+    "order": [
+      "B",
+      "D",
+      "E",
+      "A",
+      "C",
+      "F"
+    ],
+    "open": [
+      "OPEN-001",
+      "OPEN-002",
+      "OPEN-003",
+      "OPEN-004",
+      "OPEN-005",
+      "OPEN-006",
+      "OPEN-007",
+      "OPEN-008",
+      "OPEN-009",
+      "OPEN-010",
+      "OPEN-011",
+      "OPEN-012",
+      "OPEN-013",
+      "OPEN-014",
+      "OPEN-015",
+      "OPEN-016",
+      "OPEN-017",
+      "OPEN-018",
+      "OPEN-019",
+      "OPEN-020"
+    ],
+    "independent_human_acceptance": "NOT OBTAINED"
+  },
+  "limits": [
+    "No full local checkout or complete device/Firestore/full-schema restore E2E.",
+    "Source firestore.rules patient delete deny; deployment/rules behavior not proven.",
+    "Old encrypted holds may lack version and remain read-only; no auto release/replay.",
+    "Migration 021 not run on production. No real patient data or production credentials.",
+    "Raw hashes refer to decoded UTF-8 GitHub job log text, not archive bytes.",
+    "No permanent workflow selector changed; exact selected blobs only when applied.",
+    "Full acceptance of backup/restore generation, concurrent restore, session fencing, safe explicit hold closure, main divergence & SSE branch review remain OPEN."
+  ],
+  "main": {
+    "sha": "73d1fd632b8fb34cfec96bd3d85a898d5c3aad3d",
+    "tree": "b71c19410a9fa15c7f0d9d9556989a5de8effe03",
+    "protected": false,
+    "rulesets": [],
+    "detailed_protection": "403",
+    "compare": {
+      "ahead": 24,
+      "behind": 14,
+      "files_reported": 300,
+      "full_diff": "NOT COMPLETELY AUDITED"
+    },
+    "last_commit_scope": "index.html theme-color and apple-mobile-web-app-status-bar-style only",
+    "mutation": false
+  },
+  "next": "Verify exact live HEAD and any automatic documentation-only CI, preserve all evidence; continue bounded restore generation/concurrency, session fencing, safe explicit hold closure and reconciliation, SSE/main review under B ACTIVE. Do not repeat prior runtime implementation absent new failure. Independent human acceptance and all release gates pending."
+}

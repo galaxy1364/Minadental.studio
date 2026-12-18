@@ -296,3 +296,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 071 — confirmed archive intent, mandatory version/key (QA verified)
 [Evidence](evidence/CONTINUITY-071.md) · [Machine-readable records](evidence/CONTINUITY-071.json). MD-CHG-TRACE-071; 070 exact postpush raw logs 499/499; isolated RED 499/510, G01 496/517 and G02 518/518, all preserved. G02 `9d7387b4e9476e8e05638b0778adf77aba0b67df` selected nine exact code/test blobs, no QA workflow selector changes. Permanent engineering CI must be independently verified postpush; independent human acceptance still pending. All OPEN-001..020 retained. GATE 000 active; B ACTIVE, A/C PARTIAL, D/E/F OPEN; 0/6 accepted. No main merge, force push, production migration, deployment, signing or release.
+
+
+### Continuity 071 — exact engineering postpush raw audit
+[Evidence](evidence/CONTINUITY-071-POSTPUSH.md) · [JSON](evidence/CONTINUITY-071-POSTPUSH.json). Runtime/test integration `f8a565a9c87a150e42d0217ecfa543cabed2e7b9`, three workflow runs and eight raw logs 518/518; zero failures/skips/cancels/todo; all applicable DELETE-039–048 passed. Evidence-only follow-up changes no tested source/workflow; its CI is separate. All OPEN retained, no independent human acceptance or release.
