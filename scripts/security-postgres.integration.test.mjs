@@ -1045,21 +1045,7 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const values={id,clinic_id:owner,...d.required,[d.marker]:'Synthetic old'};
       if(d.linked)values.patient_id=patientId;
       const cols=Object.keys(values);
-      await pool.query('INSERT INTO '+d.table+'('+cols.join(',')+') VALUES('+cols.map((_,i)=>',async()=>{
-      const stream=await openStream(current);
-      try{
-        await pool.query('UPDATE staff_members SET permissions_json=$1 WHERE id=$2',[JSON.stringify(['patients_view','finance_view']),doctorId]);
-        await expectStreamClosed(stream);
-        await pool.query('UPDATE staff_members SET active=false WHERE id=$1',[doctorId]);
-        await revision(current,401);await login(doctorEmail,newPassword,403);
-      }finally{stream.close();}
-    });
-  }finally{
-    if(child&&child.exitCode===null){child.kill('SIGTERM');await Promise.race([childExit,delay(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}
-    await pool.end();
-  }
-});
-+(i+1)).join(',')+')',Object.values(values));
+      await pool.query('INSERT INTO '+d.table+'('+cols.join(',')+') VALUES('+cols.map((_,i)=>'$'+(i+1)).join(',')+')',Object.values(values));
     };
     const restoreRecord=(d,id,patientId=ownPatient,change='Synthetic restored')=>({
       id,patientId,patientName:'Synthetic patient',patientPhone:'',doctorName:'Synthetic doctor',doctorId:'',title:change,name:change,reason:change,workType:change,brand:change,category:'Synthetic category',kind:'installment',dateKey:'1405/09/27',dueDateKey:'1405/09/27',sendDateKey:'1405/09/27',sentDateKey:'1405/09/27',time:'10:00',amount:17,quantity:3,basePrice:17,finalPrice:17,notes:'Synthetic fixture',assignedToStaffId:'',targetName:'Synthetic recipient',body:'Synthetic message'
