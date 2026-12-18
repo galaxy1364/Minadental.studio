@@ -560,6 +560,42 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const fresh=await remove(randomUUID(),restored.version);assert.equal(fresh.replayed,false);assert.equal(await count(),2);
     });
 
+
+    for(const scenario of [
+      {number:'041',label:'legacy request without operation key and version',key:false,code:'INVALID_PATIENT_ARCHIVE_OPERATION_ID'},
+      {number:'042',label:'new operation key without confirmed patient version',key:true,code:'INVALID_PATIENT_ARCHIVE_VERSION'},
+    ]){
+      await t.test('MD-TST-017B-C07-C2B-DELETE-'+scenario.number+' refuses '+scenario.label+' without changing patient, audit or receipt',async()=>{
+        const id='archive-required-'+scenario.number,operationId=randomUUID();
+        await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic required archive']);
+        const snapshot=async()=>({
+          patient:(await pool.query('SELECT archive_version::text AS version,archived_at,updated_at FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0],
+          audits:(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,
+          receipts:(await pool.query('SELECT count(*)::int n FROM patient_archive_receipts WHERE patient_id=$1 AND clinic_id=$2',[id,clinic])).rows[0].n,
+        });
+        const before=await snapshot();assert.equal(before.patient.archived_at,null);assert.equal(before.audits,0);assert.equal(before.receipts,0);
+        const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password:archiveHttpPassword}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
+        const response=await fetch(base+'/api/sql/entity/patient/'+id,{method:'DELETE',headers:{...headers(admin),'X-MinaDental-Delete-Unlock':unlockToken,...(scenario.key?{'X-MinaDental-Operation-Id':operationId}:{})},signal:AbortSignal.timeout(10000)});
+        const body=await response.json(),after=await snapshot();
+        assert.deepEqual({status:response.status,code:body.code,data:after},{status:400,code:scenario.code,data:before});
+      });
+    }
+    await t.test('MD-TST-017B-C07-C2B-DELETE-043 historical unversioned receipt remains readable without mutating a current synthetic patient',async()=>{
+      const id='archive-historical-unversioned-fixture',operationId=randomUUID();
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic historical receipt']);
+      await pool.query('INSERT INTO patient_archive_receipts(operation_id,clinic_id,actor_uid,patient_id) VALUES($1,$2,$3,$4)',[operationId,clinic,'staff:'+adminId,id]);
+      const state=async()=>(await pool.query('SELECT archive_version::text AS version,archived_at,updated_at FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0];
+      const before=await state();assert.equal(before.archived_at,null);
+      const observation=await request('/api/sql/patients/'+id+'/archive-receipt?operationId='+operationId,{token:admin});assert.equal(observation.status,200);assert.equal(observation.headers.get('cache-control'),'no-store');
+      const historical=await observation.json();assert.equal(historical.status,'committed');assert.equal(historical.receipt.operationId,operationId);assert.equal(historical.current.state,'active');
+      const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password:archiveHttpPassword}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
+      const replay=await fetch(base+'/api/sql/entity/patient/'+id,{method:'DELETE',headers:{...headers(admin),'X-MinaDental-Delete-Unlock':unlockToken,'X-MinaDental-Operation-Id':operationId},signal:AbortSignal.timeout(10000)});
+      assert.equal(replay.status,200);const receipt=await replay.json();assert.equal(receipt.operationId,operationId);assert.equal(receipt.operationKind,'patient-archive');assert.equal(receipt.replayed,true);
+      assert.deepEqual(await state(),before);
+      assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,0);
+      assert.deepEqual((await pool.query('SELECT expected_patient_version FROM patient_archive_receipts WHERE operation_id=$1',[operationId])).rows,[{expected_patient_version:null}]);
+    });
+
     await t.test('MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP',async()=>{
       const id='archive-version-recreated-fixture',key=randomUUID(),delayedKey=randomUUID();
       const insert=()=>pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic recreated patient']);
