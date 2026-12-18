@@ -1,5 +1,6 @@
 import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
 import { getCurrentClinicActorUid } from '../firebase';
+import { isPatientArchiveBindingValue } from './patientArchiveBinding';
 import { outboxStatus, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
 import { outboxToken, encodeQueuedRow, decodeQueuedRow, encodeExistingQueuedRow, legacyRecoveryCount } from '../lib/encryptedOutboxPolicy.mjs';
 
@@ -778,10 +779,11 @@ export async function closeFinancialIntent(operationId: string): Promise<void> {
 
 // Patient deletion reservations are not an outbox: never replay or expire them automatically.
 // Scope-local encrypted HMAC target index, transactional compare-and-swap across tabs.
-type PatientDeleteIntent = {version:1; patientId:string; operationId:string; phase:'held'|'rejected'; createdAt:number};
+type PatientDeleteIntent = {version:1; patientId:string; operationId:string; expectedPatientVersion?:string; phase:'held'|'rejected'; createdAt:number};
 function validatePatientDeleteIntent(value:PatientDeleteIntent|undefined, patientId:string):PatientDeleteIntent|undefined {
   if (value && (value.version!==1 || value.patientId!==patientId || !['held','rejected'].includes(value.phase) ||
       typeof value.operationId!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.operationId) ||
+      (value.expectedPatientVersion !== undefined && !isPatientArchiveBindingValue(value.expectedPatientVersion)) ||
       !Number.isFinite(value.createdAt))) throw Error('PATIENT_DELETE_INTENT_INVALID');
   return value;
 }
@@ -798,8 +800,8 @@ export async function readHeldPatientDeleteOperation(patientId:string):Promise<s
     return intent?.phase==='held'?intent.operationId:null;
   }finally{db.close();}
 }
-export async function reservePatientDelete(patientId:string):Promise<string> {
-  if(typeof patientId!=='string'||!patientId.trim()) throw Error('PATIENT_DELETE_INTENT_INVALID');
+export async function reservePatientDelete(patientId:string,expectedPatientVersion?:string):Promise<string> {
+  if(typeof patientId!=='string'||!patientId.trim() || (expectedPatientVersion !== undefined && !isPatientArchiveBindingValue(expectedPatientVersion))) throw Error('PATIENT_DELETE_INTENT_INVALID');
   const grant=requireVault(getClinicCacheScope());
   const db=await openClinicDb(grant.scope);
   try {
@@ -807,7 +809,7 @@ export async function reservePatientDelete(patientId:string):Promise<string> {
     const prior=await getPrivateRow(db,PRIVATE_PATIENT_DELETE,token);
     const existing=validatePatientDeleteIntent(await decodePrivate<PatientDeleteIntent>(grant,PRIVATE_PATIENT_DELETE,prior),patientId);
     if(existing?.phase==='held') throw Error('PATIENT_DELETE_REVIEW_REQUIRED');
-    const intent:PatientDeleteIntent={version:1,patientId,operationId:crypto.randomUUID(),phase:'held',createdAt:Date.now()};
+    const intent:PatientDeleteIntent={version:1,patientId,operationId:crypto.randomUUID(),...(expectedPatientVersion !== undefined ? {expectedPatientVersion} : {}),phase:'held',createdAt:Date.now()};
     const next=await encodePrivate(grant,PRIVATE_PATIENT_DELETE,token,intent);
     if(!await commitPrivateChanges(db,grant,[{store:PRIVATE_PATIENT_DELETE,prior,next}])) throw Error('PATIENT_DELETE_REVIEW_REQUIRED');
     assertCurrentVault(grant);

@@ -1,5 +1,6 @@
 import { getCurrentClinicActorUid, getFirebaseIdToken } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
+import { isPatientArchiveBindingValue } from './patientArchiveBinding';
 import type {
   AiAgentResponse,
   AiVisionResponse,
@@ -359,21 +360,31 @@ export function deleteSqlEntity(
   entityType: 'financial', id: string, unlockTokenOverride?: string, operationId?: string, isCurrent?: () => boolean
 ): Promise<SqlFinancialDeleteAck>;
 export function deleteSqlEntity(
-  entityType: string, id: string, unlockTokenOverride?: string, operationId?: string, isCurrent?: () => boolean
+  entityType: string, id: string, unlockTokenOverride?: string, operationId?: string, isCurrent?: () => boolean, expectedPatientVersion?: string
 ): Promise<SqlDeleteAck>;
 export async function deleteSqlEntity(
   entityType: string,
   id: string,
   unlockTokenOverride?: string,
   operationId?: string,
-  isCurrent?: () => boolean
+  isCurrent?: () => boolean,
+  expectedPatientVersion?: string
 ): Promise<SqlDeleteAck> {
+  if (entityType === 'patient') {
+    if (!isPatientArchiveBindingValue(operationId))
+      throw new SqlRequestRejectedError('شناسه عملیات بایگانی نامعتبر است.',400,'INVALID_PATIENT_ARCHIVE_OPERATION_ID');
+    if (!isPatientArchiveBindingValue(expectedPatientVersion))
+      throw new SqlRequestRejectedError('نسخه پرونده معتبر نیست؛ اطلاعات بیمار را دوباره دریافت کنید.',400,'INVALID_PATIENT_ARCHIVE_VERSION');
+  } else if (expectedPatientVersion !== undefined) {
+    throw new SqlRequestRejectedError('نسخه پرونده برای این عملیات معتبر نیست.',400,'INVALID_PATIENT_ARCHIVE_VERSION');
+  }
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
   return sqlFetch(`/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: {
       ...(unlockToken ? {'X-MinaDental-Delete-Unlock':unlockToken} : {}),
       ...(operationId ? {'X-MinaDental-Operation-Id':operationId} : {}),
+      ...(expectedPatientVersion ? {'X-MinaDental-Patient-Version':expectedPatientVersion} : {}),
     },
   }, isCurrent);
 }

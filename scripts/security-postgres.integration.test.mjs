@@ -436,7 +436,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await t.test('MD-TST-017B-C07-C2B-DELETE-025 concurrent independent patient archive requests must commit only once',async()=>{
       const id='archive-duplicate-fixture';
       await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic archive patient']);
-      const remove=()=>repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const expectedPatientVersion=(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1',[id])).rows[0].version;
+      const remove=()=>repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId:randomUUID(),expectedPatientVersion});
       const results=await Promise.allSettled([remove(),remove()]);
       assert.equal(results.filter(x=>x.status==='fulfilled').length,1,'only one independent archive may commit');
       const rejected=results.find(x=>x.status==='rejected');assert.match(String(rejected.reason),/CONFLICT_PATIENT_ALREADY_ARCHIVED/);
@@ -446,7 +447,7 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await t.test('MD-TST-017B-C07-C2B-DELETE-026 missing patient must not emit a successful archive or audit',async()=>{
       const id='archive-nonexistent-fixture';
       assert.equal((await pool.query('SELECT count(*)::int n FROM patients WHERE id=$1',[id])).rows[0].n,0);
-      await assert.rejects(repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx}),/CONFLICT_PATIENT_DELETE_MISSING/);
+      await assert.rejects(repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId:randomUUID(),expectedPatientVersion:randomUUID()}),/CONFLICT_PATIENT_DELETE_MISSING/);
       assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,0);
     });
 
@@ -456,7 +457,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const password=archiveHttpPassword;
       const set=await request('/api/sql/security/set-password',{method:'POST',token:admin,body:{newPassword:password,currentPassword:fixtureDeletePassword}});assert.equal(set.status,200);await set.text();
       const unlocked=await request('/api/sql/security/unlock',{method:'POST',token:admin,body:{password}});assert.equal(unlocked.status,200);const {unlockToken}=await unlocked.json();assert.ok(unlockToken);
-      const remove=(target,token=admin,unlock=true)=>fetch(base+'/api/sql/entity/patient/'+target,{method:'DELETE',headers:{...headers(token),...(unlock?{'X-MinaDental-Delete-Unlock':unlockToken}:{})},signal:AbortSignal.timeout(10000)});
+      const expectedPatientVersion=(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1',[id])).rows[0].version;
+      const remove=(target,token=admin,unlock=true)=>fetch(base+'/api/sql/entity/patient/'+target,{method:'DELETE',headers:{...headers(token),...(unlock?{'X-MinaDental-Delete-Unlock':unlockToken}:{}),'X-MinaDental-Operation-Id':randomUUID(),'X-MinaDental-Patient-Version':expectedPatientVersion},signal:AbortSignal.timeout(10000)});
       const auditCount=async target=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[target])).rows[0].n;
       const state=async()=>(await pool.query('SELECT archived_at,updated_at FROM patients WHERE id=$1',[id])).rows[0];
       const before=await state();
@@ -477,7 +479,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await t.test('MD-TST-017B-C07-C2B-DELETE-028 keyed archive receipt is historical and cannot archive a restored patient on replay',async()=>{
       const id='archive-receipt-fixture',other='archive-receipt-other-fixture',operationId=randomUUID();
       for(const target of [id,other]) await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[target,clinic,target,'Synthetic receipt patient']);
-      const remove=target=>repo.deleteEntitySql({entityType:'patient',id:target,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId});
+      const expectedPatientVersion=(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1',[id])).rows[0].version;
+      const remove=target=>repo.deleteEntitySql({entityType:'patient',id:target,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId,expectedPatientVersion});
       const state=async target=>(await pool.query('SELECT archived_at,updated_at FROM patients WHERE id=$1',[target])).rows[0];
       const auditCount=async target=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[target])).rows[0].n;
       const results=await Promise.all([remove(id),remove(id)]);
@@ -496,7 +499,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
     await t.test('MD-TST-017B-C07-C2B-DELETE-029 archive receipt rollback and actor/clinic binding',async()=>{
       const id='archive-receipt-rollback-fixture',operationId=randomUUID(),foreignKey=randomUUID();
       await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic receipt rollback']);
-      const remove=(key=operationId,actorUid='staff:'+adminId)=>repo.deleteEntitySql({entityType:'patient',id,actorUid,actorEmail:adminEmail,ctx,operationId:key});
+      const expectedPatientVersion=(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1',[id])).rows[0].version;
+      const remove=(key=operationId,actorUid='staff:'+adminId)=>repo.deleteEntitySql({entityType:'patient',id,actorUid,actorEmail:adminEmail,ctx,operationId:key,expectedPatientVersion});
       const receiptCount=async key=>(await pool.query('SELECT count(*)::int n FROM patient_archive_receipts WHERE operation_id=$1',[key])).rows[0].n;
       const state=async()=>(await pool.query('SELECT archived_at,updated_at FROM patients WHERE id=$1',[id])).rows[0];
       const audits=async()=>(await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n;
@@ -523,7 +527,8 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       const unauth=await request(endpoint(id,operationId));assert.equal(unauth.status,401);await unauth.text();
       const malformed=await read(id,'invalid');assert.equal(malformed.status,400);await malformed.text();
       await unknown(id,operationId);
-      await repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId});
+      const expectedPatientVersion=(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1',[id])).rows[0].version;
+      await repo.deleteEntitySql({entityType:'patient',id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId,expectedPatientVersion});
       const first=await read();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');
       const archived=await first.json();assert.equal(archived.status,'committed');assert.equal(archived.receipt.operationId,operationId);assert.equal(archived.receipt.patientId,id);assert.equal(archived.receipt.operationKind,'patient-archive');
       assert.equal(archived.current.state,'archived');assert.ok(archived.current.archivedAt);assert.ok(archived.current.updatedAt);assert.ok(archived.receipt.committedAt);
@@ -594,6 +599,17 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.deepEqual(await state(),before);
       assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='patient' AND entity_id=$1 AND action='ARCHIVE_PATIENT'",[id])).rows[0].n,0);
       assert.deepEqual((await pool.query('SELECT expected_patient_version FROM patient_archive_receipts WHERE operation_id=$1',[operationId])).rows,[{expected_patient_version:null}]);
+    });
+
+
+    await t.test('MD-TST-017B-C07-C2B-DELETE-045 patient dossier HTTP returns the exact server row generation and rotates it on edit',async()=>{
+      const id='archive-projection-fixture';
+      await pool.query('INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$3,$4)',[id,clinic,id,'Synthetic projection']);
+      const expected=async()=>(await pool.query('SELECT archive_version::text AS version FROM patients WHERE id=$1 AND clinic_id=$2',[id,clinic])).rows[0].version;
+      const read=async()=>{const response=await request('/api/sql/patients/'+id+'/dossier',{token:admin});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');const result=await response.json();assert.equal(result.patient.id,id);return result.patient.archiveVersion;};
+      const original=await expected();assert.equal(await read(),original);
+      await pool.query('UPDATE patients SET full_name=$1 WHERE id=$2 AND clinic_id=$3',['Synthetic revised projection',id,clinic]);
+      const revised=await expected();assert.notEqual(revised,original);assert.equal(await read(),revised);
     });
 
     await t.test('MD-TST-017B-C07-C2B-DELETE-040 versioned receipt identity and recreated patient reject stale requests over HTTP',async()=>{

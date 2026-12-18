@@ -70,7 +70,7 @@ async function rawDeleteRows(corrupt=false){
   return rows.map(row=>({keys:Object.keys(row).sort(),id:row.id,format:row.encrypted.format,cipherLength:row.encrypted.cipher.length,serialized:JSON.stringify(row)}));
  }finally{db.close();}
 }
-globalThis.fixture={relock,mount,unmount,start,reviewArchive:id=>ctx.reviewPatientArchive(id),reviewMessage:()=>ctx.securityAlertMessage,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,patientArchiveVersion:id=>ctx.patients.find(p=>p.id===id)?.archiveVersion,heldArchiveOperation:id=>storage.readHeldPatientDeleteOperation(id),ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
+globalThis.fixture={relock,mount,unmount,start,reviewArchive:id=>ctx.reviewPatientArchive(id),startSync:key=>{requests.set(key,ctx.syncNow());},reviewMessage:()=>ctx.securityAlertMessage,armDeleteAbort,deleteAbortResult:()=>{restoreDeletePut?.();return deleteAbortArmed;},rawDeleteRows,reserveDelete:id=>storage.reservePatientDelete(id),rejectDelete:(id,op)=>storage.rejectPatientDelete(id,op),isAdmin:()=>ctx.isAdminUser,setupDeletePassword:()=>ctx.setAdminDeletePassword('fixture-only-pass'),passwordConfigured:()=>ctx.hasDeletePassword,startArchive:(key,id)=>{requests.set(key,ctx.deletePatient(id));},archivedIds:()=>ctx.archivedPatients.map(p=>p.id),queueSnapshot:()=>storage.idbReadOutboxSnapshot(),removeExact:row=>storage.idbRemoveOutboxItem(row),blockExact:row=>storage.idbBlockOutboxItem(row,'forbidden'),abortQueueTransaction,startCreate:key=>{requests.set(key,createLocalPatient());},queuePatient,blockPatient,createLocalPatient,seedLegacyUnassigned,queueStatus:()=>storage.idbReadOutboxStatus(),queueRows:()=>storage.idbReadOutbox(),ackFixtureRow:async id=>{const row=(await storage.idbReadOutbox()).find(r=>r.id==='patient:'+id);if(!row||!await storage.idbRemoveOutboxItem(row))throw Error('FIXTURE_ACK_FAILED');},patientName:id=>ctx.patients.find(p=>p.id===id)?.fullName,patientArchiveVersion:id=>ctx.patients.find(p=>p.id===id)?.archiveVersion,heldArchiveOperation:id=>storage.readHeldPatientDeleteOperation(id),ready:()=>Boolean(ctx?.authReady&&ctx?.firebaseUser),capture:()=>{captured=ctx.hydratePatientDossier;},result:key=>requests.get(key),patientIds:()=>ctx.patients.map(p=>p.id)};
 `;
 const identity=`
 export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@example.invalid',emailVerified:true,displayName:'Synthetic staff'}};
@@ -578,5 +578,38 @@ test('MD-TST-017B-C07-C2B-DELETE-038 nonadmin cannot observe a held archive rece
   assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
   assert.equal(await page.getByText('ثبت شد — بایگانی پرونده بیمار',{exact:true}).count(),0);
  },{admin:true,deleteStatus:409}));
+
+ 
+ test('MD-TST-017B-C07-C2B-DELETE-046 missing row generation refuses archive before opening confirmation',{timeout:60000},()=>fixture(async f=>{
+  const {page,evaluate,pending,wait,deletes,setArchiveVersion}=f,id='p-archive-unversioned';
+  setArchiveVersion(null);
+  assert.equal((await evaluate(()=>fixture.setupDeletePassword())).ok,true);
+  await page.waitForFunction(()=>fixture.passwordConfigured());
+  await evaluate(id=>fixture.start('seed-unversioned',id),id);await wait(1);pending[0].release();
+  assert.deepEqual(await evaluate(()=>fixture.result('seed-unversioned')),counts);
+  await page.waitForFunction(id=>fixture.patientIds().includes(id),id);
+  assert.equal(await evaluate(id=>fixture.patientArchiveVersion(id),id),null);
+  await evaluate(id=>fixture.startArchive('unversioned',id),id);
+  const outcome=await Promise.race([evaluate(()=>fixture.result('unversioned')).then(()=> 'returned'),page.getByRole('button',{name:'مرحله ۱: پیش‌نمایش صحیح است (ادامه)',exact:true}).waitFor({state:'visible'}).then(()=> 'confirmation')]);
+  assert.equal(outcome,'returned');assert.equal(deletes.length,0);
+  assert.deepEqual(await evaluate(()=>fixture.patientIds()),[id]);assert.deepEqual(await evaluate(()=>fixture.archivedIds()),[]);
+  assert.equal(await evaluate(()=>fixture.rawDeleteRows()).then(rows=>rows.length),0);
+ },{admin:true}));
+ test('MD-TST-017B-C07-C2B-DELETE-047 legacy patient DELETE in durable outbox is blocked and retained without HTTP dispatch',{timeout:60000},()=>fixture(async f=>{
+  const {page,evaluate,deletes}=f,id='p-legacy-archive-outbox';
+  await evaluate(id=>fixture.queuePatient(id,'DELETE'),id);
+  await evaluate(()=>fixture.startSync('legacy-archive-sync'));
+  const deadline=Date.now()+10000;
+  while(Date.now()<deadline&&!deletes.length){
+    const snapshot=await evaluate(()=>fixture.queueSnapshot());
+    if(snapshot.blocked===1)break;
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.equal(deletes.length,0,'legacy archive must never be dispatched even with an active admin session');
+  const snapshot=await evaluate(()=>fixture.queueSnapshot());
+  assert.equal(snapshot.blocked,1);assert.equal(snapshot.pending,0);
+  await evaluate(()=>fixture.result('legacy-archive-sync'));
+  assert.equal(deletes.length,0);
+ },{admin:true}));
 
  test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
