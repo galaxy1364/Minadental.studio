@@ -316,3 +316,7 @@ MD-BUG-017B-C07-A-001 revised candidate commit ddabab98cf2e735e46e1925cac4890f37
 
 ### Continuity 073 — exact engineering postpush raw audit
 [Evidence](evidence/CONTINUITY-073-POSTPUSH.md) · [JSON](evidence/CONTINUITY-073-POSTPUSH.json). Engineering `ae8cee0b924b3e40328b2103a36a5b8640765fc5` 605/605 eight raw jobs, zero fail/skip/cancel/todo, RESTORE-001–023 all three PG/bridge jobs PASS. Evidence-only successor changes no runtime/test/fixture/workflow; its CI separate. 0/6 accepted, all OPEN retained, no independent human acceptance or release.
+
+
+### Continuity 074 — MD-CHG-TRACE-074 — financial restore invariant guards
+[Evidence](evidence/CONTINUITY-074.md) · [JSON](evidence/CONTINUITY-074.json). 073 documentation-head raw audit 605/605; focused behavioral RED 69/77 (seven new failures + parent), G01 `a61677fdd59861dbc216d92c57c1bc29ed312fbe` 629/629 across eight exact raw jobs, RESTORE-001..031 PG/both bridges pass, no previous test name or assertion removed. Exact two tested source/test blobs selected for engineering, QA workflow selectors excluded. Postpush CI and human acceptance pending. Scope: immutable settlement link/prefix, guarantee and financial metadata hold, same-patient/same-clinic treatment reference. Complete financial receipt/clinical linkage and restore concurrency/authoritative checkpoint/session/reconciliation remain OPEN. 0/6, B ACTIVE A/C PARTIAL D/E/F OPEN; all OPEN-001..020 preserved; no main merge, deployment or release.

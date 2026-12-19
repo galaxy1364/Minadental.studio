@@ -1141,6 +1141,88 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.deepEqual(after,{...before,summary:'Synthetic revised summary',drive_file_id:'synthetic-exact-drive'});assert.equal(await backupAuditCount(original.id),audit+1);
     });
 
+
+    // 074: independent synthetic restore probes; runtime stays exactly at the engineering baseline.
+    // A rejected import must leave the complete tested financial/clinical rows, receipt/link,
+    // prior patient write, checkpoint and audit state unchanged.
+    const financialState074=async(ids,operationId,backup)=>({
+      rows:(await pool.query('SELECT * FROM financial_items WHERE id=ANY($1::text[]) ORDER BY id',[ids])).rows,
+      receipt:operationId?(await pool.query('SELECT * FROM financial_operation_receipts WHERE operation_id=$1',[operationId])).rows:[],
+      link:operationId?(await pool.query('SELECT * FROM financial_installment_settlements WHERE operation_id=$1',[operationId])).rows:[],
+      patient:await patientState(ownPatient),clinic:await clinicStamp(),
+      backup:await checkpointState(backup.id),audit:await restoreAudits(backup.id),
+    });
+    const assertFinanceRestoreRejected074=async({number,records,ids,operationId,code})=>{
+      const backup=checkpoint('restore-074-checkpoint-'+number);
+      const before=await financialState074(ids,operationId,backup);
+      const response=await restorePayload({patients:[snapshotPatient(ownPatient,'Synthetic preceding write must roll back',before.patient.version)],financials:records},backup);
+      const body=await response.json();
+      const after=await financialState074(ids,operationId,backup);
+      assert.deepEqual({status:response.status,code:body.code,state:after},{status:409,code,state:before});
+    };
+    const makeSettlement074=async(number)=>{
+      const patientId='restore-074-settle-patient-'+number,sourceId='restore-074-settle-source-'+number,operationId=randomUUID();
+      await pool.query("INSERT INTO patients(id,clinic_id,file_number,full_name) VALUES($1,$2,$1,'Synthetic settlement patient')",[patientId,clinic]);
+      const source={id:sourceId,patientId,patientName:'Synthetic settlement patient',kind:'installment',title:'Synthetic installment',amount:120,dueDateKey:'1405-09-18',status:'pending'};
+      await repo.upsertEntitySql({entityType:'financial',record:source,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const response=await request('/api/sql/financials/installments/'+sourceId+'/settle-standalone',{token:admin,method:'POST',body:{operationId,expectedPatientId:patientId,expectedAmount:120,expectedDueDateKey:source.dueDateKey,confirm:true}});
+      const committed=await response.json();
+      assert.equal(response.status,200,JSON.stringify({status:response.status,code:committed.code}));
+      assert.equal(committed.source.status,'paid');assert.equal(committed.payment.kind,'payment');
+      return {source,committed,operationId,ids:[sourceId,committed.payment.id]};
+    };
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-024 stale pre-settlement snapshot cannot reopen a committed installment',async()=>{
+      const {source,operationId,ids}=await makeSettlement074('024');
+      await assertFinanceRestoreRejected074({number:'024',records:[source],operationId,ids,code:'CONFLICT_RESTORE_FINANCIAL_SETTLEMENT'});
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-025 restore cannot rewrite the receipt-bound payment amount',async()=>{
+      const {committed,operationId,ids}=await makeSettlement074('025');
+      await assertFinanceRestoreRejected074({number:'025',records:[{...committed.payment,amount:1}],operationId,ids,code:'CONFLICT_RESTORE_FINANCIAL_SETTLEMENT'});
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-026 restore cannot manufacture a reserved settlement payment identity',async()=>{
+      const id='settlement-restore-074-synthetic-reserved';
+      await assertFinanceRestoreRejected074({number:'026',records:[{id,patientId:ownPatient,kind:'payment',title:'Synthetic forged receipt payment',amount:120,dueDateKey:'1405-09-18',status:'paid'}],ids:[id],code:'CONFLICT_RESTORE_FINANCIAL_SETTLEMENT'});
+    });
+    for(const [number,change,description] of [['027',{status:'returned'},'return'],['028',{amount:1},'reduce']]){
+      await t.test('MD-TST-017B-C07-C2B-RESTORE-'+number+' restore cannot '+description+' a held guarantee',async()=>{
+        const id='restore-074-guarantee-'+number;
+        const guarantee={id,patientId:ownPatient,patientName:'Synthetic patient',kind:'guarantee_check',title:'Synthetic held guarantee',amount:120000,dueDateKey:'1405/09/18',status:'pending',checkNumber:'synthetic-'+number};
+        await repo.upsertEntitySql({entityType:'financial',record:guarantee,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+        await assertFinanceRestoreRejected074({number,records:[{...guarantee,...change}],ids:[id],code:'CONFLICT_RESTORE_GUARANTEE_REVIEW_REQUIRED'});
+      });
+    }
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-029 restore cannot silently remove a clinical treatment link',async()=>{
+      const id='restore-074-linked-financial',treatmentId='restore-074-linked-treatment';
+      await pool.query("INSERT INTO treatments(id,clinic_id,patient_id,title) VALUES($1,$2,$3,'Synthetic treatment')",[treatmentId,clinic,ownPatient]);
+      const record={id,patientId:ownPatient,patientName:'Synthetic patient',kind:'installment',title:'Synthetic linked installment',amount:100,dueDateKey:'1405/09/18',status:'pending',linkedTreatmentId:treatmentId};
+      await repo.upsertEntitySql({entityType:'financial',record,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const {linkedTreatmentId,...stale}=record;
+      await assertFinanceRestoreRejected074({number:'029',records:[stale],ids:[id],code:'CONFLICT_RESTORE_FINANCIAL_METADATA_REVIEW'});
+      assert.equal((await pool.query('SELECT patient_id FROM treatments WHERE id=$1',[treatmentId])).rows[0].patient_id,ownPatient);
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-030 restore cannot attach a financial item to a clinical treatment of another patient',async()=>{
+      const id='restore-074-cross-patient-financial',treatmentId='restore-074-cross-patient-treatment';
+      await pool.query("INSERT INTO treatments(id,clinic_id,patient_id,title) VALUES($1,$2,$3,'Synthetic other patient treatment')",[treatmentId,clinic,'restore-073-created-patient']);
+      await assertFinanceRestoreRejected074({number:'030',records:[{id,patientId:ownPatient,kind:'installment',title:'Synthetic wrong link',amount:100,dueDateKey:'1405/09/18',status:'pending',linkedTreatmentId:treatmentId}],ids:[id],code:'CONFLICT_RESTORE_FINANCIAL_REFERENCE'});
+    });
+
+
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically',async()=>{
+      const treatmentId='restore-074-own-treatment',financialId='restore-074-own-linked',guaranteeId='restore-074-own-guarantee';
+      const guarantee={id:guaranteeId,patientId:ownPatient,patientName:'Synthetic patient',kind:'guarantee_check',title:'Synthetic original guarantee',amount:120000,dueDateKey:'1405/09/18',status:'pending',checkNumber:'synthetic-031'};
+      await repo.upsertEntitySql({entityType:'financial',record:guarantee,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const backup=checkpoint('restore-074-checkpoint-031');
+      const response=await restorePayload({treatments:[{id:treatmentId,patientId:ownPatient,title:'Synthetic restored treatment'}],
+        financials:[{id:financialId,patientId:ownPatient,kind:'installment',title:'Synthetic linked item',amount:100,dueDateKey:'1405/09/18',status:'pending',linkedTreatmentId:treatmentId},{...guarantee,title:'Synthetic updated description'}]},backup);
+      const body=await response.json();assert.equal(response.status,200,JSON.stringify({status:response.status,code:body.code}));assert.equal(body.ok,true);
+      assert.equal((await pool.query('SELECT patient_id FROM treatments WHERE id=$1',[treatmentId])).rows[0].patient_id,ownPatient);
+      const [financial]=(await pool.query('SELECT patient_id,notes FROM financial_items WHERE id=$1',[financialId])).rows;
+      assert.equal(financial.patient_id,ownPatient);assert.match(financial.notes,/"linkedTreatmentId":"restore-074-own-treatment"/);
+      const [held]=(await pool.query('SELECT amount,status,patient_id,check_number,title FROM financial_items WHERE id=$1',[guaranteeId])).rows;
+      assert.deepEqual(held,{amount:120000,status:'pending',patient_id:ownPatient,check_number:'synthetic-031',title:'Synthetic updated description'});
+      assert.equal((await checkpointState(backup.id)).length,1);assert.equal(await restoreAudits(backup.id),1);
+    });
+
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{

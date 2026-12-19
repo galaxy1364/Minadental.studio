@@ -462,3 +462,7 @@ No historical IDs removed.
 - RESTORE-015: legacy preference reminder foreign patient; 016–017: foreign treatment doctor and reminder assigned staff; 018: nonexistent nonempty patient ID.
 - RESTORE-019: positive mixed new/existing own records, valid staff and empty references; 020–021: foreign/immutable checkpoint mismatch; 022: audit failure atomic rollback; 023: exact checkpoint metadata update positive control.
 All new IDs prefixed MD-TST-017B-C07-C2B-. 019/023 RED controls PASS; all others behavioral RED failed and all 23 GREEN PASS in PG and both bridge jobs.
+
+
+### Continuity 074 — MD-CHG-TRACE-074 — financial restore invariant guards
+[Evidence](evidence/CONTINUITY-074.md) · [JSON](evidence/CONTINUITY-074.json). 073 documentation-head raw audit 605/605; focused behavioral RED 69/77 (seven new failures + parent), G01 `a61677fdd59861dbc216d92c57c1bc29ed312fbe` 629/629 across eight exact raw jobs, RESTORE-001..031 PG/both bridges pass, no previous test name or assertion removed. Exact two tested source/test blobs selected for engineering, QA workflow selectors excluded. Postpush CI and human acceptance pending. Scope: immutable settlement link/prefix, guarantee and financial metadata hold, same-patient/same-clinic treatment reference. Complete financial receipt/clinical linkage and restore concurrency/authoritative checkpoint/session/reconciliation remain OPEN. 0/6, B ACTIVE A/C PARTIAL D/E/F OPEN; all OPEN-001..020 preserved; no main merge, deployment or release.
