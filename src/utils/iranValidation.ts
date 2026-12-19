@@ -101,9 +101,31 @@ export function isValidSayadiIdFormat(raw: string): boolean {
 }
 
 /**
+ * Returns the current Iranian Jalali year dynamically using Asia/Tehran timezone.
+ */
+export function getCurrentIranianJalaliYear(): number {
+  try {
+    const raw = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+      year: 'numeric',
+      timeZone: 'Asia/Tehran',
+    }).format(new Date());
+    const parsed = Number.parseInt(toAsciiDigits(raw).replace(/\D/g, ''), 10);
+    if (Number.isFinite(parsed) && parsed >= 1400 && parsed <= 1600) {
+      return parsed;
+    }
+  } catch {
+    // Fallback if runtime ICU lacks Persian calendar support
+  }
+  return new Date().getUTCFullYear() - 621;
+}
+
+/**
  * Computes patient's approximate Jalali age given 4-digit Jalali birth year (e.g. 1364 -> 41).
  */
-export function calculateJalaliAge(birthYearRaw?: string, currentJalaliYear = 1405): number | null {
+export function calculateJalaliAge(
+  birthYearRaw?: string,
+  currentJalaliYear = getCurrentIranianJalaliYear()
+): number | null {
   const clean = toAsciiDigits(String(birthYearRaw || '')).replace(/\D/g, '');
   if (clean.length !== 4) return null;
   const yr = Number(clean);
@@ -111,7 +133,10 @@ export function calculateJalaliAge(birthYearRaw?: string, currentJalaliYear = 14
   return Math.max(0, currentJalaliYear - yr);
 }
 
-export function isPediatricPatient(birthYearRaw?: string, currentJalaliYear = 1405): boolean {
+export function isPediatricPatient(
+  birthYearRaw?: string,
+  currentJalaliYear = getCurrentIranianJalaliYear()
+): boolean {
   const age = calculateJalaliAge(birthYearRaw, currentJalaliYear);
   return age !== null && age <= 12;
 }

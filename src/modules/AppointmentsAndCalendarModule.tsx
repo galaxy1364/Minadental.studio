@@ -96,6 +96,7 @@ import {
   jalaliToKey,
   parseJalaliKey,
   PERSIAN_MONTHS,
+  formatPersianNumber,
   PERSIAN_WEEKDAYS,
   PERSIAN_WEEKDAYS_SHORT,
   toPersianDigits,
@@ -717,6 +718,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [quickTitle, setQuickTitle] = useState('');
   const [quickAmount, setQuickAmount] = useState(0);
   const [quickTooth, setQuickTooth] = useState('');
+  const [quickBankName, setQuickBankName] = useState('');
+  const [quickCheckNumber, setQuickCheckNumber] = useState('');
+  const [quickSayadiId, setQuickSayadiId] = useState('');
+  const [quickInstallmentCount, setQuickInstallmentCount] = useState(3);
+  const [quickDownPayment, setQuickDownPayment] = useState(0);
+  const [quickTouched, setQuickTouched] = useState(false);
 
   const selectedPatientProfile = useMemo(
     () =>
@@ -815,7 +822,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             title: `روکش ${im.brand}`,
             subtitle: formatJalaliDisplay(im.deliveryDateKey),
             toothPalmer: im.toothPalmer,
-            reason: 'روکش Z',
+            reason: 'روکش زیرکونیا',
             sessionStep: 'تحویل روکش',
             recommendedDateKey: im.deliveryDateKey >= todayKey ? im.deliveryDateKey : todayKey,
             durationMin: 30,
@@ -2054,9 +2061,24 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       }
     } else {
       if (!quickTitle.trim() || quickAmount <= 0) {
+        setQuickTouched(true);
         setFeedback('لطفاً شرح و مبلغ معتبر (بیش از صفر) را وارد کنید.');
         return;
       }
+      if (quickKind === 'check' && (!quickBankName.trim() || !quickCheckNumber.trim())) {
+        setQuickTouched(true);
+        setFeedback('برای ثبت چک، نام بانک و شماره چک الزامی است.');
+        return;
+      }
+      const cleanSayadi = quickSayadiId.replace(/[^0-9]/g, '');
+      if (quickKind === 'check' && cleanSayadi.length > 0 && cleanSayadi.length !== 16) {
+        setQuickTouched(true);
+        setFeedback('شناسه صیادی باید دقیقاً ۱۶ رقم باشد.');
+        return;
+      }
+      const instTotal = Math.max(1, Math.min(48, Math.round(quickInstallmentCount || 1)));
+      const netInst = Math.max(0, quickAmount - Math.max(0, quickDownPayment));
+      const eachInst = quickKind === 'installment' ? Math.round(netInst / instTotal) : undefined;
       try {
         await upsertFinancial({
           patientId: pat.id,
@@ -2068,12 +2090,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           amount: quickAmount,
           dueDateKey: selectedDayKey,
           status: 'pending',
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: reminderPrefs.checkDaysBefore,
-          notes: '',
+          bankName: quickKind === 'check' ? quickBankName.trim() : '',
+          checkNumber: quickKind === 'check' ? quickCheckNumber.trim() : '',
+          sayadiId: quickKind === 'check' && cleanSayadi ? cleanSayadi : undefined,
+          sayadiStatus: quickKind === 'check' ? (cleanSayadi.length === 16 ? 'registered' : 'unregistered') : undefined,
+          installmentTotalCount: quickKind === 'installment' ? instTotal : undefined,
+          installmentPaidCount: quickKind === 'installment' ? 0 : undefined,
+          installmentAmountEach: eachInst,
+          reminderDaysBefore:
+            quickKind === 'check' ? reminderPrefs.checkDaysBefore : reminderPrefs.installmentDaysBefore,
+          notes:
+            quickKind === 'installment' && quickDownPayment > 0
+              ? `پیش‌پرداخت: ${formatToman(quickDownPayment)} · ${toPersianDigits(instTotal)} قسط`
+              : '',
         });
-        setFeedback(`سند مالی در ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`);
+        setFeedback(
+          quickKind === 'check'
+            ? `چک به سررسید ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`
+            : `طرح اقساط به شروع ${formatJalaliDisplay(selectedDayKey)} ثبت شد.`
+        );
       } catch (err) {
         if (err instanceof Error && err.message === 'CANCELLED') return;
         setFeedback('ثبت سند مالی تکمیل نشد.');
@@ -2083,6 +2118,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     setQuickTitle('');
     setQuickAmount(0);
     setQuickTooth('');
+    setQuickBankName('');
+    setQuickCheckNumber('');
+    setQuickSayadiId('');
+    setQuickInstallmentCount(3);
+    setQuickDownPayment(0);
+    setQuickTouched(false);
     setActiveChip('day');
   };
 
@@ -2939,7 +2980,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 </div>
                 {selectedBookingAging && selectedBookingAging.overdueDays > 0 && (
                   <p className="text-[10.5px] font-bold text-rose-700 tabular-nums">
-                    تاخیر پرداخت: {toPersianDigits(selectedBookingAging.overdueDays)} روز
+                    تأخیر پرداخت: {toPersianDigits(selectedBookingAging.overdueDays)} روز
                   </p>
                 )}
               </div>
@@ -3184,7 +3225,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     aptUnit ? 'text-slate-900' : 'text-slate-400'
                   }`}
                 >
-                  {aptUnit ? aptUnit.split(' (')[0] : 'مثلاً واحد ۱'}
+                  {aptUnit ? aptUnit.split(' (')[0] : '— انتخاب یونیت —'}
                 </span>
                 <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
@@ -3402,7 +3443,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             onClick={() => setBookingAdvancedOpen(false)}
             className="w-full py-3 rounded-2xl bg-[#0066FF] hover:bg-blue-700 text-white text-sm font-black shadow-sm transition"
           >
-            تایید و بازگشت
+            تأیید و بازگشت
           </button>
         }
       >
@@ -4433,19 +4474,19 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               <div className="rounded-2xl bg-white p-2.5 text-center border border-slate-200/70">
                 <span className="block text-[10.5px] font-bold text-slate-500">هزینه کل</span>
                 <span className="block text-xs sm:text-sm font-black text-slate-900 tabular-nums mt-0.5">
-                  {toPersianDigits(totalCost.toLocaleString('en-US'))}
+                  {formatPersianNumber(totalCost)}
                 </span>
               </div>
               <div className="rounded-2xl bg-white p-2.5 text-center border border-slate-200/70">
                 <span className="block text-[10.5px] font-bold text-slate-500">پرداخت‌شده</span>
                 <span className="block text-xs sm:text-sm font-black text-emerald-600 tabular-nums mt-0.5">
-                  {toPersianDigits(totalPaid.toLocaleString('en-US'))}
+                  {formatPersianNumber(totalPaid)}
                 </span>
               </div>
               <div className="rounded-2xl bg-white p-2.5 text-center border border-slate-200/70">
                 <span className="block text-[10.5px] font-bold text-slate-500">باقی‌مانده</span>
                 <span className="block text-xs sm:text-sm font-black text-rose-600 tabular-nums mt-0.5">
-                  {toPersianDigits(qDebt.totalDebt.toLocaleString('en-US'))}
+                  {formatPersianNumber(qDebt.totalDebt)}
                 </span>
               </div>
             </div>
@@ -4848,9 +4889,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </button>
 
               <div className="flex-1 grid grid-cols-5 gap-1">
-                {upcomingRibbonDays.map((d) => {
+                {upcomingRibbonDays.map((d, idx) => {
                   const active = d.key === ribbonDateKey;
                   const isPastDay = d.key < todayKey;
+                  const showMonthRollover =
+                    idx > 0 && d.monthName !== upcomingRibbonDays[idx - 1].monthName;
                   return (
                     <button
                       key={d.key}
@@ -4886,7 +4929,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       </span>
                       <span className="block text-[13px] sm:text-sm font-black tabular-nums mt-0.5 leading-tight">
                         {toPersianDigits(d.dayNum)}
-                        {active ? (
+                        {active || showMonthRollover ? (
                           <span className="text-[10px] font-extrabold mr-0.5">{d.monthName}</span>
                         ) : null}
                       </span>
@@ -4951,7 +4994,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         }`}
                       >
                         <LayoutGrid className="w-3.5 h-3.5" />
-                        <span>۴ یونیت</span>
+                        <span>{toPersianDigits(clinicUnitOptions.length)} یونیت</span>
                       </button>
                     </div>
                   )}
@@ -5175,7 +5218,28 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           )}
 
           {activeChip === 'today' && searchQuery.trim().length === 0 && scheduleLayout === 'timeline' && (
-            <div className="rounded-[20px] bg-white/85 border border-slate-200/75 px-2 sm:px-3.5 py-2 shadow-xs">
+            <div className="rounded-[20px] bg-white/85 border border-slate-200/75 px-2 sm:px-3.5 py-2 shadow-xs space-y-2">
+              {filteredAppointments.length === 0 && (
+                <div className="rounded-2xl bg-sky-50/75 border border-sky-200/70 px-3 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-800">
+                      نوبتی برای {formatJalaliDisplay(ribbonDateKey)} ثبت نشده است
+                    </p>
+                    <p className="text-[10.5px] font-bold text-slate-500">
+                      روی یکی از ساعت‌های آزاد زیر بزنید یا دکمه ثبت نوبت را انتخاب کنید
+                    </p>
+                  </div>
+                  {canWriteAppointments && ribbonDateKey >= todayKey && (
+                    <button
+                      type="button"
+                      onClick={() => openBookingModal(ribbonDateKey)}
+                      className="px-3 py-1.5 rounded-xl bg-[#0066FF] hover:bg-blue-700 text-white text-[11px] font-black shrink-0"
+                    >
+                      ثبت نوبت
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="space-y-0">
                 {timelineRows.map(({ hour, items }, idx) => {
                   const hasItems = items.length > 0;
@@ -5579,6 +5643,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   </div>
                 </div>
 
+                {(!blockStartTime || !blockEndTime || blockStartTime >= blockEndTime) && (
+                  <p className="text-[11px] font-bold text-slate-500 px-1">
+                    {!blockStartTime || !blockEndTime
+                      ? 'ساعت شروع و پایان را انتخاب کنید.'
+                      : 'ساعت پایان باید بعد از ساعت شروع باشد.'}
+                  </p>
+                )}
                 <button
                   type="button"
                   disabled={blockSaving || !blockStartTime || !blockEndTime || blockStartTime >= blockEndTime}
@@ -6061,7 +6132,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 if (e.target.value) advanceToNextEmptyControl(e.target, 90);
               }}
               className={`w-full rounded-xl border px-3 py-2 text-xs font-bold bg-slate-50 ${
-                !aptPatientId ? 'border-rose-300' : 'border-slate-200'
+                quickTouched && !aptPatientId ? 'border-rose-400' : 'border-slate-200'
               }`}
             >
               <option value="">— انتخاب بیمار —</option>
@@ -6077,7 +6148,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {quickKind === 'appointment' ? 'عنوان جلسه' : 'شرح سند مالی'}{' '}
+              {quickKind === 'appointment'
+                ? 'عنوان جلسه'
+                : quickKind === 'check'
+                ? 'شرح چک'
+                : 'شرح طرح اقساط'}{' '}
               <span className="text-rose-500 font-black">*</span>
             </label>
             <input
@@ -6085,9 +6160,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               required
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder={quickKind === 'appointment' ? 'کار جلسه (الزامی)...' : 'شرح سند مالی (الزامی)...'}
+              placeholder={
+                quickKind === 'appointment'
+                  ? 'مثلاً ترمیم کامپوزیت'
+                  : quickKind === 'check'
+                  ? 'مثلاً چک تسویه روکش'
+                  : 'مثلاً اقساط ایمپلنت'
+              }
               className={`w-full rounded-xl border px-3 py-2 text-xs font-bold bg-slate-50 ${
-                !quickTitle.trim() ? 'border-rose-300' : 'border-slate-200'
+                quickTouched && !quickTitle.trim() ? 'border-rose-400' : 'border-slate-200'
               }`}
             />
           </div>
@@ -6116,7 +6197,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       if (e.target.value) advanceToNextEmptyControl(e.target, 90);
                     }}
                     className={`w-full rounded-xl border px-2 py-2 text-xs font-bold bg-slate-50 ${
-                      !aptUnit ? 'border-rose-300' : 'border-slate-200'
+                      quickTouched && !aptUnit ? 'border-rose-400' : 'border-slate-200'
                     }`}
                   >
                     <option value="">— انتخاب یونیت —</option>
@@ -6137,37 +6218,161 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     value={aptTime}
                     onChange={(e) => setAptTime(e.target.value)}
                     className={`w-full rounded-xl border px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50 ${
-                      !aptTime ? 'border-rose-300' : 'border-slate-200'
+                      quickTouched && !aptTime ? 'border-rose-400' : 'border-slate-200'
                     }`}
                   />
                 </div>
               </div>
             </div>
           ) : (
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                مبلغ (تومان) <span className="text-rose-500 font-black">*</span>
-              </label>
-              <TomanAmountInput value={quickAmount} onChange={setQuickAmount} />
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  مبلغ کل (تومان) <span className="text-rose-500 font-black">*</span>
+                </label>
+                <TomanAmountInput value={quickAmount} onChange={setQuickAmount} />
+              </div>
+
+              {quickKind === 'check' && (
+                <div className="space-y-2 rounded-2xl bg-amber-50/70 border border-amber-200/80 p-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                        نام بانک <span className="text-rose-500 font-black">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={quickBankName}
+                        onChange={(e) => setQuickBankName(e.target.value)}
+                        placeholder="مثلاً ملت، سامان"
+                        className={`w-full rounded-xl border px-2.5 py-2 text-xs font-bold bg-white ${
+                          quickTouched && !quickBankName.trim() ? 'border-rose-400' : 'border-slate-200'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                        شماره چک <span className="text-rose-500 font-black">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={quickCheckNumber}
+                        onChange={(e) => setQuickCheckNumber(e.target.value)}
+                        placeholder="مثلاً ۴۸۲۹۱۰"
+                        className={`w-full rounded-xl border px-2.5 py-2 text-xs font-bold tabular-nums bg-white ${
+                          quickTouched && !quickCheckNumber.trim() ? 'border-rose-400' : 'border-slate-200'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[10.5px] font-bold text-slate-700">
+                          شناسه صیادی (۱۶ رقم)
+                        </label>
+                        <span className="text-[10px] font-black text-amber-800 tabular-nums">
+                          {toPersianDigits(quickSayadiId.replace(/[^0-9]/g, '').length)}/۱۶
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={16}
+                        value={quickSayadiId}
+                        onChange={(e) =>
+                          setQuickSayadiId(e.target.value.replace(/[^0-9]/g, '').slice(0, 16))
+                        }
+                        placeholder="۱۶ رقم صیادی"
+                        className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold tabular-nums bg-white dir-ltr text-right"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                        تاریخ سررسید <span className="text-rose-500 font-black">*</span>
+                      </label>
+                      <JalaliDatePicker value={selectedDayKey} onChange={setSelectedDayKey} required />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {quickKind === 'installment' && (
+                <div className="space-y-2 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 p-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                        تعداد اقساط <span className="text-rose-500 font-black">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={48}
+                        value={quickInstallmentCount}
+                        onChange={(e) =>
+                          setQuickInstallmentCount(Math.max(1, Math.min(48, Number(e.target.value) || 1)))
+                        }
+                        className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-black tabular-nums bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                        پیش‌پرداخت (تومان)
+                      </label>
+                      <TomanAmountInput value={quickDownPayment} onChange={setQuickDownPayment} />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-bold text-indigo-950 pt-1">
+                    <span>تاریخ اولین قسط: {formatJalaliDisplay(selectedDayKey)}</span>
+                    <span className="font-black text-indigo-700 tabular-nums">
+                      هر قسط: {formatToman(Math.round(Math.max(0, quickAmount - quickDownPayment) / Math.max(1, quickInstallmentCount)))}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={
-              !aptPatientId ||
-              !quickTitle.trim() ||
-              (quickKind === 'appointment'
-                ? selectedDayKey < todayKey ||
-                  !(aptDoctor || (activeStaff.role === 'doctor' ? defaultDoctorNameForStaff : '')) ||
-                  !aptUnit ||
-                  !aptTime
-                : quickAmount <= 0)
+          {(() => {
+            const missing: string[] = [];
+            if (!aptPatientId) missing.push('بیمار');
+            if (!quickTitle.trim()) missing.push(quickKind === 'appointment' ? 'عنوان جلسه' : 'شرح');
+            if (quickKind === 'appointment') {
+              if (selectedDayKey < todayKey) missing.push('تاریخ امروز یا آینده');
+              if (!(aptDoctor || (activeStaff.role === 'doctor' ? defaultDoctorNameForStaff : ''))) missing.push('پزشک');
+              if (!aptUnit) missing.push('یونیت');
+              if (!aptTime) missing.push('ساعت');
+            } else {
+              if (quickAmount <= 0) missing.push('مبلغ');
+              if (quickKind === 'check') {
+                if (!quickBankName.trim()) missing.push('نام بانک');
+                if (!quickCheckNumber.trim()) missing.push('شماره چک');
+              }
             }
-            className="w-full py-3 rounded-2xl bg-fuchsia-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black"
-          >
-            ثبت
-          </button>
+            const isDisabled = missing.length > 0;
+            return (
+              <div className="space-y-1.5">
+                <button
+                  type="submit"
+                  disabled={isDisabled}
+                  className="w-full py-3 rounded-2xl bg-fuchsia-600 disabled:bg-slate-200 disabled:text-slate-500 text-white text-sm font-black transition"
+                >
+                  {quickKind === 'appointment'
+                    ? 'ثبت نوبت'
+                    : quickKind === 'check'
+                    ? 'ثبت چک'
+                    : 'ثبت طرح اقساط'}
+                </button>
+                {isDisabled && (
+                  <p className="text-[11px] font-bold text-slate-500 text-center">
+                    برای فعال شدن دکمه، تکمیل کنید: {missing.join('، ')}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </form>
       )}
 

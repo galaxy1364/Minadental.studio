@@ -150,6 +150,7 @@ import {
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
+  formatPersianNumber,
   jalaliToKey,
   parseJalaliKey,
   toPersianDigits,
@@ -547,14 +548,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [committedNotice, setCommittedNotice] = useState<CommittedMutationNotice | null>(null);
   const [isDeleteUnlocked, setIsDeleteUnlocked] = useState(false);
   const [securityAlertMessage, setSecurityAlertMessage] = useState<string | null>(null);
-  const [archivedPatients, setArchivedPatients] = useState<Patient[]>(() => {
-    try {
-      const raw = localStorage.getItem('minadental_archived_patients_v1');
-      return raw ? (JSON.parse(raw) as Patient[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [archivedPatients, setArchivedPatients] = useState<Patient[]>([]);
   const lastConfirmedTsRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
   const secAlertTimerRef = useRef<number | null>(null);
@@ -564,11 +558,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     try {
-      localStorage.setItem('minadental_archived_patients_v1', JSON.stringify(archivedPatients.slice(0, 200)));
+      localStorage.removeItem('minadental_archived_patients_v1');
     } catch {
-      // ignore storage quota errors
+      // ignore storage errors
     }
-  }, [archivedPatients]);
+  }, []);
 
   const showSecurityAlert = useCallback((message: string) => {
     if (secAlertTimerRef.current) {
@@ -672,7 +666,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     clearMemoryDeleteUnlockToken();
     setIsDeleteUnlocked(false);
     if (firebaseUser?.emailVerified) {
-      await lockSqlDelete().catch(() => {});
+      await lockSqlDelete().catch((err) => {
+        console.warn('[security] server delete-lock call failed:', err instanceof Error ? err.message : String(err));
+      });
     }
   }, [firebaseUser]);
 
@@ -947,17 +943,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const timer = window.setTimeout(() => {
       void idbWriteSnapshot(payload).then(() => {
         syncChannelRef.current?.postMessage({ type: 'idb_updated' });
-      });
-      // Clean up legacy localStorage once IndexedDB takes over so 5MB quota is never hit
-      try {
-        if (patients.length <= 200 && customReminders.length <= 500) {
-          localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
-        } else {
+        // Remove legacy plaintext localStorage snapshot once persisted in IndexedDB
+        try {
           localStorage.removeItem(LEGACY_STORAGE_KEY);
+        } catch {
+          // ignore storage errors gracefully
         }
-      } catch {
-        // ignore quota errors gracefully
-      }
+      });
     }, 400);
 
     return () => window.clearTimeout(timer);
@@ -3089,7 +3081,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ],
       });
       if (createBackupRef.current) {
-        await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`).catch(() => {});
+        await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`).catch((err) => {
+          console.warn('[backup] pre-archive backup failed:', err instanceof Error ? err.message : String(err));
+        });
       }
       if (target) {
         const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
@@ -3401,7 +3395,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           financeAuditLogs: [auditEntry, ...(reminderPrefs.financeAuditLogs ?? [])].slice(0, 250),
         };
         setReminderPrefs(nextPrefs);
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch((err) => {
+          console.warn('[audit] finance discount audit persist failed:', err instanceof Error ? err.message : String(err));
+        });
       }
       return effectiveRecord;
     },
@@ -3493,7 +3489,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const labStages: Record<LabOrder['stage'], string> = {
         impression: '۱. قالب‌گیری شده',
         sent: '۲. ارسال به لابراتوار',
-        try_in: '۳. پرو و امتحان (Try-in)',
+        try_in: '۳. پرو و امتحان',
         received: '۴. دریافت از لابراتوار',
         delivered: '۵. تحویل نهایی به بیمار',
       };
@@ -3616,7 +3612,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         osseointegration: 'استئواینتگریشن',
         healing: 'بستن هیلینگ',
         impression: 'قالب‌گیری ایمپلنت',
-        lab: 'سفارش روکش لب',
+        lab: 'سفارش روکش لابراتوار',
         delivered: 'تحویل نهایی روکش',
       };
 
@@ -3858,7 +3854,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           financeAuditLogs: [auditEntry, ...(reminderPrefs.financeAuditLogs ?? [])].slice(0, 250),
         };
         setReminderPrefs(nextPrefs);
-        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch(() => {});
+        void updateSqlCatalogs({ reminderPrefs: nextPrefs }).catch((err) => {
+          console.warn('[audit] finance upsert audit persist failed:', err instanceof Error ? err.message : String(err));
+        });
       }
       return record;
     },
@@ -3924,7 +3922,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
         setReminderPrefs(nextPrefs);
         const { customReminders: _drop, ...cleanPrefs } = nextPrefs;
-        void updateSqlCatalogs({ reminderPrefs: cleanPrefs }).catch(() => {});
+        void updateSqlCatalogs({ reminderPrefs: cleanPrefs }).catch((err) => {
+          console.warn('[audit] finance delete audit persist failed:', err instanceof Error ? err.message : String(err));
+        });
       }
       await lockDeleteNow();
     },
@@ -4103,7 +4103,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: input.id ?? genId('st'),
       };
       const shareLabels: Record<StaffMember['shareModel'], string> = {
-        net_half: 'تقسیم به دو پس از کسر لب',
+        net_half: 'تقسیم به دو پس از کسر لابراتوار',
         fixed: 'دستمزد ثابت هر جراحی/درمان',
         percent: `درصدی (${toPersianDigits(record.sharePercent)}٪)`,
         owner_full: 'مدیر کل و مالک (۱۰۰٪)',
@@ -4156,7 +4156,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               role: record.role,
               active: record.active,
               updatedAt: rt.fs.serverTimestamp(),
-            }).catch(() => {});
+            }).catch((err) => {
+              console.warn('[staff-sync] firestore staffLookup upsert failed:', err instanceof Error ? err.message : String(err));
+            });
           }
         }
       }
@@ -4188,7 +4190,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } else if (HAS_FIRESTORE_DB) {
           const rt = await loadFirestoreRuntime();
           if (rt) {
-            await rt.fs.deleteDoc(rt.fs.doc(rt.db, 'staffLookup', target.email.toLowerCase())).catch(() => {});
+            await rt.fs.deleteDoc(rt.fs.doc(rt.db, 'staffLookup', target.email.toLowerCase())).catch((err) => {
+              console.warn('[staff-sync] firestore staffLookup delete failed:', err instanceof Error ? err.message : String(err));
+            });
           }
         }
       }
@@ -4265,8 +4269,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (patch.reminderPrefs !== undefined) {
         fields.push({
           label: 'تنظیمات روزهای یادآوری و امنیت',
-          beforeValue: `نوبت: ${toPersianDigits(reminderPrefs.appointmentDaysBefore)}ر · چک: ${toPersianDigits(reminderPrefs.checkDaysBefore)}ر · لب: ${toPersianDigits(reminderPrefs.labDaysBefore)}ر`,
-          afterValue: `نوبت: ${toPersianDigits(patch.reminderPrefs.appointmentDaysBefore)}ر · چک: ${toPersianDigits(patch.reminderPrefs.checkDaysBefore)}ر · لب: ${toPersianDigits(patch.reminderPrefs.labDaysBefore)}ر`,
+          beforeValue: `نوبت: ${toPersianDigits(reminderPrefs.appointmentDaysBefore)} روز · چک: ${toPersianDigits(reminderPrefs.checkDaysBefore)} روز · لابراتوار: ${toPersianDigits(reminderPrefs.labDaysBefore)} روز`,
+          afterValue: `نوبت: ${toPersianDigits(patch.reminderPrefs.appointmentDaysBefore)} روز · چک: ${toPersianDigits(patch.reminderPrefs.checkDaysBefore)} روز · لابراتوار: ${toPersianDigits(patch.reminderPrefs.labDaysBefore)} روز`,
           isChanged: true,
         });
       }
@@ -4531,7 +4535,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           { label: 'بخش / یونیت', afterValue: params.unitName || 'کل انبار مطب' },
           { label: 'تعداد اقلام شمارش‌شده', afterValue: `${toPersianDigits(params.lines.length)} قلم` },
           { label: 'اقلام دارای مغایرت', afterValue: `${toPersianDigits(changedLines.length)} قلم`, isChanged: changedLines.length > 0 },
-          { label: 'ارزش مغایرت کل', afterValue: `${toPersianDigits(Math.abs(previewVarianceVal).toLocaleString('en-US'))} تومان` },
+          { label: 'ارزش مغایرت کل', afterValue: `${formatPersianNumber(Math.abs(previewVarianceVal))} تومان` },
           ...(params.notes ? [{ label: 'توضیحات', afterValue: params.notes }] : []),
         ],
       });
@@ -4887,12 +4891,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         actionTitle: isNew
           ? `ثبت سفارش خرید (${poInput.orderNumber || 'جدید'})`
           : `ویرایش سفارش خرید (${poInput.orderNumber || ''})`,
-        summaryText: `تامین‌کننده: ${poInput.supplierName || poInput.supplier || '—'} · مبلغ: ${toPersianDigits(poInput.totalAmount.toLocaleString('en-US'))} تومان`,
+        summaryText: `تأمین‌کننده: ${poInput.supplierName || poInput.supplier || '—'} · مبلغ: ${formatPersianNumber(poInput.totalAmount)} تومان`,
         fields: [
           { label: 'شماره سفارش', afterValue: poInput.orderNumber || '—' },
-          { label: 'تامین‌کننده', afterValue: poInput.supplierName || poInput.supplier || '—' },
+          { label: 'تأمین‌کننده', afterValue: poInput.supplierName || poInput.supplier || '—' },
           { label: 'تعداد اقلام', afterValue: `${toPersianDigits(poInput.lines.length)} قلم` },
-          { label: 'مبلغ کل', afterValue: `${toPersianDigits(poInput.totalAmount.toLocaleString('en-US'))} تومان`, isChanged: true },
+          { label: 'مبلغ کل', afterValue: `${formatPersianNumber(poInput.totalAmount)} تومان`, isChanged: true },
         ],
       });
       const record: InventoryPurchaseOrder = {
@@ -4937,9 +4941,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         summaryText: `افزایش موجودی ${toPersianDigits(existingPo.lines.length)} قلم${opts?.createExpense !== false ? ' + ثبت سند هزینه در مالی' : ''}`,
         fields: [
           { label: 'شماره سفارش', afterValue: existingPo.orderNumber },
-          { label: 'تامین‌کننده', afterValue: existingPo.supplierName || existingPo.supplier || '—' },
+          { label: 'تأمین‌کننده', afterValue: existingPo.supplierName || existingPo.supplier || '—' },
           { label: 'تعداد اقلام', afterValue: `${toPersianDigits(existingPo.lines.length)} قلم` },
-          { label: 'مبلغ فاکتور', afterValue: `${toPersianDigits(existingPo.totalAmount.toLocaleString('en-US'))} تومان`, isChanged: true },
+          { label: 'مبلغ فاکتور', afterValue: `${formatPersianNumber(existingPo.totalAmount)} تومان`, isChanged: true },
           { label: 'ثبت خودکار هزینه مالی', afterValue: opts?.createExpense !== false ? 'بله (ثبت سند هزینه)' : 'خیر' },
         ],
       });
@@ -4957,7 +4961,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const lotNo = ov?.lotNumber || line.lotNumber || `PO-${existingPo.orderNumber || poId.slice(-4)}`;
         const expKey = ov?.expiryKey || line.expiryKey || addDaysToJalaliKey(today, 365);
         const unitCost = ov?.unitCost ?? line.unitCost;
-        const poSupplier = existingPo.supplierName || existingPo.supplier || 'تامین‌کننده مطب';
+        const poSupplier = existingPo.supplierName || existingPo.supplier || 'تأمین‌کننده مطب';
 
         const targetIdx = nextInventory.findIndex(
           (item) =>
@@ -5358,7 +5362,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
         setBackups((prev) => [backup, ...prev]);
         if (firebaseUser && firebaseUser.emailVerified) {
-          void saveSqlBackup(backup).catch(() => {});
+          void saveSqlBackup(backup).catch((err) => {
+            console.warn('[backup] drive backup metadata save failed:', err instanceof Error ? err.message : String(err));
+          });
         }
         const files = await listGoogleDriveBackups(token);
         setDriveFiles(files);
@@ -5380,7 +5386,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         kind: 'update',
         moduleLabel: 'پشتیبان‌گیری و بازیابی مطب',
         actionTitle: 'تأیید نهایی بازیابی کل اطلاعات کلینیک از نسخه پشتیبان',
-        summaryText: 'پیش از بازیابی، یک بکاپ اضطراری خودکار از وضعیت فعلی ذخیره خواهد شد.',
+        summaryText: 'پیش از بازیابی، یک پشتیبان اضطراری خودکار از وضعیت فعلی ذخیره خواهد شد.',
         fields: [
           { label: 'نام کلینیک در فایل پشتیبان', afterValue: payload.clinicName || clinicName },
           { label: 'تعداد بیماران فایل پشتیبان', beforeValue: `${toPersianDigits(patients.length)} نفر`, afterValue: `${toPersianDigits((payload.patients || []).length)} نفر`, isChanged: true },
@@ -5451,7 +5457,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             showSecurityAlert(err.message);
             void fetchSqlBootstrap({})
               .then((freshBoot) => applySqlBootstrap(freshBoot, []))
-              .catch(() => {});
+              .catch((refreshErr) => {
+                console.warn('[restore] bootstrap resync after conflict failed:', refreshErr instanceof Error ? refreshErr.message : String(refreshErr));
+              });
             throw err;
           }
           console.warn('SQL snapshot restore offline/deferred notice:', err instanceof Error ? err.message : err);
@@ -5495,7 +5503,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 updatedAt: fs.serverTimestamp(),
               });
             });
-            await batch.commit().catch(() => {});
+            await batch.commit().catch((err) => {
+              console.warn('[restore] firestore batch commit failed:', err instanceof Error ? err.message : String(err));
+            });
           }
         }
       }
@@ -5528,7 +5538,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         kind: 'delete',
         moduleLabel: 'پشتیبان گوگل درایو',
         actionTitle: 'حذف فایل پشتیبان از گوگل درایو',
-        summaryText: 'حذف فایل بکاپ از حساب ابری گوگل درایو',
+        summaryText: 'حذف فایل پشتیبان از حساب ابری گوگل درایو',
         requiresDeletePassword: true,
         fields: [{ label: 'شناسه فایل درایو', afterValue: fileId }],
       });
@@ -5631,17 +5641,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const activeTreatments = patientTreatments.filter((t) => t.status !== 'planned');
 
       const rawImplants = canonKey ? (patientBuckets.impByKey.get(canonKey) ?? []) : [];
-      const patientImplants = rawImplants.filter(
-        (im) =>
-          !patientTreatments.some(
-            (t) =>
-              t.toothPalmer === im.toothPalmer &&
-              (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
-          )
-      );
-      const plannedImplants = patientImplants.filter((im) => im.stage === 'planned');
-      const activeImplants = patientImplants.filter((im) => im.stage !== 'planned');
-
       const getImplantTotalFee = (im: ImplantCase) => {
         const itemsFee = Array.isArray(im.surgeryItems)
           ? im.surgeryItems.reduce((s, it) => s + Math.max(0, Number(it.patientFee || 0)), 0)
@@ -5655,12 +5654,45 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return Math.max(im.paidAmount || 0, sessionsPaid);
       };
 
+      // Avoid double-counting when both a treatment and an implant case exist for the same tooth,
+      // while preserving the full itemized implant ledger (e.g. surgery + bone graft + crown).
+      const matchedImplantByTreatmentId = new Map<string, ImplantCase>();
+      const matchedTreatmentIds = new Set<string>();
+      const unmatchedImplants: ImplantCase[] = [];
+      for (const im of rawImplants) {
+        const matchTrt = patientTreatments.find(
+          (t) =>
+            !matchedTreatmentIds.has(t.id) &&
+            t.toothPalmer === im.toothPalmer &&
+            (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
+        );
+        if (matchTrt) {
+          matchedImplantByTreatmentId.set(matchTrt.id, im);
+          matchedTreatmentIds.add(matchTrt.id);
+        } else {
+          unmatchedImplants.push(im);
+        }
+      }
+
+      const plannedImplants = unmatchedImplants.filter((im) => im.stage === 'planned');
+      const activeImplants = unmatchedImplants.filter((im) => im.stage !== 'planned');
+
+      const getTreatmentNetCost = (t: Treatment) => {
+        const gross = Math.max(0, t.finalPrice);
+        const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
+        const baseNet = Math.max(0, gross - ins);
+        const linkedImplant = matchedImplantByTreatmentId.get(t.id);
+        return linkedImplant ? Math.max(baseNet, getImplantTotalFee(linkedImplant)) : baseNet;
+      };
+      const getTreatmentEffectivePaid = (t: Treatment) => {
+        const basePaid = Math.max(0, t.paidAmount);
+        const linkedImplant = matchedImplantByTreatmentId.get(t.id);
+        return linkedImplant ? Math.max(basePaid, getImplantTotalPaid(linkedImplant)) : basePaid;
+      };
+
       const plannedEstimateTotal =
-        plannedTreatments.reduce((sum, t) => {
-          const gross = Math.max(0, t.finalPrice);
-          const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-          return sum + Math.max(0, gross - ins);
-        }, 0) + plannedImplants.reduce((sum, im) => sum + getImplantTotalFee(im), 0);
+        plannedTreatments.reduce((sum, t) => sum + getTreatmentNetCost(t), 0) +
+        plannedImplants.reduce((sum, im) => sum + getImplantTotalFee(im), 0);
 
       const insuranceShareTotal = activeTreatments.reduce((sum, t) => {
         const gross = Math.max(0, t.finalPrice);
@@ -5672,18 +5704,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .reduce((sum, t) => sum + Math.min(Math.max(0, t.finalPrice), Math.max(0, t.insuranceShare || 0)), 0);
 
       const totalCost =
-        activeTreatments.reduce((sum, t) => {
-          const gross = Math.max(0, t.finalPrice);
-          const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-          return sum + Math.max(0, gross - ins);
-        }, 0) + activeImplants.reduce((sum, im) => sum + getImplantTotalFee(im), 0);
+        activeTreatments.reduce((sum, t) => sum + getTreatmentNetCost(t), 0) +
+        activeImplants.reduce((sum, im) => sum + getImplantTotalFee(im), 0);
 
       const paidFromTreatments =
-        activeTreatments.reduce((sum, t) => sum + Math.max(0, t.paidAmount), 0) +
+        activeTreatments.reduce((sum, t) => sum + getTreatmentEffectivePaid(t), 0) +
         activeImplants.reduce((sum, im) => sum + getImplantTotalPaid(im), 0);
       const patientFinancials = canonKey ? (patientBuckets.finByKey.get(canonKey) ?? []) : [];
       const linkedImplantFinIds = new Set(
-        activeImplants.flatMap((im) =>
+        rawImplants.flatMap((im) =>
           (im.sessionPayments || []).map((sp) => sp.linkedFinancialId).filter(Boolean)
         )
       );
@@ -6191,10 +6220,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     // 4. Lab Orders & Stages (یادآوری هوشمند مراحل لابراتوار رفت و برگشت)
     const labStageLabels: Record<LabOrder['stage'], string> = {
-      impression: 'قالب‌گیری (آماده ارسال به لب)',
+      impression: 'قالب‌گیری (آماده ارسال به لابراتوار)',
       sent: 'ارسال‌شده به لابراتوار',
-      try_in: 'پرو و امتحان فریم (Try-in)',
-      received: 'دریافت از لب (آماده تحویل به بیمار)',
+      try_in: 'پرو و امتحان فریم',
+      received: 'دریافت از لابراتوار (آماده تحویل به بیمار)',
       delivered: 'تحویل‌شده',
     };
 
@@ -6236,7 +6265,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const title = isReadyForPatient
         ? `آماده تحویل لابراتوار: ${l.patientName}`
         : isOverdue
-        ? `تاخیر لابراتوار (${toPersianDigits(Math.abs(daysLeft))} روز): ${l.patientName}`
+        ? `تأخیر لابراتوار (${toPersianDigits(Math.abs(daysLeft))} روز): ${l.patientName}`
         : `لابراتوار ${l.patientName} (${labStageLabels[l.stage]})`;
       list.push({
         id: `not-lab-${l.id}`,
@@ -6256,7 +6285,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toothPalmer: l.toothPalmer,
         procedureTag: l.workType,
         amount: l.cost,
-        subBadge: isOverdue ? 'تاخیر لب' : isReadyForPatient ? 'آماده تحویل' : undefined,
+        subBadge: isOverdue ? 'تأخیر لابراتوار' : isReadyForPatient ? 'آماده تحویل' : undefined,
       });
     });
 
@@ -6277,7 +6306,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       osseointegration: 'استئواینتگریشن',
       healing: 'هیلینگ',
       impression: 'قالب‌گیری',
-      lab: 'روکش لب',
+      lab: 'روکش لابراتوار',
       delivered: 'تحویل روکش',
     };
 
@@ -6439,7 +6468,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // 6. Low Inventory & Expiry Alerts (کمبود + انقضای مواد + سفارش مستقیم تامین‌کننده)
     const expLead = reminderPrefs.inventoryExpiryDaysBefore ?? 30;
     inventory.forEach((item) => {
-      const supTxt = item.supplier ? ` · تامین‌کننده: ${item.supplier}` : '';
+      const supTxt = item.supplier ? ` · تأمین‌کننده: ${item.supplier}` : '';
       if (item.quantity <= item.minQuantity) {
         list.push({
           id: `not-inv-${item.id}`,

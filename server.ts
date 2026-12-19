@@ -1,4 +1,5 @@
-import { execFileSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import os from 'os';
 import 'dotenv/config';
 import crypto from 'crypto';
@@ -6,7 +7,8 @@ import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
-import zlib from 'zlib';
+
+const execFileAsync = promisify(execFile);
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { toGregorian, toJalaali } from 'jalaali-js';
@@ -22,7 +24,6 @@ import { db, pool } from './src/db/index.ts';
 import { auditLogs } from './src/db/schema.ts';
 import { normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
 import {
-  hasPrototypePollutionKey,
   validateEntityUpsertPayload,
   validatePublicBookingPayload,
 } from './src/domain/requestSchemas.ts';
@@ -38,12 +39,38 @@ import {
 } from './src/server/externalContracts.ts';
 import {
   getActiveSessionKeyMeta,
+  hydrateStaffRevocations,
   revokeAllSessionsForStaff,
   revokeStaffSessionToken,
   rotateStaffSessionSecret,
   signStaffSessionToken,
   verifyStaffSessionToken,
 } from './src/lib/staffSession.ts';
+import {
+  computeOtpChallengeHash,
+  hydrateDeleteUnlockCutoffs,
+  issueDeleteUnlockToken,
+  revokeDeleteUnlockForUid,
+  verifyDeleteUnlockToken,
+  verifyOtpChallengeHash,
+} from './src/server/deleteUnlock.ts';
+import {
+  asyncGzipJsonMiddleware,
+  createTieredJsonBodyParserMiddleware,
+  csrfOriginGuardMiddleware,
+  jsonErrorHandlerMiddleware,
+  prototypePollutionGuardMiddleware,
+  securityHeadersMiddleware,
+  sensitiveNoStoreMiddleware,
+} from './src/server/securityMiddleware.ts';
+import { readJsonSafe, registerPlatformRoutes } from './src/server/platformRoutes.ts';
+import { formatPersianNumber } from './src/utils/jalali.ts';
+import {
+  computeLiveDaysLeftIran,
+  getIranNowParts,
+  isQuietHourNow,
+  isSafeWebPushEndpoint,
+} from './src/server/pushScheduleUtils.ts';
 import {
   assertClinicStaffAccess,
   checkDatabaseReadinessSql,
@@ -129,6 +156,15 @@ import {
   verifyStaffCredentialsSql,
 } from './src/db/clinicRepo.ts';
 import {
+  deleteOtpChallengeSql,
+  getOtpChallengeSql,
+  loadActiveSecurityRevocationsSql,
+  persistDeleteUnlockRevokedSql,
+  persistRevokedStaffBeforeSql,
+  persistRevokedStaffJtiSql,
+  upsertOtpChallengeSql,
+} from './src/db/securityStateRepo.ts';
+import {
   buildPersianRtlCsv,
   buildPersianRtlPrintHtml,
   compareParallelRunDays,
@@ -195,48 +231,6 @@ const VALID_ENTITY_TYPES = new Set<ClinicEntityType>([
   'staff',
 ]);
 
-const DELETE_LOCK_SECRET =
-  process.env.DELETE_LOCK_SECRET || crypto.randomBytes(32).toString('hex');
-const DELETE_UNLOCK_TTL_MS = 10 * 60 * 1000;
-const revokedDeleteUnlockBeforeMs = new Map<string, number>();
-
-function issueDeleteUnlockToken(uid: string): { unlockToken: string; expiresAtMs: number } {
-  const issuedAtMs = Date.now();
-  const expiresAtMs = issuedAtMs + DELETE_UNLOCK_TTL_MS;
-  const payloadB64 = Buffer.from(JSON.stringify({ uid, iat: issuedAtMs, exp: expiresAtMs })).toString(
-    'base64url'
-  );
-  const sig = crypto.createHmac('sha256', DELETE_LOCK_SECRET).update(payloadB64).digest('base64url');
-  return { unlockToken: `${payloadB64}.${sig}`, expiresAtMs };
-}
-
-function verifyDeleteUnlockToken(token: string, expectedUid: string): boolean {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 2) return false;
-    const [payloadB64, sigB64] = parts;
-    const expectedSig = crypto
-      .createHmac('sha256', DELETE_LOCK_SECRET)
-      .update(payloadB64)
-      .digest('base64url');
-    const a = Buffer.from(sigB64);
-    const b = Buffer.from(expectedSig);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
-    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
-      uid?: string;
-      iat?: number;
-      exp?: number;
-    };
-    if (parsed.uid !== expectedUid) return false;
-    if (!parsed.exp || Date.now() > parsed.exp) return false;
-    const revokedBefore = revokedDeleteUnlockBeforeMs.get(expectedUid) ?? 0;
-    if (!parsed.iat || parsed.iat <= revokedBefore) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 interface ClinicSseClient {
   res: express.Response;
   uid: string;
@@ -300,11 +294,17 @@ function readIdempotencyHit(scopeKey: string) {
   return entry;
 }
 
+const MAX_IDEMPOTENCY_CACHE_ENTRIES = 4000;
 function storeIdempotencyResult(scopeKey: string, status: number, body: unknown) {
-  if (idempotencyResponseCache.size > 4000) {
+  if (idempotencyResponseCache.size >= MAX_IDEMPOTENCY_CACHE_ENTRIES) {
     const now = Date.now();
     for (const [k, v] of idempotencyResponseCache.entries()) {
       if (now > v.expiresAt) idempotencyResponseCache.delete(k);
+    }
+    while (idempotencyResponseCache.size >= MAX_IDEMPOTENCY_CACHE_ENTRIES) {
+      const oldestKey = idempotencyResponseCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      idempotencyResponseCache.delete(oldestKey);
     }
   }
   idempotencyResponseCache.set(scopeKey, {
@@ -387,142 +387,14 @@ export async function createClinicApiApp(): Promise<express.Express> {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use((req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-    if (req.path.startsWith('/api')) {
-      res.setHeader(
-        'Content-Security-Policy',
-        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-      );
-    } else {
-      res.setHeader(
-        'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'; form-action 'self'"
-      );
-    }
-    if (req.secure || req.header('x-forwarded-proto') === 'https' || isProduction) {
-      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-    }
-    next();
-  });
-
-  // Strict CSRF Origin/Referer guard on state-changing API requests authenticated via cookies
-  app.use('/api', (req, res, next) => {
-    const method = req.method.toUpperCase();
-    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
-      next();
-      return;
-    }
-    if (req.path === '/sms/webhook/incoming') {
-      next();
-      return;
-    }
-    const authHeader = String(req.headers.authorization || '');
-    const hasBearer = authHeader.startsWith('Bearer ');
-    const originHeader = String(req.headers.origin || '').trim();
-    const refererHeader = String(req.headers.referer || '').trim();
-    if (!hasBearer && (originHeader || refererHeader)) {
-      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
-      const allowedHosts = new Set<string>([host]);
-      if (process.env.APP_URL) {
-        try {
-          allowedHosts.add(new URL(process.env.APP_URL).host.toLowerCase());
-        } catch {
-          // ignore malformed APP_URL
-        }
-      }
-      const candidate = originHeader || refererHeader;
-      try {
-        const parsed = new URL(candidate);
-        if (!allowedHosts.has(parsed.host.toLowerCase())) {
-          res.status(403).json({
-            ok: false,
-            code: 'CSRF_ORIGIN_MISMATCH',
-            error: 'درخواست تغییر داده از مبدا نامعتبر مسدود شد.',
-          });
-          return;
-        }
-      } catch {
-        res.status(403).json({
-          ok: false,
-          code: 'CSRF_ORIGIN_INVALID',
-          error: 'هدر مبدا درخواست نامعتبر است.',
-        });
-        return;
-      }
-    }
-    next();
-  });
-
-  app.use(['/api/sql', '/api/auth', '/api/security'], (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-    res.setHeader('Pragma', 'no-cache');
-    next();
-  });
-  app.use('/api', (req, res, next) => {
-    if (req.method === 'HEAD' || req.path === '/sql/events') {
-      next();
-      return;
-    }
-    const acceptEncoding = String(req.header('accept-encoding') || '').toLowerCase();
-    if (!/\bgzip\b/.test(acceptEncoding)) {
-      next();
-      return;
-    }
-    const origJson = res.json.bind(res);
-    res.json = ((body: unknown) => {
-      try {
-        if (res.headersSent || res.statusCode === 204 || res.statusCode === 304) {
-          return origJson(body);
-        }
-        const jsonText = JSON.stringify(body);
-        if (!jsonText) return origJson(body);
-        const rawBuf = Buffer.from(jsonText, 'utf8');
-        if (rawBuf.byteLength < 1024) {
-          return origJson(body);
-        }
-        const gzBuf = zlib.gzipSync(rawBuf, { level: 6 });
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Vary', 'Accept-Encoding');
-        res.removeHeader('Content-Length');
-        res.setHeader('Content-Length', String(gzBuf.byteLength));
-        res.end(gzBuf);
-        return res;
-      } catch {
-        return origJson(body);
-      }
-    }) as typeof res.json;
-    next();
-  });
+  app.use(securityHeadersMiddleware(isProduction));
+  app.use('/api', csrfOriginGuardMiddleware);
+  app.use(['/api/sql', '/api/auth', '/api/security'], sensitiveNoStoreMiddleware);
+  app.use('/api', asyncGzipJsonMiddleware);
   app.use(requestObservabilityMiddleware);
-  app.use(express.json({ limit: '20mb' }));
-  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (
-      err instanceof SyntaxError &&
-      'status' in err &&
-      (err as { status?: number }).status === 400 &&
-      'body' in err
-    ) {
-      if (req.path.startsWith('/api')) {
-        res.status(400).json({ error: 'ساختار JSON درخواست نامعتبر است.' });
-        return;
-      }
-    }
-    next(err);
-  });
-  app.use('/api', (req, res, next) => {
-    if (req.body && typeof req.body === 'object' && hasPrototypePollutionKey(req.body)) {
-      res.status(400).json({ error: 'کلیدهای غیرمجاز در بدنه درخواست شناسایی شد.' });
-      return;
-    }
-    next();
-  });
+  app.use(createTieredJsonBodyParserMiddleware());
+  app.use(jsonErrorHandlerMiddleware);
+  app.use('/api', prototypePollutionGuardMiddleware);
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -761,7 +633,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
       }
 
       staffLoginAttempts.delete(rateKey);
-      await resetRateLimitSql(rateKey).catch(() => {});
+      await resetRateLimitSql(rateKey).catch((err) => {
+        console.warn('[rate-limit] login reset failed:', redactPiiText(err instanceof Error ? err.message : String(err)));
+      });
       const signed = signStaffSessionToken({
         staffId: staffMember.id,
         email: staffMember.email,
@@ -775,10 +649,12 @@ export async function createClinicApiApp(): Promise<express.Express> {
         `${STAFF_SESSION_COOKIE_NAME}=${encodeURIComponent(signed.token)}`,
         'Path=/',
         'HttpOnly',
-        'SameSite=Lax',
+        isHttpsReq ? 'SameSite=None' : 'SameSite=Lax',
         'Max-Age=43200',
       ];
-      if (isHttpsReq) cookieParts.push('Secure');
+      if (isHttpsReq) {
+        cookieParts.push('Secure', 'Partitioned');
+      }
       res.setHeader('Set-Cookie', cookieParts.join('; '));
       res.setHeader('Cache-Control', 'no-store');
       res.json({
@@ -832,30 +708,45 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   });
 
-  app.post('/api/auth/staff-logout', (req, res) => {
+  app.post('/api/auth/staff-logout', async (req, res) => {
     const authHeader = String(req.headers.authorization || '');
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const cookieToken = extractStaffCookieToken(req) || '';
     const revokedTokens: string[] = [];
     if (bearerToken) {
       const r = revokeStaffSessionToken(bearerToken);
-      if (r.revoked && r.jti) revokedTokens.push(r.jti);
+      if (r.revoked && r.jti) {
+        revokedTokens.push(r.jti);
+        if (r.expiresAtMs) {
+          await persistRevokedStaffJtiSql(r.jti, r.expiresAtMs).catch((err) => {
+            console.warn('[security-state] revoke-jti persist failed:', err instanceof Error ? err.message : String(err));
+          });
+        }
+      }
     }
     if (cookieToken && cookieToken !== bearerToken) {
       const r = revokeStaffSessionToken(cookieToken);
-      if (r.revoked && r.jti) revokedTokens.push(r.jti);
+      if (r.revoked && r.jti) {
+        revokedTokens.push(r.jti);
+        if (r.expiresAtMs) {
+          await persistRevokedStaffJtiSql(r.jti, r.expiresAtMs).catch((err) => {
+            console.warn('[security-state] revoke-jti cookie persist failed:', err instanceof Error ? err.message : String(err));
+          });
+        }
+      }
     }
-
     const isHttpsReq =
       req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
     const cookieParts = [
       `${STAFF_SESSION_COOKIE_NAME}=`,
       'Path=/',
       'HttpOnly',
-      'SameSite=Lax',
+      isHttpsReq ? 'SameSite=None' : 'SameSite=Lax',
       'Max-Age=0',
     ];
-    if (isHttpsReq) cookieParts.push('Secure');
+    if (isHttpsReq) {
+      cookieParts.push('Secure', 'Partitioned');
+    }
     res.setHeader('Set-Cookie', cookieParts.join('; '));
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, revoked: revokedTokens.length > 0 });
@@ -863,7 +754,16 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
   // Server-side remote wipe registry & leaked-key rotation controls (T-SEC-009, T-SEC-011, T-RES-010)
   const remoteWipeEpochs = new Map<string, { epochIso: string; reason: string; issuedBy: string }>();
-
+  try {
+    const persistedRevocations = await loadActiveSecurityRevocationsSql();
+    hydrateStaffRevocations({
+      jtis: persistedRevocations.jtis,
+      staffCutoffs: persistedRevocations.staffCutoffs,
+    });
+    hydrateDeleteUnlockCutoffs(persistedRevocations.deleteUnlockCutoffs);
+  } catch (err) {
+    console.warn('[security-state] boot revocation hydration unavailable:', redactPiiText(err instanceof Error ? err.message : String(err)));
+  }
   try {
     const persistedWipes = await db
       .select()
@@ -885,8 +785,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
         }
       }
     }
-  } catch {
-    // non-fatal if database is unavailable during minimal boot
+  } catch (err) {
+    console.warn('[security-state] boot remote-wipe hydration unavailable:', redactPiiText(err instanceof Error ? err.message : String(err)));
   }
 
   app.get('/api/security/wipe-status', requireAuth, async (req: AuthRequest, res) => {
@@ -894,37 +794,48 @@ export async function createClinicApiApp(): Promise<express.Express> {
     if (!ctx) return;
     let staffWipe = remoteWipeEpochs.get(`staff:${ctx.staff.id}`);
     let globalWipe = remoteWipeEpochs.get('all');
-    if (!staffWipe && !globalWipe) {
-      try {
-        const rows = await db
-          .select()
-          .from(auditLogs)
-          .where(and(eq(auditLogs.clinicId, CLINIC_ID), eq(auditLogs.action, 'REMOTE_WIPE_ISSUED')))
-          .orderBy(desc(auditLogs.createdAt))
-          .limit(50);
-        for (const row of rows) {
-          const epochMs = row.createdAt instanceof Date ? row.createdAt.getTime() : Date.now();
-          if (row.entityId === `staff:${ctx.staff.id}` && !staffWipe) {
+    try {
+      const rows = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.clinicId, CLINIC_ID), eq(auditLogs.action, 'REMOTE_WIPE_ISSUED')))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(50);
+      for (const row of rows) {
+        const epochMs = row.createdAt instanceof Date ? row.createdAt.getTime() : Date.now();
+        const epochIso = new Date(epochMs).toISOString();
+        if (row.entityId === `staff:${ctx.staff.id}`) {
+          const prevMs = staffWipe ? Date.parse(staffWipe.epochIso) : 0;
+          if (!staffWipe || epochMs > prevMs) {
             staffWipe = {
-              epochIso: new Date(epochMs).toISOString(),
+              epochIso,
               reason: 'persisted_remote_wipe',
               issuedBy: row.actorEmail,
             };
             remoteWipeEpochs.set(row.entityId, staffWipe);
-          } else if (row.entityId === 'all' && !globalWipe) {
+            revokeAllSessionsForStaff(ctx.staff.id, epochMs);
+          }
+        } else if (row.entityId === 'all') {
+          const prevMs = globalWipe ? Date.parse(globalWipe.epochIso) : 0;
+          if (!globalWipe || epochMs > prevMs) {
             globalWipe = {
-              epochIso: new Date(epochMs).toISOString(),
+              epochIso,
               reason: 'persisted_remote_wipe',
               issuedBy: row.actorEmail,
             };
             remoteWipeEpochs.set('all', globalWipe);
           }
         }
-      } catch {
-        // non-fatal
       }
+    } catch (err) {
+      console.warn('[security-state] wipe-status db refresh failed; using memory cache:', redactPiiText(err instanceof Error ? err.message : String(err)));
     }
-    const effective = staffWipe || globalWipe || null;
+    const effective =
+      staffWipe && globalWipe
+        ? Date.parse(globalWipe.epochIso) >= Date.parse(staffWipe.epochIso)
+          ? globalWipe
+          : staffWipe
+        : staffWipe || globalWipe || null;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
@@ -962,6 +873,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
     let revokedBeforeMs: number | null = null;
     if (scope === 'staff') {
       revokedBeforeMs = revokeAllSessionsForStaff(targetStaffId, nowMs);
+      await persistRevokedStaffBeforeSql(targetStaffId, revokedBeforeMs).catch((err) => {
+        console.warn('[security-state] revoke-staff persist failed:', err instanceof Error ? err.message : String(err));
+      });
     }
     try {
       await db.insert(auditLogs).values({
@@ -972,8 +886,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
         entityType: 'security',
         entityId: key,
       });
-    } catch {
-      // non-fatal if audit table unavailable in minimal test
+    } catch (err) {
+      console.warn('[security-state] remote-wipe audit insert failed:', redactPiiText(err instanceof Error ? err.message : String(err)));
     }
     broadcastRemoteWipe(key, epochIso, reason);
     res.setHeader('Cache-Control', 'no-store');
@@ -1089,13 +1003,18 @@ export async function createClinicApiApp(): Promise<express.Express> {
       }
 
       const otpCode = String(crypto.randomInt(100000, 1000000));
-      const codeHash = crypto
-        .createHmac('sha256', DELETE_LOCK_SECRET)
-        .update(`${phoneDigest}:${otpCode}`)
-        .digest('hex');
+      const codeHash = computeOtpChallengeHash(phoneDigest, otpCode);
+      const expiresAtMs = Date.now() + 2 * 60 * 1000;
       otpChallengeStore.set(phoneDigest, {
         codeHash,
-        expiresAtMs: Date.now() + 2 * 60 * 1000,
+        expiresAtMs,
+      });
+      await upsertOtpChallengeSql({
+        phoneDigest,
+        codeHash,
+        expiresAtMs,
+      }).catch((err) => {
+        console.warn('[security-state] otp-upsert failed:', err instanceof Error ? err.message : String(err));
       });
 
       res.setHeader('Cache-Control', 'no-store');
@@ -1103,7 +1022,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         ok: true,
         ttlSec: 120,
         remainingRequests: rate.remaining,
-        message: 'کد تایید یکبارمصرف ارسال شد.',
+        message: 'کد تأیید یکبارمصرف ارسال شد.',
       });
     } catch (error) {
       console.error('OTP request error:', redactPiiText(error instanceof Error ? error.message : String(error)));
@@ -1142,24 +1061,32 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
 
-      const challenge = otpChallengeStore.get(phoneDigest);
+      let challenge = otpChallengeStore.get(phoneDigest) ?? null;
+      if (!challenge) {
+        challenge = await getOtpChallengeSql(phoneDigest).catch((err) => {
+          console.warn('[security-state] otp-read failed:', err instanceof Error ? err.message : String(err));
+          return null;
+        });
+      }
       if (!challenge || Date.now() > challenge.expiresAtMs) {
         otpChallengeStore.delete(phoneDigest);
-        res.status(401).json({ ok: false, error: 'کد تایید منقضی شده یا نامعتبر است.' });
+        await deleteOtpChallengeSql(phoneDigest).catch((err) => {
+          console.warn('[security-state] otp-delete expired failed:', err instanceof Error ? err.message : String(err));
+        });
+        res.status(401).json({ ok: false, error: 'کد تأیید منقضی شده یا نامعتبر است.' });
         return;
       }
-      const candidateHash = crypto
-        .createHmac('sha256', DELETE_LOCK_SECRET)
-        .update(`${phoneDigest}:${code}`)
-        .digest('hex');
-      const a = Buffer.from(candidateHash, 'hex');
-      const b = Buffer.from(challenge.codeHash, 'hex');
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-        res.status(401).json({ ok: false, error: 'کد تایید اشتباه است.' });
+      if (!verifyOtpChallengeHash(phoneDigest, code, challenge.codeHash)) {
+        res.status(401).json({ ok: false, error: 'کد تأیید اشتباه است.' });
         return;
       }
       otpChallengeStore.delete(phoneDigest);
-      await resetRateLimitSql(rateKey).catch(() => {});
+      await deleteOtpChallengeSql(phoneDigest).catch((err) => {
+        console.warn('[security-state] otp-delete consumed failed:', err instanceof Error ? err.message : String(err));
+      });
+      await resetRateLimitSql(rateKey).catch((err) => {
+        console.warn('[rate-limit] otp reset failed:', redactPiiText(err instanceof Error ? err.message : String(err)));
+      });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ok: true, verified: true });
     } catch (error) {
@@ -1833,7 +1760,10 @@ export async function createClinicApiApp(): Promise<express.Express> {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
-      revokedDeleteUnlockBeforeMs.set(req.user.uid, Date.now());
+      const revokedAtMs = revokeDeleteUnlockForUid(req.user.uid);
+      await persistDeleteUnlockRevokedSql(req.user.uid, revokedAtMs).catch((err) => {
+        console.warn('[security-state] delete-unlock revoke failed:', err instanceof Error ? err.message : String(err));
+      });
       res.json(out);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Password error';
@@ -1886,7 +1816,10 @@ export async function createClinicApiApp(): Promise<express.Express> {
   app.post('/api/sql/security/lock', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.uid) return;
-    revokedDeleteUnlockBeforeMs.set(req.user.uid, Date.now());
+    const lockedAtMs = revokeDeleteUnlockForUid(req.user.uid);
+    await persistDeleteUnlockRevokedSql(req.user.uid, lockedAtMs).catch((err) => {
+      console.warn('[security-state] delete-unlock lock persist failed:', err instanceof Error ? err.message : String(err));
+    });
     res.json({ ok: true });
   });
 
@@ -2394,7 +2327,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     };
 
     if (!body?.signerFullName?.trim() || !body?.checkboxesAccepted) {
-      res.status(400).json({ error: 'نام امضاکننده و تایید کامل بندهای قانونی الزامی است.' });
+      res.status(400).json({ error: 'نام امضاکننده و تأیید کامل بندهای قانونی الزامی است.' });
       return;
     }
     if (!isSafeImageDataUrl(body.signatureDataUrl, 350_000)) {
@@ -2402,7 +2335,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       return;
     }
     if (body.photoDataUrl && !isSafeImageDataUrl(body.photoDataUrl, 900_000)) {
-      res.status(400).json({ error: 'فرمت یا حجم تصویر تایید هویت معتبر نیست.' });
+      res.status(400).json({ error: 'فرمت یا حجم تصویر تأیید هویت معتبر نیست.' });
       return;
     }
 
@@ -2445,7 +2378,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       if (msg === 'CONSENT_IDENTITY_MISMATCH') {
-        res.status(403).json({ error: 'کد تایید هویت با کد ملی یا شماره موبایل پرونده مطابقت ندارد.' });
+        res.status(403).json({ error: 'کد تأیید هویت با کد ملی یا شماره موبایل پرونده مطابقت ندارد.' });
         return;
       }
       if (msg === 'CONSENT_INVALID_NATIONAL_ID') {
@@ -2465,7 +2398,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       if (msg === 'CONSENT_CHECKBOX_REQUIRED') {
-        res.status(400).json({ error: 'تایید بندهای قانونی رضایت‌نامه و برائت الزامی است.' });
+        res.status(400).json({ error: 'تأیید بندهای قانونی رضایت‌نامه و برائت الزامی است.' });
         return;
       }
       res.status(500).json({ error: msg });
@@ -3231,7 +3164,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     try {
       const body = (req.body || {}) as { backupId?: string; expectedBackupSha256?: string };
       if (!body.backupId || !body.expectedBackupSha256) {
-        res.status(400).json({ error: 'شناسه بکاپ و هش SHA-256 برای بازگشت الزامی است.' });
+        res.status(400).json({ error: 'شناسه پشتیبان و هش SHA-256 برای بازگشت الزامی است.' });
         return;
       }
       const result = await rollbackMigrationBackupSql({
@@ -3249,7 +3182,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       if (msg === 'NOT_FOUND_BACKUP') {
-        res.status(404).json({ ok: false, error: 'بکاپ انتقال یافت نشد.' });
+        res.status(404).json({ ok: false, error: 'نسخه پشتیبان انتقال یافت نشد.' });
         return;
       }
       res.status(500).json({ ok: false, error: msg });
@@ -3277,7 +3210,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         f.patientName || '—',
         f.kind,
         f.title || '—',
-        Math.round(f.amount || 0).toLocaleString('en-US'),
+        formatPersianNumber(Math.round(f.amount || 0)),
         f.dueDateKey || '—',
         f.status,
       ]);
@@ -3289,9 +3222,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
           headers,
           rows,
           summaryPairs: [
-            { label: 'جمع دریافتی نقد و کارتخوان', value: `${Number(recon.zReport.financialPaidRial).toLocaleString('en-US')} ریال` },
-            { label: 'خالص صندوق کلینیک', value: `${Number(recon.zReport.cashboxNetCollectedRial).toLocaleString('en-US')} ریال` },
-            { label: 'مانده بدهی بیماران', value: `${Number(recon.zReport.patientReceivableRial).toLocaleString('en-US')} ریال` },
+            { label: 'جمع دریافتی نقد و کارتخوان', value: `${formatPersianNumber(Number(recon.zReport.financialPaidRial))} ریال` },
+            { label: 'خالص صندوق کلینیک', value: `${formatPersianNumber(Number(recon.zReport.cashboxNetCollectedRial))} ریال` },
+            { label: 'مانده بدهی بیماران', value: `${formatPersianNumber(Number(recon.zReport.patientReceivableRial))} ریال` },
           ],
         });
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -3349,7 +3282,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
     if (!isClinicAdmin(ctx)) {
-      res.status(403).json({ ok: false, error: 'تایید ماتریس کنترل فقط برای مدیر کلینیک مجاز است.' });
+      res.status(403).json({ ok: false, error: 'تأیید ماتریس کنترل فقط برای مدیر کلینیک مجاز است.' });
       return;
     }
     try {
@@ -3508,7 +3441,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
     if (!isClinicAdmin(ctx)) {
-      res.status(403).json({ ok: false, error: 'تکمیل درخواست حق دسترسی/حذف فقط با تایید مدیر کلینیک مجاز است.' });
+      res.status(403).json({ ok: false, error: 'تکمیل درخواست حق دسترسی/حذف فقط با تأیید مدیر کلینیک مجاز است.' });
       return;
     }
     try {
@@ -3746,6 +3679,31 @@ export async function createClinicApiApp(): Promise<express.Express> {
   const courierAttempts = new Map<string, { count: number; resetAt: number }>();
 
   app.get('/api/lab/public/:trackingCode', async (req, res) => {
+    const rawIp =
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const rateKey = `courier-view:${rawIp}`;
+    try {
+      const rl = await consumeRateLimitSql({
+        scopeKey: rateKey,
+        maxHits: 30,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rl.allowed) {
+        res.status(429).json({ error: 'تعداد استعلام کد رهگیری بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.' });
+        return;
+      }
+    } catch {
+      const now = Date.now();
+      const bucket = courierAttempts.get(rateKey);
+      if (bucket && now < bucket.resetAt && bucket.count >= 30) {
+        res.status(429).json({ error: 'تعداد استعلام کد رهگیری بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.' });
+        return;
+      }
+      setBoundedRateBucket(courierAttempts, rateKey, {
+        count: !bucket || now >= bucket.resetAt ? 1 : bucket.count + 1,
+        resetAt: !bucket || now >= bucket.resetAt ? now + 15 * 60 * 1000 : bucket.resetAt,
+      });
+    }
     try {
       const code = String(req.params.trackingCode || '').trim();
       const order = await getPublicLabCourierViewSql(code);
@@ -3817,7 +3775,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       if (msg === 'LAB_INVALID_PIN') {
-        res.status(403).json({ error: 'پین کد تایید تحویل پیک اشتباه است.' });
+        res.status(403).json({ error: 'پین کد تأیید تحویل پیک اشتباه است.' });
         return;
       }
       res.status(500).json({ error: msg });
@@ -3828,7 +3786,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
   app.post('/api/pos/charge', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
-    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_manage') && !hasStaffPermission(ctx, 'finance_view')) {
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_manage')) {
       res.status(403).json({ error: 'شما مجوز ارسال تراکنش به کارت‌خوان را ندارید.' });
       return;
     }
@@ -3836,7 +3794,6 @@ export async function createClinicApiApp(): Promise<express.Express> {
       const body = (req.body || {}) as {
         amountToman?: number;
         terminalId?: string;
-        posBridgeHost?: string;
         patientName?: string;
         referenceId?: string;
       };
@@ -3849,40 +3806,33 @@ export async function createClinicApiApp(): Promise<express.Express> {
       const terminalId = String(body.terminalId || '').trim().slice(0, 32);
       const referenceId = String(body.referenceId || `POS-${Date.now().toString().slice(-6)}`).slice(0, 40);
 
-      // Strict SSRF safeguard: only accept configured POS_BRIDGE_URL or explicit RFC1918/loopback clinic LAN host
-      let targetUrl = String(process.env.POS_BRIDGE_URL || '').trim();
-      if (!targetUrl && body.posBridgeHost) {
-        const rawHost = String(body.posBridgeHost).trim();
-        const safeHostMatch = rawHost.match(
-          /^(https?:\/\/)?(127\.0\.0\.1|localhost|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(?::(\d{2,5}))?(\/[A-Za-z0-9_/-]*)?$/
-        );
-        if (safeHostMatch) {
-          const proto = safeHostMatch[1] || 'http://';
-          const host = safeHostMatch[2];
-          const portNum = safeHostMatch[3] ? Number(safeHostMatch[3]) : 9090;
-          const validOctets =
-            host === 'localhost' ||
-            host.split('.').every((oct) => {
-              const n = Number(oct);
-              return Number.isInteger(n) && n >= 0 && n <= 255;
-            });
-          const blockedPorts = new Set([22, 25, 3306, 5432, 6379, 27017]);
-          if (validOctets && portNum >= 80 && portNum <= 65535 && !blockedPorts.has(portNum)) {
-            const pathPart = safeHostMatch[4] || '/api/v1/pos/sale';
-            targetUrl = `${proto}${host}:${portNum}${pathPart}`;
+      // Only connect to a server-side configured POS_BRIDGE_URL (never trust client-supplied hosts/URLs)
+      let targetUrl = '';
+      const configuredPosUrl = String(process.env.POS_BRIDGE_URL || '').trim();
+      if (configuredPosUrl) {
+        try {
+          const parsedPos = new URL(configuredPosUrl);
+          const hostLower = parsedPos.hostname.toLowerCase();
+          const isMetadataHost = hostLower === '169.254.169.254' || hostLower === '0.0.0.0';
+          if ((parsedPos.protocol === 'http:' || parsedPos.protocol === 'https:') && !isMetadataHost) {
+            targetUrl = parsedPos.toString();
           }
+        } catch {
+          targetUrl = '';
         }
       }
 
       if (!targetUrl) {
         res.json({
           ok: true,
+          connected: false,
+          requiresManualConfirmation: true,
           mode: 'manual_or_local_agent',
           terminalId,
           amountToman,
           amountRial,
           referenceId,
-          message: 'سرویس PC-POS ابری متصل نیست؛ مبلغ روی فرم ثبت آماده و جهت ارسال به نرم‌افزار کارت‌خوان محلی یا ثبت دستی است.',
+          message: 'سرویس PC-POS متصل نیست؛ مبلغ روی فرم برای ثبت دستی آماده شده است.',
         });
         return;
       }
@@ -3945,7 +3895,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     try {
       const backup = req.body as ClinicBackup;
       if (!backup?.id || !backup?.payloadJson) {
-        res.status(400).json({ error: 'اطلاعات بکاپ ناقص است.' });
+        res.status(400).json({ error: 'اطلاعات پشتیبان ناقص است.' });
         return;
       }
       const rev = await saveBackupSql({
@@ -4007,102 +3957,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   });
 
-  const readJsonSafe = (relPath: string): unknown => {
-    try {
-      const fullPath = path.resolve(__dirname, relPath);
-      if (fs.existsSync(fullPath)) {
-        return JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
-      }
-    } catch {
-      // ignore parse failures
-    }
-    return null;
-  };
-
-  app.get('/.well-known/apple-app-site-association', (_req, res) => {
-    const aasa =
-      readJsonSafe('public/.well-known/apple-app-site-association') ??
-      readJsonSafe('dist/.well-known/apple-app-site-association');
-    if (!aasa) {
-      res.status(404).json({ error: 'AASA not found' });
-      return;
-    }
-    res.setHeader('Content-Type', 'application/json');
-    res.json(aasa);
-  });
-
-  app.get(['/version.json', '/api/platform/version'], (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    const version = readJsonSafe('public/version.json') ?? readJsonSafe('dist/version.json');
-    if (!version) {
-      res.status(404).json({ error: 'version.json not found' });
-      return;
-    }
-    res.json(version);
-  });
-
-  app.get('/api/platform/manifests', (_req, res) => {
-    const version = readJsonSafe('public/version.json') ?? readJsonSafe('dist/version.json');
-    const apk = readJsonSafe('twa-manifest.json');
-    const ipa = readJsonSafe('ios-ipa-manifest.json');
-    const capacitor = readJsonSafe('capacitor.config.json');
-    const masterSigning =
-      readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('dist/MinaDental-Master-Signing-Key.json');
-    res.json({
-      ok: true,
-      version,
-      apk,
-      ipa,
-      capacitor,
-      masterSigning,
-    });
-  });
-
-  app.get('/api/platform/signing-bundle', (_req, res) => {
-    const bundle =
-      readJsonSafe('public/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('dist/MinaDental-Master-Signing-Key.json') ??
-      readJsonSafe('public/RELEASE_SIGNATURE.json');
-    if (!bundle) {
-      res.status(404).json({ error: 'Signing bundle not found' });
-      return;
-    }
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="MinaDental-Master-Signing-Key.json"');
-    res.send(JSON.stringify(bundle, null, 2));
-  });
-
-  app.get('/api/platform/download-pwa-zip', (_req, res) => {
-    const releaseDir = path.resolve(__dirname, 'release-bundle');
-    const files = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
-    const zipName = files.find((f) => f.startsWith('MinaDental-PWA-Web-') && f.endsWith('.zip'));
-    if (!zipName) {
-      // Create bundle on the fly if needed
-      try {
-        execFileSync('node', ['scripts/package-release-bundle.mjs'], {
-          stdio: 'pipe',
-          cwd: __dirname,
-        });
-      } catch {
-        // ignore
-      }
-    }
-    const finalFiles = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
-    const targetZip = finalFiles.find((f) => f.startsWith('MinaDental-PWA-Web-') && f.endsWith('.zip'));
-    if (!targetZip) {
-      res.status(404).json({ error: 'بسته zip آماده دانلود پیدا نشد. لطفاً بیلد را دوباره اجرا کنید.' });
-      return;
-    }
-    const fullPath = path.resolve(releaseDir, targetZip);
-    if (!fullPath.startsWith(releaseDir + path.sep)) {
-      res.status(400).json({ error: 'مسیر فایل نامعتبر است.' });
-      return;
-    }
-    res.download(fullPath, targetZip);
-  });
+  registerPlatformRoutes(app, __dirname);
 
   app.post('/api/github/sync-push', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
@@ -4141,21 +3996,28 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
     const remoteUrl = `https://github.com/${cleanOwner}/${cleanRepo}.git`;
     const basicAuth = Buffer.from(`x-access-token:${cleanToken}`, 'utf-8').toString('base64');
-    const authHeaderArg = `http.extraheader=AUTHORIZATION: basic ${basicAuth}`;
+    // Pass Git auth header via environment variables so the token never appears in process argv
+    const gitAuthEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'http.extraheader',
+      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basicAuth}`,
+    };
     let tmpDir: string | null = null;
 
     try {
-      // 1. Ensure fresh build and release bundles
-      execFileSync('npm', ['run', 'build'], { stdio: 'pipe', cwd: __dirname });
+      // 1. Ensure fresh build and release bundles (non-blocking async execution)
+      await execFileAsync('npm', ['run', 'build'], { cwd: __dirname });
 
-      // 2. Push master and main branches without exposing token in remote URL
-      execFileSync('git', ['-c', authHeaderArg, 'push', '--force', remoteUrl, 'master:master'], {
-        stdio: 'pipe',
+      // 2. Push master and main branches asynchronously without exposing token in argv or remote URL
+      await execFileAsync('git', ['push', '--force', remoteUrl, 'master:master'], {
         cwd: __dirname,
+        env: gitAuthEnv,
       });
-      execFileSync('git', ['-c', authHeaderArg, 'push', '--force', remoteUrl, 'master:main'], {
-        stdio: 'pipe',
+      await execFileAsync('git', ['push', '--force', remoteUrl, 'master:main'], {
         cwd: __dirname,
+        env: gitAuthEnv,
       });
 
       // 3. Publish compiled dist/ directly to gh-pages branch
@@ -4163,17 +4025,16 @@ export async function createClinicApiApp(): Promise<express.Express> {
       if (fs.existsSync(distDir)) {
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-pages-'));
         fs.cpSync(distDir, tmpDir, { recursive: true });
-        execFileSync('git', ['init', '-b', 'gh-pages'], { stdio: 'pipe', cwd: tmpDir });
-        execFileSync('git', ['config', 'user.name', 'MinaDental Bot'], { stdio: 'pipe', cwd: tmpDir });
-        execFileSync('git', ['config', 'user.email', 'bot@minadental.ir'], { stdio: 'pipe', cwd: tmpDir });
-        execFileSync('git', ['add', '-A'], { stdio: 'pipe', cwd: tmpDir });
-        execFileSync('git', ['commit', '-m', 'deploy: MinaDental Live PWA update'], {
-          stdio: 'pipe',
+        await execFileAsync('git', ['init', '-b', 'gh-pages'], { cwd: tmpDir });
+        await execFileAsync('git', ['config', 'user.name', 'MinaDental Bot'], { cwd: tmpDir });
+        await execFileAsync('git', ['config', 'user.email', 'bot@minadental.ir'], { cwd: tmpDir });
+        await execFileAsync('git', ['add', '-A'], { cwd: tmpDir });
+        await execFileAsync('git', ['commit', '-m', 'deploy: MinaDental Live PWA update'], {
           cwd: tmpDir,
         });
-        execFileSync('git', ['-c', authHeaderArg, 'push', '--force', remoteUrl, 'gh-pages:gh-pages'], {
-          stdio: 'pipe',
+        await execFileAsync('git', ['push', '--force', remoteUrl, 'gh-pages:gh-pages'], {
           cwd: tmpDir,
+          env: gitAuthEnv,
         });
       }
 
@@ -4196,93 +4057,6 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   });
 
-  app.get('/api/ios/webclip.mobileconfig', (req, res) => {
-    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
-    const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || 'localhost:3000';
-    const baseUrl = process.env.APP_URL || `${proto}://${host}`;
-    const rawMood = typeof req.query.mood === 'string' ? req.query.mood : '';
-    const moodSuffix =
-      rawMood === 'happy' || rawMood === 'surprised' || rawMood === 'crying' ? `-${rawMood}` : '';
-    const iconCandidates = [
-      ...(moodSuffix
-        ? [
-            path.resolve(__dirname, `public/apple-touch-icon${moodSuffix}.png`),
-            path.resolve(__dirname, `dist/apple-touch-icon${moodSuffix}.png`),
-          ]
-        : []),
-      path.resolve(__dirname, 'public/apple-touch-icon.png'),
-      path.resolve(__dirname, 'dist/apple-touch-icon.png'),
-    ];
-    let iconBase64 = '';
-    for (const candidate of iconCandidates) {
-      if (fs.existsSync(candidate)) {
-        iconBase64 = fs.readFileSync(candidate).toString('base64');
-        break;
-      }
-    }
-
-    const escapeXml = (str: string) =>
-      str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-    const mobileconfig = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>PayloadContent</key>
-  <array>
-    <dict>
-      <key>FullScreen</key>
-      <true/>
-      <key>IsRemovable</key>
-      <true/>
-      <key>Label</key>
-      <string>مینادنتال</string>
-      <key>PayloadDescription</key>
-      <string>مدیریت هوشمند مطب دندانپزشکی مینادنتال</string>
-      <key>PayloadDisplayName</key>
-      <string>مینادنتال</string>
-      <key>PayloadIdentifier</key>
-      <string>ir.minadental.ios.webclip</string>
-      <key>PayloadType</key>
-      <string>com.apple.webClip.managed</string>
-      <key>PayloadUUID</key>
-      <string>9db5ef30-f95e-4c9d-8dfc-a0a050e56133</string>
-      <key>PayloadVersion</key>
-      <integer>1</integer>
-      <key>Precomposed</key>
-      <true/>
-      <key>URL</key>
-      <string>${escapeXml(baseUrl)}</string>${
-      iconBase64
-        ? `
-      <key>Icon</key>
-      <data>${iconBase64}</data>`
-        : ''
-    }
-    </dict>
-  </array>
-  <key>PayloadDisplayName</key>
-  <string>مینادنتال (iOS App Profile)</string>
-  <key>PayloadIdentifier</key>
-  <string>ir.minadental.ios.profile</string>
-  <key>PayloadOrganization</key>
-  <string>MinaDental Clinic</string>
-  <key>PayloadRemovalDisallowed</key>
-  <false/>
-  <key>PayloadType</key>
-  <string>Configuration</string>
-  <key>PayloadUUID</key>
-  <string>71b9c630-895c-415c-8814-97a3451c113c</string>
-  <key>PayloadVersion</key>
-  <integer>1</integer>
-</dict>
-</plist>`;
-
-    res.setHeader('Content-Type', 'application/x-apple-aspen-config; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="MinaDental-iOS.mobileconfig"');
-    res.send(mobileconfig);
-  });
-
   // Server-side Iranian SMS Gateway Bridge (Kavenegar / Melipayamak / FarazSMS / Webhook)
   app.get('/api/sms/status', (_req, res) => {
     const provider = (process.env.SMS_PROVIDER || '').trim().toLowerCase();
@@ -4290,7 +4064,6 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.json({
       configured,
       provider: configured ? provider : 'device_sms',
-      sender: configured ? process.env.SMS_SENDER || '' : '',
     });
   });
 
@@ -4474,8 +4247,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       req.headers['x-webhook-secret'] ||
         (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
           ? req.headers.authorization.slice(7)
-          : '') ||
-        (typeof req.query.secret === 'string' ? req.query.secret : '')
+          : '')
     ).trim();
 
     const aDigest = crypto.createHash('sha256').update(headerSecret, 'utf8').digest();
@@ -4635,7 +4407,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
   const nativePushTokens = new Map<string, { uid: string; email: string; platform: string; token: string; updatedAtIso: string }>();
 
   app.get('/api/platform/capacitor-manifest', (_req, res) => {
-    const capConfig = readJsonSafe('capacitor.config.json');
+    const capConfig = readJsonSafe(__dirname, 'capacitor.config.json');
     res.json({
       ok: true,
       capacitor: capConfig,
@@ -4838,107 +4610,6 @@ export async function createClinicApiApp(): Promise<express.Express> {
   // Persist immediately on startup so generated VAPID keys survive any restart
   persistPushStateAtomic();
 
-  function getIranNowParts() {
-    const nowUtc = new Date();
-    // Iran Standard Time = UTC+3:30 (210 minutes)
-    const iranMs = nowUtc.getTime() + 210 * 60 * 1000;
-    const iranPseudo = new Date(iranMs);
-    const gy = iranPseudo.getUTCFullYear();
-    const gm = iranPseudo.getUTCMonth() + 1;
-    const gd = iranPseudo.getUTCDate();
-    const hh = iranPseudo.getUTCHours();
-    const mm = iranPseudo.getUTCMinutes();
-    const j = toJalaali(gy, gm, gd);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return {
-      gy,
-      gm,
-      gd,
-      hh,
-      mm,
-      iranNowMin: hh * 60 + mm,
-      iranTimeLabel: `${pad(hh)}:${pad(mm)}`,
-      jalaliKey: `${j.jy}-${pad(j.jm)}-${pad(j.jd)}`,
-      gregorianDayUtcMs: Date.UTC(gy, gm - 1, gd),
-    };
-  }
-
-  function parseAnyDateKeyToUtcDayMs(rawKey?: string): number | null {
-    if (!rawKey || typeof rawKey !== 'string') return null;
-    const normalized = rawKey
-      .trim()
-      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-      .replace(/\//g, '-');
-    const match = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (!match) return null;
-    const y = Number(match[1]);
-    const m = Number(match[2]);
-    const d = Number(match[3]);
-    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
-    try {
-      if (y >= 1300 && y <= 1550) {
-        const g = toGregorian(y, m, d);
-        return Date.UTC(g.gy, g.gm - 1, g.gd);
-      }
-      if (y >= 1970 && y <= 2150) {
-        return Date.UTC(y, m - 1, d);
-      }
-    } catch {
-      return null;
-    }
-    return null;
-  }
-
-  function computeLiveDaysLeftIran(dueDateKey: string | undefined, fallbackDaysLeft: number): number {
-    const targetMs = parseAnyDateKeyToUtcDayMs(dueDateKey);
-    if (targetMs === null) return fallbackDaysLeft;
-    const { gregorianDayUtcMs } = getIranNowParts();
-    return Math.round((targetMs - gregorianDayUtcMs) / (24 * 60 * 60 * 1000));
-  }
-
-  const ALLOWED_PUSH_HOST_SUFFIXES = [
-    '.push.apple.com',
-    'fcm.googleapis.com',
-    'android.googleapis.com',
-    'updates.push.services.mozilla.com',
-    '.notify.windows.com',
-    '.push.samsungosp.com',
-    'push.services.mozilla.com',
-    'wns2-par02p.notify.windows.com',
-  ];
-
-  function isSafeWebPushEndpoint(rawUrl: string): boolean {
-    try {
-      const u = new URL(rawUrl);
-      if (u.protocol !== 'https:') return false;
-      const host = u.hostname.toLowerCase();
-      if (
-        host === 'localhost' ||
-        host === '127.0.0.1' ||
-        host === '::1' ||
-        host.startsWith('10.') ||
-        host.startsWith('192.168.') ||
-        host.startsWith('169.254.') ||
-        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-      ) {
-        return false;
-      }
-      return ALLOWED_PUSH_HOST_SUFFIXES.some((sfx) =>
-        sfx.startsWith('.') ? host.endsWith(sfx) : host === sfx || host.endsWith(`.${sfx}`)
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  function isQuietHourNow(enabled: boolean, startHour: number, endHour: number): boolean {
-    if (!enabled) return false;
-    const { hh } = getIranNowParts();
-    if (startHour === endHour) return false;
-    return startHour > endHour ? hh >= startHour || hh < endHour : hh >= startHour && hh < endHour;
-  }
-
   async function sendWebPushToDevice(
     device: StoredPushDevice,
     payload: {
@@ -5070,7 +4741,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
               id,
               title:
                 dLeft < 0
-                  ? `تاخیر لابراتوار · ${lab.patientName || 'بیمار'}`
+                  ? `تأخیر لابراتوار · ${lab.patientName || 'بیمار'}`
                   : `تحویل لابراتوار · ${lab.patientName || 'بیمار'}`,
               subtitle: `${lab.workType || 'کار لابراتوار'} · ${lab.labName || 'لابراتوار'}`,
               dueDateKey: lab.dueDateKey || jalaliKey,
@@ -5176,8 +4847,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
           }
         }
       }
-    } catch {
-      // ignore transient DB read error; synced digest items still run
+    } catch (err) {
+      console.warn('[push-scheduler] reminder db read failed:', redactPiiText(err instanceof Error ? err.message : String(err)));
     }
 
     return Array.from(mergedById.values());
@@ -5561,7 +5232,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
           body:
             delaySec > 0
               ? 'حتی با قفل صفحه یا بسته‌بودن برنامه، یادآوری‌های مطب به گوشی شما می‌رسد.'
-              : 'اتصال مستقیم پوش سرور به گوشی شما با موفقیت تایید شد.',
+              : 'اتصال مستقیم پوش سرور به گوشی شما با موفقیت تأیید شد.',
           tag: `minadental-push-test-${Date.now()}`,
           url: './?module=reminders',
           mood: 'happy',
@@ -5792,7 +5463,9 @@ async function startServer() {
   httpServer.requestTimeout = 30_000;
 
   const pruneTimer = setInterval(() => {
-    void pruneExpiredOperationalTablesSql().catch(() => {});
+    void pruneExpiredOperationalTablesSql().catch((err) => {
+      console.warn('[maintenance] periodic table prune failed:', redactPiiText(err instanceof Error ? err.message : String(err)));
+    });
   }, 30 * 60 * 1000);
   pruneTimer.unref();
 
@@ -5904,18 +5577,23 @@ async function startServer() {
       }
     }
     sseClients.clear();
-    httpServer.close(() => {
+    let poolEnded = false;
+    const closePoolOnce = (exitCode: number) => {
+      if (poolEnded) {
+        process.exit(exitCode);
+        return;
+      }
+      poolEnded = true;
       void pool
         .end()
-        .catch(() => {})
-        .finally(() => process.exit(signal === 'uncaughtException' ? 1 : 0));
-    });
-    setTimeout(() => {
-      void pool
-        .end()
-        .catch(() => {})
-        .finally(() => process.exit(signal === 'uncaughtException' ? 1 : 0));
-    }, 5000).unref();
+        .catch((err) => {
+          console.warn('[shutdown] db pool close warning:', redactPiiText(err instanceof Error ? err.message : String(err)));
+        })
+        .finally(() => process.exit(exitCode));
+    };
+    const exitCode = signal === 'uncaughtException' ? 1 : 0;
+    httpServer.close(() => closePoolOnce(exitCode));
+    setTimeout(() => closePoolOnce(exitCode), 5000).unref();
   };
 
   process.once('SIGTERM', () => shutdownGracefully('SIGTERM'));

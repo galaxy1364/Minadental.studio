@@ -17,6 +17,7 @@
     "clean": "rm -rf dist server.js",
     "typecheck": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
+    "lint:scripts": "eslint scripts/*.mjs",
     "lint": "tsc --noEmit",
     "gate:banned-patterns": "tsx scripts/phase0/check-banned-test-patterns.ts",
     "gate:test-ratchet": "tsx scripts/phase0/check-test-count-ratchet.ts",
@@ -24,6 +25,7 @@
     "gate:tz-seed": "tsx scripts/phase0/check-tz-and-seed.ts",
     "gate:seed-pii": "tsx scripts/phase0/check-seed-pii.ts",
     "gate:ui-layout": "tsx scripts/phase0/check-ui-layout-safety.ts",
+    "gate:code-quality": "tsx scripts/phase0/check-code-quality.ts",
     "audit:ui-mobile": "tsx scripts/audit-ui-mobile-overlaps.ts"
   },
   "dependencies": {

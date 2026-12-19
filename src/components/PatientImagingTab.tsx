@@ -60,11 +60,12 @@ function readLocalAttachmentsFallback(patientId: string): PatientAttachment[] {
   }
 }
 
-function writeLocalAttachmentsFallback(patientId: string, list: PatientAttachment[]) {
+function writeLocalAttachmentsFallback(patientId: string, _list: PatientAttachment[]) {
   try {
-    localStorage.setItem(`${IDB_IMG_PREFIX}${patientId}`, JSON.stringify(list.slice(0, 15)));
+    // Attachments are persisted in PostgreSQL and IndexedDB; remove any legacy plaintext localStorage copy
+    localStorage.removeItem(`${IDB_IMG_PREFIX}${patientId}`);
   } catch {
-    // ignore storage quota errors gracefully
+    // ignore storage errors gracefully
   }
 }
 
@@ -135,7 +136,9 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
         writeLocalAttachmentsFallback(patient.id, res);
         void idbSavePatientAttachmentsLocal(patient.id, res);
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.warn('[imaging] attachment fetch failed; using local cache:', err instanceof Error ? err.message : String(err));
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -809,7 +812,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-violet-200 inline-flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-                    گزارش بالینی هوشمند (پیشنهادی — نیازمند تایید پزشک)
+                    گزارش بالینی هوشمند (پیشنهادی — نیازمند تأیید پزشک)
                   </span>
                   {canWrite && (
                     <button
@@ -827,7 +830,13 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                         );
                         setPreviewItem(updated);
                         if (cloudConnected) {
-                          await upsertPatientAttachmentSqlApi(updated).catch(() => {});
+                          try {
+                            await upsertPatientAttachmentSqlApi(updated);
+                          } catch (err) {
+                            console.warn('[imaging] saving note to server failed:', err instanceof Error ? err.message : String(err));
+                            setVisionErr('ذخیره یادداشت روی سرور انجام نشد. لطفاً دوباره تلاش کنید.');
+                            return;
+                          }
                         }
                         triggerHaptic('success');
                       }}

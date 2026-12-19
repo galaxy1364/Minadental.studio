@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
-  Anchor,
   ArrowRight,
   Calendar,
   CalendarPlus,
@@ -117,6 +116,7 @@ import {
   addDaysToJalaliKey,
   diffJalaliDays,
   formatJalaliDisplay,
+  formatPersianNumber,
   formatToman,
   getTodayJalaliKey,
   toPersianDigits,
@@ -138,10 +138,10 @@ const LAB_STEPS: { id: LabStage; label: string; shortLabel: string; badgeCls: st
 ];
 
 const REMAKE_REASONS = [
-  'عدم تطابق رنگ (Shade)',
+  'عدم تطابق رنگ دندان',
   'لقی یا نشت مارجین',
   'بلندی اکلوژن / تماس',
-  'عدم نشست فریم (Try-in)',
+  'عدم نشست فریم در جلسه پرو',
   'شکستگی یا لب‌پریدگی',
   'ایراد فرم / زیبایی دندان‌ها',
   'سایر (توضیح در یادداشت)',
@@ -153,21 +153,21 @@ const IMPLANT_STEPS: { id: ImplantStage; label: string; shortLabel: string; badg
   { id: 'osseointegration', label: 'استئواینتگریشن', shortLabel: 'جوش‌خوردن', badgeCls: 'bg-violet-100 text-violet-700' },
   { id: 'healing', label: 'بستن هیلینگ', shortLabel: 'هیلینگ', badgeCls: 'bg-indigo-100 text-indigo-700' },
   { id: 'impression', label: 'قالب‌گیری', shortLabel: 'قالب', badgeCls: 'bg-amber-100 text-amber-800' },
-  { id: 'lab', label: 'سفارش لابراتوار', shortLabel: 'لب', badgeCls: 'bg-pink-100 text-pink-700' },
+  { id: 'lab', label: 'سفارش لابراتوار', shortLabel: 'لابراتوار', badgeCls: 'bg-pink-100 text-pink-700' },
   { id: 'delivered', label: 'تحویل روکش', shortLabel: 'روکش', badgeCls: 'bg-emerald-100 text-emerald-700' },
 ];
 
 type PaymentMethod = 'pos' | 'card' | 'cash' | 'transfer';
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
-  pos: 'کارت‌خوان (POS)',
+  pos: 'کارت‌خوان',
   card: 'کارت به کارت',
   cash: 'نقدی',
   transfer: 'پایا / ساتنا',
 };
 
 function shortToman(val: number): string {
-  return `${toPersianDigits(Math.round(val).toLocaleString('en-US'))} ت`;
+  return `${formatPersianNumber(val)} ت`;
 }
 
 export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
@@ -686,7 +686,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     mode === 'lab'
       ? [
           { id: 'all', label: 'همه', count: labOrders.length },
-          { id: 'overdue', label: 'تاخیردار', count: overdueLabsCount },
+          { id: 'overdue', label: 'تأخیردار', count: overdueLabsCount },
           {
             id: 'sent',
             label: 'ارسال‌شده',
@@ -1915,10 +1915,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setLabNotes('');
     setFeedback(
       editingLabOrderId
-        ? `سفارش لابراتوار ${saved.patientName} با تایید دو مرحله‌ای ویرایش شد.`
+        ? `سفارش لابراتوار ${saved.patientName} با تأیید دو مرحله‌ای ویرایش شد.`
         : willSendSms
         ? `سفارش ${saved.patientName} (${trackCode}) ثبت شد و پیامک پیک لابراتوار آماده ارسال است.`
-        : `سفارش لابراتوار ${saved.patientName} (${trackCode}) با تایید دو مرحله‌ای ثبت شد.`
+        : `سفارش لابراتوار ${saved.patientName} (${trackCode}) با تأیید دو مرحله‌ای ثبت شد.`
     );
   };
 
@@ -2007,7 +2007,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setFeedback(
       shouldSms
         ? `${updated.patientName} به مرحله «${targetStep.label}» منتقل شد و پیامک پیک ثبت گردید.`
-        : `${updated.patientName}: مرحله «${targetStep.label}» با تایید دو مرحله‌ای ثبت شد.`
+        : `${updated.patientName}: مرحله «${targetStep.label}» با تأیید دو مرحله‌ای ثبت شد.`
     );
   };
 
@@ -2078,7 +2078,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
     triggerHaptic('warning');
     setFeedback(
-      `سفارش ${remakeOrder.patientName} با تایید دو مرحله‌ای جهت اصلاح به ${remakeOrder.labName} برگشت داده شد.`
+      `سفارش ${remakeOrder.patientName} با تأیید دو مرحله‌ای جهت اصلاح به ${remakeOrder.labName} برگشت داده شد.`
     );
     setRemakeOrder(null);
     setRemakeCustomNote('');
@@ -2329,7 +2329,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       IMPLANT_IMPRESSION_TECHNIQUES.find((t) => t.id === (im.impressionTechnique || 'open_tray'))
         ?.shortLabel || 'تری باز (Open Tray)';
     const retentionLabel =
-      im.crownRetentionType === 'cement_retained' ? 'سمان‌شونده' : 'پیچ‌شونده (Screw-Retained)';
+      im.crownRetentionType === 'cement_retained' ? 'سمان‌شونده' : 'پیچ‌شونده';
     const unitCount = 1 + (im.extraUnits?.length || 0);
     const toothDisplay =
       im.extraUnits && im.extraUnits.length > 0
@@ -2882,7 +2882,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1.5 shadow-xs transition"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>ارسال مستقیم با پیامک گوشی (SMS)</span>
+                <span>ارسال مستقیم با پیامک گوشی</span>
               </a>
             )}
             <button
@@ -2922,7 +2922,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             emptyState={
               <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-8 text-center text-xs font-bold text-slate-400">
                 {activeChip === 'overdue'
-                  ? 'هیچ کار لابراتوار تاخیرداری وجود ندارد.'
+                  ? 'هیچ کار لابراتوار تأخیرداری وجود ندارد.'
                   : 'سفارش لابراتواری در این بخش ثبت نشده است.'}
               </div>
             }
@@ -2963,7 +2963,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   doctorName={l.doctorName}
                   dateLabel="تحویل"
                   dateText={formatJalaliDisplay(l.dueDateKey)}
-                  amountLabel="هزینه لب"
+                  amountLabel="هزینه لابراتوار"
                   amountText={shortToman(l.cost)}
                   amountTone={isPaid ? 'success' : 'warning'}
                   balanceLabel="تعرفه بیمار"
@@ -3000,7 +3000,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           <span>{pipe.title}</span>
                           <span className="text-pink-600 inline-flex items-center gap-0.5">
                             <ShieldCheck className="w-3 h-3" />
-                            تایید دو مرحله‌ای فعال
+                            تأیید دو مرحله‌ای فعال
                           </span>
                         </div>
                         <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
@@ -3034,7 +3034,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       {/* Vertical Colored Prices & Metadata */}
                       <div className="rounded-xl bg-white border border-slate-200/70 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500">هزینه لب</span>
+                          <span className="text-slate-500">هزینه لابراتوار</span>
                           <span className="font-black text-pink-600">
                             {shortToman(l.cost)} · {isPaid ? 'تسویه' : 'باز'}
                           </span>
@@ -3068,7 +3068,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       {l.stageHistory && l.stageHistory.length > 0 && (
                         <div className="rounded-xl bg-white border border-slate-200/70 px-2.5 py-2 space-y-1">
                           <span className="block text-[10px] font-black text-slate-500">
-                            تاریخچه مستند رفت و برگشت (تاییدشده)
+                            تاریخچه مستند رفت و برگشت (تأییدشده)
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {l.stageHistory.map((h, hIdx) => {
@@ -3155,7 +3155,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Wallet className="w-3.5 h-3.5" />
-                            <span>تسویه لب</span>
+                            <span>تسویه لابراتوار</span>
                           </button>
                         )}
 
@@ -3220,7 +3220,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             className="px-2.5 py-2 rounded-xl bg-pink-50 text-pink-700 hover:bg-pink-100 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Phone className="w-3.5 h-3.5" />
-                            <span>تماس لب</span>
+                            <span>تماس لابراتوار</span>
                           </a>
                         )}
 
@@ -3264,13 +3264,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   toothPalmer: l.toothPalmer,
                                 },
                                 {
-                                  label: 'رنگ (Shade) و شفافیت',
+                                  label: 'رنگ و شفافیت',
                                   value: `${l.shade}${l.shadeSystem ? ` (${l.shadeSystem})` : ''}${l.translucency ? ` · ${l.translucency}` : ''}${l.gumShade ? ` · ${l.gumShade}` : ''}`,
                                 },
                                 { label: 'مرحله فعلی خط روند', value: curSubStep.label },
                                 { label: 'تاریخ ارسال', value: formatJalaliDisplay(l.sendDateKey) },
                                 { label: 'موعد تحویل', value: formatJalaliDisplay(l.dueDateKey) },
-                                { label: 'هزینه ساخت لابراتوار (تسویه لب)', value: formatToman(l.cost) },
+                                { label: 'هزینه ساخت لابراتوار', value: formatToman(l.cost) },
                                 ...(l.patientCharge
                                   ? [{ label: 'تعرفه پروتز بیمار (مجزا)', value: formatToman(l.patientCharge) }]
                                   : []),
@@ -3335,7 +3335,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         <div className="space-y-3">
           <div className="rounded-[20px] bg-white/95 border border-slate-200/80 p-3.5 space-y-1.5 text-[11.5px] font-bold tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">هزینه لب</span>
+              <span className="text-slate-500">هزینه لابراتوار</span>
               <span className="font-black text-pink-600">
                 {shortToman(perDoctorLabLedger.reduce((s, d) => s + d.totalLabSettlementCost, 0))}
               </span>
@@ -3367,9 +3367,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 docRow.model === 'owner_full'
                   ? 'مالک کلینیک (۱۰۰٪)'
                   : docRow.model === 'net_half'
-                  ? 'نصف خالص ((کارکرد − لب) ÷ ۲)'
+                  ? 'نصف خالص ((کارکرد − لابراتوار) ÷ ۲)'
                   : docRow.model === 'percent'
-                  ? `${toPersianDigits(docRow.percent)}٪ پس از کسر لب`
+                  ? `${toPersianDigits(docRow.percent)}٪ پس از کسر لابراتوار`
                   : 'دستمزد ثابت هر درمان';
 
               return (
@@ -3424,15 +3424,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               doctorName: docRow.doctorName,
                               rows: [
                                 { label: 'مدل محاسبه سهم پزشک', value: modelBadge, highlight: 'primary' },
-                                { label: 'کل هزینه ساخت لابراتوار (تسویه با لب)', value: formatToman(docRow.totalLabSettlementCost) },
+                                { label: 'کل هزینه ساخت لابراتوار', value: formatToman(docRow.totalLabSettlementCost) },
                                 { label: 'تسویه‌شده با لابراتوار', value: formatToman(docRow.paidToLab) },
                                 { label: 'مانده بدهی به لابراتوار', value: formatToman(docRow.unpaidToLab) },
                                 { label: 'کل تعرفه پروتز دریافتی از بیمار (مجزا)', value: formatToman(docRow.totalPatientProstheticCharge) },
-                                { label: 'سهم کسر هزینه لب از پزشک', value: formatToman(docRow.doctorShareDeductionImpact) },
-                                { label: 'سهم کسر هزینه لب از مالک (دکتر مهدی امیری)', value: formatToman(docRow.ownerShareDeductionImpact) },
+                                { label: 'سهم کسر هزینه لابراتوار از پزشک', value: formatToman(docRow.doctorShareDeductionImpact) },
+                                { label: 'سهم کسر هزینه لابراتوار از مالک (دکتر مهدی امیری)', value: formatToman(docRow.ownerShareDeductionImpact) },
                                 ...docRow.orders.map((o) => ({
                                   label: `${o.patientName} (${o.workType} · ${o.labName})`,
-                                  value: `هزینه لب: ${shortToman(o.cost)}${o.patientCharge ? ` | تعرفه بیمار: ${shortToman(o.patientCharge)}` : ''}`,
+                                  value: `هزینه لابراتوار: ${shortToman(o.cost)}${o.patientCharge ? ` | تعرفه بیمار: ${shortToman(o.patientCharge)}` : ''}`,
                                   toothPalmer: o.toothPalmer,
                                 })),
                               ],
@@ -3452,15 +3452,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                     <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">هزینه لب</span>
+                        <span className="text-slate-500">هزینه لابراتوار</span>
                         <span className="font-black text-pink-600">{shortToman(docRow.totalLabSettlementCost)}</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">پرداختی به لب</span>
+                        <span className="text-slate-500">پرداختی به لابراتوار</span>
                         <span className="font-black text-emerald-600">{shortToman(docRow.paidToLab)}</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">مانده به لب</span>
+                        <span className="text-slate-500">مانده به لابراتوار</span>
                         <span className={`font-black ${docRow.unpaidToLab > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
                           {docRow.unpaidToLab > 0 ? shortToman(docRow.unpaidToLab) : 'تسویه'}
                         </span>
@@ -3500,7 +3500,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               </div>
                               <div className="flex flex-wrap items-center gap-2 tabular-nums shrink-0">
                                 <span className="px-2 py-0.5 rounded-lg bg-pink-50 text-pink-700 font-black">
-                                  هزینه لب: {shortToman(ord.cost)}
+                                  هزینه لابراتوار: {shortToman(ord.cost)}
                                 </span>
                                 {ord.patientCharge ? (
                                   <span className="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 font-black">
@@ -3514,7 +3514,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                       : 'bg-amber-50 text-amber-800'
                                   }`}
                                 >
-                                  {ord.paymentStatus === 'paid' ? 'تسویه ✓' : 'بدهکار به لب'}
+                                  {ord.paymentStatus === 'paid' ? 'تسویه ✓' : 'بدهکار به لابراتوار'}
                                 </span>
                               </div>
                             </div>
@@ -3537,7 +3537,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               </div>
                               <div className="flex items-center gap-2 tabular-nums shrink-0">
                                 <span className="px-2 py-0.5 rounded-lg bg-pink-50 text-pink-700 font-black">
-                                  هزینه لب: {shortToman(impLab.labCost)}
+                                  هزینه لابراتوار: {shortToman(impLab.labCost)}
                                 </span>
                                 {impLab.patientFee > 0 && (
                                   <span className="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 font-black">
@@ -3564,7 +3564,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           {/* Fixed-Position Vertical Colored Lab Accounting Summary */}
           <div className="rounded-[20px] bg-white/95 border border-slate-200/80 p-3 space-y-1.5 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-500">جمع کارکرد لب</span>
+              <span className="font-bold text-slate-500">جمع کارکرد لابراتوار</span>
               <span className="font-black text-cyan-700">{formatToman(labAccountingSummary.totalAll)}</span>
             </div>
             <div className="flex items-center justify-between">
@@ -3606,7 +3606,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         <p className="text-[10.5px] font-bold text-slate-400 mt-0.5 tabular-nums">
                           {toPersianDigits(partner.orders.length)} سفارش · {toPersianDigits(partner.activeCount)} فعال
                           {partner.overdueCount > 0
-                            ? ` · ${toPersianDigits(partner.overdueCount)} تاخیردار`
+                            ? ` · ${toPersianDigits(partner.overdueCount)} تأخیردار`
                             : ''}
                           {partner.remakeCount > 0
                             ? ` · ${toPersianDigits(partner.remakeCount)} اصلاحی`
@@ -3897,7 +3897,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           )}
                           {stat.overdueCount > 0 && (
                             <span className="text-rose-600">
-                              · {toPersianDigits(stat.overdueCount)} تاخیر
+                              · {toPersianDigits(stat.overdueCount)} تأخیر
                             </span>
                           )}
                           {stat.unpaidCost > 0 && (
@@ -4069,7 +4069,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               },
               {
                 id: 'healing',
-                label: 'بستن هیلینگ (سکند استیج)',
+                label: 'بستن هیلینگ (مرحله دوم)',
                 shortLabel: 'هیلینگ',
                 dateKey: im.healingDateKey,
                 doctorName: im.stageDoctors?.healing || im.doctorName,
@@ -4084,7 +4084,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               {
                 id: 'lab',
                 label: 'سفارش لابراتوار پروتز',
-                shortLabel: 'سفارش لب',
+                shortLabel: 'لابراتوار',
                 dateKey: im.labOrderDateKey,
                 doctorName: im.stageDoctors?.lab || im.doctorName,
               },
@@ -4359,7 +4359,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           className="shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-200 text-[10.5px] font-black flex items-center gap-1"
                         >
                           <FlaskConical className="w-3.5 h-3.5" />
-                          <span>{im.linkedLabOrderId ? 'لب ✓' : 'ارسال لب'}</span>
+                          <span>{im.linkedLabOrderId ? 'لابراتوار ✓' : 'ارسال لابراتوار'}</span>
                         </button>
                       )}
                       {onQuickBookAppointment && im.stage !== 'delivered' && (
@@ -4583,8 +4583,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                           <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
                             <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                              <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                                پزشک:
+                              <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                                پزشک این مرحله:
                               </span>
                               {canManageImplant && canEditExistingRecords ? (
                                 <select
@@ -5405,7 +5405,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               }}
               title={
                 labFormStep === 2
-                  ? 'تایید نهایی سفارش'
+                  ? 'تأیید نهایی سفارش'
                   : editingLabOrderId
                   ? 'ویرایش سفارش لابراتوار'
                   : 'سفارش لابراتوار جدید'
@@ -5422,34 +5422,48 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               }
               footer={
                 labFormStep === 1 ? (
-                  <button
-                    type="submit"
-                    form="lab-order-main-form"
-                    disabled={!canProceedLab}
-                    className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-2"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>مرحله بعد: بازبینی و تایید</span>
-                  </button>
+                  <div className="space-y-1.5 w-full">
+                    {!canProceedLab && (
+                      <p className="text-[11px] font-bold text-slate-500 text-center">
+                        برای ادامه، فیلدهای ستاره‌دار سفارش لابراتوار را تکمیل کنید.
+                      </p>
+                    )}
+                    <button
+                      type="submit"
+                      form="lab-order-main-form"
+                      disabled={!canProceedLab}
+                      className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-2"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>مرحله بعد: بازبینی و تأیید</span>
+                    </button>
+                  </div>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setLabFormStep(1)}
-                      className="px-4 py-3 rounded-2xl bg-slate-100 text-slate-700 text-xs font-black flex items-center gap-1"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                      <span>بازگشت</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!orderVerifyCheck1 || !orderVerifyCheck2}
-                      onClick={() => void handleFinalSaveLabOrder()}
-                      className="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>تایید نهایی و ثبت</span>
-                    </button>
+                  <div className="space-y-1.5 w-full">
+                    {(!orderVerifyCheck1 || !orderVerifyCheck2) && (
+                      <p className="text-[11px] font-bold text-slate-500 text-center">
+                        برای فعال شدن ثبت نهایی، هر دو گزینه بازبینی را تیک بزنید.
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setLabFormStep(1)}
+                        className="px-4 py-3 rounded-2xl bg-slate-100 text-slate-700 text-xs font-black flex items-center gap-1"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                        <span>بازگشت</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!orderVerifyCheck1 || !orderVerifyCheck2}
+                        onClick={() => void handleFinalSaveLabOrder()}
+                        className="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>تأیید نهایی و ثبت</span>
+                      </button>
+                    </div>
                   </div>
                 )
               }
@@ -5538,9 +5552,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             setLabLinkedTreatmentId('');
                           }
                         }}
-                        className={`w-full rounded-2xl border bg-slate-50 px-3.5 py-2.5 text-sm font-bold ${
-                          !labPatientId ? 'border-rose-300' : 'border-slate-200'
-                        }`}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
                       >
                         <option value="">— انتخاب بیمار —</option>
                         {labPatientSnapshot &&
@@ -5590,9 +5602,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               }
                             }
                           }}
-                          className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                            !selectedLabName ? 'border-rose-300' : 'border-slate-200'
-                          }`}
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                         >
                           <option value="">— انتخاب لابراتوار —</option>
                           {labs
@@ -5616,9 +5626,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         <select
                           value={workTypeChoice}
                           onChange={(e) => handleSelectWorkOption(e.target.value)}
-                          className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                            !workTypeChoice ? 'border-rose-300' : 'border-slate-200'
-                          }`}
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                         >
                           <option value="">— انتخاب نوع کار —</option>
                           {currentWorkOptions.map((opt) => (
@@ -5677,9 +5685,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         <select
                           value={materialChoice}
                           onChange={(e) => setMaterialChoice(e.target.value)}
-                          className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                            !materialChoice ? 'border-rose-300' : 'border-slate-200'
-                          }`}
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                         >
                           <option value="">— انتخاب متریال —</option>
                           {currentMaterialOptions.map((m) => (
@@ -5927,7 +5933,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         onChange={(e) => setOrderVerifyCheck1(e.target.checked)}
                         className="rounded accent-pink-600 w-4 h-4"
                       />
-                      <span>تطابق بیمار، دندان پالمر و قالب تایید شد</span>
+                      <span>تطابق بیمار، دندان پالمر و قالب تأیید شد</span>
                     </label>
                     <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                       <input
@@ -5974,7 +5980,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }}
                   className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white text-sm font-black shadow-md transition"
                 >
-                  تایید و بازگشت
+                  تأیید و بازگشت
                 </button>
               }
             >
@@ -6009,7 +6015,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }}
                   className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black shadow-md transition"
                 >
-                  تایید و بازگشت
+                  تأیید و بازگشت
                 </button>
               }
             >
@@ -6054,7 +6060,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     </select>
                     {labLinkedTreatmentId && (
                       <label className="flex items-center justify-between rounded-xl bg-pink-50/70 border border-pink-200 px-3 py-2 text-xs font-bold text-pink-800 cursor-pointer">
-                        <span>ثبت خودکار هزینه لب روی درمان</span>
+                        <span>ثبت خودکار هزینه لابراتوار روی درمان</span>
                         <input
                           type="checkbox"
                           checked={syncLabCostToTreatment}
@@ -6084,7 +6090,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }}
                   className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition"
                 >
-                  تایید و بازگشت
+                  تأیید و بازگشت
                 </button>
               }
             >
@@ -6156,8 +6162,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         onClose={() => setStageMoveModal(null)}
         title={
           stageMoveModal
-            ? `تایید دو مرحله‌ای: ${stageMoveModal.targetStep.label}`
-            : 'تایید دو مرحله‌ای مرحله'
+            ? `تأیید دو مرحله‌ای: ${stageMoveModal.targetStep.label}`
+            : 'تأیید دو مرحله‌ای مرحله'
         }
         subtitle={
           stageMoveModal
@@ -6178,7 +6184,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 </span>
               </div>
               <div className="text-left">
-                <span className="block text-[10px] font-bold text-slate-400">کد تایید تحویل</span>
+                <span className="block text-[10px] font-bold text-slate-400">کد تأیید تحویل</span>
                 <span className="font-black text-slate-900 tabular-nums tracking-wider">
                   {toPersianDigits(stageMoveModal.handoverPin)}
                 </span>
@@ -6188,7 +6194,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             {/* Stage-Specific Safety Checklist */}
             <div className="rounded-2xl bg-white border border-pink-200 p-3 space-y-2">
               <p className="text-[11px] font-black text-pink-800">
-                مرحله ۱ از ۲: چک‌لیست کنترل کیفیت این مرحله را تایید کنید
+                مرحله ۱ از ۲: چک‌لیست کنترل کیفیت این مرحله را تأیید کنید
               </p>
               {stageMoveModal.targetStep.checklist.map((item, idx) => (
                 <label
@@ -6291,12 +6297,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 }}
                 className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
               >
-                تایید مرحله اول (آماده ثبت نهایی)
+                تأیید مرحله اول (آماده ثبت نهایی)
               </button>
             ) : (
               <div className="space-y-2">
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-black text-emerald-800 text-center">
-                  مرحله اول تایید شد ✓ — برای جلوگیری از خطا، روی دکمه زیر کلیک نهایی کنید
+                  مرحله اول تأیید شد ✓ — برای جلوگیری از خطا، روی دکمه زیر کلیک نهایی کنید
                 </div>
                 <button
                   type="button"
@@ -6308,8 +6314,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     {stageMoveModal.sendCourierSms &&
                     (stageMoveModal.targetStep.triggersCourierSms ||
                       stageMoveModal.targetStep.stage === 'sent')
-                      ? 'تایید نهایی مرحله دوم و ارسال پیامک پیک'
-                      : 'تایید نهایی مرحله دوم و ثبت در خط روند'}
+                      ? 'تأیید نهایی مرحله دوم و ارسال پیامک پیک'
+                      : 'تأیید نهایی مرحله دوم و ثبت در خط روند'}
                   </span>
                 </button>
               </div>
@@ -6380,7 +6386,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
           {remakeStep1Done && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800 text-center">
-              تایید مرحله اول انجام شد — برای ثبت نهایی برگشت اصلاح و ارسال مجدد کلیک کنید
+              تأیید مرحله اول انجام شد — برای ثبت نهایی برگشت اصلاح و ارسال مجدد کلیک کنید
             </div>
           )}
 
@@ -6393,8 +6399,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             }`}
           >
             {remakeStep1Done
-              ? 'تایید نهایی مرحله دوم (ثبت برگشت اصلاح و پیامک پیک)'
-              : 'تایید مرحله اول برگشت جهت اصلاح'}
+              ? 'تأیید نهایی مرحله دوم (ثبت برگشت اصلاح و پیامک پیک)'
+              : 'تأیید مرحله اول برگشت جهت اصلاح'}
           </button>
         </form>
       </GlassBottomSheet>
@@ -6429,7 +6435,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               }}
               title={editingImplantId ? 'ویرایش ایمپلنت' : 'ایمپلنت جدید'}
               accentHex="#06B6D4"
-              icon={editingImplantId ? <Edit3 className="w-5 h-5" /> : <Anchor className="w-5 h-5" />}
+              icon={editingImplantId ? <Edit3 className="w-5 h-5" /> : <Stethoscope className="w-5 h-5" />}
               footer={
                 <button
                   type="submit"
@@ -6523,9 +6529,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         if (latest?.toothPalmer) setImpTooth(latest.toothPalmer);
                         if (latest?.doctorName && !impDoctor.trim()) setImpDoctor(latest.doctorName);
                       }}
-                      className={`w-full rounded-2xl border bg-slate-50 px-3.5 py-2.5 text-sm font-bold ${
-                        !impPatientId ? 'border-rose-300' : 'border-slate-200'
-                      }`}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
                     >
                       <option value="">— انتخاب بیمار —</option>
                       {impPatientSnapshot &&
@@ -6594,9 +6598,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       <select
                         value={impBrandChoice}
                         onChange={(e) => handleSelectImplantBrandPreset(e.target.value)}
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                          !impBrandChoice ? 'border-rose-300' : 'border-slate-200'
-                        }`}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                       >
                         <option value="">— انتخاب برند ایمپلنت —</option>
                         {IMPLANT_BRAND_PRESETS.map((b) => (
@@ -6868,7 +6870,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }}
                   className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
                 >
-                  تایید و بازگشت
+                  تأیید و بازگشت
                 </button>
               }
             >
@@ -7057,7 +7059,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       }}
                       className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
                     >
-                      تایید و بازگشت
+                      تأیید و بازگشت
                     </button>
                   </div>
                 )
@@ -7170,7 +7172,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }}
                   className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition"
                 >
-                  تایید و بازگشت
+                  تأیید و بازگشت
                 </button>
               }
             >
@@ -7240,7 +7242,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }}
                   className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black shadow-md transition"
                 >
-                  تایید و بازگشت
+                  تأیید و بازگشت
                 </button>
               }
             >
@@ -7326,7 +7328,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ سفارش لب</label>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ سفارش لابراتوار</label>
                     <JalaliDatePicker value={labOrderDate} onChange={setLabOrderDate} />
                   </div>
                   <div>
@@ -7433,7 +7435,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }}
                   className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition"
                 >
-                  تایید و بازگشت
+                  تأیید و بازگشت
                 </button>
               }
             >
@@ -7610,7 +7612,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">تاییدیه قبل عمل</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">تأییدیه قبل عمل</label>
                   <select
                     value=""
                     onChange={(e) => {
@@ -7624,7 +7626,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                   >
                     <option value="">
-                      تغییر وضعیت ({toPersianDigits(preOpApprovedCount)} از ۵ تایید شده)
+                      تغییر وضعیت ({toPersianDigits(preOpApprovedCount)} از ۵ تأیید شده)
                     </option>
                     <option value="cbctBoneVerified">
                       {impPreOpChecklist.cbctBoneVerified !== false ? '✓ ' : '○ '}CBCT
@@ -7732,9 +7734,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 <select
                   value={sessionPayDoctor}
                   onChange={(e) => setSessionPayDoctor(e.target.value)}
-                  className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                    !sessionPayDoctor ? 'border-rose-300' : 'border-slate-200'
-                  }`}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                 >
                   <option value="">— انتخاب پزشک —</option>
                   {doctors.map((d) => (
@@ -7761,9 +7761,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   <select
                     value={sessionPayMethod}
                     onChange={(e) => setSessionPayMethod(e.target.value as PaymentMethod | '')}
-                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                      !sessionPayMethod ? 'border-rose-300' : 'border-slate-200'
-                    }`}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                   >
                     <option value="">— انتخاب روش پرداخت —</option>
                     {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((m) => (
@@ -7903,7 +7901,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       <GlassBottomSheet
         open={Boolean(courierQrOrder)}
         onClose={() => setCourierQrOrder(null)}
-        title="بارکد QR تایید تحویل پیک لابراتوار"
+        title="بارکد QR تأیید تحویل پیک لابراتوار"
         subtitle={
           courierQrOrder
             ? `${courierQrOrder.workType} · ${courierQrOrder.labName}`

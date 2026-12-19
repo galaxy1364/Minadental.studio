@@ -34,7 +34,7 @@ import {
   normalizePhoneSuffixKey,
 } from '../utils/clinicIndexedDb';
 import { triggerHaptic } from '../utils/haptics';
-import { formatJalaliDisplay, formatToman, toPersianDigits } from '../utils/jalali';
+import { formatJalaliDisplay, formatPersianTimeHHMM, formatToman, toPersianDigits } from '../utils/jalali';
 import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
 export type CallSessionPhase = 'manual' | 'ringing' | 'active' | 'post_call';
@@ -236,10 +236,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
   const handleBookFromCaller = async (mp?: Patient) => {
     triggerHaptic('success');
     await persistCallRecord('ended', durationSec, true);
-    const nowTime = new Date().toLocaleTimeString('fa-IR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const nowTime = formatPersianTimeHHMM();
     const noteText =
       phase === 'post_call'
         ? `درخواست نوبت پس از تماس تلفنی (${nowTime}${durationSec > 0 ? ` · مدت ${formatCallDuration(durationSec)}` : ''})`
@@ -675,10 +672,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                           </p>
                           <p className="text-[10px] font-bold text-slate-400 flex items-center gap-1 tabular-nums">
                             <Clock className="w-3 h-3" />
-                            {new Date(log.timestamp).toLocaleTimeString('fa-IR', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
+                            {formatPersianTimeHHMM(log.timestamp)}
                             {log.durationSec > 0 ? ` · ${formatCallDuration(log.durationSec)}` : ''}
                             {log.appointmentRequested ? ' · نوبت ثبت شد' : ''}
                           </p>

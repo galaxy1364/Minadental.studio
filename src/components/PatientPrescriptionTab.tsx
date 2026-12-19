@@ -302,6 +302,11 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         />
       </div>
 
+      {rxLines.length === 0 && selectedRads.length === 0 && (
+        <p className="text-[11px] font-bold text-slate-500 text-center">
+          برای چاپ، حداقل یک قلم دارو یا تصویربرداری اضافه کنید.
+        </p>
+      )}
       <button
         type="button"
         disabled={rxLines.length === 0 && selectedRads.length === 0}

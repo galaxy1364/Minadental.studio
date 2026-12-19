@@ -158,17 +158,19 @@
 }
 
 .glass-surface {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 249, 255, 0.94) 100%);
-  border: 1px solid rgba(226, 232, 240, 0.85);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.99) 0%, rgba(246, 249, 255, 0.98) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(226, 232, 240, 0.92);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
     0 2px 0 rgba(203, 213, 225, 0.45),
-    0 10px 26px -10px rgba(15, 23, 42, 0.08);
+    0 10px 26px -10px rgba(15, 23, 42, 0.1);
 }
 
 .glass-card-pure {
   background: linear-gradient(165deg, #ffffff 0%, #f8faff 100%);
-  border: 1px solid rgba(226, 232, 240, 0.88);
+  border: 1px solid rgba(226, 232, 240, 0.9);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
     0 2px 0 rgba(203, 213, 225, 0.42),
@@ -176,21 +178,25 @@
 }
 
 .glass-top-bar {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(243, 247, 255, 0.94) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.995) 0%, rgba(243, 247, 255, 0.985) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
     inset 0 1.5px 0 rgba(255, 255, 255, 1),
     0 2.5px 0 rgba(186, 204, 228, 0.55),
-    0 10px 24px -8px rgba(15, 23, 42, 0.10);
+    0 10px 24px -8px rgba(15, 23, 42, 0.12);
 }
 
 .glass-dock-pill {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(240, 245, 255, 0.94) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.96);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.995) 0%, rgba(240, 245, 255, 0.985) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
     inset 0 1.5px 1px rgba(255, 255, 255, 1),
     0 3px 0 rgba(180, 198, 224, 0.65),
-    0 14px 32px -8px rgba(15, 23, 42, 0.18);
+    0 14px 32px -8px rgba(15, 23, 42, 0.2);
 }
 
 .ios27-chip-track {
@@ -664,8 +670,12 @@
   --md-touch-min: 44px;
   --md-canvas-bg: #eef5fb;
   --md-surface-bg: #ffffff;
+  --md-surface-muted: #f8fafc;
+  --md-surface-elevated: #e2e8f0;
+  --md-border-subtle: rgba(226, 232, 240, 0.85);
   --md-ink-primary: #0f172a;
   --md-ink-secondary: #475569;
+  --md-ink-muted: #64748b;
   --md-semantic-success: #059669;
   --md-semantic-danger: #e11d48;
   --md-semantic-warning: #d97706;
@@ -699,20 +709,45 @@
 
 /* ==================== WCAG AA HIGH-CONTRAST DARK MODE ==================== */
 html.dark {
-  background: #0b1220;
+  background: var(--md-canvas-bg);
   background-image: none;
-  color: #f1f5f9;
+  color: var(--md-ink-primary);
   color-scheme: dark;
   --md-canvas-bg: #0b1220;
   --md-surface-bg: #111c30;
+  --md-surface-muted: #1a2538;
+  --md-surface-elevated: #273449;
+  --md-border-subtle: rgba(71, 85, 105, 0.7);
   --md-ink-primary: #f8fafc;
-  --md-ink-secondary: #cbd5e1;
+  --md-ink-secondary: #e2e8f0;
+  --md-ink-muted: #cbd5e1;
+  --md-input-bg: #0f172a;
+  --md-input-border: #475569;
+  --md-input-placeholder: #94a3b8;
+  --md-tone-emerald-bg: rgba(6, 78, 59, 0.36);
+  --md-tone-emerald-ink: #6ee7b7;
+  --md-tone-emerald-border: rgba(52, 211, 153, 0.35);
+  --md-tone-rose-bg: rgba(136, 19, 55, 0.38);
+  --md-tone-rose-ink: #fda4af;
+  --md-tone-rose-border: rgba(251, 113, 133, 0.35);
+  --md-tone-amber-bg: rgba(120, 53, 15, 0.38);
+  --md-tone-amber-ink: #fcd34d;
+  --md-tone-amber-border: rgba(251, 191, 36, 0.35);
+  --md-tone-sky-bg: rgba(12, 74, 110, 0.4);
+  --md-tone-sky-ink: #7dd3fc;
+  --md-tone-sky-border: rgba(56, 189, 248, 0.35);
+  --md-tone-cyan-bg: rgba(21, 94, 117, 0.38);
+  --md-tone-cyan-ink: #67e8f9;
+  --md-tone-cyan-border: rgba(34, 211, 238, 0.35);
+  --md-tone-violet-bg: rgba(76, 29, 149, 0.38);
+  --md-tone-violet-ink: #c4b5fd;
+  --md-tone-violet-border: rgba(167, 139, 250, 0.35);
 }
 
 html.dark body {
-  background: #0b1220;
+  background: var(--md-canvas-bg);
   background-image: none;
-  color: #f1f5f9;
+  color: var(--md-ink-primary);
 }
 
 html.dark .minadental-canvas {
@@ -755,7 +790,7 @@ html.dark .ios27-active-pill {
   color: #f8fafc;
 }
 
-/* Neutral surfaces */
+/* Neutral surfaces (unlayered rules naturally override Tailwind v4 @layer utilities without !important) */
 html.dark .bg-white,
 html.dark .bg-white\/95,
 html.dark .bg-white\/90,
@@ -764,8 +799,8 @@ html.dark .bg-white\/80,
 html.dark .bg-white\/75,
 html.dark .bg-white\/70,
 html.dark .bg-white\/60 {
-  background-color: #111c30 !important;
-  color: #f1f5f9;
+  background-color: var(--md-surface-bg);
+  color: var(--md-ink-primary);
 }
 
 html.dark .bg-\[\#EAF0F6\],
@@ -779,31 +814,31 @@ html.dark .bg-slate-50\/80,
 html.dark .bg-slate-100,
 html.dark .bg-slate-100\/90,
 html.dark .bg-slate-100\/80 {
-  background-color: #1a2538 !important;
-  color: #f1f5f9;
+  background-color: var(--md-surface-muted);
+  color: var(--md-ink-primary);
 }
 
 html.dark .bg-slate-200,
 html.dark .bg-slate-200\/80,
 html.dark .bg-slate-200\/70 {
-  background-color: #273449 !important;
-  color: #e2e8f0;
+  background-color: var(--md-surface-elevated);
+  color: var(--md-ink-secondary);
 }
 
 /* Neutral text */
 html.dark .text-slate-900,
 html.dark .text-slate-800 {
-  color: #f8fafc !important;
+  color: var(--md-ink-primary);
 }
 
 html.dark .text-slate-700,
 html.dark .text-slate-600 {
-  color: #e2e8f0 !important;
+  color: var(--md-ink-secondary);
 }
 
 html.dark .text-slate-500,
 html.dark .text-slate-400 {
-  color: #cbd5e1 !important;
+  color: var(--md-ink-muted);
 }
 
 /* Neutral borders & dividers */
@@ -822,81 +857,81 @@ html.dark .border-slate-100\/80,
 html.dark .ring-slate-200\/75,
 html.dark .divide-slate-100 > :not(:first-child),
 html.dark .divide-slate-200 > :not(:first-child) {
-  border-color: rgba(71, 85, 105, 0.7) !important;
-  --tw-ring-color: rgba(71, 85, 105, 0.7) !important;
+  border-color: var(--md-border-subtle);
+  --tw-ring-color: var(--md-border-subtle);
 }
 
 /* Semantic tinted surfaces & accessible foregrounds (all 6 core modules) */
 html.dark .bg-emerald-50, html.dark .bg-emerald-50\/80, html.dark .bg-emerald-100, html.dark .bg-emerald-100\/80 {
-  background-color: rgba(6, 78, 59, 0.36) !important;
+  background-color: var(--md-tone-emerald-bg);
 }
 html.dark .text-emerald-700, html.dark .text-emerald-800, html.dark .text-emerald-900 {
-  color: #6ee7b7 !important;
+  color: var(--md-tone-emerald-ink);
 }
 html.dark .border-emerald-200, html.dark .border-emerald-200\/80, html.dark .border-emerald-300 {
-  border-color: rgba(52, 211, 153, 0.35) !important;
+  border-color: var(--md-tone-emerald-border);
 }
 
 html.dark .bg-rose-50, html.dark .bg-rose-50\/80, html.dark .bg-rose-100, html.dark .bg-red-50, html.dark .bg-red-100 {
-  background-color: rgba(136, 19, 55, 0.38) !important;
+  background-color: var(--md-tone-rose-bg);
 }
 html.dark .text-rose-700, html.dark .text-rose-800, html.dark .text-rose-900, html.dark .text-red-700, html.dark .text-red-800 {
-  color: #fda4af !important;
+  color: var(--md-tone-rose-ink);
 }
 html.dark .border-rose-200, html.dark .border-rose-200\/80, html.dark .border-rose-300, html.dark .border-red-200 {
-  border-color: rgba(251, 113, 133, 0.35) !important;
+  border-color: var(--md-tone-rose-border);
 }
 
 html.dark .bg-amber-50, html.dark .bg-amber-50\/80, html.dark .bg-amber-100, html.dark .bg-orange-50, html.dark .bg-orange-100 {
-  background-color: rgba(120, 53, 15, 0.38) !important;
+  background-color: var(--md-tone-amber-bg);
 }
 html.dark .text-amber-700, html.dark .text-amber-800, html.dark .text-amber-900, html.dark .text-orange-700, html.dark .text-orange-800 {
-  color: #fcd34d !important;
+  color: var(--md-tone-amber-ink);
 }
 html.dark .border-amber-200, html.dark .border-amber-200\/80, html.dark .border-amber-300, html.dark .border-orange-200 {
-  border-color: rgba(251, 191, 36, 0.35) !important;
+  border-color: var(--md-tone-amber-border);
 }
 
 html.dark .bg-sky-50, html.dark .bg-sky-50\/80, html.dark .bg-sky-100, html.dark .bg-blue-50, html.dark .bg-blue-100 {
-  background-color: rgba(12, 74, 110, 0.4) !important;
+  background-color: var(--md-tone-sky-bg);
 }
 html.dark .text-sky-700, html.dark .text-sky-800, html.dark .text-sky-900, html.dark .text-blue-700, html.dark .text-blue-800 {
-  color: #7dd3fc !important;
+  color: var(--md-tone-sky-ink);
 }
 html.dark .border-sky-200, html.dark .border-sky-200\/80, html.dark .border-sky-300, html.dark .border-blue-200 {
-  border-color: rgba(56, 189, 248, 0.35) !important;
+  border-color: var(--md-tone-sky-border);
 }
 
 html.dark .bg-cyan-50, html.dark .bg-cyan-100, html.dark .bg-teal-50, html.dark .bg-teal-100 {
-  background-color: rgba(21, 94, 117, 0.38) !important;
+  background-color: var(--md-tone-cyan-bg);
 }
 html.dark .text-cyan-700, html.dark .text-cyan-800, html.dark .text-cyan-900, html.dark .text-teal-700, html.dark .text-teal-800 {
-  color: #67e8f9 !important;
+  color: var(--md-tone-cyan-ink);
 }
 html.dark .border-cyan-200, html.dark .border-cyan-300, html.dark .border-teal-200 {
-  border-color: rgba(34, 211, 238, 0.35) !important;
+  border-color: var(--md-tone-cyan-border);
 }
 
 html.dark .bg-violet-50, html.dark .bg-violet-100, html.dark .bg-indigo-50, html.dark .bg-indigo-100, html.dark .bg-purple-50, html.dark .bg-purple-100 {
-  background-color: rgba(76, 29, 149, 0.38) !important;
+  background-color: var(--md-tone-violet-bg);
 }
 html.dark .text-violet-700, html.dark .text-violet-800, html.dark .text-violet-900, html.dark .text-indigo-700, html.dark .text-indigo-800, html.dark .text-purple-700, html.dark .text-purple-800 {
-  color: #c4b5fd !important;
+  color: var(--md-tone-violet-ink);
 }
 html.dark .border-violet-200, html.dark .border-violet-300, html.dark .border-indigo-200, html.dark .border-purple-200 {
-  border-color: rgba(167, 139, 250, 0.35) !important;
+  border-color: var(--md-tone-violet-border);
 }
 
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #0f172a;
-  color: #f8fafc;
-  border-color: #475569;
+  background-color: var(--md-input-bg);
+  color: var(--md-ink-primary);
+  border-color: var(--md-input-border);
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #94a3b8;
+  color: var(--md-input-placeholder);
 }
 

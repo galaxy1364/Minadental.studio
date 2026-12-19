@@ -415,7 +415,7 @@ export async function sendTestPhoneNotificationDetailed(
       message:
         perm === 'denied'
           ? 'مجوز نوتیفیکیشن در تنظیمات مرورگر/گوشی مسدود است.'
-          : 'مجوز نوتیفیکیشن تایید نشد.',
+          : 'مجوز نوتیفیکیشن تأیید نشد.',
     };
   }
   const ch = await showSystemNotification(
@@ -654,7 +654,7 @@ export async function subscribePhoneWebPush(): Promise<{ ok: boolean; message: s
     return { ok: false, message: 'سرویس‌ورکر روی این مرورگر پشتیبانی نمی‌شود.' };
   }
   if (getNotificationPermissionState() !== 'granted') {
-    return { ok: false, message: 'ابتدا مجوز نوتیفیکیشن گوشی را تایید کنید.' };
+    return { ok: false, message: 'ابتدا مجوز نوتیفیکیشن گوشی را تأیید کنید.' };
   }
   try {
     const token = await getFirebaseIdToken();
@@ -993,7 +993,7 @@ export async function activateAllPhoneCapabilities(
     message =
       permission === 'denied'
         ? 'حافظه آفلاین فعال شد · مجوز نوتیفیکیشن در تنظیمات مرورگر گوشی مسدود است.'
-        : 'مجوز نوتیفیکیشن تایید نشد · دوباره روی دکمه بزنید.';
+        : 'مجوز نوتیفیکیشن تأیید نشد · دوباره روی دکمه بزنید.';
   }
 
   return {

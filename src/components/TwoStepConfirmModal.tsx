@@ -339,7 +339,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                 <div className="mx-4 mb-1 rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-bold text-rose-900 flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <span>
-                    حذف مستقیم پرونده ممنوع است — فقط با رمز مدیر، بکاپ خودکار و انتقال امن به بایگانی انجام می‌شود.
+                    حذف مستقیم پرونده ممنوع است — فقط با رمز مدیر، پشتیبان خودکار و انتقال امن به بایگانی انجام می‌شود.
                   </span>
                 </div>
               )}
@@ -432,7 +432,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                           <Lock className="w-3.5 h-3.5 text-violet-600" />
                         )}
                         {stepOneUnlocked
-                          ? 'مرحله ۱ تایید شد — در انتظار تأیید نهایی'
+                          ? 'مرحله ۱ تأیید شد — در انتظار تأیید نهایی'
                           : 'قفل ایمنی دو مرحله‌ای (محافظت از لمس تصادفی)'}
                       </span>
                       <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 tabular-nums">
@@ -549,7 +549,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                           <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-[11px] font-bold text-rose-800 flex items-center gap-1.5">
                             <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                             {pending.isPatientDelete
-                              ? 'قفل باز شد — بکاپ خودکار گرفته و پرونده به بایگانی منتقل می‌شود.'
+                              ? 'قفل باز شد — پشتیبان خودکار گرفته و پرونده به بایگانی منتقل می‌شود.'
                               : 'قفل حذف باز شد — آیا از حذف قطعی این مورد اطمینان کامل دارید؟'}
                           </div>
                         )}

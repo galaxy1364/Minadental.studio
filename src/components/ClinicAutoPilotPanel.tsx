@@ -27,6 +27,7 @@ import {
   addJalaliDays,
   diffJalaliDays,
   formatJalaliDisplay,
+  formatPersianNumber,
   getTodayJalaliKey,
   toPersianDigits,
 } from '../utils/jalali';
@@ -191,15 +192,14 @@ export const ClinicAutoPilotPanel: React.FC<{
       const marker = `[AP-FIN-${fin.id}]`;
       const tier = isBounced || dLeft <= 3 ? 'سطح ۲ · ارجاع به مدیر مطب' : 'سطح ۱ · پیگیری منشی';
       const smsBody = isBounced
-        ? `بیمار گرامی ${fin.patientName}، چک به مبلغ ${toPersianDigits(
-            Math.round(Number(fin.amount || 0)).toLocaleString('en-US')
+        ? `بیمار گرامی ${fin.patientName}، چک به مبلغ ${formatPersianNumber(
+            Number(fin.amount || 0)
           )} تومان برگشت خورده است. لطفاً امروز جهت تعیین تکلیف با مطب مینادنتال تماس بگیرید.`
         : `بیمار گرامی ${fin.patientName}، لطفاً چک صیادی سررسید ${formatJalaliDisplay(
             fin.dueDateKey
-          )} به مبلغ ${toPersianDigits(
-            Math.round(Number(fin.amount || 0)).toLocaleString('en-US')
+          )} به مبلغ ${formatPersianNumber(
+            Number(fin.amount || 0)
           )} تومان را حداکثر تا ۴۸ ساعت آینده در سامانه صیاد ثبت فرمایید. کلینیک مینادنتال`;
-
       list.push({
         id: `auto-fin-${fin.id}`,
         category: 'sayadi_escalation',
@@ -208,7 +208,7 @@ export const ClinicAutoPilotPanel: React.FC<{
         title: isBounced
           ? `چک برگشتی فوری · ${fin.patientName}`
           : `چک صیادی ثبت‌نشده · ${fin.patientName}`,
-        subtitle: `مبلغ ${toPersianDigits(Math.round(Number(fin.amount || 0)).toLocaleString('en-US'))} تومان · سررسید ${formatJalaliDisplay(
+        subtitle: `مبلغ ${formatPersianNumber(Number(fin.amount || 0))} تومان · سررسید ${formatJalaliDisplay(
           fin.dueDateKey
         )} (${dLeft < 0 ? `${toPersianDigits(Math.abs(dLeft))} روز گذشته` : `${toPersianDigits(dLeft)} روز مانده`})`,
         patientName: fin.patientName,
@@ -286,8 +286,8 @@ export const ClinicAutoPilotPanel: React.FC<{
         id: `auto-lab-delay-${lab.id}`,
         category: 'lab_delay',
         severity: 'critical',
-        escalationTier: `تاخیر ${toPersianDigits(Math.abs(dLeft))} روزه لابراتوار`,
-        title: `پیگیری تاخیر لابراتوار ${lab.labName} · ${lab.patientName}`,
+        escalationTier: `تأخیر ${toPersianDigits(Math.abs(dLeft))} روزه لابراتوار`,
+        title: `پیگیری تأخیر لابراتوار ${lab.labName} · ${lab.patientName}`,
         subtitle: `${lab.workType} · موعد تحویل ${formatJalaliDisplay(lab.dueDateKey)} بوده است`,
         patientName: lab.labName,
         patientPhone: labCatalog?.phone || '',
@@ -295,7 +295,7 @@ export const ClinicAutoPilotPanel: React.FC<{
         primaryLabel: 'ثبت پیگیری فوری',
         execute: async () => {
           await upsertCustomReminder({
-            title: `پیگیری فوری تاخیر لابراتوار ${lab.labName} (${lab.patientName})`,
+            title: `پیگیری فوری تأخیر لابراتوار ${lab.labName} (${lab.patientName})`,
             dueDateKey: today,
             category: 'lab',
             priority: 'high',
@@ -304,9 +304,9 @@ export const ClinicAutoPilotPanel: React.FC<{
             assignedToStaffId: activeStaff.id,
             assignedToName: activeStaff.name,
             done: false,
-            notes: `${marker} تاخیر ${Math.abs(dLeft)} روزه ${lab.workType}`,
+            notes: `${marker} تأخیر ${Math.abs(dLeft)} روزه ${lab.workType}`,
           });
-          return `پیگیری فوری تاخیر لابراتوار ${lab.labName} ثبت شد ✓`;
+          return `پیگیری فوری تأخیر لابراتوار ${lab.labName} ثبت شد ✓`;
         },
       });
     }
@@ -376,9 +376,9 @@ export const ClinicAutoPilotPanel: React.FC<{
         category: 'inventory_reorder',
         severity: low || expDays <= 7 ? 'critical' : 'normal',
         escalationTier: low ? 'کمبود بحرانی انبار' : 'کنترل انقضا انبار',
-        title: low ? `تامین فوری: ${inv.name}` : `بررسی انقضا: ${inv.name}`,
+        title: low ? `تأمین فوری: ${inv.name}` : `بررسی انقضا: ${inv.name}`,
         subtitle: low
-          ? `موجودی ${toPersianDigits(inv.quantity)} از حداقل ${toPersianDigits(inv.minQuantity)} ${inv.unit} · تامین‌کننده: ${inv.supplier || 'نامشخص'}`
+          ? `موجودی ${toPersianDigits(inv.quantity)} از حداقل ${toPersianDigits(inv.minQuantity)} ${inv.unit} · تأمین‌کننده: ${inv.supplier || 'نامشخص'}`
           : `تاریخ انقضا ${formatJalaliDisplay(inv.expiryKey)} (${toPersianDigits(expDays)} روز مانده)`,
         primaryLabel: 'ثبت یادآور خرید',
         execute: async () => {
@@ -390,9 +390,9 @@ export const ClinicAutoPilotPanel: React.FC<{
             assignedToStaffId: activeStaff.id,
             assignedToName: activeStaff.name,
             done: false,
-            notes: `${marker} تامین‌کننده: ${inv.supplier || '-'} · موجودی: ${inv.quantity}`,
+            notes: `${marker} تأمین‌کننده: ${inv.supplier || '-'} · موجودی: ${inv.quantity}`,
           });
-          return `یادآور تامین ${inv.name} در چرخه خرید مطب ثبت شد ✓`;
+          return `یادآور تأمین ${inv.name} در چرخه خرید مطب ثبت شد ✓`;
         },
       });
     }
@@ -530,8 +530,8 @@ export const ClinicAutoPilotPanel: React.FC<{
             { id: 'waitlist_fill', label: 'جایگزینی نوبت' },
             { id: 'lab_delivery_chain', label: 'تحویل لابراتوار' },
             { id: 'implant_chain', label: 'زنجیره ایمپلنت' },
-            { id: 'lab_delay', label: 'تاخیر لب' },
-            { id: 'inventory_reorder', label: 'تامین انبار' },
+            { id: 'lab_delay', label: 'تأخیر لابراتوار' },
+            { id: 'inventory_reorder', label: 'تأمین انبار' },
           ] as const
         ).map((tab) => (
           <button

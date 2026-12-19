@@ -64,21 +64,13 @@ export const ClinicSplashScreen: React.FC = () => {
   return (
     <div
       onClick={() => setVisible(false)}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 cursor-pointer select-none minadental-canvas transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] cursor-pointer select-none minadental-canvas transition-opacity duration-300 ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
-      style={{
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-      }}
     >
       {/* Ambient Liquid Glass Aura (lightweight radial gradients — zero blur-3xl software paint cost) */}
       <div
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 85% 15%, rgba(196,181,253,0.28), transparent 45%), radial-gradient(circle at 15% 85%, rgba(125,211,252,0.25), transparent 45%)',
-        }}
+        className="pointer-events-none absolute inset-0 overflow-hidden bg-[radial-gradient(circle_at_85%_15%,rgba(196,181,253,0.28),transparent_45%),radial-gradient(circle_at_15%_85%,rgba(125,211,252,0.25),transparent_45%)]"
       />
 
       <div className="relative flex flex-col items-center text-center space-y-4">
@@ -86,10 +78,7 @@ export const ClinicSplashScreen: React.FC = () => {
         <ExpressiveToothMascot mood={clinicMood.mood} size={136} />
 
         <div className="space-y-1">
-          <h1
-            className="inline-block text-2xl sm:text-3xl font-black tracking-[0.04em] text-slate-900"
-            style={{ transform: 'scaleX(1.16)' }}
-          >
+          <h1 className="inline-block scale-x-[1.16] text-2xl sm:text-3xl font-black tracking-[0.04em] text-slate-900">
             مینادنتال
           </h1>
           <p className="text-xs sm:text-sm font-bold text-slate-600">

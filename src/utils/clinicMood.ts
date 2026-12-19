@@ -204,7 +204,7 @@ export function computeClinicMood(params: {
     headline: 'همه کارها منظم و انجام شد',
     subtitle:
       completedCount > 0
-        ? `${toPersianDigits(completedCount)} کار تکمیل‌شده بدون تاخیر`
+        ? `${toPersianDigits(completedCount)} کار تکمیل‌شده بدون تأخیر`
         : 'برنامه کلینیک مرتب و بدون معوقه',
     accentColor: 'emerald',
     themeColorHex: '#10B981',

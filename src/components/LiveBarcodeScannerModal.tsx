@@ -383,7 +383,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
       );
     } catch {
       setCameraError(
-        'دسترسی به دوربین تایید نشد یا در پیش‌نمایش محدود است. از دکمه «اسکن از عکس» یا ورود دستی استفاده کنید.'
+        'دسترسی به دوربین تأیید نشد یا در پیش‌نمایش محدود است. از دکمه «اسکن از عکس» یا ورود دستی استفاده کنید.'
       );
       setCameraActive(false);
     }
@@ -719,7 +719,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition"
             >
               <Check className="w-4 h-4" />
-              <span>{mode === 'post_surgery_checkout' ? 'ثبت و کسر از انبار' : 'تایید بارکد'}</span>
+              <span>{mode === 'post_surgery_checkout' ? 'ثبت و کسر از انبار' : 'تأیید بارکد'}</span>
             </button>
           </div>
         </div>

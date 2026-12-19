@@ -1,7 +1,7 @@
 import React from 'react';
 import { Printer, X } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
-import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { formatJalaliDisplay, formatPersianNumber, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import { PalmerInline, parsePalmerCode } from './PalmerBadge';
 
 export interface PrintSlipRow {
@@ -139,7 +139,7 @@ const InvoiceQrSvg: React.FC<{ payload: string; size?: number }> = ({ payload, s
 };
 
 function formatNumToman(val: number): string {
-  return toPersianDigits(Math.round(Math.abs(val)).toLocaleString('en-US'));
+  return formatPersianNumber(Math.abs(val));
 }
 
 /**
@@ -287,14 +287,14 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
               <div className="text-left text-[11px] font-bold text-slate-700 tabular-nums space-y-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
                 <p className="font-black text-slate-950">{slip.title}</p>
                 {slip.kind === 'official_invoice' && (
-                  <span className="inline-block px-2 py-0.5 rounded-md bg-slate-900 text-white text-[9.5px] font-black">
+                  <span className="inline-block px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-black">
                     {copyBadgeLabel}
                   </span>
                 )}
                 <p>شماره برگه: {toPersianDigits(slip.slipNumber)}</p>
                 <p>تاریخ صدور: {dateLabel}</p>
                 {slip.kind === 'official_invoice' && (
-                  <p className="text-[9.5px] font-mono text-slate-500 dir-ltr">{qrTrackingCode}</p>
+                  <p className="text-[10px] font-mono text-slate-500 dir-ltr">{qrTrackingCode}</p>
                 )}
               </div>
             </div>
@@ -390,7 +390,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                         <td className="py-2 px-2 font-bold text-slate-900">
                           <div>{row.title}</div>
                           {row.detail && (
-                            <div className="text-[9.5px] font-semibold text-slate-500 mt-0.5 leading-relaxed">
+                            <div className="text-[10px] font-semibold text-slate-500 mt-0.5 leading-relaxed">
                               {row.detail}
                             </div>
                           )}
@@ -525,7 +525,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                     </span>
                     <span className="font-black text-emerald-800 shrink-0">
                       {slip.legalAudit.integrityVerified !== false
-                        ? 'اصالت تایید شده (بدون دستکاری)'
+                        ? 'اصالت تأیید شده (بدون دستکاری)'
                         : 'نیازمند بررسی اصالت'}
                     </span>
                   </div>
@@ -580,7 +580,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                     )}
                   </div>
                   {slip.legalAudit.documentSha256 && (
-                    <p className="font-mono text-[9px] text-slate-700 break-all dir-ltr pt-1 border-t border-emerald-200/80">
+                    <p className="font-mono text-[10px] text-slate-700 break-all dir-ltr pt-1 border-t border-emerald-200/80">
                       SHA-256 Seal: {slip.legalAudit.documentSha256}
                     </p>
                   )}

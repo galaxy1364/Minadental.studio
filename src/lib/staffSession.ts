@@ -12,6 +12,11 @@ function deriveSecretBuffer(rawSecret?: string): Buffer {
   if (candidate.length >= 16) {
     return crypto.createHash('sha256').update(candidate, 'utf8').digest();
   }
+  if (process.env.NODE_ENV === 'production') {
+    console.warn(
+      '[auth] STAFF_SESSION_SECRET is missing or shorter than 16 characters; using ephemeral in-memory key. Set STAFF_SESSION_SECRET in environment variables to preserve sessions across restarts.'
+    );
+  }
   return crypto.randomBytes(32);
 }
 
@@ -44,13 +49,9 @@ export interface StaffSessionClaims {
 
 function pruneRevokedJtis(nowMs: number): void {
   if (revokedJtis.size < 2000) return;
+  // Never evict still-unexpired revoked tokens; only drop entries past their expiration timestamp
   for (const [jti, expMs] of revokedJtis.entries()) {
     if (nowMs >= expMs) revokedJtis.delete(jti);
-  }
-  while (revokedJtis.size > 4000) {
-    const oldest = revokedJtis.keys().next().value;
-    if (!oldest) break;
-    revokedJtis.delete(oldest);
   }
 }
 
@@ -178,6 +179,7 @@ export function revokeStaffSessionToken(token: string): {
   revoked: boolean;
   jti?: string;
   staffId?: string;
+  expiresAtMs?: number;
 } {
   const claims = verifyStaffSessionToken(token);
   if (!claims) return { revoked: false };
@@ -185,7 +187,7 @@ export function revokeStaffSessionToken(token: string): {
   pruneRevokedJtis(nowMs);
   const expMs = Math.max(nowMs + 60_000, claims.exp * 1000 + 60_000);
   revokedJtis.set(claims.jti, expMs);
-  return { revoked: true, jti: claims.jti, staffId: claims.staffId };
+  return { revoked: true, jti: claims.jti, staffId: claims.staffId, expiresAtMs: expMs };
 }
 
 export function revokeAllSessionsForStaff(staffId: string, cutoffMsOverride?: number): number {
@@ -197,6 +199,30 @@ export function revokeAllSessionsForStaff(staffId: string, cutoffMsOverride?: nu
   const effective = Math.max(prev, cutoffMs);
   revokedStaffBeforeMs.set(staffId, effective);
   return effective;
+}
+
+export function hydrateStaffRevocations(entries: {
+  jtis?: Array<{ jti: string; expiresAtMs: number }>;
+  staffCutoffs?: Array<{ staffId: string; cutoffMs: number }>;
+}): void {
+  const nowMs = Date.now();
+  for (const item of entries.jtis ?? []) {
+    if (item.jti && item.expiresAtMs > nowMs) {
+      const prev = revokedJtis.get(item.jti) ?? 0;
+      if (item.expiresAtMs > prev) {
+        revokedJtis.set(item.jti, item.expiresAtMs);
+      }
+    }
+  }
+  for (const item of entries.staffCutoffs ?? []) {
+    if (item.staffId && Number.isFinite(item.cutoffMs)) {
+      const prev = revokedStaffBeforeMs.get(item.staffId) ?? 0;
+      if (item.cutoffMs > prev) {
+        revokedStaffBeforeMs.set(item.staffId, item.cutoffMs);
+      }
+    }
+  }
+  pruneRevokedJtis(nowMs);
 }
 
 export function isStaffSessionTokenRevoked(token: string): boolean {

@@ -437,8 +437,7 @@ const ClinicLetterheadEditor: React.FC<{
             onPointerMove={handleSigPointerMove}
             onPointerUp={handleSigPointerUp}
             onPointerCancel={handleSigPointerUp}
-            className="w-full h-24 rounded-xl bg-white border border-dashed border-indigo-200 cursor-crosshair"
-            style={{ touchAction: 'none' }}
+            className="w-full h-24 rounded-xl bg-white border border-dashed border-indigo-200 cursor-crosshair touch-none"
           />
         </div>
       )}
@@ -1098,7 +1097,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           onBlur={(val) => {
                             if (val !== (m.monthlySalary ?? 0)) {
                               void upsertStaff({ ...m, monthlySalary: val });
-                              setFeedback(`حقوق ماهانه ${m.name} بروزرسانی شد.`);
+                              setFeedback(`حقوق ماهانه ${m.name} به‌روزرسانی شد.`);
                             }
                           }}
                           placeholder="حقوق ماهانه"
@@ -1177,7 +1176,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           }
                           className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-slate-50"
                         >
-                          <option value="net_half">(کارکرد − لب) ÷ ۲</option>
+                          <option value="net_half">(کارکرد − لابراتوار) ÷ ۲</option>
                           <option value="percent">درصدی اختصاصی</option>
                           <option value="fixed">دستمزد ثابت</option>
                           <option value="owner_full">مدیر کل مطب</option>
@@ -1390,7 +1389,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               className="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
               <KeyRound className="w-4 h-4" />
-              {hasDeletePassword ? 'بروزرسانی رمز قفل حذف' : 'ثبت و فعال‌سازی رمز قفل حذف'}
+              {hasDeletePassword ? 'به‌روزرسانی رمز قفل حذف' : 'ثبت و فعال‌سازی رمز قفل حذف'}
             </button>
           </form>
 
@@ -1427,7 +1426,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <div className="rounded-2xl bg-rose-50/80 border border-rose-200 p-3 text-[11px] font-bold text-rose-900 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-rose-600 shrink-0" />
               <span>
-                قفل عدم حذف قطعی پرونده بیمار فعال است: در صورت تأیید با رمز مدیر، بکاپ خودکار گرفته شده و پرونده به بایگانی منتقل می‌شود.
+                قفل عدم حذف قطعی پرونده بیمار فعال است: در صورت تأیید با رمز مدیر، پشتیبان خودکار گرفته شده و پرونده به بایگانی منتقل می‌شود.
               </span>
             </div>
           </div>
@@ -1444,7 +1443,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 className="text-xs font-bold text-indigo-700 flex items-center gap-1"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                بروزرسانی
+                به‌روزرسانی
               </button>
             </div>
 
@@ -1570,7 +1569,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                       )}
                       {chainReport.valid
-                        ? 'یکپارچگی زنجیره ممیزی تایید شد (بدون دستکاری)'
+                        ? 'یکپارچگی زنجیره ممیزی تأیید شد (بدون دستکاری)'
                         : `ناهماهنگی در ردیف ${toPersianDigits(chainReport.brokenAtSeq ?? 0)} شناسایی شد`}
                     </span>
                     <span className="tabular-nums text-[10px] px-2 py-0.5 rounded-lg bg-white/80">
@@ -1712,7 +1711,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <h3 className="text-sm font-black text-slate-900">پشتیبان‌گیری ابری و گوگل درایو</h3>
                   <p className="text-[11px] font-bold text-slate-400">
                     {firebaseUser && driveConnected
-                      ? 'متصل به MinaDental_Backups و Cloud SQL'
+                      ? 'متصل به فضای ابری گوگل درایو و سرور'
                       : firebaseUser && cloudSynced
                       ? 'همگام‌سازی ابری فعال'
                       : 'آماده اتصال گوگل درایو'}
@@ -1752,11 +1751,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 onClick={async () => {
                   triggerHaptic('success');
                   await createBackup(backupLabel);
-                  setFeedback('بکاپ در حافظه دستگاه و Cloud SQL ثبت شد.');
+                  setFeedback('پشتیبان در حافظه دستگاه و سرور ثبت شد.');
                 }}
                 className="px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black"
               >
-                بکاپ آنی (SQL و لوکال)
+                پشتیبان فوری (سرور و دستگاه)
               </button>
               {isAdminUser && (
                 <button
@@ -1781,9 +1780,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       };
                       if (res.ok && data.ok) {
                         triggerHaptic('success');
-                        setFeedback(`بکاپ ۲۴ ساعته سرور ثبت شد ✓ (${data.label || ''})`);
+                        setFeedback(`پشتیبان ۲۴ ساعته سرور ثبت شد ✓ (${data.label || ''})`);
                       } else {
-                        setFeedback(data.error || 'خطا در بکاپ سرور');
+                        setFeedback(data.error || 'خطا در پشتیبان سرور');
                       }
                     } finally {
                       setServerAutoBackupBusy(false);
@@ -1791,7 +1790,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   }}
                   className="px-4 py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-black disabled:opacity-60"
                 >
-                  {serverAutoBackupBusy ? 'در حال ثبت بکاپ سرور...' : 'بکاپ ۲۴ ساعته سرور'}
+                  {serverAutoBackupBusy ? 'در حال ثبت پشتیبان سرور...' : 'پشتیبان ۲۴ ساعته سرور'}
                 </button>
               )}
               {driveConnected && (
@@ -1823,7 +1822,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 className="px-3.5 py-2 rounded-2xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5"
               >
                 <Download className="w-4 h-4" />
-                دانلود JSON
+                دانلود فایل پشتیبان
               </button>
               <button
                 type="button"
@@ -1865,7 +1864,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   className="text-xs font-bold text-sky-700 flex items-center gap-1"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${driveBusy ? 'animate-spin' : ''}`} />
-                  بروزرسانی
+                  به‌روزرسانی
                 </button>
               </div>
               {driveFiles.map((df) => (
@@ -1894,7 +1893,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       type="button"
                       onClick={() =>
                         setPendingConfirm({
-                          title: 'تایید بازیابی از گوگل درایو',
+                          title: 'تأیید بازیابی از گوگل درایو',
                           message: `داده‌های مطب با فایل «${df.name}» جایگزین شود؟`,
                           confirmLabel: 'بازیابی',
                           onConfirm: async () => {
@@ -1956,7 +1955,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       return;
                     }
                     if (!b.payloadJson?.trim()) {
-                      setFeedback('محتوای این بکاپ در سطح دسترسی فعلی محدود شده است.');
+                      setFeedback('محتوای این نسخه پشتیبان در سطح دسترسی فعلی محدود شده است.');
                       return;
                     }
                     try {
@@ -1970,7 +1969,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         return;
                       }
                       setPendingConfirm({
-                        title: 'تایید بازیابی',
+                        title: 'تأیید بازیابی',
                         message: `اطلاعات به نسخه «${b.label}» برگردانده شود؟`,
                         confirmLabel: 'بازیابی',
                         onConfirm: async () => {
@@ -1979,7 +1978,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         },
                       });
                     } catch {
-                      setFeedback('خطا در خواندن بکاپ.');
+                      setFeedback('خطا در خواندن فایل پشتیبان.');
                     }
                   }}
                   className="px-3 py-2 rounded-xl bg-amber-50 text-amber-800 text-xs font-black flex items-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed"
@@ -2306,7 +2305,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   const count = downloadPatientsCallerIdVCard(patients, clinicName);
                   setFeedback(
                     count > 0
-                      ? `فایل مخاطبین کالرآیدی برای ${toPersianDigits(count)} بیمار دانلود شد — در گوشی ایمپورت کنید تا هنگام زنگ خوردن نام بیمار نمایش داده شود.`
+                      ? `فایل مخاطبین کالرآیدی برای ${toPersianDigits(count)} بیمار دانلود شد — در گوشی وارد کنید تا هنگام زنگ خوردن نام بیمار نمایش داده شود.`
                       : 'بیمار با شماره معتبر برای خروجی یافت نشد.'
                   );
                 }}
@@ -2397,7 +2396,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <div className="flex items-center gap-2 font-bold text-sky-900">
                 <Database className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>
-                  حافظه لوکال: {toPersianDigits(cacheStats?.usageMb ?? 0)} MB
+                  حافظه دستگاه: {toPersianDigits(cacheStats?.usageMb ?? 0)} MB
                   {cacheStats?.persisted ? ' · محافظت دائمی فعال' : ' · آماده فعال‌سازی حفاظت دائمی'}
                 </span>
               </div>
@@ -2418,7 +2417,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-[11px] font-black flex items-center gap-1"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${cacheBusy ? 'animate-spin' : ''}`} />
-                  بروزرسانی کش گوشی
+                  به‌روزرسانی کش گوشی
                 </button>
                 {(cacheStats?.callLogsCount ?? 0) > 0 && (
                   <button
@@ -2487,13 +2486,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>
-                      بروزرسانی با موفقیت اعمال شد (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
+                      به‌روزرسانی با موفقیت اعمال شد (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
                     </span>
                     <button
                       type="button"
                       onClick={clearJustUpdated}
                       className="text-emerald-600 hover:text-emerald-800 mr-1"
-                      aria-label="بستن اعلان بروزرسانی"
+                      aria-label="بستن اعلان به‌روزرسانی"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -2564,7 +2563,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <a
               href="/api/platform/manifests"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5"
             >
               <Smartphone className="w-4 h-4" />
@@ -2694,7 +2693,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </div>
 
               <p className="text-[11px] text-indigo-200 leading-relaxed">
-                برای بروزرسانی فوری مخزن و گیت‌هاب پیجز، Personal Access Token گیت‌هاب خود را وارد کنید تا شاخه‌های main و gh-pages مستقیماً آپدیت شوند (توکن روی دستگاه ذخیره نمی‌شود):
+                برای به‌روزرسانی فوری مخزن و گیت‌هاب پیجز، Personal Access Token گیت‌هاب خود را وارد کنید تا شاخه‌های main و gh-pages مستقیماً به‌روزرسانی شوند (توکن روی دستگاه ذخیره نمی‌شود):
               </p>
 
               <div className="space-y-2">
@@ -2748,7 +2747,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 transition active:scale-98"
                 >
                   <Upload className={`w-4 h-4 ${pushingGit ? 'animate-bounce' : ''}`} />
-                  {pushingGit ? 'در حال ارسال کدهای بیلد به گیت‌هاب...' : 'ارسال مستقیم و بروزرسانی گیت‌هاب پیجز (Push to GitHub)'}
+                  {pushingGit ? 'در حال ارسال کدهای بیلد به گیت‌هاب...' : 'ارسال مستقیم و به‌روزرسانی گیت‌هاب پیجز'}
                 </button>
               </div>
             </div>
@@ -2828,7 +2827,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <a
                     href="/api/platform/capacitor-manifest"
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="px-2.5 py-1 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 font-black"
                   >
                     مشاهده Capacitor Manifest
@@ -3112,9 +3111,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               required
               value={srvCat}
               onChange={(e) => setSrvCat(e.target.value)}
-              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
-                !srvCat ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
             >
               <option value="">— انتخاب دسته‌بندی —</option>
               <option value="ترمیم و زیبایی">ترمیم و زیبایی</option>
@@ -3134,9 +3131,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               value={srvTitle}
               onChange={(e) => setSrvTitle(e.target.value)}
               placeholder="نام خدمت درمان..."
-              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
-                !srvTitle.trim() ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -3159,6 +3154,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               />
             </div>
           </div>
+          {(!srvCat || !srvTitle.trim() || srvPrice <= 0) && (
+            <p className="text-[11px] font-bold text-slate-500 text-center">
+              برای ذخیره: {[!srvCat && 'دسته‌بندی', !srvTitle.trim() && 'نام خدمت', srvPrice <= 0 && 'تعرفه'].filter(Boolean).join(' · ')}
+            </p>
+          )}
           <button
             type="submit"
             disabled={!srvCat || !srvTitle.trim() || srvPrice <= 0}
@@ -3180,14 +3180,26 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         accentHex="#6366F1"
         icon={<UserPlus className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="staff-member-form"
-            disabled={!stName.trim() || !stEmail.trim() || !stRole || (stRole === 'doctor' && !stShare)}
-            className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-sm font-black shadow-md"
-          >
-            پیش‌نمایش و ذخیره کاربر
-          </button>
+          <div className="space-y-1.5 w-full">
+            {(!stName.trim() || !stEmail.trim() || !stRole || (stRole === 'doctor' && !stShare)) && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ذخیره: {[
+                  !stName.trim() && 'نام و نام خانوادگی',
+                  !stEmail.trim() && 'ایمیل گوگل',
+                  !stRole && 'نقش',
+                  stRole === 'doctor' && !stShare && 'مدل سهم',
+                ].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            <button
+              type="submit"
+              form="staff-member-form"
+              disabled={!stName.trim() || !stEmail.trim() || !stRole || (stRole === 'doctor' && !stShare)}
+              className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-sm font-black shadow-md"
+            >
+              پیش‌نمایش و ذخیره کاربر
+            </button>
+          </div>
         }
       >
         <form id="staff-member-form" onSubmit={handleSaveStaff} className="space-y-3">
@@ -3201,9 +3213,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 required
                 value={stName}
                 onChange={(e) => setStName(e.target.value)}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
-                  !stName.trim() ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               />
             </div>
             <div>
@@ -3215,9 +3225,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 required
                 value={stEmail}
                 onChange={(e) => setStEmail(e.target.value)}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm dir-ltr text-right ${
-                  !stEmail.trim() ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm dir-ltr text-right"
               />
             </div>
             <div>
@@ -3237,9 +3245,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 required
                 value={stRole}
                 onChange={(e) => setStRole(e.target.value as StaffRole | '')}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
-                  !stRole ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
               >
                 <option value="">— انتخاب نقش —</option>
                 <option value="doctor">پزشک</option>
@@ -3260,12 +3266,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   required
                   value={stShare}
                   onChange={(e) => setStShare(e.target.value as ShareModel | '')}
-                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
-                    !stShare ? 'border-rose-300' : 'border-slate-200'
-                  }`}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
                 >
                   <option value="">— انتخاب مدل سهم —</option>
-                  <option value="net_half">(کارکرد − لب) ÷ ۲</option>
+                  <option value="net_half">(کارکرد − لابراتوار) ÷ ۲</option>
                   <option value="fixed">دستمزد ثابت</option>
                   <option value="percent">درصدی اختصاصی</option>
                 </select>
@@ -3329,7 +3333,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             onClick={() => setStaffPermsSheetOpen(false)}
             className="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-black shadow-md"
           >
-            تایید و بازگشت
+            تأیید و بازگشت
           </button>
         }
       >
@@ -3428,6 +3432,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold dir-ltr text-right focus:outline-none focus:border-violet-500"
             />
           </div>
+          {passDraft.trim().length < 6 && (
+            <p className="text-[11px] font-bold text-slate-500 px-1">
+              حداقل ۶ کاراکتر وارد کنید ({toPersianDigits(passDraft.trim().length)} از ۶)
+            </p>
+          )}
           <button
             type="button"
             disabled={passSaving || passDraft.trim().length < 6 || !passTargetStaff}

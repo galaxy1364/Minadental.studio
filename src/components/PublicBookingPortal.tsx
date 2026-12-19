@@ -500,6 +500,11 @@ export const PublicBookingPortal: React.FC = () => {
               </div>
             )}
 
+            {!submitting && !selectedTime && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ثبت نهایی، یکی از ساعت‌های خالی را انتخاب کنید.
+              </p>
+            )}
             <button
               type="submit"
               disabled={submitting || !selectedTime}

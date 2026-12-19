@@ -76,6 +76,7 @@ import {
   addDaysToJalaliKey,
   diffJalaliDays,
   formatJalaliDisplay,
+  formatPersianTimeHHMM,
   formatToman,
   getTodayJalaliKey,
   toPersianDigits,
@@ -337,7 +338,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           },
           {
             id: 'crm_segments',
-            label: 'بخش‌بندی و ROI',
+            label: 'بخش‌بندی بیماران',
             count: crmCampaigns.length,
           },
           {
@@ -430,7 +431,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setNewLotQty(1);
     setNewLotCost(item.unitCost || 0);
     setInvExp(item.expiryKey || '1407-01-01');
-    setInvSupplier(item.supplier || 'تامین‌کننده مطب');
+    setInvSupplier(item.supplier || 'تأمین‌کننده مطب');
     setInvBarcode(item.barcode || '');
     setInvRefCode(item.refCode || '');
     setInvLotNumber(item.lotNumber || '');
@@ -512,12 +513,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           : recent.map((c) => ({
               label: `${c.cycleNumber} · ${formatJalaliDisplay(c.dateKey)} (${toPersianDigits(c.time)})`,
               value: `${c.deviceName} · ${toPersianDigits(c.tempC)}°C · بووی‌دیک: ${
-                c.bowieDickPassed ? 'تایید' : 'رد'
+                c.bowieDickPassed ? 'تأیید' : 'رد'
               }${
                 c.sporeTestDone
                   ? ` · اسپور: ${
                       c.sporeTestResult === 'negative_ok'
-                        ? 'منفی (تایید)'
+                        ? 'منفی (تأیید)'
                         : c.sporeTestResult === 'positive_fail'
                         ? 'مثبت (خطا)'
                         : 'در انتظار'
@@ -543,7 +544,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           : recent.map((m) => ({
               label: `${formatJalaliDisplay(m.dateKey)} ${toPersianDigits(m.time)} · ${m.itemName}`,
               value: `${m.quantityDelta > 0 ? '+' : ''}${toPersianDigits(m.quantityDelta)} ${m.unit || 'عدد'}${
-                m.lotNumber ? ` · LOT: ${m.lotNumber}` : ''
+                m.lotNumber ? ` · سری ساخت: ${m.lotNumber}` : ''
               }${m.patientName ? ` · بیمار: ${m.patientName}` : ''}${
                 m.fromUnit && m.toUnit ? ` · ${m.fromUnit} ← ${m.toUnit}` : ''
               }`,
@@ -594,7 +595,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     e.preventDefault();
     const validLines = poLines.filter((l) => l.itemName.trim() && l.quantity > 0);
     if (!poSupplier.trim() || validLines.length === 0) {
-      setFeedback('لطفاً نام تامین‌کننده و حداقل یک قلم کالا با تعداد معتبر وارد کنید.');
+      setFeedback('لطفاً نام تأمین‌کننده و حداقل یک قلم کالا با تعداد معتبر وارد کنید.');
       return;
     }
     const totalAmount = validLines.reduce((s, l) => s + l.quantity * (l.unitCost || 0), 0);
@@ -673,7 +674,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         ? existingItem.unitStock
         : { [invLocation]: invQty },
       expiryKey: invExp,
-      supplier: invSupplier.trim() || 'تامین‌کننده مطب',
+      supplier: invSupplier.trim() || 'تأمین‌کننده مطب',
       barcode: invBarcode.trim() || undefined,
       refCode: invRefCode.trim() || undefined,
       lotNumber: invLotNumber.trim() || undefined,
@@ -711,7 +712,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         await upsertFinancial(
           {
             patientId: '',
-            patientName: invSupplier.trim() || 'تامین‌کننده مطب',
+            patientName: invSupplier.trim() || 'تأمین‌کننده مطب',
             doctorName: activeStaff?.name || 'مدیر',
             toothPalmer: '',
             kind: 'expense',
@@ -725,7 +726,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             reminderDaysBefore: 0,
             issueDateKey: today,
             dueDateKey: today,
-            notes: `${invSupplier.trim() || 'تامین‌کننده مطب'} · ${toPersianDigits(syncedRecord.quantity)} ${invUnit.trim()} · ثبت: ${activeStaff?.name || 'مدیر'}`,
+            notes: `${invSupplier.trim() || 'تأمین‌کننده مطب'} · ${toPersianDigits(syncedRecord.quantity)} ${invUnit.trim()} · ثبت: ${activeStaff?.name || 'مدیر'}`,
           },
           { skipConfirmation: true }
         );
@@ -841,7 +842,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             minQuantity: 2,
             unit: 'عدد',
             expiryKey: '1408-06-01',
-            supplier: res.brand ? `نمایندگی رسمی ${res.brand}` : 'تامین‌کننده ایمپلنت',
+            supplier: res.brand ? `نمایندگی رسمی ${res.brand}` : 'تأمین‌کننده ایمپلنت',
             barcode: res.barcode,
             refCode: res.refCode,
             lotNumber: res.lotNumber,
@@ -863,7 +864,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       setFeedback('لطفاً گیرنده، عنوان و متن پیام را مشخص کنید.');
       return;
     }
-    const nowTime = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    const nowTime = formatPersianTimeHHMM();
     try {
       await upsertMessage({
         targetName: msgTargetName.trim(),
@@ -1173,13 +1174,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                                   dir="ltr"
                                   className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-mono font-bold"
                                 >
-                                  FEFO LOT: {item.lotNumber}
+                                  سری ساخت: {item.lotNumber}
                                 </span>
                               )}
                               {activeLots.length > 0 && (
                                 <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-black flex items-center gap-1">
                                   <Layers className="w-3 h-3" />
-                                  {toPersianDigits(activeLots.length)} پارت FEFO
+                                  {toPersianDigits(activeLots.length)} پارت فعال
                                 </span>
                               )}
                             </div>
@@ -1483,7 +1484,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         <p className="text-[11px] font-bold text-slate-500 mt-1 tabular-nums">
                           {formatJalaliDisplay(m.dateKey)} · {toPersianDigits(m.time)} · ثبت: {m.staffName}
                           {m.patientName ? ` · بیمار: ${m.patientName}` : ''}
-                          {m.supplierName ? ` · تامین‌کننده: ${m.supplierName}` : ''}
+                          {m.supplierName ? ` · تأمین‌کننده: ${m.supplierName}` : ''}
                           {m.fromUnit && m.toUnit ? ` · ${m.fromUnit} ← ${m.toUnit}` : ''}
                         </p>
                       </div>
@@ -1513,7 +1514,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold text-slate-600 pt-1.5 border-t border-slate-100">
                         {m.lotNumber && (
                           <span dir="ltr" className="px-2 py-0.5 rounded bg-slate-100 font-mono">
-                            LOT: {m.lotNumber}
+                            سری ساخت: {m.lotNumber}
                           </span>
                         )}
                         {m.reason && <span>{m.reason}</span>}
@@ -1537,9 +1538,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   <ShoppingCart className="w-4.5 h-4.5" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-black text-slate-900">سفارش‌های خرید و فاکتور تامین‌کننده</h3>
+                  <h3 className="text-xs font-black text-slate-900">سفارش‌های خرید و فاکتور تأمین‌کننده</h3>
                   <p className="text-[10.5px] font-bold text-slate-500">
-                    دریافت فاکتور به صورت خودکار LOT و موجودی را به انبار و هزینه را در مالی ثبت می‌کند
+                    دریافت فاکتور به صورت خودکار شماره سری ساخت و موجودی را به انبار و هزینه را در مالی ثبت می‌کند
                   </p>
                 </div>
               </div>
@@ -1595,7 +1596,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         </span>
                       </div>
                       <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
-                        {po.supplierName || po.supplier || 'تامین‌کننده'} · ثبت:{' '}
+                        {po.supplierName || po.supplier || 'تأمین‌کننده'} · ثبت:{' '}
                         {formatJalaliDisplay(po.createdDateKey)}
                         {po.receivedDateKey ? ` · تحویل: ${formatJalaliDisplay(po.receivedDateKey)}` : ''}
                       </p>
@@ -1713,7 +1714,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           : 'bg-rose-100 text-rose-800'
                       }`}
                     >
-                      بووی‌دیک: {c.bowieDickPassed ? 'تایید' : 'رد'}
+                      بووی‌دیک: {c.bowieDickPassed ? 'تأیید' : 'رد'}
                     </span>
                     {c.sporeTestDone && (
                       <span
@@ -1727,7 +1728,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       >
                         تست اسپور:{' '}
                         {c.sporeTestResult === 'negative_ok'
-                          ? 'منفی (تایید)'
+                          ? 'منفی (تأیید)'
                           : c.sporeTestResult === 'positive_fail'
                           ? 'مثبت (خطا)'
                           : 'در انتظار'}
@@ -1966,26 +1967,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       {/* ==================== MESSAGES (MATCHING 001608) ==================== */}
       {mode === 'messages' && activeChip === 'history' && (
         <div className="space-y-3">
-          {/* Two-Way SMS Webhook Status Card */}
-          <div className="rounded-[22px] bg-gradient-to-l from-sky-50 via-white to-indigo-50/70 border border-sky-200/80 p-3 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-black text-sky-900">
-                <MessageSquareReply className="w-4 h-4 text-sky-600 shrink-0" />
-                <span>وب‌هوک پیامک دوطرفه (تایید / لغو خودکار نوبت)</span>
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black">
-                فعال
+          {/* Compact Two-Way SMS Status Notice (Internal Webhook URL lives in Settings) */}
+          <div className="rounded-[22px] bg-sky-50/90 border border-sky-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageSquareReply className="w-4 h-4 text-sky-600 shrink-0" />
+              <span className="text-[11px] font-bold text-sky-950 truncate">
+                پاسخ «۱» بیمار نوبت را تأیید و پاسخ «۲» لغو می‌کند
               </span>
             </div>
-            <p className="text-[11px] font-bold text-slate-600 leading-5">
-              پاسخ «۱» بیمار نوبت را تایید و پاسخ «۲» نوبت را لغو کرده و در این صندوق ثبت می‌شود:
-            </p>
-            <div
-              dir="ltr"
-              className="rounded-xl bg-white border border-sky-100 px-2.5 py-1.5 font-mono text-[10.5px] font-bold text-slate-700 break-all"
-            >
-              {typeof window !== 'undefined' ? `${window.location.origin}/api/sms/webhook/incoming` : '/api/sms/webhook/incoming'}
-            </div>
+            <span className="text-[10.5px] font-black text-emerald-700 shrink-0">
+              دوطرفه فعال
+            </span>
           </div>
 
           {/* Unread / All Filter Strip */}
@@ -2091,7 +2083,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 hover:bg-slate-200"
                       >
                         <Check className="w-3.5 h-3.5" />
-                        {m.read ? 'خوانده‌نشده' : 'خوانده شد'}
+                        {m.read ? 'علامت خوانده‌نشده' : 'علامت خوانده‌شده'}
                       </button>
                       {m.targetPhone && (
                         <a
@@ -2225,9 +2217,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   <Users className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-black text-slate-900">سگمنت هوشمند بیماران و ارسال کمپین</h3>
+                  <h3 className="text-xs font-black text-slate-900">دسته‌بندی بیماران و ارسال کمپین</h3>
                   <p className="text-[11px] font-bold text-slate-500">
-                    انتخاب خودکار بیماران هدف و محاسبه نرخ بازگشت و درآمد واقعی (ROI)
+                    انتخاب خودکار بیماران هدف و بررسی بازدهی کمپین پیامکی
                   </p>
                 </div>
               </div>
@@ -2287,6 +2279,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               />
             </div>
 
+            {!crmDispatching && (crmSegmentedPatients.length === 0 || !crmCampaignTitle.trim()) && (
+              <p className="text-[11px] font-bold text-slate-500 px-1">
+                {crmSegmentedPatients.length === 0
+                  ? 'در این گروه بیماری یافت نشد؛ گروه دیگری انتخاب کنید.'
+                  : 'برای فعال شدن ارسال، عنوان کمپین را وارد کنید.'}
+              </p>
+            )}
             <button
               type="button"
               disabled={crmDispatching || crmSegmentedPatients.length === 0 || !crmCampaignTitle.trim()}
@@ -2320,7 +2319,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     createdBy: activeStaff.name,
                   });
                   setFeedback(
-                    `کمپین برای ${toPersianDigits(targets.length)} بیمار ارسال و برای محاسبه ROI ثبت شد.`
+                    `کمپین برای ${toPersianDigits(targets.length)} بیمار ارسال و برای بررسی بازدهی ثبت شد.`
                   );
                 } catch (err) {
                   setFeedback(err instanceof Error ? err.message : 'خطا در ارسال کمپین');
@@ -2343,11 +2342,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-black text-slate-800 px-1">
               <TrendingUp className="w-4 h-4 text-emerald-600" />
-              <span>گزارش بازگشت سرمایه کمپین‌ها (ROI واقعی)</span>
+              <span>گزارش بازدهی کمپین‌های پیامکی</span>
             </div>
             {crmCampaigns.length === 0 ? (
               <div className="rounded-2xl bg-white/95 border border-slate-200 p-5 text-center text-xs font-bold text-slate-500">
-                هنوز کمپینی در CRM ثبت نشده است.
+                هنوز کمپین پیامکی ثبت نشده است.
               </div>
             ) : (
               crmCampaigns.map((camp) => {
@@ -2566,14 +2565,26 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         accentHex="#D97706"
         icon={editingInvId ? <Edit3 className="w-5 h-5" /> : <Package className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="inv-item-form"
-            disabled={!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation}
-            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
-          >
-            پیش‌نمایش و ذخیره در انبار
-          </button>
+          <div className="space-y-1.5 w-full">
+            {(!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation) && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ذخیره: {[
+                  !invName.trim() && 'نام کالا',
+                  !invCat.trim() && 'دسته‌بندی',
+                  !invUnit.trim() && 'واحد کل',
+                  !invLocation && 'انبار / یونیت',
+                ].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            <button
+              type="submit"
+              form="inv-item-form"
+              disabled={!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation}
+              className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
+            >
+              پیش‌نمایش و ذخیره در انبار
+            </button>
+          </div>
         }
       >
         <form id="inv-item-form" onSubmit={handleSaveInventory} className="space-y-3">
@@ -2621,9 +2632,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               value={invName}
               onChange={(e) => setInvName(e.target.value)}
               placeholder="نام کالا..."
-              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
-                !invName.trim() ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -2669,7 +2678,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تامین‌کننده</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تأمین‌کننده</label>
               <input
                 type="text"
                 value={invSupplier}
@@ -2716,9 +2725,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 required
                 value={invLocation}
                 onChange={(e) => setInvLocation(e.target.value)}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
-                  !invLocation ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
               >
                 <option value="">— انتخاب انبار / یونیت —</option>
                 {clinicUnits.map((u) => (
@@ -2773,7 +2780,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <div className="flex items-center justify-between">
               <span className="text-xs font-black text-slate-800 flex items-center gap-1">
                 <Layers className="w-3.5 h-3.5 text-amber-600" />
-                مدیریت پارت‌ها و انقضای چندگانه (FEFO)
+                مدیریت پارت‌ها و انقضای چندگانه (بر اساس نزدیک‌ترین انقضا)
               </span>
               <span className="text-[10.5px] font-bold text-slate-500">
                 {toPersianDigits(invLots.length)} پارت
@@ -2859,14 +2866,27 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         accentHex="#0891B2"
         icon={<ArrowLeftRight className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="inv-transfer-form"
-            disabled={!txItemId || !txFromUnit || !txToUnit || txFromUnit === txToUnit || txQty <= 0}
-            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
-          >
-            پیش‌نمایش و ثبت انتقال در کاردکس
-          </button>
+          <div className="space-y-1.5 w-full">
+            {(!txItemId || !txFromUnit || !txToUnit || txFromUnit === txToUnit || txQty <= 0) && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ثبت: {[
+                  !txItemId && 'کالا',
+                  !txFromUnit && 'مبدا',
+                  !txToUnit && 'مقصد',
+                  txFromUnit && txToUnit && txFromUnit === txToUnit && 'مبدا و مقصد نباید یکی باشند',
+                  txQty <= 0 && 'تعداد معتبر',
+                ].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            <button
+              type="submit"
+              form="inv-transfer-form"
+              disabled={!txItemId || !txFromUnit || !txToUnit || txFromUnit === txToUnit || txQty <= 0}
+              className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
+            >
+              پیش‌نمایش و ثبت انتقال در کاردکس
+            </button>
+          </div>
         }
       >
         <form id="inv-transfer-form" onSubmit={handleSaveTransfer} className="space-y-3">
@@ -2878,9 +2898,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               required
               value={txItemId}
               onChange={(e) => setTxItemId(e.target.value)}
-              className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm font-bold ${
-                !txItemId ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
             >
               <option value="">— انتخاب کالا —</option>
               {inventory.map((it) => (
@@ -2899,9 +2917,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 required
                 value={txFromUnit}
                 onChange={(e) => setTxFromUnit(e.target.value)}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
-                  !txFromUnit ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
               >
                 <option value="">— انتخاب مبدا —</option>
                 {clinicUnits.map((u) => (
@@ -2920,7 +2936,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 value={txToUnit}
                 onChange={(e) => setTxToUnit(e.target.value)}
                 className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
-                  !txToUnit || txFromUnit === txToUnit ? 'border-rose-300' : 'border-slate-200'
+                  txFromUnit && txToUnit && txFromUnit === txToUnit ? 'border-rose-400' : 'border-slate-200'
                 }`}
               >
                 <option value="">— انتخاب مقصد —</option>
@@ -2995,16 +3011,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                تامین‌کننده <span className="text-rose-500 font-black">*</span>
+                تأمین‌کننده <span className="text-rose-500 font-black">*</span>
               </label>
               <input
                 type="text"
                 required
                 value={poSupplier}
                 onChange={(e) => setPoSupplier(e.target.value)}
-                className={`w-full rounded-2xl border bg-white px-3 py-2 text-sm ${
-                  !poSupplier.trim() ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm"
               />
             </div>
           </div>
@@ -3207,7 +3221,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 onChange={(e) => setAutoBowieDick(e.target.value === 'pass')}
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
               >
-                <option value="pass">تایید (مثبت)</option>
+                <option value="pass">تأیید (مثبت)</option>
                 <option value="fail">رد شده</option>
               </select>
             </div>
@@ -3227,7 +3241,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
               >
                 <option value="none">انجام نشده</option>
-                <option value="negative_ok">منفی (تایید)</option>
+                <option value="negative_ok">منفی (تأیید)</option>
                 <option value="pending">در انتظار جواب</option>
                 <option value="positive_fail">مثبت (خطا)</option>
               </select>
@@ -3355,9 +3369,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   setMsgTargetPhone('');
                 }
               }}
-              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
-                !msgTargetName ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
             >
               <option value="">— انتخاب گیرنده —</option>
               <option value="همه پرسنل مطب">همه پرسنل مطب</option>
@@ -3380,9 +3392,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 value={msgTitle}
                 onChange={(e) => setMsgTitle(e.target.value)}
                 placeholder="موضوع"
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-sm ${
-                  !msgTitle.trim() ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               />
             </div>
             <div>
@@ -3416,11 +3426,21 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               value={msgBody}
               onChange={(e) => setMsgBody(e.target.value)}
               placeholder="متن پیام..."
-              className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm ${
-                !msgBody.trim() ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
+          {(!msgTargetName.trim() || !msgTitle.trim() || !msgBody.trim()) && (
+            <p className="text-[11px] font-bold text-slate-500 px-1">
+              برای ارسال پیام تکمیل کنید:{' '}
+              {[
+                !msgTargetName.trim() ? 'گیرنده' : null,
+                !msgTitle.trim() ? 'عنوان' : null,
+                !msgBody.trim() ? 'متن پیام' : null,
+              ]
+                .filter(Boolean)
+                .join('، ')}
+            </p>
+          )}
           <div className="flex items-center gap-2">
             <button
               type="submit"

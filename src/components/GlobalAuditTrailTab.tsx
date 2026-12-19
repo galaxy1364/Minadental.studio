@@ -39,12 +39,12 @@ const ENTITY_LABELS: Record<string, { label: string; cls: string }> = {
 const ACTION_LABELS: Record<string, string> = {
   upsert: 'ثبت / ویرایش',
   create: 'ایجاد',
-  update: 'بروزرسانی',
+  update: 'به‌روزرسانی',
   delete: 'حذف / بایگانی',
   restore: 'بازیابی',
   staff_password_set: 'تعیین رمز ورود پرسنل',
   set_delete_password: 'تغییر رمز مدیر',
-  backup: 'ایجاد بکاپ',
+  backup: 'ایجاد پشتیبان',
   catalog_update: 'ویرایش تعرفه/تنظیمات',
 };
 
@@ -152,7 +152,7 @@ export const GlobalAuditTrailTab: React.FC = () => {
             disabled={loading}
             onClick={() => void fetchLogs()}
             className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-            aria-label="بروزرسانی"
+            aria-label="به‌روزرسانی"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>

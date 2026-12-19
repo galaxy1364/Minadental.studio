@@ -34,6 +34,7 @@ import {
   getTodayJalaliKey,
   parseJalaliKey,
   PERSIAN_WEEKDAYS,
+  formatPersianNumber,
   sanitizeJalaliKey,
   toEnglishDigits,
   toPersianDigits,
@@ -326,7 +327,7 @@ const AGENT_TOOLS: FunctionDeclaration[] = [
         lotNumber: { type: Type.STRING, description: 'شماره سری ساخت LOT در صورت ورود' },
         expiryDateText: { type: Type.STRING, description: 'تاریخ انقضا در صورت ورود' },
         unitCostToman: { type: Type.NUMBER, description: 'قیمت واحد به تومان' },
-        supplier: { type: Type.STRING, description: 'نام تامین‌کننده' },
+        supplier: { type: Type.STRING, description: 'نام تأمین‌کننده' },
         note: { type: Type.STRING, description: 'توضیح تراکنش انبار' },
       },
       required: ['itemName', 'action', 'quantityDelta'],
@@ -826,7 +827,7 @@ async function buildValidatedProposal(params: {
       id: genProposalId('fin'),
       kind: 'financial',
       title: `پیش‌نمایش ثبت ${kindLabels[validKind]}`,
-      summary: `${patRes.best?.fullName || String(args.patientQuery || 'مطب')} · ${toPersianDigits(amount.toLocaleString('en-US'))} تومان${checkNumber ? ` · سریال ${toPersianDigits(checkNumber)}` : ''}`,
+      summary: `${patRes.best?.fullName || String(args.patientQuery || 'مطب')} · ${formatPersianNumber(amount)} تومان${checkNumber ? ` · سریال ${toPersianDigits(checkNumber)}` : ''}`,
       warnings,
       permissionsOk: permOk,
       permissionError: permOk ? undefined : 'حساب فعلی دسترسی ثبت اسناد مالی (`finance_manage`) ندارد.',
@@ -1068,7 +1069,7 @@ async function buildValidatedProposal(params: {
       title: action === 'in_purchase' ? 'پیش‌نمایش ورود کالا به انبار' : 'پیش‌نمایش خروج/تعدیل موجودی انبار',
       summary: `${matchedInv?.name || String(args.itemName || 'کالا')} · ${action === 'out_treatment' ? '−' : '+'}${toPersianDigits(qty)} ${matchedInv?.unit || String(args.unit || 'عدد')}`,
       warnings: !matchedInv
-        ? [`کالای «${String(args.itemName || '')}» در انبار یافت نشد — در صورت تایید به عنوان کالای جدید ثبت یا به نزدیک‌ترین کالا متصل می‌شود.`]
+        ? [`کالای «${String(args.itemName || '')}» در انبار یافت نشد — در صورت تأیید به عنوان کالای جدید ثبت یا به نزدیک‌ترین کالا متصل می‌شود.`]
         : [],
       permissionsOk: permOk,
       permissionError: permOk ? undefined : 'دسترسی مدیریت انبار (`inventory_manage`) ندارید.',
@@ -1185,7 +1186,7 @@ export async function runVisionAnalysisWithGemini(params: {
       : [
           `تاریخ امروز شمسی: ${todayKey}`,
           'این تصویر فاکتور خرید تجهیزات و متریال دندانپزشکی است.',
-          'اقلام کلیدی فاکتور، نام تامین‌کننده، تاریخ، تعداد و قیمت واحد (به تومان) را استخراج کن و برای اقلام مهم ابزار `propose_inventory_adjustment` با action=`in_purchase` را فراخوانی کن.',
+          'اقلام کلیدی فاکتور، نام تأمین‌کننده، تاریخ، تعداد و قیمت واحد (به تومان) را استخراج کن و برای اقلام مهم ابزار `propose_inventory_adjustment` با action=`in_purchase` را فراخوانی کن.',
           params.userNote ? `توضیح کاربر: ${params.userNote}` : '',
         ]
           .filter(Boolean)

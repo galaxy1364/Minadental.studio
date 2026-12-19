@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
-  Anchor,
   Bell,
   CalendarPlus,
   CheckCircle2,
@@ -590,7 +589,6 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
             amountToman: collectAmount,
             patientName: pat.fullName,
             terminalId: bankAcc?.terminalId || 'POS-101',
-            posBridgeHost: bankAcc?.posBridgeHost || '127.0.0.1:9090',
             referenceId: traceNo,
           });
           if (posRes?.referenceId) {
@@ -688,9 +686,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <select
                     value={aptPatientId}
                     onChange={(e) => setAptPatientId(e.target.value)}
-                    className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 ${
-                      !aptPatientId ? 'border-rose-300' : 'border-sky-200'
-                    }`}
+                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
                   >
                     <option value="">— انتخاب بیمار —</option>
                     {patients.slice(0, 150).map((p) => (
@@ -704,9 +700,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     value={isDoctorLockedAccount ? defaultDoctorNameForStaff : aptDoctorName}
                     disabled={isDoctorLockedAccount}
                     onChange={(e) => setAptDoctorName(e.target.value)}
-                    className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 disabled:bg-slate-100 ${
-                      !isDoctorLockedAccount && !aptDoctorName ? 'border-rose-300' : 'border-sky-200'
-                    }`}
+                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 disabled:bg-slate-100"
                   >
                     <option value="">— انتخاب پزشک —</option>
                     {doctorStaffList.map((doc) => (
@@ -719,9 +713,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <select
                     value={aptUnitName}
                     onChange={(e) => setAptUnitName(e.target.value)}
-                    className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 ${
-                      !aptUnitName ? 'border-rose-300' : 'border-sky-200'
-                    }`}
+                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
                   >
                     <option value="">— انتخاب یونیت —</option>
                     {clinicUnits.map((u) => (
@@ -752,9 +744,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     value={isDoctorLockedAccount ? defaultDoctorNameForStaff : aptDoctorName}
                     disabled={isDoctorLockedAccount}
                     onChange={(e) => setAptDoctorName(e.target.value)}
-                    className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 disabled:bg-slate-100 ${
-                      !isDoctorLockedAccount && !aptDoctorName ? 'border-rose-300' : 'border-sky-200'
-                    }`}
+                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 disabled:bg-slate-100"
                   >
                     <option value="">— انتخاب پزشک —</option>
                     {doctorStaffList.map((doc) => (
@@ -766,9 +756,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <select
                     value={aptUnitName}
                     onChange={(e) => setAptUnitName(e.target.value)}
-                    className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 ${
-                      !aptUnitName ? 'border-rose-300' : 'border-sky-200'
-                    }`}
+                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
                   >
                     <option value="">— انتخاب یونیت —</option>
                     {clinicUnits.map((u) => (
@@ -785,9 +773,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   type="time"
                   value={aptTime}
                   onChange={(e) => setAptTime(e.target.value)}
-                  className={`w-full min-w-[110px] rounded-xl border bg-white px-3 py-1.5 text-sm font-black text-slate-900 tabular-nums ${
-                    !aptTime ? 'border-rose-300' : 'border-sky-200'
-                  }`}
+                  className="w-full min-w-[110px] rounded-xl border border-sky-200 bg-white px-3 py-1.5 text-sm font-black text-slate-900 tabular-nums"
                 />
                 <select
                   value={aptDuration}
@@ -804,9 +790,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   value={aptReason}
                   onChange={(e) => setAptReason(e.target.value)}
                   placeholder="علت مراجعه..."
-                  className={`col-span-2 sm:col-span-1 rounded-xl border bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 ${
-                    !aptReason.trim() ? 'border-rose-300' : 'border-sky-200'
-                  }`}
+                  className="col-span-2 sm:col-span-1 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
                 />
                 {quickAptSameDayDuplicate && (
                   <div className="col-span-2 sm:col-span-4 rounded-xl bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] font-black text-rose-800">
@@ -942,9 +926,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
             <select
               value={effectiveTrtPatientId}
               onChange={(e) => setTrtPatientId(e.target.value)}
-              className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 ${
-                !effectiveTrtPatientId ? 'border-rose-300' : 'border-violet-200'
-              }`}
+              className="w-full rounded-xl border border-violet-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900"
             >
               <option value="">— انتخاب بیمار —</option>
               {patients.slice(0, 150).map((p) => (
@@ -958,9 +940,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               value={isDoctorLockedAccount ? defaultDoctorIdForStaff : trtDoctorId}
               disabled={isDoctorLockedAccount}
               onChange={(e) => setTrtDoctorId(e.target.value)}
-              className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 disabled:bg-slate-100 ${
-                !isDoctorLockedAccount && !trtDoctorId ? 'border-rose-300' : 'border-violet-200'
-              }`}
+              className="w-full rounded-xl border border-violet-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 disabled:bg-slate-100"
             >
               <option value="">— انتخاب پزشک —</option>
               {doctorStaffList.map((doc) => (
@@ -978,9 +958,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                 const found = services.find((s) => s.id === sid);
                 setTrtPrice(found ? found.price : 0);
               }}
-              className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 ${
-                !effectiveTrtServiceId ? 'border-rose-300' : 'border-violet-200'
-              }`}
+              className="w-full rounded-xl border border-violet-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900"
             >
               <option value="">— انتخاب خدمت درمانی —</option>
               {services.map((srv) => (
@@ -1117,9 +1095,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                       setFinAmount(0);
                     }
                   }}
-                  className={`w-full rounded-xl border bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 ${
-                    !effectiveFinPatientId ? 'border-rose-300' : 'border-emerald-200'
-                  }`}
+                  className="w-full rounded-xl border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900"
                 >
                   <option value="">— انتخاب بیمار —</option>
                   {patients.slice(0, 150).map((p) => (
@@ -1141,12 +1117,10 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     onChange={(e) =>
                       setFinMethod(e.target.value as 'pos' | 'cash' | 'transfer' | '')
                     }
-                    className={`w-full rounded-xl border bg-white px-2 py-1.5 text-[11px] font-black text-slate-900 ${
-                      !finMethod ? 'border-rose-300' : 'border-emerald-200'
-                    }`}
+                    className="w-full rounded-xl border border-emerald-200 bg-white px-2 py-1.5 text-[11px] font-black text-slate-900"
                   >
                     <option value="">— روش پرداخت —</option>
-                    <option value="pos">کارت‌خوان POS</option>
+                    <option value="pos">کارت‌خوان</option>
                     <option value="transfer">کارت‌به‌کارت</option>
                     <option value="cash">نقدی</option>
                   </select>
@@ -1154,11 +1128,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <select
                     value={finBankId}
                     onChange={(e) => setFinBankId(e.target.value)}
-                    className={`w-full rounded-xl border bg-white px-2 py-1.5 text-[11px] font-black text-slate-900 ${
-                      posAccounts.length > 0 && !finBankId && finMethod !== 'cash'
-                        ? 'border-rose-300'
-                        : 'border-emerald-200'
-                    }`}
+                    className="w-full rounded-xl border border-emerald-200 bg-white px-2 py-1.5 text-[11px] font-black text-slate-900"
                   >
                     <option value="">
                       {posAccounts.length > 0 ? '— انتخاب حساب / پوز —' : 'پوز اصلی مطب'}
@@ -1189,7 +1159,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <span>
                     {busyActionId === 'pos-charge'
                       ? 'در حال ارسال به پوز...'
-                      : 'ارسال مبلغ به کارت‌خوان PC-POS و تسویه'}
+                      : 'ارسال مبلغ به کارت‌خوان و تسویه'}
                   </span>
                 </button>
 
@@ -1454,9 +1424,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             <select
                               value={aptPatientId}
                               onChange={(e) => setAptPatientId(e.target.value)}
-                              className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-extrabold ${
-                                !aptPatientId ? 'border-rose-300' : 'border-slate-200'
-                              }`}
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
                             >
                               <option value="">— انتخاب بیمار * —</option>
                               {patients.slice(0, 150).map((p) => (
@@ -1469,11 +1437,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                               value={isDoctorLockedAccount ? defaultDoctorNameForStaff : aptDoctorName}
                               disabled={isDoctorLockedAccount}
                               onChange={(e) => setAptDoctorName(e.target.value)}
-                              className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-extrabold disabled:bg-slate-100 ${
-                                !isDoctorLockedAccount && !aptDoctorName
-                                  ? 'border-rose-300'
-                                  : 'border-slate-200'
-                              }`}
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold disabled:bg-slate-100"
                             >
                               <option value="">— انتخاب پزشک * —</option>
                               {doctorStaffList.map((doc) => (
@@ -1485,9 +1449,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             <select
                               value={aptUnitName}
                               onChange={(e) => setAptUnitName(e.target.value)}
-                              className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-extrabold ${
-                                !aptUnitName ? 'border-rose-300' : 'border-slate-200'
-                              }`}
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
                             >
                               <option value="">— انتخاب یونیت * —</option>
                               {clinicUnits.map((u) => (
@@ -1554,9 +1516,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             type="time"
                             value={aptTime}
                             onChange={(e) => setAptTime(e.target.value)}
-                            className={`w-full rounded-xl border bg-slate-50 px-3 py-2 text-sm font-black tabular-nums ${
-                              !aptTime ? 'border-rose-300' : 'border-slate-200'
-                            }`}
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black tabular-nums"
                           />
                           <select
                             value={aptDuration}
@@ -1573,9 +1533,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             value={aptReason}
                             onChange={(e) => setAptReason(e.target.value)}
                             placeholder="علت مراجعه *"
-                            className={`col-span-2 sm:col-span-1 rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-extrabold ${
-                              !aptReason.trim() ? 'border-rose-300' : 'border-slate-200'
-                            }`}
+                            className="col-span-2 sm:col-span-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
                           />
                           <button
                             type="submit"
@@ -1650,9 +1608,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         <select
                           value={effectiveTrtPatientId}
                           onChange={(e) => setTrtPatientId(e.target.value)}
-                          className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-black ${
-                            !effectiveTrtPatientId ? 'border-rose-300' : 'border-slate-200'
-                          }`}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
                         >
                           <option value="">— انتخاب بیمار * —</option>
                           {patients.slice(0, 150).map((p) => (
@@ -1666,11 +1622,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           value={isDoctorLockedAccount ? defaultDoctorIdForStaff : trtDoctorId}
                           disabled={isDoctorLockedAccount}
                           onChange={(e) => setTrtDoctorId(e.target.value)}
-                          className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-black disabled:bg-slate-100 ${
-                            !isDoctorLockedAccount && !trtDoctorId
-                              ? 'border-rose-300'
-                              : 'border-slate-200'
-                          }`}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black disabled:bg-slate-100"
                         >
                           <option value="">— انتخاب پزشک * —</option>
                           {doctorStaffList.map((doc) => (
@@ -1688,9 +1640,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             const found = services.find((s) => s.id === sid);
                             setTrtPrice(found ? found.price : 0);
                           }}
-                          className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-black ${
-                            !effectiveTrtServiceId ? 'border-rose-300' : 'border-slate-200'
-                          }`}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
                         >
                           <option value="">— انتخاب خدمت درمانی * —</option>
                           {services.map((srv) => (
@@ -1875,7 +1825,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                       <div className="rounded-2xl p-4 bg-white border border-emerald-200 shadow-2xs space-y-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-black text-emerald-950">
-                            ثبت دریافتی مستقیم / ارسال به PC-POS
+                            ثبت دریافتی مستقیم / ارسال به کارت‌خوان
                           </span>
                           {selectedFinPatientDebt && selectedFinPatientDebt.totalDebt > 0 && (
                             <button
@@ -1902,9 +1852,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                                 setFinAmount(0);
                               }
                             }}
-                            className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-black ${
-                              !effectiveFinPatientId ? 'border-rose-300' : 'border-slate-200'
-                            }`}
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
                           >
                             <option value="">— انتخاب بیمار * —</option>
                             {patients.slice(0, 150).map((p) => (
@@ -1926,12 +1874,10 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                               onChange={(e) =>
                                 setFinMethod(e.target.value as 'pos' | 'cash' | 'transfer' | '')
                               }
-                              className={`w-full rounded-xl border bg-slate-50 px-2.5 py-2.5 text-xs font-black ${
-                                !finMethod ? 'border-rose-300' : 'border-slate-200'
-                              }`}
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-xs font-black"
                             >
                               <option value="">— روش * —</option>
-                              <option value="pos">کارت‌خوان POS</option>
+                              <option value="pos">کارت‌خوان</option>
                               <option value="transfer">کارت‌به‌کارت</option>
                               <option value="cash">نقدی</option>
                             </select>
@@ -1966,7 +1912,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             className="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5"
                           >
                             <Send className="w-4 h-4 shrink-0" />
-                            <span>ارسال مبلغ به کارت‌خوان PC-POS و تسویه</span>
+                            <span>ارسال مبلغ به کارت‌خوان و تسویه</span>
                           </button>
                           <button
                             type="button"
@@ -2079,7 +2025,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     <div className="rounded-2xl bg-white border border-cyan-200/80 p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-cyan-900 font-black text-xs">
-                          <Anchor className="w-4 h-4 text-cyan-600" />
+                          <Stethoscope className="w-4 h-4 text-cyan-600" />
                           <span>پرونده‌های ایمپلنت فعال ({toPersianDigits(activeImplants.length)})</span>
                         </div>
                         <button

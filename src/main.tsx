@@ -84,7 +84,9 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     const baseUrl = import.meta.env.BASE_URL || './';
     void navigator.serviceWorker
       .register(`${baseUrl}pwa-sw.js`, { scope: baseUrl })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn('[sw] dev pass-through registration failed:', err instanceof Error ? err.message : String(err));
+      });
   } else {
     const baseUrl = import.meta.env.BASE_URL || './';
     const hadController = Boolean(navigator.serviceWorker.controller);
@@ -106,7 +108,9 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         onRegisteredSW(_swUrl, registration) {
           const triggerCheck = () => {
             if (registration) {
-              void registration.update().catch(() => {});
+              void registration.update().catch((err) => {
+                console.warn('[sw] update check failed:', err instanceof Error ? err.message : String(err));
+              });
             }
             void autoSyncIfOutdated();
           };
@@ -125,7 +129,9 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         onRegisterError() {
           void navigator.serviceWorker
             .register(`${baseUrl}pwa-sw.js`, { scope: baseUrl })
-            .catch(() => {});
+            .catch((err) => {
+              console.warn('[sw] fallback registration failed:', err instanceof Error ? err.message : String(err));
+            });
           void autoSyncIfOutdated();
         },
       });

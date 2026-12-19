@@ -46,7 +46,7 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
   accentHex = '#7C3AED',
   searchable = false,
   categories,
-  confirmLabel = 'انتخاب و تایید',
+  confirmLabel = 'انتخاب و تأیید',
 }) => {
   const [selectedVal, setSelectedVal] = useState(value);
   const [activeCategory, setActiveCategory] = useState<string>('همه');

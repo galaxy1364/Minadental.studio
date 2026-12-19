@@ -5,7 +5,7 @@ import {
   toGregorian,
   toJalaali,
 } from 'jalaali-js';
-import { getServerNowDate } from './serverClock';
+import { getServerNowDate } from './serverClock.ts';
 
 export interface JalaliDate {
   jy: number;
@@ -450,8 +450,12 @@ export function getIranHoliday(jm: number, jd: number, jy?: number): string | nu
     const fullKey = jalaliToKey(jy, jm, jd);
     if (IRAN_LUNAR_HOLIDAYS[fullKey]) {
       lunarHoliday = IRAN_LUNAR_HOLIDAYS[fullKey];
-    } else if (jy > 1407 || jy < 1403) {
-      // Auto-updating Hijri Lunar public holiday engine for ALL future years (1408..1500+)
+    } else if (
+      jy > 1407 ||
+      jy < 1403 ||
+      (jy === 1407 && (jm > 3 || (jm === 3 && jd > 14)))
+    ) {
+      // Auto-updating Hijri Lunar public holiday engine for 1407 (post-1407-03-14) and all years outside 1403..1407
       const hijri = jalaliToHijri(jy, jm, jd);
       if (hijri) {
         const hKey = `${String(hijri.hm).padStart(2, '0')}-${String(hijri.hd).padStart(2, '0')}`;
@@ -464,4 +468,18 @@ export function getIranHoliday(jm: number, jd: number, jy?: number): string | nu
     return lunarHoliday.includes(solarHoliday) ? lunarHoliday : `${solarHoliday} و ${lunarHoliday}`;
   }
   return lunarHoliday ?? solarHoliday;
+}
+
+const FA_TIME_HHMM_FORMATTER = new Intl.DateTimeFormat('fa-IR', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  timeZone: 'Asia/Tehran',
+});
+
+/** Formats a Date/timestamp as 24-hour Persian HH:MM strictly in Asia/Tehran time */
+export function formatPersianTimeHHMM(input: Date | string | number = new Date()): string {
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) return '۰۰:۰۰';
+  return FA_TIME_HHMM_FORMATTER.format(date);
 }

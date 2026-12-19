@@ -649,8 +649,8 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               >
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap truncate">
-                      مالی و سررسیدها
+                    <span className="block text-[12px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap">
+                      مالی و سررسید
                     </span>
                     <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-emerald-600 mt-0.5 whitespace-nowrap">
                       <Maximize2 className="w-2.5 h-2.5 shrink-0" />
@@ -725,13 +725,22 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2">
-                  {overdueLabOrders.length > 0
-                    ? `${toPersianDigits(overdueLabOrders.length)} سفارش لابراتوار سررسید شده`
-                    : lowStockItems.length > 0
-                    ? `${toPersianDigits(lowStockItems.length)} قلم کسری انبار (${lowStockItems[0].name})`
-                    : urgentLabOrImplant
-                    ? `بیمار: ${urgentLabOrImplant.patientName}`
-                    : 'همه سفارش‌ها و موجودی‌ها منظم است'}
+                  {(() => {
+                    const parts: string[] = [];
+                    if (overdueLabOrders.length > 0) {
+                      parts.push(`${toPersianDigits(overdueLabOrders.length)} لابراتوار معوقه`);
+                    }
+                    if (activeImplants.length > 0) {
+                      parts.push(`${toPersianDigits(activeImplants.length)} ایمپلنت فعال`);
+                    }
+                    if (lowStockItems.length > 0) {
+                      parts.push(`${toPersianDigits(lowStockItems.length)} کسری انبار`);
+                    }
+                    if (parts.length > 0) return parts.join(' · ');
+                    return urgentLabOrImplant
+                      ? `بیمار: ${urgentLabOrImplant.patientName}`
+                      : 'همه سفارش‌ها و موجودی‌ها منظم است';
+                  })()}
                 </p>
                 <div className="flex items-center gap-1.5 pt-0.5" onClick={(e) => e.stopPropagation()}>
                   <button
@@ -830,7 +839,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               >
                 {tilePage === 0 ? (
                   <>
-                    <span>۴ بخش بعدی (اسکرول به چپ)</span>
+                    <span>۴ بخش بعدی</span>
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </>
                 ) : (

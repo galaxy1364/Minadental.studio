@@ -343,7 +343,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
         { label: 'داروی داخل کانالی', value: medicament || '—' },
         { label: 'تکنیک آبچوریشن و سیلر', value: obturationMethod || '—' },
         {
-          label: 'تاییدیه اپکس‌لوکیتور / گرافی',
+          label: 'تأییدیه اپکس‌لوکیتور / گرافی',
           value: `${apexLocatorUsed ? 'Apex Locator ✓' : 'بدون اپکس'} · ${xrayConfirmed ? 'رادیوگرافی ✓' : 'بدون گرافی'} · ${toPersianDigits(sessionCount)} جلسه`,
           highlight: 'success',
         },
@@ -956,7 +956,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
               />
             </label>
             <label className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 flex items-center justify-between gap-2 cursor-pointer text-[11px] font-black text-slate-800">
-              <span>X-Ray تایید ✓</span>
+              <span>گرافی تأیید شد ✓</span>
               <input
                 type="checkbox"
                 checked={xrayConfirmed}

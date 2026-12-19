@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  Anchor,
   Archive,
   ArrowRight,
   Bell,
@@ -141,7 +140,7 @@ function getDefaultChipVisual(chipId: string, fallbackHex: string): ChipVisualPr
     case 'active':
     case 'surgery':
     case 'healing':
-      return { icon: <Anchor className={cls} />, color: '#0891B2' };
+      return { icon: <Stethoscope className={cls} />, color: '#0891B2' };
     case 'schedule':
       return { icon: <CalendarClock className={cls} />, color: '#7C3AED' };
 
@@ -190,7 +189,7 @@ function getDefaultChipVisual(chipId: string, fallbackHex: string): ChipVisualPr
     case 'settings':
       return { icon: <Settings className={cls} />, color: '#64748B' };
     default:
-      return { icon: <Sparkles className={cls} />, color: fallbackHex };
+      return { icon: <ListChecks className={cls} />, color: fallbackHex };
   }
 }
 
@@ -320,10 +319,9 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
       <div className="max-w-6xl mx-auto space-y-2.5">
         {/* Sticky Full-Screen iOS 27 Liquid Glass Module Header Card */}
         <section
-          className={`sticky top-1 z-20 glass-surface rounded-[22px] ${
-            isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'
-          }`}
+          className={`sticky top-0 z-20 pt-1 pb-1.5 -mx-0.5 px-0.5 bg-[#dce8f7]/95 dark:bg-[#0b1220]/95 backdrop-blur-md`}
         >
+          <div className={`glass-surface rounded-[22px] ${isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div
@@ -412,6 +410,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
               layoutNamespace={`module-${theme.id}`}
             />
           )}
+          </div>
         </section>
 
         {/* 60fps iOS 27 Tab Content Container */}

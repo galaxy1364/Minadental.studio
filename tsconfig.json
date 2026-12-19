@@ -30,11 +30,6 @@
     "release-bundle",
     "docs",
     "tests",
-    "scripts/fixtures",
-    "src/components/ClinicAccessBoundary.tsx",
-    "src/components/FinancialCancellationPanel.tsx",
-    "src/components/FinancialOperationReviewPanel.tsx",
-    "src/components/LegacyRecoveryPanel.tsx",
-    "src/utils/legacyRecovery.ts"
+    "scripts/fixtures"
   ]
 }

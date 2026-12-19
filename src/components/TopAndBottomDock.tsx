@@ -210,12 +210,12 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     {
       id: 'finance',
       label: 'مالی',
-      activeModules: ['finance', 'reminders'],
+      activeModules: ['finance'],
     },
     {
       id: 'more',
       label: 'بیشتر',
-      activeModules: ['more', 'lab', 'implant', 'inventory', 'messages', 'marketing', 'ai', 'settings'],
+      activeModules: ['more', 'reminders', 'lab', 'implant', 'inventory', 'messages', 'marketing', 'ai', 'settings'],
     },
   ];
 
@@ -481,7 +481,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             {/* Dedicated right-hand stage box so 2x (Stage 2) and ~3x (Stage 3) 3D tooth pop-out never covers MinaDental or cards below */}
             <div
               className="flex w-[44px] sm:w-[54px] h-[44px] items-center justify-center shrink-0 overflow-visible"
-              title="کلیک برای مشاهده ۳ مرحله واکنش سه‌بعدی دندان (عادی، ناراحت، عصبانی)"
+              title={`${clinicMood.headline} — ${clinicMood.subtitle}`}
             >
               <ExpressiveToothMascot
                 mood={effectiveToothMood}
@@ -494,9 +494,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     const current = prev ?? clinicMood.escalationStage;
                     return current === 1 ? 2 : current === 2 ? 3 : 1;
                   });
+                  setNotifOpen(true);
                 }}
-                showSparkles={true}
-                label="کاراکتر سه‌بعدی دندان مینادنتال"
+                showSparkles={false}
+                label={`${clinicMood.headline} — ${clinicMood.subtitle}`}
               />
             </div>
 
@@ -524,10 +525,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     </span>
                   ))}
                 </h1>
-                <span className="hidden min-[420px]:inline-flex items-center gap-1.5 mt-0.5 px-1.5 py-0.5 rounded-md bg-sky-100/90 border border-sky-200/85 text-[10px] font-black text-sky-950 leading-none truncate max-w-full tabular-nums">
-                  <span>ساعت {toPersianDigits(nowClock)}</span>
-                  <span className="text-sky-600">·</span>
+                <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-bold text-slate-600 leading-none truncate max-w-full tabular-nums">
                   <span>{formatJalaliDisplay(getTodayJalaliKey())}</span>
+                  <span aria-hidden="true" className="text-slate-400">·</span>
+                  <span>{toPersianDigits(nowClock)}</span>
                 </span>
               </motion.button>
             </div>
@@ -700,8 +701,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 onPointerMove={handleDockPointerMove}
                 onPointerUp={(e) => finishDockDrag(e, false)}
                 onPointerCancel={(e) => finishDockDrag(e, true)}
-                style={{ touchAction: 'none' }}
-                className={`relative grid ${dockGridClass} items-center gap-1`}
+                className={`relative grid ${dockGridClass} items-center gap-1 touch-none`}
               >
                 {/* 3D Raised Jewel Water-Droplet Active Keycap Pill */}
                 {dropletWidthPx > 0 && (
@@ -1241,6 +1241,11 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     />
                     {staffLoginError && (
                       <p className="text-[11px] font-black text-rose-600">{staffLoginError}</p>
+                    )}
+                    {!staffLoginBusy && (!staffIdentifier.trim() || !staffPassword) && !staffLoginError && (
+                      <p className="text-[11px] font-bold text-slate-500">
+                        برای ورود، ایمیل/شناسه و رمز عبور را وارد کنید.
+                      </p>
                     )}
                     <button
                       type="submit"

@@ -73,9 +73,7 @@ export const TomanAmountInput: React.FC<TomanAmountInputProps> = ({
             }
           }}
           placeholder={placeholder}
-          className={`w-full min-h-[44px] rounded-xl border ${
-            required && value <= 0 ? 'border-rose-300 dark:border-rose-500/70' : 'border-slate-200 dark:border-slate-700'
-          } bg-white dark:bg-slate-900 pl-14 pr-3 py-2.5 text-[13px] font-extrabold tabular-nums text-right text-slate-900 dark:text-slate-50 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:text-slate-500 transition ${inputClassName}`}
+          className={`w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-14 pr-3 py-2.5 text-[13px] font-extrabold tabular-nums text-right text-slate-900 dark:text-slate-50 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:text-slate-500 transition ${inputClassName}`}
         />
         <span className="pointer-events-none select-none absolute left-3 text-[11px] font-extrabold text-slate-500 dark:text-slate-400">
           تومان

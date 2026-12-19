@@ -233,7 +233,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                   advanceToNextEmptyControl(target, 90);
                 }
               }}
-              className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-5 space-y-2.5"
+              className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-8 space-y-2.5"
             >
               {children}
               {footer && compactTyping && <div className="pt-2 pb-4">{footer}</div>}

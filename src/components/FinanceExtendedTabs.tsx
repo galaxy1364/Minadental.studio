@@ -44,6 +44,7 @@ import {
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
+  formatPersianNumber,
   parseJalaliKey,
   PERSIAN_MONTHS,
   toPersianDigits,
@@ -82,7 +83,7 @@ const QUARTERS = [
 ];
 
 function shortToman(val: number): string {
-  return `${toPersianDigits(Math.round(val).toLocaleString('en-US'))} ت`;
+  return `${formatPersianNumber(val)} ت`;
 }
 
 export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
@@ -1301,7 +1302,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       {(row.totalLateMin > 0 || row.totalOvertimeMin > 0) && (
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="text-slate-500">
-                            تاخیر {toPersianDigits(row.totalLateMin)} د / اضافه‌کاری {toPersianDigits(row.totalOvertimeMin)} د
+                            تأخیر {toPersianDigits(row.totalLateMin)} دقیقه / اضافه‌کاری {toPersianDigits(row.totalOvertimeMin)} دقیقه
                           </span>
                           <strong
                             className={`font-black ${
@@ -1391,14 +1392,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               >
                 <option value="all">همه طرف‌حساب‌ها</option>
                 <option value="lab">لابراتوارها</option>
-                <option value="supplier">تامین‌کنندگان انبار</option>
+                <option value="supplier">تأمین‌کنندگان انبار</option>
               </select>
             </div>
           </div>
 
           {vendorPayables.length === 0 ? (
             <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
-              بدهی فعال لابراتوار یا تامین‌کننده‌ای یافت نشد.
+              بدهی فعال لابراتوار یا تأمین‌کننده‌ای یافت نشد.
             </div>
           ) : (
             vendorPayables.map((row) => (
@@ -2012,14 +2013,29 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         accentHex="#E11D48"
         icon={<BarChart3 className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="clinic-expense-form"
-            disabled={!expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod}
-            className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
-          >
-            ذخیره هزینه
-          </button>
+          <div className="space-y-1.5 w-full">
+            {(!expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod) && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ذخیره تکمیل کنید:{' '}
+                {[
+                  !expCategory ? 'دسته‌بندی' : null,
+                  !expTitle.trim() ? 'عنوان هزینه' : null,
+                  expAmount <= 0 ? 'مبلغ' : null,
+                  !expMethod ? 'روش پرداخت' : null,
+                ]
+                  .filter(Boolean)
+                  .join('، ')}
+              </p>
+            )}
+            <button
+              type="submit"
+              form="clinic-expense-form"
+              disabled={!expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod}
+              className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+            >
+              ذخیره هزینه
+            </button>
+          </div>
         }
       >
         <form id="clinic-expense-form" onSubmit={handleSaveExpense} className="space-y-3">
@@ -2030,9 +2046,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 required
                 value={expCategory}
                 onChange={(e) => setExpCategory(e.target.value as ClinicExpenseCategory | '')}
-                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                  !expCategory ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
               >
                 <option value="">— انتخاب دسته‌بندی —</option>
                 {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
@@ -2082,9 +2096,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 required
                 value={expMethod}
                 onChange={(e) => setExpMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '')}
-                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                  !expMethod ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
               >
                 <option value="">— انتخاب روش —</option>
                 <option value="transfer">کارت‌به‌کارت</option>
@@ -2125,14 +2137,27 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         accentHex="#7C3AED"
         icon={<Briefcase className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="staff-payroll-form"
-            disabled={payAmount <= 0 || !payMethod}
-            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
-          >
-            ثبت و چاپ فیش حقوق
-          </button>
+          <div className="space-y-1.5 w-full">
+            {(payAmount <= 0 || !payMethod) && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ثبت فیش تکمیل کنید:{' '}
+                {[
+                  payAmount <= 0 ? 'مبلغ پرداختی' : null,
+                  !payMethod ? 'روش پرداخت' : null,
+                ]
+                  .filter(Boolean)
+                  .join('، ')}
+              </p>
+            )}
+            <button
+              type="submit"
+              form="staff-payroll-form"
+              disabled={payAmount <= 0 || !payMethod}
+              className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+            >
+              ثبت و چاپ فیش حقوق
+            </button>
+          </div>
         }
       >
         <form id="staff-payroll-form" onSubmit={handleSavePayroll} className="space-y-3">
@@ -2150,9 +2175,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               required
               value={payMethod}
               onChange={(e) => setPayMethod(e.target.value as 'transfer' | 'pos' | 'cash' | '')}
-              className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                !payMethod ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
             >
               <option value="">— انتخاب روش پرداخت —</option>
               <option value="transfer">کارت‌به‌کارت / پایا</option>
@@ -2285,18 +2308,32 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         accentHex={walletActionMode === 'refund' ? '#E11D48' : '#059669'}
         icon={<Wallet className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="wallet-action-form"
-            disabled={!walletPatientId || walletAmount <= 0 || !walletMethod}
-            className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md disabled:bg-slate-300 ${
-              walletActionMode === 'refund'
-                ? 'bg-rose-600 hover:bg-rose-700'
-                : 'bg-emerald-600 hover:bg-emerald-700'
-            }`}
-          >
-            {walletActionMode === 'refund' ? 'ثبت استرداد و چاپ رسید' : 'ثبت بستانکاری'}
-          </button>
+          <div className="space-y-1.5 w-full">
+            {(!walletPatientId || walletAmount <= 0 || !walletMethod) && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ثبت تکمیل کنید:{' '}
+                {[
+                  !walletPatientId ? 'بیمار' : null,
+                  walletAmount <= 0 ? 'مبلغ' : null,
+                  !walletMethod ? 'روش پرداخت' : null,
+                ]
+                  .filter(Boolean)
+                  .join('، ')}
+              </p>
+            )}
+            <button
+              type="submit"
+              form="wallet-action-form"
+              disabled={!walletPatientId || walletAmount <= 0 || !walletMethod}
+              className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md disabled:bg-slate-300 ${
+                walletActionMode === 'refund'
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
+            >
+              {walletActionMode === 'refund' ? 'ثبت استرداد و چاپ رسید' : 'ثبت بستانکاری'}
+            </button>
+          </div>
         }
       >
         <form id="wallet-action-form" onSubmit={handleSaveWalletAction} className="space-y-3">
@@ -2306,9 +2343,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               required
               value={walletPatientId}
               onChange={(e) => setWalletPatientId(e.target.value)}
-              className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                !walletPatientId ? 'border-rose-300' : 'border-slate-200'
-              }`}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
             >
               <option value="">— انتخاب بیمار —</option>
               {patients.map((p) => (
@@ -2333,9 +2368,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 required
                 value={walletMethod}
                 onChange={(e) => setWalletMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '')}
-                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                  !walletMethod ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
               >
                 <option value="">— انتخاب روش —</option>
                 <option value="transfer">کارت‌به‌کارت</option>
@@ -2395,7 +2428,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black"
                 >
                   <option value="present">حاضر</option>
-                  <option value="late">با تاخیر</option>
+                  <option value="late">با تأخیر</option>
                   <option value="leave">مرخصی</option>
                   <option value="absent">غیبت</option>
                 </select>
@@ -2419,7 +2452,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">تاخیر (دقیقه)</label>
+                <label className="block font-bold text-slate-600 mb-1">تأخیر (دقیقه)</label>
                 <input
                   type="number"
                   min={0}
@@ -2443,7 +2476,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               type="submit"
               className="w-full py-3 rounded-2xl bg-sky-600 text-white text-xs font-black shadow-md"
             >
-              ثبت حضور و بروزرسانی حقوق
+              ثبت حضور و به‌روزرسانی حقوق
             </button>
           </form>
         )}
@@ -2499,9 +2532,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 required
                 value={apSettleMethod}
                 onChange={(e) => setApSettleMethod(e.target.value as 'transfer' | 'pos' | 'cash' | '')}
-                className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-black ${
-                  !apSettleMethod ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
               >
                 <option value="">— انتخاب روش پرداخت —</option>
                 <option value="transfer">کارت‌به‌کارت / پایا</option>
@@ -2516,6 +2547,17 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               placeholder="شماره فاکتور یا یادداشت..."
               className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
             />
+            {(apSettleAmount <= 0 || !apSettleMethod) && (
+              <p className="text-[11px] font-bold text-slate-500 px-1">
+                برای ثبت پرداخت تکمیل کنید:{' '}
+                {[
+                  apSettleAmount <= 0 ? 'مبلغ' : null,
+                  !apSettleMethod ? 'روش پرداخت' : null,
+                ]
+                  .filter(Boolean)
+                  .join('، ')}
+              </p>
+            )}
             <button
               type="submit"
               disabled={apSettleAmount <= 0 || !apSettleMethod}

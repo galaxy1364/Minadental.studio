@@ -102,9 +102,7 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
             triggerHaptic('selection');
             onOpenCustomPicker();
           }}
-          className={`w-full rounded-2xl border ${
-            required && !value ? 'border-rose-300' : 'border-slate-200'
-          } bg-white hover:bg-slate-50 ${
+          className={`w-full rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 ${
             compact ? 'px-2.5 py-2' : 'px-3 py-2.5'
           } text-right flex items-center justify-between gap-2 transition`}
         >
@@ -122,9 +120,7 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
           required={required}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className={`w-full rounded-2xl border ${
-            required && !value ? 'border-rose-300' : 'border-slate-200'
-          } bg-white ${
+          className={`w-full rounded-2xl border border-slate-200 bg-white ${
             compact ? 'px-2.5 py-2 text-xs' : 'px-3 py-2.5 text-xs sm:text-sm'
           } font-bold text-slate-900`}
         >

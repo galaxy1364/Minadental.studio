@@ -99,7 +99,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
       setSubmitError(
         consent.requireOtp
           ? 'لطفاً کد اختصاصی ۶ رقمی ارسال‌شده از مطب را وارد کنید.'
-          : 'لطفاً کد تایید هویت (۴ رقم پایانی کد ملی یا موبایل) را وارد کنید.'
+          : 'لطفاً کد تأیید هویت (۴ رقم پایانی کد ملی یا موبایل) را وارد کنید.'
       );
       return;
     }
@@ -125,7 +125,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
       return;
     }
     if (!clauseAck || !acquittalAck || !medicalTruthAck || !eSignLegalAck) {
-      setSubmitError('تایید هر ۴ بند حقوقی (آگاهی، برائت ماده ۴۹۵، صداقت پزشکی و اعتبار امضای الکترونیکی) الزامی است.');
+      setSubmitError('تأیید هر ۴ بند حقوقی (آگاهی، برائت ماده ۴۹۵، صداقت پزشکی و اعتبار امضای الکترونیکی) الزامی است.');
       return;
     }
     if (consent.requirePhoto && !photoDataUrl) {
@@ -278,7 +278,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
                 <Lock className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {consent.integrityVerified !== false
-                    ? 'مهر رمزنگاری اصالت داده‌پیام تایید شد (مواد ۷، ۱۰ و ۱۴ قانون تجارت الکترونیک)'
+                    ? 'مهر رمزنگاری اصالت داده‌پیام تأیید شد (مواد ۷، ۱۰ و ۱۴ قانون تجارت الکترونیک)'
                     : 'هشدار عدم تطابق اصالت داده‌پیام'}
                 </span>
               </div>
@@ -417,7 +417,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           {consent.requiresIdentityCheck && (
             <div>
               <label className="block text-[11.5px] font-black text-slate-800 mb-1">
-                {consent.requireOtp ? 'کد اختصاصی یک‌بارمصرف امضا *' : 'کد تایید هویت بیمار *'} ({consent.verificationHint})
+                {consent.requireOtp ? 'کد اختصاصی یک‌بارمصرف امضا *' : 'کد تأیید هویت بیمار *'} ({consent.verificationHint})
               </label>
               <input
                 type="tel"
@@ -547,7 +547,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           {photoDataUrl && (
             <img
               src={photoDataUrl}
-              alt="تصویر تایید هویت بیمار"
+              alt="تصویر تأیید هویت بیمار"
               className="max-h-40 rounded-2xl border border-slate-200 mx-auto object-contain"
             />
           )}
@@ -585,7 +585,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
               className="mt-0.5 w-4 h-4 accent-indigo-600 shrink-0"
             />
             <span>
-              ۳. صحت کامل سوابق پزشکی، بیماری‌های سیستمیک، بارداری/شیردهی، داروهای مصرفی و حساسیت‌های دارویی خود را تایید می‌کنم.
+              ۳. صحت کامل سوابق پزشکی، بیماری‌های سیستمیک، بارداری/شیردهی، داروهای مصرفی و حساسیت‌های دارویی خود را تأیید می‌کنم.
             </span>
           </label>
           <label className="flex items-start gap-2.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 p-2.5 cursor-pointer">
@@ -616,7 +616,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           disabled={submitting}
           className="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-black shadow-lg shadow-indigo-500/20 transition"
         >
-          {submitting ? 'در حال مهر رمزنگاری و ثبت در پرونده...' : 'تایید نهایی، اعلام برائت و امضای قانونی'}
+          {submitting ? 'در حال مهر رمزنگاری و ثبت در پرونده...' : 'تأیید نهایی، اعلام برائت و امضای قانونی'}
         </button>
       </form>
     </div>

@@ -3335,7 +3335,8 @@ function hashConsentOtp(id: string, token: string, otp: string): string {
 }
 
 function generateConsentTrackingCode(dateKey: string): string {
-  const year = (dateKey || '1405').slice(0, 4).replace(/\D/g, '') || '1405';
+  const dynamicYear = String(new Date().getUTCFullYear() - 621);
+  const year = (dateKey || '').slice(0, 4).replace(/\D/g, '') || dynamicYear;
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `MD-${year}-${suffix}`;
 }
@@ -7832,9 +7833,6 @@ export async function listDsarRequestsSql() {
     .orderBy(desc(dsarRequests.updatedAt))
     .limit(200);
 }
-
-
-
 
 
 

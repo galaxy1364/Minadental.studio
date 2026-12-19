@@ -38,7 +38,7 @@ import type {
 import { triggerHaptic } from '../utils/haptics';
 import { compressImageFile } from '../utils/imageCompress';
 import { DEFAULT_CLINIC_UNITS } from '../utils/inventoryEngine';
-import { addDaysToJalaliKey, formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { addDaysToJalaliKey, formatJalaliDisplay, formatPersianTimeHHMM, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import { runAiAgentApi, runAiVisionApi, transcribeAiAudioApi } from '../utils/sqlSyncClient';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PalmerToothPicker } from './PalmerBadge';
@@ -631,7 +631,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               minQuantity: 3,
               unit: pl.unit || 'عدد',
               expiryKey: pl.expiryKey || addDaysToJalaliKey(today, 365),
-              supplier: pl.supplier || 'تامین‌کننده مطب',
+              supplier: pl.supplier || 'تأمین‌کننده مطب',
               lotNumber: pl.lotNumber,
               unitCost: pl.unitCost,
               location: 'انبار مرکزی',
@@ -644,7 +644,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         }
         case 'sms': {
           const pl = proposal.payload;
-          const nowTime = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+          const nowTime = formatPersianTimeHHMM();
           await upsertMessage({
             targetName: pl.targetName || 'بیمار',
             targetPhone: pl.targetPhone || '',
@@ -1206,7 +1206,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 }
               />
               <TomanAmountInput
-                label="هزینه لب"
+                label="هزینه لابراتوار"
                 value={p.cost}
                 onChange={(v) =>
                   updateProposalInTurns(proposal.id, (prev) => ({

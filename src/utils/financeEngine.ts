@@ -34,7 +34,7 @@ export const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseCategory, string> = {
 export const SAYADI_STATUS_LABELS: Record<SayadiCheckStatus, string> = {
   unregistered: 'ثبت‌نشده در صیاد',
   registered: 'ثبت در صیاد',
-  confirmed: 'تایید صیادی',
+  confirmed: 'تأیید صیادی',
   deposited: 'واگذار به بانک',
   cleared: 'پاس‌شده',
   bounced: 'برگشتی / واخواست',

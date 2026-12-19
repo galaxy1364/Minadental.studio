@@ -232,9 +232,7 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
           triggerHaptic('selection');
           setOpen((v) => !v);
         }}
-        className={`w-full rounded-2xl border px-3 py-2 text-sm bg-slate-50 hover:bg-white flex items-center justify-between gap-2 transition ${
-          required && !value ? 'border-rose-300' : 'border-slate-200'
-        }`}
+        className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 hover:bg-white flex items-center justify-between gap-2 transition"
       >
         <div className="flex items-center gap-2">
           <PalmerBadge code={value} accentHex={accentHex} size="sm" />

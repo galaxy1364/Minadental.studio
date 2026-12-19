@@ -247,7 +247,7 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
             type="button"
             onClick={() => void refreshDiagnostics()}
             className="p-1.5 rounded-lg bg-white/80 text-slate-600 border border-slate-200"
-            aria-label="بروزرسانی وضعیت"
+            aria-label="به‌روزرسانی وضعیت"
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
@@ -291,7 +291,7 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
                 ? 'فعال ✓'
                 : status.permission === 'denied'
                 ? 'مسدود'
-                : 'نیاز به تایید'}
+                : 'نیاز به تأیید'}
             </div>
             <div
               className={`rounded-xl px-2.5 py-1.5 text-center border ${

@@ -139,7 +139,7 @@ export const BuildSyncModal: React.FC<BuildSyncModalProps> = ({ open, onClose })
                   />
                   <span>
                     {isUpdateAvailable
-                      ? 'آپدیت جدید موجود است'
+                      ? 'نسخه جدید موجود است'
                       : isSynced
                       ? 'همگام با آخرین کدهای سرور'
                       : 'در حال بررسی سرور...'}

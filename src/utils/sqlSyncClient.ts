@@ -973,11 +973,12 @@ export async function runPostgresStressBenchmarkApi(
 export async function chargePosTerminalApi(payload: {
   amountToman: number;
   terminalId?: string;
-  posBridgeHost?: string;
   patientName?: string;
   referenceId?: string;
 }): Promise<{
   ok: boolean;
+  connected?: boolean;
+  requiresManualConfirmation?: boolean;
   mode: string;
   terminalId?: string;
   amountToman: number;

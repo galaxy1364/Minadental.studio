@@ -70,44 +70,44 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
   // ── 1. پروتز ثابت (Fixed Prosthodontics) ──
   {
     id: 'proc-crown-z',
-    shortLabel: 'روکش Z',
-    fullTitle: 'روکش تمام سرامیک زیرکونیا (Zirconia Crown - Z)',
+    shortLabel: 'روکش زیرکونیا',
+    fullTitle: 'روکش تمام سرامیک زیرکونیا',
     category: 'prostho',
     group: 'fixed_prostho',
     defaultPrice: 6500000,
     defaultLabCost: 1950000,
     defaultDurationMin: 30,
-    defaultSessionStep: 'پرو فریم / تحویل نهایی روکش Z',
+    defaultSessionStep: 'پرو فریم / تحویل نهایی روکش زیرکونیا',
     badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
   },
   {
     id: 'proc-crown-p',
-    shortLabel: 'روکش P',
-    fullTitle: 'روکش پرسلن باند شده به فلز (PFM Crown - P)',
+    shortLabel: 'روکش پرسلن فلزی',
+    fullTitle: 'روکش پرسلن باند شده به فلز (PFM)',
     category: 'prostho',
     group: 'fixed_prostho',
     defaultPrice: 4900000,
     defaultLabCost: 1400000,
     defaultDurationMin: 30,
-    defaultSessionStep: 'پرو فریم / تحویل نهایی روکش P',
+    defaultSessionStep: 'پرو فریم / تحویل نهایی روکش پرسلن',
     badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   },
   {
     id: 'proc-crown-e',
-    shortLabel: 'روکش E',
-    fullTitle: 'روکش زیبایی تمام سرامیک ایمکس (E-Max Crown - E)',
+    shortLabel: 'روکش ایمکس',
+    fullTitle: 'روکش زیبایی تمام سرامیک ایمکس',
     category: 'prostho',
     group: 'fixed_prostho',
     defaultPrice: 7800000,
     defaultLabCost: 2400000,
     defaultDurationMin: 30,
-    defaultSessionStep: 'تحویل و باندینگ نهایی روکش E',
+    defaultSessionStep: 'تحویل و باندینگ نهایی روکش ایمکس',
     badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
   },
   {
     id: 'proc-fixed-bridge',
     shortLabel: 'بریج ثابت',
-    fullTitle: 'پروتز ثابت بریج چندواحدی (Fixed Bridge)',
+    fullTitle: 'پروتز ثابت بریج چندواحدی',
     category: 'prostho',
     group: 'fixed_prostho',
     defaultPrice: 14500000,
@@ -133,8 +133,8 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     defaultDurationMin: 45,
     defaultSessionStep: 'تراش پست و قالب‌گیری',
     nextFollowUp: {
-      shortLabel: 'روکش Z',
-      sessionStep: 'تحویل روکش Z و سمان',
+      shortLabel: 'روکش زیرکونیا',
+      sessionStep: 'تحویل روکش زیرکونیا و سمان',
       durationMin: 30,
       recommendedDaysLater: 7,
     },
@@ -143,7 +143,7 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
   {
     id: 'proc-temp-crown',
     shortLabel: 'روکش موقت',
-    fullTitle: 'ساخت و تحویل روکش موقت (Temporary Crown)',
+    fullTitle: 'ساخت و تحویل روکش موقت',
     category: 'prostho',
     group: 'fixed_prostho',
     defaultPrice: 950000,
@@ -364,7 +364,7 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     defaultSessionStep: 'جلسه ۳ متحرک (ثبت بایت و انتخاب رنگ دندان)',
     nextFollowUp: {
       shortLabel: 'چیدن دندان',
-      sessionStep: 'جلسه ۴ متحرک (امتحان چیدن دندان / Try-in)',
+      sessionStep: 'جلسه ۴ متحرک (امتحان چیدن دندان)',
       durationMin: 30,
       recommendedDaysLater: 5,
     },
@@ -541,7 +541,7 @@ export const CLINICAL_PROCEDURE_PRESETS: ClinicalProcedurePreset[] = [
     defaultDurationMin: 45,
     defaultSessionStep: 'قالب‌گیری و ارسال به لابراتوار',
     nextFollowUp: {
-      shortLabel: 'روکش Z',
+      shortLabel: 'روکش زیرکونیا',
       sessionStep: 'تحویل روکش از لابراتوار و چک بایت',
       durationMin: 30,
       recommendedDaysLater: 7,
@@ -663,12 +663,12 @@ export function inferClinicalProcedureTag(
   ) {
     if (normalized.includes('پست')) {
       return {
-        shortLabel: 'پست + روکش Z',
+        shortLabel: 'پست + روکش زیرکونیا',
         badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
       };
     }
     return {
-      shortLabel: 'روکش Z',
+      shortLabel: 'روکش زیرکونیا',
       badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
     };
   }
@@ -681,12 +681,12 @@ export function inferClinicalProcedureTag(
   ) {
     if (normalized.includes('پست')) {
       return {
-        shortLabel: 'پست + روکش P',
+        shortLabel: 'پست + روکش پرسلن',
         badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
       };
     }
     return {
-      shortLabel: 'روکش P',
+      shortLabel: 'روکش پرسلن',
       badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
     };
   }
@@ -700,12 +700,12 @@ export function inferClinicalProcedureTag(
   ) {
     if (normalized.includes('پست')) {
       return {
-        shortLabel: 'پست + روکش E',
+        shortLabel: 'پست + روکش ایمکس',
         badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
       };
     }
     return {
-      shortLabel: 'روکش E',
+      shortLabel: 'روکش ایمکس',
       badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
     };
   }
@@ -796,7 +796,7 @@ export function inferClinicalProcedureTag(
 
   if (normalized.includes('روکش')) {
     return {
-      shortLabel: 'روکش Z',
+      shortLabel: 'روکش زیرکونیا',
       badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
     };
   }

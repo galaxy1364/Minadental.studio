@@ -251,7 +251,7 @@ export function computeSingleImplantItemShare(
     formulaLabel = isFixtureRow
       ? '۵۰٪ کارکرد کاشت (هزینه فیکسچر با مطب)'
       : labCost > 0
-      ? '(تعرفه پروتز − هزینه لب) ÷ ۲'
+      ? '(تعرفه پروتز − هزینه لابراتوار) ÷ ۲'
       : '۵۰٪ کارکرد جراحی انجام‌شده';
   } else if (staffMember.shareModel === 'percent') {
     const pct = Math.min(100, Math.max(0, staffMember.sharePercent || 50));
@@ -525,7 +525,7 @@ export function computePerDoctorLabLedger(
         docImpact: labCost,
         ownerImpact: labCost,
         roleLabel: 'مدیر و جراح مالک',
-        shareModelLabel: '۱۰۰٪ مالک (کسر کامل لب از مالک)',
+        shareModelLabel: '۱۰۰٪ مالک (کسر کامل لابراتوار از مالک)',
       };
     }
     if (member.shareModel === 'net_half') {
@@ -536,7 +536,7 @@ export function computePerDoctorLabLedger(
         docImpact: half,
         ownerImpact: labCost - half,
         roleLabel: 'پزشک مطب',
-        shareModelLabel: 'نصف خالص (۵۰٪ هزینه لب از پزشک · ۵۰٪ از مالک)',
+        shareModelLabel: 'نصف خالص (۵۰٪ هزینه لابراتوار از پزشک · ۵۰٪ از مالک)',
       };
     }
     if (member.shareModel === 'percent') {
@@ -548,7 +548,7 @@ export function computePerDoctorLabLedger(
         docImpact: docPart,
         ownerImpact: labCost - docPart,
         roleLabel: 'پزشک مطب',
-        shareModelLabel: `درصدی (${pct}٪ هزینه لب از پزشک · ${100 - pct}٪ از مالک)`,
+        shareModelLabel: `درصدی (${pct}٪ هزینه لابراتوار از پزشک · ${100 - pct}٪ از مالک)`,
       };
     }
     return {
@@ -557,15 +557,15 @@ export function computePerDoctorLabLedger(
       docImpact: 0,
       ownerImpact: labCost,
       roleLabel: 'پزشک (دستمزد ثابت)',
-      shareModelLabel: 'دستمزد ثابت (۱۰۰٪ هزینه لب بر عهده مالک)',
+      shareModelLabel: 'دستمزد ثابت (۱۰۰٪ هزینه لابراتوار بر عهده مالک)',
     };
   };
 
   const stageMap: Record<LabOrder['stage'], string> = {
     impression: 'قالب‌گیری',
-    sent: 'ارسال به لب',
-    try_in: 'پرو (Try-in)',
-    received: 'دریافت از لب',
+    sent: 'ارسال به لابراتوار',
+    try_in: 'پرو / امتحان فریم',
+    received: 'دریافت از لابراتوار',
     delivered: 'تحویل به بیمار',
   };
 

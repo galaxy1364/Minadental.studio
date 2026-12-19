@@ -45,6 +45,7 @@ import {
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
+  formatPersianNumber,
   parseJalaliKey,
   PERSIAN_MONTHS,
   toPersianDigits,
@@ -74,7 +75,7 @@ const QUARTERS = [
 ];
 
 function shortToman(val: number): string {
-  return `${toPersianDigits(Math.round(val).toLocaleString('en-US'))} ت`;
+  return `${formatPersianNumber(val)} ت`;
 }
 
 export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
@@ -111,7 +112,6 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   const [accBankName, setAccBankName] = useState('');
   const [accKind, setAccKind] = useState<ClinicBankAccount['kind'] | ''>('');
   const [accTerminalId, setAccTerminalId] = useState('');
-  const [accPosBridgeHost, setAccPosBridgeHost] = useState('');
   const [accCardLast4, setAccCardLast4] = useState('');
   const [accSheba, setAccSheba] = useState('');
 
@@ -148,7 +148,6 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       bankName: accBankName.trim(),
       kind: accKind,
       terminalId: accTerminalId.trim() || undefined,
-      posBridgeHost: accPosBridgeHost.trim() || undefined,
       cardLast4: accCardLast4.trim() || undefined,
       sheba: normalizedSheba || undefined,
       active: true,
@@ -163,7 +162,6 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
     setAccBankName('');
     setAccKind('');
     setAccTerminalId('');
-    setAccPosBridgeHost('');
     setAccCardLast4('');
     setAccSheba('');
     setBankModalOpen(false);
@@ -503,14 +501,28 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           accentHex="#0284C7"
           icon={<Landmark className="w-5 h-5" />}
           footer={
-            <button
-              type="submit"
-              form="add-bank-account-form"
-              disabled={!accLabel.trim() || !accKind || !accBankName.trim()}
-              className="w-full py-3 rounded-2xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md"
-            >
-              ذخیره حساب
-            </button>
+            <div className="space-y-1.5 w-full">
+              {(!accLabel.trim() || !accKind || !accBankName.trim()) && (
+                <p className="text-[11px] font-bold text-slate-500 text-center">
+                  برای ذخیره تکمیل کنید:{' '}
+                  {[
+                    !accLabel.trim() ? 'عنوان' : null,
+                    !accKind ? 'نوع حساب' : null,
+                    !accBankName.trim() ? 'نام بانک' : null,
+                  ]
+                    .filter(Boolean)
+                    .join('، ')}
+                </p>
+              )}
+              <button
+                type="submit"
+                form="add-bank-account-form"
+                disabled={!accLabel.trim() || !accKind || !accBankName.trim()}
+                className="w-full py-3 rounded-2xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md"
+              >
+                ذخیره حساب
+              </button>
+            </div>
           }
         >
           <form id="add-bank-account-form" onSubmit={handleSaveBankAccount} className="space-y-3">
@@ -524,9 +536,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 value={accLabel}
                 onChange={(e) => setAccLabel(e.target.value)}
                 placeholder="مثال: کارتخوان ۱ (پذیرش)"
-                className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
-                  !accLabel.trim() ? 'border-rose-300' : 'border-slate-200'
-                }`}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
@@ -537,9 +547,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 <select
                   value={accKind}
                   onChange={(e) => setAccKind(e.target.value as ClinicBankAccount['kind'] | '')}
-                  className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
-                    !accKind ? 'border-rose-300' : 'border-slate-200'
-                  }`}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
                 >
                   <option value="">— انتخاب نوع حساب —</option>
                   {(Object.keys(BANK_ACCOUNT_KIND_LABELS) as ClinicBankAccount['kind'][]).map((k) => (
@@ -559,9 +567,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   value={accBankName}
                   onChange={(e) => setAccBankName(e.target.value)}
                   placeholder="ملت، سامان، ملی..."
-                  className={`w-full rounded-2xl border bg-white px-3.5 py-2.5 text-sm font-bold ${
-                    !accBankName.trim() ? 'border-rose-300' : 'border-slate-200'
-                  }`}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
                 />
               </div>
               <div>
@@ -588,19 +594,9 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                آدرس بریج کارتخوان PC-POS (اختیاری)
-              </label>
-              <input
-                type="url"
-                dir="ltr"
-                value={accPosBridgeHost}
-                onChange={(e) => setAccPosBridgeHost(e.target.value)}
-                placeholder="http://127.0.0.1:9191/pos"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-mono"
-              />
-            </div>
+            <p className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">
+              اتصال مستقیم کارتخوان PC-POS از طریق تنظیمات سرور انجام می‌شود.
+            </p>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 شماره شبا (اختیاری — ۲۴ رقم با پیشوند IR)
@@ -659,7 +655,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
               onClick={() =>
                 downloadFinanceCsvExcel(
                   `debtors-aging-${today}`,
-                  ['بیمار', 'پرونده', 'تلفن', 'روز تاخیر', 'بازه', 'مانده بدهی', 'بدحساب'],
+                  ['بیمار', 'پرونده', 'تلفن', 'روز تأخیر', 'بازه', 'مانده بدهی', 'بدحساب'],
                   filteredAgingRows.map((r) => [
                     r.patientName,
                     r.fileNumber,
@@ -827,7 +823,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     <a
                       href={buildWhatsAppHref(row.patientPhone, reminderText)}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="flex-1 py-2 rounded-xl bg-teal-50 text-teal-700 text-[11px] font-black flex items-center justify-center gap-1"
                     >
                       <Send className="w-3.5 h-3.5" />

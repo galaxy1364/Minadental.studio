@@ -53,13 +53,12 @@ function readLocalConsents(patientId: string): PatientConsent[] {
   }
 }
 
-function writeLocalConsents(patientId: string, list: PatientConsent[]) {
+function writeLocalConsents(patientId: string, _list: PatientConsent[]) {
   try {
-    // Never persist ephemeral one-time OTP codes into localStorage
-    const sanitized = list.slice(0, 20).map(({ otpCodeOnce: _drop, ...rest }) => rest);
-    localStorage.setItem(`${LOCAL_CONSENT_PREFIX}${patientId}`, JSON.stringify(sanitized));
+    // Consents are persisted in PostgreSQL and IndexedDB; remove any legacy plaintext localStorage copy
+    localStorage.removeItem(`${LOCAL_CONSENT_PREFIX}${patientId}`);
   } catch {
-    // ignore quota error
+    // ignore storage errors
   }
 }
 
@@ -145,7 +144,9 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
         writeLocalConsents(patient.id, res);
         void idbSavePatientConsentsLocal(patient.id, res);
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.warn('[consents] server fetch failed; using local cache:', err instanceof Error ? err.message : String(err));
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -173,7 +174,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
   const buildShareText = (c: PatientConsent, otp?: string) => {
     const lines = [
       `بیمار گرامی ${patient.fullName}،`,
-      `لطفاً پیش از شروع درمان، «${c.title}» را از طریق لینک زیر مطالعه و با امضای دیجیتال تایید فرمایید:`,
+      `لطفاً پیش از شروع درمان، «${c.title}» را از طریق لینک زیر مطالعه و با امضای دیجیتال تأیید فرمایید:`,
       c.publicUrl || '',
       ...(otp ? [`کد اختصاصی امضای شما: ${otp}`] : []),
       ...(c.trackingCode ? [`کد رهگیری سند: ${c.trackingCode}`] : []),
@@ -239,9 +240,13 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       if (res.consent.publicUrl) {
         void navigator.clipboard
           ?.writeText(buildShareText(res.consent, res.consent.otpCodeOnce))
-          .catch(() => {});
-        setCopiedId(res.consent.id);
-        setTimeout(() => setCopiedId(null), 2500);
+          .then(() => {
+            setCopiedId(res.consent.id);
+            setTimeout(() => setCopiedId(null), 2500);
+          })
+          .catch(() => {
+            console.warn('[consents] clipboard write denied');
+          });
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'خطا در ایجاد لینک زنده رضایت‌نامه');
@@ -275,7 +280,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       return;
     }
     if (!ackChecked || !acquittalChecked) {
-      setErrorMsg('تایید هر دو بند مطالعه و برائت قانونی (مواد ۴۹۵ و ۴۹۶ قانون مجازات اسلامی) الزامی است.');
+      setErrorMsg('تأیید هر دو بند مطالعه و برائت قانونی (مواد ۴۹۵ و ۴۹۶ قانون مجازات اسلامی) الزامی است.');
       return;
     }
     if (requirePhoto && !photoDataUrl) {
@@ -669,7 +674,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
               className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-2"
             >
               <Send className="w-4 h-4" />
-              <span>{busy ? 'در حال ساخت لینک و کد تایید...' : 'تولید لینک زنده قانونی + کد ۶ رقمی (اعتبار ۷۲ ساعت)'}</span>
+              <span>{busy ? 'در حال ساخت لینک و کد تأیید...' : 'تولید لینک زنده قانونی + کد ۶ رقمی (اعتبار ۷۲ ساعت)'}</span>
             </button>
           ) : (
             <form onSubmit={handleSignInPerson} className="space-y-3 pt-2 border-t border-slate-200">
@@ -770,7 +775,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                     onChange={(e) => setAckChecked(e.target.checked)}
                     className="mt-0.5 w-4 h-4 accent-teal-600 shrink-0"
                   />
-                  <span>تمامی بندهای قانونی رضایت‌نامه، گزینه‌های جایگزین و سوابق پزشکی را مطالعه و تایید می‌کنم.</span>
+                  <span>تمامی بندهای قانونی رضایت‌نامه، گزینه‌های جایگزین و سوابق پزشکی را مطالعه و تأیید می‌کنم.</span>
                 </label>
                 <label className="flex items-start gap-2 text-[11px] font-bold text-amber-950 bg-amber-50/70 rounded-xl p-2.5 border border-amber-200 cursor-pointer">
                   <input
@@ -940,7 +945,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                             <ShieldCheck className="w-3 h-3 shrink-0" />
                             <span>
                               {c.integrityVerified
-                                ? 'مهر اصالت SHA-256 تایید شده (بدون دستکاری)'
+                                ? 'مهر اصالت SHA-256 تأیید شده (بدون دستکاری)'
                                 : 'ثبت‌شده با امضای دیجیتال'}
                             </span>
                           </p>

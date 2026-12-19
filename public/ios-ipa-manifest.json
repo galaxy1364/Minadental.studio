@@ -3,7 +3,7 @@
   "appName": "مینادنتال",
   "displayName": "مینادنتال",
   "version": "1.3.0",
-  "buildNumber": 10302,
+  "buildNumber": 10328,
   "minimumOSVersion": "15.0",
   "targetPlatform": "iOS",
   "supportsIOS27GlassAndHaptics": true,
@@ -28,7 +28,7 @@
   ],
   "iconAsset": "/apple-touch-icon.png",
   "splashAsset": "/apple-splash-1179x2556.png",
-  "statusBarStyle": "UIStatusBarStyleLightContent",
+  "statusBarStyle": "UIStatusBarStyleDarkContent",
   "capabilities": [
     "push-notifications",
     "background-fetch",

@@ -520,7 +520,11 @@ export function buildPersianRtlCsv(
   const formatCell = (v: string | number): string => {
     const raw = String(v ?? '—');
     const localized = usePersianDigits ? toPersianDigits(raw) : raw;
-    return `"${localized.replace(/"/g, '""')}"`;
+    const isFormulaTrigger =
+      /^[=@\t\r]/.test(localized) ||
+      (/^[+-]/.test(localized) && !/^[+-]?[0-9۰-۹٬,.\s]+$/.test(localized));
+    const safeCell = isFormulaTrigger ? `'${localized}` : localized;
+    return `"${safeCell.replace(/"/g, '""')}"`;
   };
   const body = [
     headers.map(formatCell).join(','),

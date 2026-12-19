@@ -456,7 +456,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 ارتقای خودکار به نسخه {buildInfo.version} (بیلد {buildInfo.versionCode}) انجام شد
               </p>
               <p className="text-[10.5px] text-emerald-200 font-bold">
-                امضای اختصاصی SHA-256 تایید شد · از بیلد {buildInfo.justUpdatedFrom} به {buildInfo.versionCode}
+                امضای اختصاصی SHA-256 تأیید شد · از بیلد {buildInfo.justUpdatedFrom} به {buildInfo.versionCode}
               </p>
             </div>
           </div>
@@ -465,7 +465,7 @@ export const PWAInstallAutoModal: React.FC = () => {
             onClick={clearUpdateNotice}
             className="px-2.5 py-1 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-[11px] font-black shrink-0"
           >
-            تایید
+            تأیید
           </button>
         </div>
       )}
@@ -485,7 +485,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 />
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-base font-black text-slate-900">نصب و آپدیت خودکار مینادنتال</h3>
+                    <h3 className="text-base font-black text-slate-900">نصب و به‌روزرسانی خودکار مینادنتال</h3>
                     <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10px] font-black tabular-nums">
                       v{buildInfo.version} · بیلد {buildInfo.versionCode}
                     </span>

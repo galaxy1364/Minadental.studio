@@ -21,14 +21,31 @@ export interface CourierSmsPayload {
   courierName?: string;
 }
 
+function formatPalmerSmsSafe(code: string): string {
+  const cleaned = (code || '').trim().toUpperCase();
+  const match = cleaned.match(/^(UR|UL|LR|LL)\s*([1-8])$/);
+  if (!match) return formatPalmerUnicode(code).replace(/[┘└┐┌\u2066\u2069\u200E]/g, '').trim() || code;
+  const quadMap: Record<string, string> = {
+    UR: 'بالا راست',
+    UL: 'بالا چپ',
+    LR: 'پایین راست',
+    LL: 'پایین چپ',
+  };
+  return `${quadMap[match[1]]} دندان ${toPersianDigits(match[2])}`;
+}
+
 export function buildCourierSmsText(p: CourierSmsPayload): string {
+  const cleanLabName = (p.labName || '').trim();
+  const labLine = cleanLabName.startsWith('لابراتوار') ? cleanLabName : `لابراتوار: ${cleanLabName}`;
+  const headerAction = p.isRemake ? 'فراخوان پیک (برگشت اصلاح)' : 'فراخوان پیک';
+  const cleanMaterial = (p.material || '').replace(/\s*\(Screw-Retained\)/gi, '').trim();
   const lines = [
-    `${p.clinicName || 'کلینیک دندانپزشکی مینادنتال'} — ${p.isRemake ? 'فراخوان پیک (برگشت اصلاح)' : 'فراخوان پیک لابراتوار'}`,
-    `لابراتوار: ${p.labName}`,
-    `کد پیگیری بسته: ${p.trackingCode}${p.handoverCode ? ` | کد تایید تحویل: ${toPersianDigits(p.handoverCode)}` : ''}`,
+    `${p.clinicName || 'کلینیک دندانپزشکی مینادنتال'} — ${headerAction}`,
+    labLine,
+    `کد پیگیری بسته: ${p.trackingCode}${p.handoverCode ? ` | کد تأیید تحویل: ${toPersianDigits(p.handoverCode)}` : ''}`,
     `بیمار: ${p.patientName}${p.fileNumber ? ` (${toPersianDigits(p.fileNumber)})` : ''}`,
-    `کار: ${p.workType}${p.material ? ` — ${p.material}` : ''}${p.unitCount && p.unitCount > 1 ? ` (${toPersianDigits(p.unitCount)} واحد)` : ''}`,
-    `دندان: ${formatPalmerUnicode(p.toothPalmer)} | رنگ: ${p.shade}${p.gumShade ? ` (${p.gumShade})` : ''}`,
+    `کار: ${p.workType}${cleanMaterial ? ` — ${cleanMaterial}` : ''}${p.unitCount && p.unitCount > 1 ? ` (${toPersianDigits(p.unitCount)} واحد)` : ''}`,
+    `دندان: ${formatPalmerSmsSafe(p.toothPalmer)} | رنگ: ${p.shade}${p.gumShade ? ` (${p.gumShade})` : ''}`,
     `موعد تحویل: ${formatJalaliDisplay(p.dueDateKey)}`,
   ];
   if (p.isRemake && p.remakeReason) {
