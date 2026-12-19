@@ -3194,6 +3194,45 @@ export async function restoreSnapshotSql(params: {
       }
 
       for (const f of payload.financials || []) {
+        // Restore is not an audited settlement/reversal workflow. Apply the
+        // same entity lock used by generic financial mutation and settlement.
+        const financialId = String(f.id);
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:financial:${financialId}`}))`);
+        const [prior] = await tx.select().from(financialItems)
+          .where(eq(financialItems.id, financialId)).limit(1).for('update');
+        if (prior && prior.clinicId !== CLINIC_ID) throw Error('CONFLICT_RESTORE_ENTITY_CLINIC');
+        const [settledLink] = await tx.select({ sourceId: financialInstallmentSettlements.sourceId })
+          .from(financialInstallmentSettlements)
+          .where(or(eq(financialInstallmentSettlements.sourceId, financialId),
+            eq(financialInstallmentSettlements.paymentId, financialId))).limit(1);
+        // Even an apparently identical imported row cannot rewrite immutable
+        // receipt-linked timestamps/projections. Require explicit reconciliation.
+        if (settledLink || financialId.startsWith('settlement-'))
+          throw Error('CONFLICT_RESTORE_FINANCIAL_SETTLEMENT');
+        try {
+          assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, f);
+        } catch (error) {
+          if (error instanceof Error && error.message === 'INVALID_FINANCIAL_REFERENCE')
+            throw Error('CONFLICT_RESTORE_FINANCIAL_REFERENCE');
+          if (error instanceof Error && ['CONFLICT_FINANCIAL_METADATA_REVIEW', 'INVALID_FINANCIAL_METADATA'].includes(error.message))
+            throw Error('CONFLICT_RESTORE_FINANCIAL_METADATA_REVIEW');
+          throw error;
+        }
+        try {
+          assertGuaranteeChangeAllowed(prior ? unpackFinancialItem(prior as unknown as FinancialItem) : null, f);
+        } catch (error) {
+          if (error instanceof Error && error.message === 'CONFLICT_GUARANTEE_REVIEW_REQUIRED')
+            throw Error('CONFLICT_RESTORE_GUARANTEE_REVIEW_REQUIRED');
+          throw error;
+        }
+        if (f.linkedTreatmentId !== undefined && f.linkedTreatmentId !== '') {
+          if (!f.patientId || typeof f.linkedTreatmentId !== 'string' || f.linkedTreatmentId !== f.linkedTreatmentId.trim())
+            throw Error('CONFLICT_RESTORE_FINANCIAL_REFERENCE');
+          const [linked] = await tx.select({ id: treatments.id }).from(treatments)
+            .where(and(eq(treatments.id, f.linkedTreatmentId), eq(treatments.clinicId, CLINIC_ID),
+              eq(treatments.patientId, f.patientId))).limit(1).for('share');
+          if (!linked) throw Error('CONFLICT_RESTORE_FINANCIAL_REFERENCE');
+        }
         const finPayload = {
           id: String(f.id),
           clinicId: CLINIC_ID,

@@ -1206,6 +1206,23 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       await assertFinanceRestoreRejected074({number:'030',records:[{id,patientId:ownPatient,kind:'installment',title:'Synthetic wrong link',amount:100,dueDateKey:'1405/09/18',status:'pending',linkedTreatmentId:treatmentId}],ids:[id],code:'CONFLICT_RESTORE_FINANCIAL_REFERENCE'});
     });
 
+
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically',async()=>{
+      const treatmentId='restore-074-own-treatment',financialId='restore-074-own-linked',guaranteeId='restore-074-own-guarantee';
+      const guarantee={id:guaranteeId,patientId:ownPatient,patientName:'Synthetic patient',kind:'guarantee_check',title:'Synthetic original guarantee',amount:120000,dueDateKey:'1405/09/18',status:'pending',checkNumber:'synthetic-031'};
+      await repo.upsertEntitySql({entityType:'financial',record:guarantee,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      const backup=checkpoint('restore-074-checkpoint-031');
+      const response=await restorePayload({treatments:[{id:treatmentId,patientId:ownPatient,title:'Synthetic restored treatment'}],
+        financials:[{id:financialId,patientId:ownPatient,kind:'installment',title:'Synthetic linked item',amount:100,dueDateKey:'1405/09/18',status:'pending',linkedTreatmentId:treatmentId},{...guarantee,title:'Synthetic updated description'}]},backup);
+      const body=await response.json();assert.equal(response.status,200,JSON.stringify({status:response.status,code:body.code}));assert.equal(body.ok,true);
+      assert.equal((await pool.query('SELECT patient_id FROM treatments WHERE id=$1',[treatmentId])).rows[0].patient_id,ownPatient);
+      const [financial]=(await pool.query('SELECT patient_id,notes FROM financial_items WHERE id=$1',[financialId])).rows;
+      assert.equal(financial.patient_id,ownPatient);assert.match(financial.notes,/"linkedTreatmentId":"restore-074-own-treatment"/);
+      const [held]=(await pool.query('SELECT amount,status,patient_id,check_number,title FROM financial_items WHERE id=$1',[guaranteeId])).rows;
+      assert.deepEqual(held,{amount:120000,status:'pending',patient_id:ownPatient,check_number:'synthetic-031',title:'Synthetic updated description'});
+      assert.equal((await checkpointState(backup.id)).length,1);assert.equal(await restoreAudits(backup.id),1);
+    });
+
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{
