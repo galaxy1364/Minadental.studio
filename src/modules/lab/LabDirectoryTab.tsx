@@ -1,7 +1,8 @@
 import React from 'react';
 import { Clock, Edit3, FlaskConical, Phone, Power, Trash2, Truck } from 'lucide-react';
 import type { LabCatalogItem } from '../../types/clinic';
-import { toPersianDigits } from '../../utils/jalali';
+import { buildTelHref } from '../../utils/iranValidation';
+import { toEnglishDigits, toPersianDigits } from '../../utils/jalali';
 import { shortToman } from './constants';
 import type { LabPartnerLedgerEntry } from './LabAccountingTab';
 
@@ -125,11 +126,13 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
               <Clock className="w-3.5 h-3.5 text-slate-400" />
               <span className="text-[10px] font-bold text-slate-500">تحویل پیش‌فرض:</span>
               <input
-                type="number"
-                min={1}
-                max={30}
-                value={newLabTurnaround}
-                onChange={(e) => setNewLabTurnaround(Math.max(1, Number(e.target.value) || 5))}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(newLabTurnaround)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setNewLabTurnaround(Math.max(1, Math.min(30, Number(d) || 5)));
+                }}
                 className="w-10 bg-transparent text-xs font-black text-center tabular-nums outline-none"
               />
               <span className="text-[10px] font-bold text-slate-500">روز</span>
@@ -246,7 +249,7 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
                 )}
                 {lb.phone && (
                   <a
-                    href={`tel:${lb.phone}`}
+                    href={buildTelHref(lb.phone)}
                     className="p-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                     aria-label="تماس"
                   >

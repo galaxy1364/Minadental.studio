@@ -70,16 +70,24 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { advanceToNextRequiredStep } from '../utils/formAutoAdvance';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
-import { calculateJalaliAge, isPediatricPatient } from '../utils/iranValidation';
+import {
+  buildTelHref,
+  calculateJalaliAge,
+  getCurrentIranTehranTimeHHMM,
+  isPediatricPatient,
+  toAsciiDigits,
+} from '../utils/iranValidation';
 import {
   addDaysToJalaliKey,
   addJalaliMonths,
   formatJalaliDisplay,
   formatToman,
+  getJalaliKeyInTehran,
   getTodayJalaliKey,
   gregorianToJalali,
   jalaliToKey,
   PERSIAN_MONTHS,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 import { buildPatientRunningLedger } from '../utils/patientLedger';
@@ -186,16 +194,15 @@ interface TimelineEntry {
 }
 
 function cleanPhone(raw?: string): string {
-  return String(raw || '').replace(/\D/g, '');
+  return toAsciiDigits(String(raw || '')).replace(/\D/g, '');
 }
 
 function formatAuditIsoToJalali(iso: string): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return '—';
-  const j = gregorianToJalali(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
-  const hh = String(dt.getHours()).padStart(2, '0');
-  const mm = String(dt.getMinutes()).padStart(2, '0');
-  return `${formatJalaliDisplay(jalaliToKey(j.jy, j.jm, j.jd))} · ${toPersianDigits(`${hh}:${mm}`)}`;
+  const jKey = getJalaliKeyInTehran(dt);
+  const hhmm = getCurrentIranTehranTimeHHMM(dt);
+  return `${formatJalaliDisplay(jKey)} · ${toPersianDigits(hhmm)}`;
 }
 
 function translateAuditAction(action: string): string {
@@ -1432,7 +1439,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           <div className="space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
               <a
-                href={`tel:${patient.phone}`}
+                href={buildTelHref(patient.phone)}
                 className="rounded-[20px] bg-white p-3.5 block hover:bg-emerald-50/40 transition"
               >
                 <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
@@ -1477,7 +1484,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </div>
               {patient.secondaryPhone ? (
                 <a
-                  href={`tel:${patient.secondaryPhone}`}
+                  href={buildTelHref(patient.secondaryPhone)}
                   className="rounded-[20px] bg-white p-3.5 block hover:bg-emerald-50/40 transition"
                 >
                   <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
@@ -2558,11 +2565,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           >
                             <span className="font-bold text-slate-800 truncate flex-1">{c.itemName}</span>
                             <input
-                              type="number"
-                              min={1}
-                              value={c.quantityPieces}
+                              type="text"
+                              inputMode="numeric"
+                              value={toPersianDigits(c.quantityPieces)}
                               onChange={(e) => {
-                                const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                                const q = Math.max(1, Number(d) || 1);
                                 setTrtConsumables((prev) =>
                                   prev.map((x, i) => (i === idx ? { ...x, quantityPieces: q } : x))
                                 );
@@ -3144,7 +3152,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       onChange={(e) => setPayBankAccountId(e.target.value)}
                       className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
                     >
-                      <option value="">انتخاب حساب / POS...</option>
+                      <option value="">انتخاب حساب / کارتخوان...</option>
                       {clinicBankAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
                           {acc.label} ({acc.bankName})
@@ -3363,12 +3371,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       تعداد ماه <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="numeric"
                       required
-                      min={1}
-                      max={48}
-                      value={instCount}
-                      onChange={(e) => setInstCount(Math.max(1, Math.min(48, Number(e.target.value) || 1)))}
+                      value={toPersianDigits(instCount)}
+                      onChange={(e) => {
+                        const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                        setInstCount(Math.max(1, Math.min(48, Number(d) || 1)));
+                      }}
                       className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-black tabular-nums"
                     />
                   </div>

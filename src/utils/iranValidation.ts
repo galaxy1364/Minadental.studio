@@ -57,6 +57,18 @@ export function isValidIranianMobile(raw: string): boolean {
 }
 
 /**
+ * Builds a clean ASCII `tel:` URI safe for iOS Safari & Android dialers even when input has Persian digits or spaces.
+ */
+export function buildTelHref(phone: string): string {
+  let clean = toAsciiDigits(String(phone ?? '')).replace(/[^\d+]/g, '');
+  if (!clean) return '#';
+  if (clean.startsWith('00') && clean.length > 4) {
+    clean = `+${clean.slice(2)}`;
+  }
+  return `tel:${clean}`;
+}
+
+/**
  * Normalizes an Iranian Sheba (IBAN) to uppercase "IR" + 24 ASCII digits (strips spaces/hyphens).
  */
 export function normalizeIranianSheba(raw: string): string {
@@ -117,6 +129,28 @@ export function getCurrentIranianJalaliYear(): number {
     // Fallback if runtime ICU lacks Persian calendar support
   }
   return new Date().getUTCFullYear() - 621;
+}
+
+/**
+ * Returns the current Iran Tehran time (HH:MM, 24h ASCII) independent of device/VPN timezone.
+ */
+export function getCurrentIranTehranTimeHHMM(now = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Tehran',
+    }).formatToParts(now);
+    const hh = parts.find((p) => p.type === 'hour')?.value;
+    const mm = parts.find((p) => p.type === 'minute')?.value;
+    if (hh && mm) {
+      return `${hh === '24' ? '00' : hh}:${mm}`;
+    }
+  } catch {
+    // Fallback if runtime ICU lacks Asia/Tehran
+  }
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 }
 
 /**

@@ -43,6 +43,7 @@ const LiveBarcodeScannerModal = lazy(() =>
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge } from '../components/PalmerBadge';
+import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
@@ -65,6 +66,8 @@ import {
 } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, shareClinicContent } from '../utils/iosCapabilities';
+import { buildTelHref, getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   DEFAULT_CLINIC_UNITS,
   computeInventoryValuation,
@@ -79,6 +82,7 @@ import {
   formatPersianTimeHHMM,
   formatToman,
   getTodayJalaliKey,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 import { sendBatchSmsApi } from '../utils/sqlSyncClient';
@@ -116,6 +120,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     receivePurchaseOrder,
     applyPhysicalStocktake,
     addCampaignRecord,
+    clinicName,
+    getPatientDebtInfo,
     activeStaff,
     hasPermission,
     isAdminUser,
@@ -257,9 +263,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [crmSegmentId, setCrmSegmentId] = useState<CrmSegmentId>('inactive_6m');
   const [crmCampaignTitle, setCrmCampaignTitle] = useState('یادآوری چکاپ ۶ ماهه و جرم‌گیری');
   const [crmCampaignText, setCrmCampaignText] = useState(
-    'سلام {نام} عزیز، مدتی است افتخار میزبانی شما را نداشته‌ایم. کلینیک مینادنتال آماده ارائه چکاپ تخصصی به شماست.'
+    `سلام {نام} عزیز، مدتی است افتخار میزبانی شما را نداشته‌ایم. ${clinicName || 'کلینیک مینادنتال'} آماده ارائه چکاپ تخصصی به شماست.`
   );
   const [crmDispatching, setCrmDispatching] = useState(false);
+  const [showAllFollowupPatients, setShowAllFollowupPatients] = useState(false);
 
   const stocktakeSessions: InventoryStocktakeSession[] = useMemo(
     () => reminderPrefs.stocktakes ?? [],
@@ -273,42 +280,66 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const sixMonthsAgoKey = useMemo(() => addDaysToJalaliKey(today, -180), [today]);
 
+  const inactiveSixMonthPatients = useMemo(() => {
+    return patients.filter((p) => {
+      const pTrts = treatments.filter((t) => t.patientId === p.id);
+      const pApts = appointments.filter(
+        (a) => a.patientId === p.id && a.status !== 'cancelled' && a.status !== 'no_show'
+      );
+      const hasUpcoming = pApts.some((a) => a.dateKey >= today);
+      if (hasUpcoming) return false;
+      const lastDate = [...pTrts.map((t) => t.dateKey), ...pApts.map((a) => a.dateKey)]
+        .filter(Boolean)
+        .sort()
+        .pop();
+      return !lastDate || lastDate <= sixMonthsAgoKey;
+    });
+  }, [patients, treatments, appointments, sixMonthsAgoKey, today]);
+
+  const tehranHour = useMemo(() => {
+    try {
+      const hStr = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Tehran',
+        hour: '2-digit',
+        hour12: false,
+      }).format(new Date());
+      return Number(hStr);
+    } catch {
+      return new Date().getHours();
+    }
+  }, []);
+  const isTehranQuietHours = tehranHour >= 22 || tehranHour < 8;
+
   const crmSegmentedPatients = useMemo(() => {
     return patients.filter((p) => {
       const pTrts = treatments.filter((t) => t.patientId === p.id);
-      const pApts = appointments.filter((a) => a.patientId === p.id);
-      const pFins = financials.filter((f) => f.patientId === p.id);
-      const totalPaid =
-        pTrts.reduce((s, t) => s + t.paidAmount, 0) +
-        pFins.filter((f) => f.kind === 'payment').reduce((s, f) => s + f.amount, 0);
-      const totalFee = pTrts.reduce((s, t) => s + t.finalPrice, 0);
-      const trtPaid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
-      const lastDate = [
-        ...pTrts.map((t) => t.dateKey),
-        ...pApts.map((a) => a.dateKey),
-      ]
+      const pApts = appointments.filter(
+        (a) => a.patientId === p.id && a.status !== 'cancelled' && a.status !== 'no_show'
+      );
+      const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+      const lastDate = [...pTrts.map((t) => t.dateKey), ...pApts.map((a) => a.dateKey)]
+        .filter(Boolean)
         .sort()
         .pop();
 
       if (crmSegmentId === 'inactive_6m') {
-        return Boolean(lastDate && lastDate <= sixMonthsAgoKey);
+        const hasUpcoming = pApts.some((a) => a.dateKey >= today);
+        return !hasUpcoming && Boolean(lastDate && lastDate <= sixMonthsAgoKey);
       }
       if (crmSegmentId === 'overdue_recall') {
         const hasCompleted = pTrts.some((t) => t.status === 'completed');
-        const hasUpcoming = pApts.some(
-          (a) => a.dateKey >= today && a.status !== 'cancelled' && a.status !== 'no_show'
-        );
+        const hasUpcoming = pApts.some((a) => a.dateKey >= today);
         return hasCompleted && !hasUpcoming;
       }
       if (crmSegmentId === 'debtors') {
-        return totalFee - trtPaid > 0;
+        return debtInfo.totalDebt > 0;
       }
       if (crmSegmentId === 'incomplete_planned') {
         return pTrts.some((t) => t.status === 'planned' || t.status === 'in_progress');
       }
-      return totalPaid >= 15000000;
+      return debtInfo.totalPaid >= 15000000;
     });
-  }, [patients, treatments, appointments, financials, crmSegmentId, sixMonthsAgoKey, today]);
+  }, [patients, treatments, appointments, getPatientDebtInfo, crmSegmentId, sixMonthsAgoKey, today]);
 
   const chips: ModuleChip[] =
     mode === 'inventory'
@@ -338,20 +369,20 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           },
           {
             id: 'crm_segments',
-            label: 'بخش‌بندی بیماران',
+            label: 'بخش‌بندی و بازدهی',
             count: crmCampaigns.length,
           },
           {
             id: 'inactive_patients',
-            label: 'پیگیری',
-            count: totalCloudPatients ?? patients.length,
+            label: 'پیگیری ۶ماهه',
+            count: inactiveSixMonthPatients.length,
           },
           { id: 'settings', label: 'تنظیمات' },
         ]
       : [{ id: 'agent', label: 'دستیار' }];
 
   const filteredInventory = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return inventory.filter((i) => {
       if (activeChip === 'fixtures' && !i.barcode) return false;
       if (activeChip === 'low' && i.quantity > i.minQuantity) return false;
@@ -363,26 +394,26 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       }
       if (!q) return true;
       return (
-        i.name.toLowerCase().includes(q) ||
-        i.category.toLowerCase().includes(q) ||
-        (i.barcode && i.barcode.toLowerCase().includes(q)) ||
-        (i.refCode && i.refCode.toLowerCase().includes(q)) ||
-        (i.brand && i.brand.toLowerCase().includes(q))
+        matchesPersianSearch(i.name, q) ||
+        matchesPersianSearch(i.category, q) ||
+        matchesPersianSearch(i.barcode, q) ||
+        matchesPersianSearch(i.refCode, q) ||
+        matchesPersianSearch(i.brand, q)
       );
     });
   }, [inventory, activeChip, searchQuery, expiryCutoffKey, selectedUnitFilter]);
 
   const filteredKardex = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return inventoryMovements.filter((m) => {
       if (kardexTypeFilter !== 'all' && m.type !== kardexTypeFilter) return false;
       if (!q) return true;
       return (
-        m.itemName.toLowerCase().includes(q) ||
-        (m.patientName && m.patientName.toLowerCase().includes(q)) ||
-        (m.lotNumber && m.lotNumber.toLowerCase().includes(q)) ||
-        (m.supplierName && m.supplierName.toLowerCase().includes(q)) ||
-        (m.staffName && m.staffName.toLowerCase().includes(q))
+        matchesPersianSearch(m.itemName, q) ||
+        matchesPersianSearch(m.patientName, q) ||
+        matchesPersianSearch(m.lotNumber, q) ||
+        matchesPersianSearch(m.supplierName, q) ||
+        matchesPersianSearch(m.staffName, q)
       );
     });
   }, [inventoryMovements, kardexTypeFilter, searchQuery]);
@@ -446,10 +477,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setAutoCycleNumber(`C-${nextNum}`);
     setAutoDeviceName(autoclaveLogs[0]?.deviceName || 'اتوکلاو کلاس B');
     setAutoDateKey(today);
-    const now = new Date();
-    setAutoTime(
-      `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    );
+    setAutoTime(getCurrentIranTehranTimeHHMM());
     setAutoTempC(134);
     setAutoPressureBar(2.1);
     setAutoBowieDick(true);
@@ -1118,6 +1146,53 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <PaginatedCardList
               items={filteredInventory}
               pageSize={30}
+              emptyState={
+                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                    <Package className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-black text-slate-800">
+                      {activeChip === 'low'
+                        ? 'هیچ کالایی در وضعیت کمبود موجودی نیست'
+                        : activeChip === 'expiring'
+                        ? 'کالای در آستانه انقضا وجود ندارد'
+                        : activeChip === 'fixtures'
+                        ? 'فیکسچر بارکددار در انبار یافت نشد'
+                        : searchQuery.trim()
+                        ? 'کالایی با این جستجو یافت نشد'
+                        : 'هنوز کالایی در انبار ثبت نشده است'}
+                    </p>
+                    <p className="text-xs font-bold text-slate-500">
+                      {activeChip === 'low' || activeChip === 'expiring'
+                        ? 'وضعیت موجودی و تاریخ انقضای انبار مطب مطلوب است.'
+                        : 'مواد مصرفی و فیکسچرها را ثبت کنید تا هشدار کسری و انقضا فعال شود.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {(activeChip !== 'stock' || searchQuery.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveChip('stock');
+                          setSearchQuery('');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      >
+                        نمایش کل انبار
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openNewInvSheet}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>افزودن کالای جدید</span>
+                    </button>
+                  </div>
+                </div>
+              }
               renderItem={(item) => {
                 const isLow = item.quantity <= item.minQuantity;
                 const expiring = isExpiringSoon(item);
@@ -1450,6 +1525,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <PaginatedCardList
               items={filteredKardex}
               pageSize={30}
+              emptyState={
+                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-2.5">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                    <ArrowLeftRight className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-black text-slate-800">
+                    هنوز تراکنش ورود یا خروج انباری ثبت نشده است
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    هر خرید، مصرف درمانی، انتقال بین یونیت‌ها و انبارگردانی به صورت خودکار در کاردکس ثبت می‌شود.
+                  </p>
+                </div>
+              }
               renderItem={(m) => {
                 const isIn = m.quantityDelta > 0 && m.type !== 'transfer';
                 const typeLabels: Record<InventoryMovementType, string> = {
@@ -1870,11 +1958,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="text-[10px] font-bold text-slate-500">واقعی:</span>
                           <input
-                            type="number"
-                            min={0}
-                            value={line.countedQty}
+                            type="text"
+                            inputMode="numeric"
+                            value={toPersianDigits(line.countedQty)}
                             onChange={(e) => {
-                              const val = Math.max(0, Number(e.target.value) || 0);
+                              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                              const val = d ? Math.max(0, Number(d)) : 0;
                               setStocktakeDraftCounts((prev) => ({
                                 ...prev,
                                 [line.itemId]: val,
@@ -2019,15 +2108,57 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           <PaginatedCardList
             items={messages.filter((m) => {
               if (msgFilter === 'unread' && m.read) return false;
-              const q = searchQuery.trim().toLowerCase();
+              const q = normalizePersianSearch(searchQuery);
               if (!q) return true;
               return (
-                m.title.toLowerCase().includes(q) ||
-                m.body.toLowerCase().includes(q) ||
-                m.targetName.toLowerCase().includes(q)
+                matchesPersianSearch(m.title, q) ||
+                matchesPersianSearch(m.body, q) ||
+                matchesPersianSearch(m.targetName, q) ||
+                matchesPersianSearch(m.targetPhone, q)
               );
             })}
             pageSize={30}
+            emptyState={
+              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+                  <Mail className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-slate-800">
+                    {msgFilter === 'unread'
+                      ? 'پیام خوانده‌نشده‌ای وجود ندارد'
+                      : searchQuery.trim()
+                      ? 'پیامی با این جستجو یافت نشد'
+                      : 'هنوز پیامی ثبت نشده است'}
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    پیام‌های داخلی تیم مطب و مکاتبات ثبت‌شده در این بخش نگهداری می‌شوند.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(msgFilter === 'unread' || searchQuery.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMsgFilter('all');
+                        setSearchQuery('');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                    >
+                      نمایش همه پیام‌ها
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMsgModalOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>ارسال پیام جدید</span>
+                  </button>
+                </div>
+              </div>
+            }
             renderItem={(m) => {
               const pri = m.priority ?? 'normal';
               const priMeta =
@@ -2098,11 +2229,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       <button
                         type="button"
                         onClick={() => void deleteMessage(m.id)}
-                        className="p-2 rounded-xl bg-rose-50 text-rose-600"
+                        className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
                         aria-label="حذف پیام"
                         title="حذف (قفل رمز مدیر)"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     )}
                   </div>
@@ -2118,11 +2249,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           {[
             {
               title: 'یادآوری نوبت فردا',
-              body: 'بیمار گرامی، نوبت دندانپزشکی شما فردا در کلینیک مینادنتال ثبت شده است.',
+              body: `بیمار گرامی، نوبت دندانپزشکی شما فردا در ${clinicName || 'کلینیک مینادنتال'} ثبت شده است.`,
             },
             {
               title: 'یادآوری سررسید چک / قسط',
-              body: 'همراه گرامی کلینیک مینادنتال، سررسید قسط/چک شما نزدیک است. با تشکر از همراهی شما.',
+              body: `همراه گرامی ${clinicName || 'کلینیک مینادنتال'}، سررسید قسط/چک شما نزدیک است. با تشکر از همراهی شما.`,
             },
             {
               title: 'آماده شدن روکش لابراتوار',
@@ -2152,64 +2283,134 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
       {/* ==================== MARKETING ==================== */}
       {mode === 'marketing' && activeChip === 'campaigns' && (
-        <PaginatedCardList
-          items={messages.filter((m) => m.category === 'campaign')}
-          pageSize={30}
-          renderItem={(m) => (
-            <div
-              key={m.id}
-              className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-pink-200/80 p-3.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-black text-slate-900">
+                وضعیت مخاطبان و ارسال پیامک ({toPersianDigits(patients.length)} بیمار)
+              </p>
+              <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                {toPersianDigits(inactiveSixMonthPatients.length)} بیمار نیازمند پیگیری ۶ماهه · ارسال گروهی با تأیید دومرحله‌ای
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMsgTargetName('همه بیماران');
+                setMsgTargetPhone('');
+                setMsgTitle('');
+                setMsgBody('');
+                setMsgModalOpen(true);
+              }}
+              className="px-3.5 py-2 min-h-[44px] rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black flex items-center gap-1 shrink-0"
             >
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-11 h-11 rounded-[15px] bg-pink-50 text-pink-600 flex items-center justify-center shrink-0">
-                    <Megaphone className="w-5 h-5" />
+              <Plus className="w-4 h-4" />
+              <span>کمپین جدید</span>
+            </button>
+          </div>
+
+          {messages.filter((m) => m.category === 'campaign').length === 0 ? (
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center space-y-3">
+              <div className="mx-auto w-12 h-12 rounded-2xl bg-pink-50 text-pink-600 flex items-center justify-center">
+                <Megaphone className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-sm font-black text-slate-900">هنوز کمپین پیامکی ثبت نشده است</h4>
+                <p className="text-xs font-bold text-slate-500">
+                  برای یادآوری چکاپ دوره‌ای یا تخفیف‌های فصلی، اولین کمپین کلینیک را ایجاد کنید.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveChip('crm_segments')}
+                className="px-4 py-2.5 min-h-[44px] rounded-2xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black inline-flex items-center gap-1.5"
+              >
+                <Send className="w-4 h-4" />
+                <span>ساخت کمپین هوشمند بر اساس گروه‌بندی</span>
+              </button>
+            </div>
+          ) : (
+            <PaginatedCardList
+              items={messages.filter((m) => m.category === 'campaign')}
+              pageSize={30}
+              emptyState={
+                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-2.5">
+                  <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                    <Megaphone className="w-6 h-6" />
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-black text-slate-900 truncate">{m.title}</h3>
-                    <p className="text-[11px] font-bold text-slate-400 mt-0.5">
-                      {m.targetName || 'همه بیماران'} · {m.sentDateKey ? formatJalaliDisplay(m.sentDateKey) : '—'}
-                    </p>
+                  <p className="text-sm font-black text-slate-800">
+                    هنوز کمپین پیامکی ارسال نشده است
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    از بخش بالا پیام کمپین یا تبریک دوره‌ای را برای بیماران هدف ارسال کنید تا سوابق اینجا ذخیره شود.
+                  </p>
+                </div>
+              }
+              renderItem={(m) => (
+                <div
+                  key={m.id}
+                  className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-11 h-11 rounded-[15px] bg-pink-50 text-pink-600 flex items-center justify-center shrink-0">
+                        <Megaphone className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-black text-slate-900 truncate">{m.title}</h3>
+                        <p className="text-[11px] font-bold text-slate-400 mt-0.5">
+                          {m.targetName || 'همه بیماران'} · {m.sentDateKey ? formatJalaliDisplay(m.sentDateKey) : '—'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full text-[10.5px] font-black bg-emerald-100 text-emerald-700 shrink-0">
+                      {m.status === 'sent' ? 'ارسال شد' : 'آماده'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700 bg-slate-50/80 rounded-2xl p-3 leading-relaxed">
+                    {m.body}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await shareClinicContent({ title: m.title, text: m.body });
+                        if (res === 'copied') setFeedback('متن کمپین کپی شد.');
+                      }}
+                      className="px-3.5 py-2 min-h-[44px] rounded-xl bg-pink-50 text-pink-700 text-xs font-black flex items-center gap-1"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      اشتراک‌گذاری
+                    </button>
+                    {isAdminUser && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteMessage(m.id)}
+                        className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
+                        aria-label="حذف کمپین"
+                        title="حذف (قفل رمز مدیر)"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10.5px] font-black bg-emerald-100 text-emerald-700 shrink-0">
-                  {m.status === 'sent' ? 'ارسال شد' : 'آماده'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-700 bg-slate-50/80 rounded-2xl p-3 leading-relaxed">
-                {m.body}
-              </p>
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await shareClinicContent({ title: m.title, text: m.body });
-                    if (res === 'copied') setFeedback('متن کمپین کپی شد.');
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-pink-50 text-pink-700 text-xs font-black flex items-center gap-1"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  اشتراک‌گذاری
-                </button>
-                {isAdminUser && (
-                  <button
-                    type="button"
-                    onClick={() => void deleteMessage(m.id)}
-                    className="p-2 rounded-xl bg-rose-50 text-rose-600"
-                    aria-label="حذف کمپین"
-                    title="حذف (قفل رمز مدیر)"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
+              )}
+            />
           )}
-        />
+        </div>
       )}
 
       {mode === 'marketing' && activeChip === 'crm_segments' && (
         <div className="space-y-3">
+          {(() => {
+            const smsCharCount = crmCampaignText.trim().length;
+            const smsParts = Math.max(1, Math.ceil(smsCharCount / 70));
+            const validTargets = crmSegmentedPatients.filter(
+              (p) => p.phone && p.phone.replace(/\D/g, '').length >= 7
+            );
+            const estimatedTotalCost = validTargets.length * smsParts * 350;
+            return (
           <div className="rounded-[22px] bg-white/95 border border-pink-200/80 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -2228,6 +2429,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               </span>
             </div>
 
+            {isTehranQuietHours && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-900 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  ساعت فعلی تهران ({toPersianDigits(tehranHour)}:۰۰) در بازه استراحت شبانه (۲۲ تا ۸ صبح) است؛ پیشنهاد می‌شود ارسال تبلیغاتی در ساعات کاری انجام شود.
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
@@ -2235,14 +2445,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   { id: 'overdue_recall', label: 'ریکال' },
                   { id: 'debtors', label: 'بدهکار' },
                   { id: 'incomplete_planned', label: 'درمان ناتمام' },
-                  { id: 'vip_patients', label: 'ویژه (VIP)' },
+                  { id: 'vip_patients', label: 'بیماران ویژه' },
                 ] as const
               ).map((seg) => (
                 <button
                   key={seg.id}
                   type="button"
                   onClick={() => setCrmSegmentId(seg.id)}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition ${
+                  className={`px-3 py-2 min-h-[38px] rounded-xl text-[11px] font-black border transition ${
                     crmSegmentId === seg.id
                       ? 'bg-pink-600 text-white border-pink-600'
                       : 'bg-slate-50 text-slate-700 border-slate-200'
@@ -2277,68 +2487,87 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 onChange={(e) => setCrmCampaignText(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
               />
+              <div className="mt-1 flex items-center justify-between text-[10.5px] font-bold text-slate-500 tabular-nums px-1">
+                <span>
+                  {toPersianDigits(smsCharCount)} کاراکتر · {toPersianDigits(smsParts)} صفحه پیامک فارسی
+                </span>
+                <span>
+                  برآورد هزینه: {formatToman(estimatedTotalCost)}
+                </span>
+              </div>
             </div>
 
-            {!crmDispatching && (crmSegmentedPatients.length === 0 || !crmCampaignTitle.trim()) && (
+            {!crmDispatching && (validTargets.length === 0 || !crmCampaignTitle.trim()) && (
               <p className="text-[11px] font-bold text-slate-500 px-1">
-                {crmSegmentedPatients.length === 0
-                  ? 'در این گروه بیماری یافت نشد؛ گروه دیگری انتخاب کنید.'
+                {validTargets.length === 0
+                  ? 'در این گروه بیماری با شماره تماس معتبر یافت نشد؛ گروه دیگری انتخاب کنید.'
                   : 'برای فعال شدن ارسال، عنوان کمپین را وارد کنید.'}
               </p>
             )}
             <button
               type="button"
-              disabled={crmDispatching || crmSegmentedPatients.length === 0 || !crmCampaignTitle.trim()}
+              disabled={crmDispatching || validTargets.length === 0 || !crmCampaignTitle.trim()}
               onClick={async () => {
                 setCrmDispatching(true);
                 try {
-                  const targets = crmSegmentedPatients.filter((p) => p.phone && p.phone.trim().length >= 7);
-                  if (targets.length > 0) {
-                    await sendBatchSmsApi(
-                      targets.map((p) => ({
-                        name: p.fullName,
-                        phone: p.phone,
-                        message: crmCampaignText.replace(/\{نام\}/g, p.fullName),
-                      }))
-                    );
-                  }
-                  const nowD = new Date();
-                  const nowT = `${String(nowD.getHours()).padStart(2, '0')}:${String(
-                    nowD.getMinutes()
-                  ).padStart(2, '0')}`;
+                  await requestTwoStepConfirmation({
+                    kind: 'create',
+                    moduleLabel: 'بازاریابی و ارسال پیامک گروهی',
+                    actionTitle: `ارسال کمپین «${crmCampaignTitle.trim()}»`,
+                    summaryText: `${toPersianDigits(validTargets.length)} مخاطب · ${toPersianDigits(smsParts)} صفحه · برآورد ${formatToman(estimatedTotalCost)}`,
+                    fields: [
+                      { label: 'تعداد گیرندگان معتبر', afterValue: `${toPersianDigits(validTargets.length)} نفر` },
+                      { label: 'تعداد صفحه هر پیامک', afterValue: `${toPersianDigits(smsParts)} صفحه فارسی` },
+                      { label: 'برآورد هزینه ارسال', afterValue: formatToman(estimatedTotalCost) },
+                      { label: 'نمونه متن', afterValue: crmCampaignText.slice(0, 90) },
+                    ],
+                  });
+
+                  await sendBatchSmsApi(
+                    validTargets.map((p) => ({
+                      name: p.fullName,
+                      phone: p.phone,
+                      message: crmCampaignText.replace(/\{نام\}/g, p.fullName),
+                    }))
+                  );
+                  const nowT = getCurrentIranTehranTimeHHMM();
                   await addCampaignRecord({
                     title: crmCampaignTitle.trim(),
                     segment: crmSegmentId,
                     dateKey: today,
                     time: nowT,
-                    recipientCount: targets.length,
-                    targetPatientIds: targets.map((p) => p.id),
+                    recipientCount: validTargets.length,
+                    targetPatientIds: validTargets.map((p) => p.id),
                     messageBody: crmCampaignText,
                     channel: 'sms',
-                    estimatedCost: targets.length * 350,
+                    estimatedCost: estimatedTotalCost,
                     createdBy: activeStaff.name,
                   });
                   setFeedback(
-                    `کمپین برای ${toPersianDigits(targets.length)} بیمار ارسال و برای بررسی بازدهی ثبت شد.`
+                    `کمپین برای ${toPersianDigits(validTargets.length)} بیمار ارسال و برای بررسی بازدهی ثبت شد.`
                   );
                 } catch (err) {
-                  setFeedback(err instanceof Error ? err.message : 'خطا در ارسال کمپین');
+                  if (err instanceof Error && err.message !== 'CANCELLED') {
+                    setFeedback(err.message || 'خطا در ارسال کمپین');
+                  }
                 } finally {
                   setCrmDispatching(false);
                 }
               }}
-              className="w-full py-2.5 rounded-2xl bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5"
+              className="w-full py-2.5 min-h-[44px] rounded-2xl bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5"
             >
               <Send className="w-4 h-4" />
               <span>
                 {crmDispatching
                   ? 'در حال ارسال گروهی...'
-                  : `ارسال پیامک گروهی (${toPersianDigits(crmSegmentedPatients.length)} نفر)`}
+                  : `پیش‌نمایش و ارسال پیامک گروهی (${toPersianDigits(validTargets.length)} نفر)`}
               </span>
             </button>
           </div>
+            );
+          })()}
 
-          {/* Real ROI Attribution Cards */}
+          {/* Real ROI Attribution Cards (Deduplicated Revenue) */}
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-black text-slate-800 px-1">
               <TrendingUp className="w-4 h-4 text-emerald-600" />
@@ -2355,7 +2584,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   overdue_recall: 'نیازمند ریکال دوره‌ای',
                   debtors: 'بدهکاران مطب',
                   incomplete_planned: 'طرح درمان ناتمام',
-                  vip_patients: 'بیماران VIP',
+                  vip_patients: 'بیماران ویژه',
                 };
                 const targetSet = new Set(camp.targetPatientIds);
                 const returnedSet = new Set<string>();
@@ -2364,23 +2593,45 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     returnedSet.add(a.patientId);
                   }
                 });
-                let revenue = 0;
-                treatments.forEach((t) => {
-                  if (targetSet.has(t.patientId) && t.dateKey >= camp.dateKey) {
-                    returnedSet.add(t.patientId);
-                    revenue += t.paidAmount;
-                  }
-                });
+                const finPaidByPatient = new Map<string, number>();
                 financials.forEach((f) => {
                   if (
                     f.kind === 'payment' &&
+                    f.status === 'paid' &&
+                    f.subType !== 'refund' &&
+                    f.subType !== 'credit_usage' &&
                     f.patientId &&
                     targetSet.has(f.patientId) &&
                     (f.issueDateKey || f.dueDateKey) >= camp.dateKey
                   ) {
                     returnedSet.add(f.patientId);
-                    revenue += f.amount;
+                    finPaidByPatient.set(
+                      f.patientId,
+                      (finPaidByPatient.get(f.patientId) || 0) + f.amount
+                    );
                   }
+                });
+                const trtPaidByPatient = new Map<string, number>();
+                treatments.forEach((t) => {
+                  if (targetSet.has(t.patientId) && t.dateKey >= camp.dateKey) {
+                    returnedSet.add(t.patientId);
+                    trtPaidByPatient.set(
+                      t.patientId,
+                      (trtPaidByPatient.get(t.patientId) || 0) + t.paidAmount
+                    );
+                  }
+                });
+                let revenue = 0;
+                const revenuePatients = new Set<string>([
+                  ...finPaidByPatient.keys(),
+                  ...trtPaidByPatient.keys(),
+                ]);
+                revenuePatients.forEach((pid) => {
+                  // Deduplicate: prefer recorded finance payments if present, else treatment chairside paidAmount
+                  revenue += Math.max(
+                    finPaidByPatient.get(pid) || 0,
+                    trtPaidByPatient.get(pid) || 0
+                  );
                 });
                 return (
                   <div
@@ -2421,66 +2672,118 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       )}
 
       {mode === 'marketing' && activeChip === 'inactive_patients' && (
-        <PaginatedCardList
-          items={patients}
-          pageSize={30}
-          totalCloudCount={totalCloudPatients ?? undefined}
-          onLoadMoreCloud={loadMorePatientsCloud}
-          loadingMoreCloud={loadingMorePatients}
-          renderItem={(p) => {
-            const pTrts = treatments.filter((t) => t.patientId === p.id);
-            const totalFee = pTrts.reduce((s, t) => s + t.finalPrice, 0);
-            const totalPaid = pTrts.reduce((s, t) => s + t.paidAmount, 0);
-            const balance = Math.max(0, totalFee - totalPaid);
-            const latestTrt = pTrts[0];
-            return (
-              <div
-                key={p.id}
-                className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
+        <div className="space-y-3">
+          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-slate-800">
+              {showAllFollowupPatients
+                ? `همه بیماران (${toPersianDigits(patients.length)})`
+                : `بیماران بدون مراجعه ۶ماهه (${toPersianDigits(inactiveSixMonthPatients.length)})`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllFollowupPatients((prev) => !prev)}
+              className="px-3 py-1.5 rounded-xl bg-pink-50 text-pink-700 border border-pink-200 text-[11px] font-black"
+            >
+              {showAllFollowupPatients ? 'فقط غیرفعال ۶ماهه' : 'نمایش همه بیماران'}
+            </button>
+          </div>
+
+          {!showAllFollowupPatients && inactiveSixMonthPatients.length === 0 ? (
+            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center space-y-2.5">
+              <p className="text-sm font-black text-slate-900">
+                بیمار غیرفعال بالای ۶ ماه وجود ندارد
+              </p>
+              <p className="text-xs font-bold text-slate-500">
+                همه بیماران مطب در ۶ ماه اخیر مراجعه یا نوبت فعال داشته‌اند.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowAllFollowupPatients(true)}
+                className="px-4 py-2 min-h-[44px] rounded-xl bg-slate-900 text-white text-xs font-black"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-black text-slate-900 truncate">{p.fullName}</h4>
-                    <p className="text-[11px] font-bold text-slate-400 tabular-nums mt-0.5">
-                      {toPersianDigits(p.phone)} · {latestTrt ? formatJalaliDisplay(latestTrt.dateKey) : 'تشکیل پرونده'}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {latestTrt?.toothPalmer && (
-                      <PalmerBadge code={latestTrt.toothPalmer} accentHex="#DB2777" size="xs" />
-                    )}
-                    <span className={`text-xs font-black tabular-nums ${balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                      {balance > 0 ? formatToman(balance) : 'تسویه'}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMsgTargetName(p.fullName);
-                      setMsgTargetPhone(p.phone);
-                      setMsgTitle('دعوت چکاپ ۶ ماهه');
-                      setMsgBody(
-                        `${p.fullName} عزیز، ۶ ماه از آخرین ویزیت شما گذشته است. کلینیک مینادنتال ۱۵٪ تخفیف چکاپ برای شما در نظر گرفته است.`
-                      );
-                      setMsgModalOpen(true);
-                    }}
-                    className="flex-1 py-2 rounded-xl bg-pink-600 text-white text-xs font-black"
+                مشاهده لیست همه بیماران برای پیگیری دستی
+              </button>
+            </div>
+          ) : (
+            <PaginatedCardList
+              items={showAllFollowupPatients ? patients : inactiveSixMonthPatients}
+              pageSize={30}
+              totalCloudCount={showAllFollowupPatients ? totalCloudPatients ?? undefined : undefined}
+              onLoadMoreCloud={showAllFollowupPatients ? loadMorePatientsCloud : undefined}
+              loadingMoreCloud={loadingMorePatients}
+              renderItem={(p) => {
+                const pTrts = treatments
+                  .filter((t) => t.patientId === p.id)
+                  .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+                const debtInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+                const latestTrt = pTrts[0];
+                return (
+                  <div
+                    key={p.id}
+                    className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 space-y-2.5"
                   >
-                    ارسال پیشنهاد چکاپ
-                  </button>
-                  <a
-                    href={`tel:${p.phone}`}
-                    className="w-9 h-9 rounded-xl bg-slate-100 text-emerald-700 flex items-center justify-center"
-                  >
-                    <Phone className="w-4 h-4" />
-                  </a>
-                </div>
-              </div>
-            );
-          }}
-        />
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-black text-slate-900 truncate">{p.fullName}</h4>
+                        <p className="text-[11px] font-bold text-slate-400 tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                            {toPersianDigits(p.phone)}
+                          </span>
+                          <span>·</span>
+                          <span>{latestTrt ? formatJalaliDisplay(latestTrt.dateKey) : 'تشکیل پرونده'}</span>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {latestTrt?.toothPalmer && (
+                          <PalmerBadge code={latestTrt.toothPalmer} accentHex="#DB2777" size="xs" />
+                        )}
+                        <span
+                          className={`text-xs font-black tabular-nums ${
+                            debtInfo.totalDebt > 0
+                              ? 'text-rose-600'
+                              : debtInfo.creditBalance > 0
+                              ? 'text-sky-700'
+                              : 'text-emerald-600'
+                          }`}
+                        >
+                          {debtInfo.totalDebt > 0
+                            ? formatToman(debtInfo.totalDebt)
+                            : debtInfo.creditBalance > 0
+                            ? `بستانکار ${formatToman(debtInfo.creditBalance)}`
+                            : 'تسویه'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMsgTargetName(p.fullName);
+                          setMsgTargetPhone(p.phone);
+                          setMsgTitle('دعوت چکاپ ۶ ماهه');
+                          setMsgBody(
+                            `${p.fullName} عزیز، ۶ ماه از آخرین ویزیت شما گذشته است. ${clinicName || 'کلینیک مینادنتال'} ۱۵٪ تخفیف چکاپ برای شما در نظر گرفته است.`
+                          );
+                          setMsgModalOpen(true);
+                        }}
+                        className="flex-1 py-2.5 min-h-[44px] rounded-xl bg-pink-600 text-white text-xs font-black"
+                      >
+                        ارسال پیشنهاد چکاپ
+                      </button>
+                      <a
+                        href={buildTelHref(p.phone)}
+                        aria-label={`تماس با ${p.fullName}`}
+                        className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 text-emerald-700 flex items-center justify-center shrink-0"
+                      >
+                        <Phone className="w-4 h-4" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              }}
+            />
+          )}
+        </div>
       )}
 
       {/* ==================== MINADENTAL SMART CLINICAL ASSISTANT ==================== */}
@@ -2689,22 +2992,30 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">موجودی فعلی</label>
               <input
-                type="number"
-                min={0}
-                value={invLots.length > 0 ? invLots.reduce((s, l) => s + l.quantity, 0) : invQty}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(
+                  invLots.length > 0 ? invLots.reduce((s, l) => s + l.quantity, 0) : invQty
+                )}
                 disabled={invLots.length > 0}
-                onChange={(e) => setInvQty(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums disabled:bg-slate-100"
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setInvQty(d ? Math.max(0, Number(d)) : 0);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums disabled:bg-slate-100"
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">حداقل آلارم</label>
               <input
-                type="number"
-                min={0}
-                value={invMin}
-                onChange={(e) => setInvMin(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(invMin)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setInvMin(d ? Math.max(0, Number(d)) : 0);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
             <div>
@@ -2738,11 +3049,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تعداد جزء در هر بسته</label>
               <input
-                type="number"
-                min={1}
-                value={invPackSize}
-                onChange={(e) => setInvPackSize(Math.max(1, Number(e.target.value) || 1))}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(invPackSize)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setInvPackSize(Math.max(1, Number(d) || 1));
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
             <div>
@@ -2810,19 +3124,22 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <div className="grid grid-cols-2 gap-1.5 pt-1">
               <input
                 type="text"
-                dir="ltr"
+                dir={newLotCode ? 'ltr' : 'rtl'}
                 value={newLotCode}
                 onChange={(e) => setNewLotCode(e.target.value)}
                 placeholder="شماره LOT"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono text-right"
               />
               <input
-                type="number"
-                min={1}
-                value={newLotQty}
-                onChange={(e) => setNewLotQty(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(newLotQty)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setNewLotQty(Math.max(1, Number(d) || 1));
+                }}
                 placeholder="تعداد"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold tabular-nums"
               />
               <JalaliDatePicker value={newLotExp} onChange={setNewLotExp} />
               <div className="flex items-center gap-1">
@@ -2954,12 +3271,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 تعداد انتقال <span className="text-rose-500 font-black">*</span>
               </label>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 required
-                min={1}
-                value={txQty}
-                onChange={(e) => setTxQty(Math.max(1, Number(e.target.value) || 1))}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                value={toPersianDigits(txQty)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setTxQty(Math.max(1, Number(d) || 1));
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
             <div>
@@ -3100,17 +3420,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     className="col-span-2 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs"
                   />
                   <input
-                    type="number"
-                    min={1}
-                    value={ln.quantity}
-                    onChange={(e) =>
+                    type="text"
+                    inputMode="numeric"
+                    value={toPersianDigits(ln.quantity)}
+                    onChange={(e) => {
+                      const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                       setPoLines((prev) =>
                         prev.map((row, rIdx) =>
-                          rIdx === idx ? { ...row, quantity: Math.max(1, Number(e.target.value) || 1) } : row
+                          rIdx === idx ? { ...row, quantity: Math.max(1, Number(d) || 1) } : row
                         )
-                      )
-                    }
-                    className="rounded-xl border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                      );
+                    }}
+                    className="rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-bold text-center tabular-nums"
                   />
                   <div className="col-span-3">
                     <TomanAmountInput
@@ -3187,20 +3508,27 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <JalaliDatePicker value={autoDateKey} onChange={setAutoDateKey} required />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ساعت</label>
-              <input
-                type="time"
+              <label className="block text-xs font-bold text-slate-600 mb-1">ساعت سیکل</label>
+              <PersianTimeSelect
                 value={autoTime}
-                onChange={(e) => setAutoTime(e.target.value)}
+                onChange={setAutoTime}
+                startHour={7}
+                endHour={23}
+                stepMinutes={15}
+                ariaLabel="ساعت سیکل اتوکلاو"
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">دما (°C)</label>
               <input
-                type="number"
-                value={autoTempC}
-                onChange={(e) => setAutoTempC(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(autoTempC)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setAutoTempC(d ? Math.max(0, Math.min(200, Number(d))) : 0);
+                }}
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>

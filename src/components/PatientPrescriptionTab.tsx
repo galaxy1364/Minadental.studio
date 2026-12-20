@@ -4,6 +4,7 @@ import { Patient, PrescriptionLine, StaffMember } from '../types/clinic';
 import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
 import { triggerHaptic } from '../utils/haptics';
 import {
+  calculateJalaliAge,
   IRAN_DENTAL_RX_PRESETS,
   RADIOGRAPHY_REFERRAL_TYPES,
 } from '../utils/iranValidation';
@@ -26,7 +27,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   doctors,
   onOpenPrint,
 }) => {
-  const { activeStaff, defaultDoctorNameForStaff } = useClinic();
+  const { activeStaff, defaultDoctorNameForStaff, reminderPrefs } = useClinic();
   const [doctorName, setDoctorName] = useState(
     activeStaff.role === 'doctor' ? defaultDoctorNameForStaff : ''
   );
@@ -34,6 +35,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   const [selectedRads, setSelectedRads] = useState<string[]>([]);
   const [radTooth, setRadTooth] = useState('');
   const [rxNotes, setRxNotes] = useState('');
+  const [criticalOverrideConfirmed, setCriticalOverrideConfirmed] = useState(false);
 
   const [customDrug, setCustomDrug] = useState('');
   const [customQty, setCustomQty] = useState('');
@@ -43,6 +45,15 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
     () => evaluateDentalDrugInteractions(patient, rxLines),
     [patient, rxLines]
   );
+  const criticalAlerts = useMemo(
+    () => riskEvaluation.alerts.filter((al) => al.severity === 'critical'),
+    [riskEvaluation.alerts]
+  );
+  const hasCriticalInteraction = criticalAlerts.length > 0;
+  const criticalAlertSignature = criticalAlerts.map((a) => a.id).join('|');
+  React.useEffect(() => {
+    setCriticalOverrideConfirmed(false);
+  }, [criticalAlertSignature]);
 
   const addPreset = (preset: (typeof IRAN_DENTAL_RX_PRESETS)[number]) => {
     triggerHaptic('selection');
@@ -67,11 +78,13 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         id: `custom-${Date.now()}`,
         drugName: customDrug.trim(),
         dosage: '',
-        quantity: customQty.trim() || '۱ عدد',
+        quantity: customQty.trim() ? toPersianDigits(customQty.trim()) : '۱ عدد',
         instructions: customInst.trim() || 'طبق دستور پزشک',
       },
     ]);
     setCustomDrug('');
+    setCustomQty('');
+    setCustomInst('');
   };
 
   const toggleRad = (rad: string) => {
@@ -84,10 +97,39 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   const handlePrint = () => {
     if (!doctorName.trim()) return;
     if (rxLines.length === 0 && selectedRads.length === 0) return;
+    if (hasCriticalInteraction && !criticalOverrideConfirmed) return;
     triggerHaptic('success');
     const formattedRads = selectedRads.map((r) =>
       r.includes('OPG') || !radTooth ? r : `${r} — ناحیه دندان ${formatPalmerUnicode(radTooth)}`
     );
+    const patientAge = calculateJalaliAge(patient.birthYear);
+    const rxMetaRows: PrintSlipData['rows'] = [];
+    if (patientAge !== null) {
+      rxMetaRows.push({ label: 'سن بیمار', value: `${toPersianDigits(patientAge)} سال` });
+    }
+    const allergyFlags: string[] = [];
+    if (patient.medicalChecklist?.penicillinAllergy) allergyFlags.push('حساسیت به پنی‌سیلین');
+    if (patient.medicalChecklist?.anestheticAllergy) allergyFlags.push('حساسیت به داروی بی‌حسی');
+    if (patient.medicalAlerts?.trim()) allergyFlags.push(patient.medicalAlerts.trim());
+    if (allergyFlags.length > 0) {
+      rxMetaRows.push({
+        label: 'هشدار حساسیت / پزشکی',
+        value: allergyFlags.join(' · '),
+        highlight: 'danger',
+      });
+    }
+    if (patient.medicalChecklist?.pregnantOrNursing) {
+      rxMetaRows.push({
+        label: 'وضعیت بارداری / شیردهی',
+        value: 'بیمار باردار یا شیرده — رعایت احتیاط کامل در تحویل دارو',
+        highlight: 'danger',
+      });
+    }
+    const resolvedInsurance =
+      patient.insuranceDetail?.supplementaryInsurer && patient.insuranceDetail?.baseInsurer
+        ? `${patient.insuranceDetail.baseInsurer} / ${patient.insuranceDetail.supplementaryInsurer}`
+        : patient.insurance?.trim() || patient.insuranceDetail?.baseInsurer || undefined;
+
     onOpenPrint({
       kind: 'prescription',
       title:
@@ -102,10 +144,11 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
       patientPhone: patient.phone,
       patientNationalId: patient.nationalId,
       fileNumber: patient.fileNumber,
+      insuranceName: resolvedInsurance,
       doctorName,
       rxLines,
       radiographyOrders: formattedRads,
-      rows: [],
+      rows: rxMetaRows,
       notes: rxNotes.trim() || undefined,
     });
   };
@@ -247,9 +290,10 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setRxLines((prev) => prev.filter((x) => x.id !== rx.id))}
-                  className="text-rose-500 p-1 shrink-0"
+                  aria-label={`حذف ${rx.drugName}`}
+                  className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-50 shrink-0"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             ))}
@@ -302,6 +346,27 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         />
       </div>
 
+      {hasCriticalInteraction && (
+        <label className="flex items-start gap-2.5 rounded-2xl bg-rose-50 border-2 border-rose-300 p-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={criticalOverrideConfirmed}
+            onChange={(e) => {
+              triggerHaptic('selection');
+              setCriticalOverrideConfirmed(e.target.checked);
+            }}
+            className="mt-0.5 w-4 h-4 rounded accent-rose-600 shrink-0"
+          />
+          <span className="text-[11px] font-black text-rose-900 leading-5">
+            تداخل دارویی بحرانی را بررسی کردم و مسئولیت بالینی تجویز یا جایگزینی آن را به‌عنوان پزشک معالج تأیید می‌کنم.
+          </span>
+        </label>
+      )}
+      {!reminderPrefs.letterhead?.medicalCouncilCode?.trim() && (
+        <p className="text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+          توصیه استاندارد نظام پزشکی: برای اعتبار نسخه چاپی، شماره نظام پزشکی را در «تنظیمات ← سربرگ رسمی مطب» ثبت کنید.
+        </p>
+      )}
       {rxLines.length === 0 && selectedRads.length === 0 && (
         <p className="text-[11px] font-bold text-slate-500 text-center">
           برای چاپ، حداقل یک قلم دارو یا تصویربرداری اضافه کنید.
@@ -309,12 +374,20 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
       )}
       <button
         type="button"
-        disabled={rxLines.length === 0 && selectedRads.length === 0}
+        disabled={
+          (rxLines.length === 0 && selectedRads.length === 0) ||
+          !doctorName.trim() ||
+          (hasCriticalInteraction && !criticalOverrideConfirmed)
+        }
         onClick={handlePrint}
         className="w-full py-3 rounded-2xl bg-slate-900 disabled:opacity-45 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm"
       >
         <Printer className="w-4 h-4" />
-        <span>چاپ نسخه / برگه ارجاع رادیوگرافی روی سربرگ رسمی مطب</span>
+        <span>
+          {hasCriticalInteraction && !criticalOverrideConfirmed
+            ? 'ابتدا تأیید بالینی تداخل بحرانی را تیک بزنید'
+            : 'چاپ نسخه / برگه ارجاع رادیوگرافی روی سربرگ رسمی مطب'}
+        </span>
       </button>
     </div>
   );

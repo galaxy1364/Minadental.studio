@@ -1,5 +1,6 @@
 import { jalaliToGregorian, parseJalaliKey } from './jalali';
 import { triggerHaptic } from './haptics';
+import { toAsciiDigits } from './iranValidation';
 
 export function isAppleDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -14,7 +15,7 @@ export function isAppleDevice(): boolean {
  * iOS uses `sms:number&body=...` whereas Android uses `sms:number?body=...`.
  */
 export function buildSmsHref(phone: string, body: string): string {
-  const cleanPhone = phone.replace(/[^\d+]/g, '');
+  const cleanPhone = toAsciiDigits(String(phone || '')).replace(/[^\d+]/g, '');
   const sep = isAppleDevice() ? '&' : '?';
   return `sms:${cleanPhone}${sep}body=${encodeURIComponent(body)}`;
 }
@@ -104,11 +105,13 @@ export function downloadAppointmentIcs(apt: {
   dateKey: string;
   time: string;
   durationMin: number;
+  clinicName?: string;
+  clinicAddress?: string;
 }): void {
   triggerHaptic('success');
   const parsed = parseJalaliKey(apt.dateKey);
   const g = jalaliToGregorian(parsed.jy, parsed.jm, parsed.jd);
-  const [hhStr, mmStr] = (apt.time || '10:00').split(':');
+  const [hhStr, mmStr] = toAsciiDigits(apt.time || '10:00').split(':');
   const start = new Date(g.gy, g.gm - 1, g.gd, Number(hhStr) || 10, Number(mmStr) || 0, 0);
   const end = new Date(start.getTime() + (apt.durationMin || 45) * 60_000);
 
@@ -118,6 +121,9 @@ export function downloadAppointmentIcs(apt: {
       '0'
     )}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
 
+  const clinicTitle = (apt.clinicName || 'کلینیک دندانپزشکی مینادنتال').replace(/\r?\n/g, ' ');
+  const clinicLoc = (apt.clinicAddress || clinicTitle).replace(/\r?\n/g, ' ');
+
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -126,15 +132,15 @@ export function downloadAppointmentIcs(apt: {
     'BEGIN:VEVENT',
     `UID:apt-${Date.now()}@minadental.ir`,
     `DTSTAMP:${fmt(new Date())}`,
-    `DTSTART:${fmt(start)}`,
-    `DTEND:${fmt(end)}`,
-    `SUMMARY:نوبت دندانپزشکی: ${apt.patientName}`,
-    `DESCRIPTION:${apt.reason} — ${apt.doctorName} (کلینیک مینادنتال)`,
-    'LOCATION:کلینیک تخصصی دندانپزشکی مینادنتال',
+    `DTSTART;TZID=Asia/Tehran:${fmt(start)}`,
+    `DTEND;TZID=Asia/Tehran:${fmt(end)}`,
+    `SUMMARY:نوبت دندانپزشکی: ${apt.patientName.replace(/\r?\n/g, ' ')}`,
+    `DESCRIPTION:${apt.reason.replace(/\r?\n/g, ' ')} — ${apt.doctorName.replace(/\r?\n/g, ' ')} (${clinicTitle})`,
+    `LOCATION:${clinicLoc}`,
     'BEGIN:VALARM',
     'TRIGGER:-PT60M',
     'ACTION:DISPLAY',
-    `DESCRIPTION:یادآوری نوبت ${apt.patientName}`,
+    `DESCRIPTION:یادآوری نوبت ${apt.patientName.replace(/\r?\n/g, ' ')}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',
@@ -144,17 +150,21 @@ export function downloadAppointmentIcs(apt: {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `MinaDental-${apt.dateKey}.ics`;
+  a.download = `MinaDental-${toAsciiDigits(apt.dateKey)}.ics`;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**
  * Normalizes Iranian mobile number to E.164 (989xxxxxxxxx) and builds WhatsApp deep link.
  */
 export function buildWhatsAppHref(phone: string, text: string): string {
-  const digits = phone.replace(/[^\d]/g, '');
-  const normalized = digits.startsWith('0')
+  const digits = toAsciiDigits(String(phone || '')).replace(/[^\d]/g, '');
+  const normalized = digits.startsWith('0098')
+    ? digits.slice(2)
+    : digits.startsWith('0')
     ? `98${digits.slice(1)}`
     : digits.startsWith('98')
     ? digits
@@ -176,7 +186,7 @@ export function downloadReminderIcs(rem: {
   triggerHaptic('success');
   const parsed = parseJalaliKey(rem.dateKey);
   const g = jalaliToGregorian(parsed.jy, parsed.jm, parsed.jd);
-  const [hhStr, mmStr] = (rem.time || '09:00').split(':');
+  const [hhStr, mmStr] = toAsciiDigits(rem.time || '09:00').split(':');
   const start = new Date(g.gy, g.gm - 1, g.gd, Number(hhStr) || 9, Number(mmStr) || 0, 0);
   const end = new Date(start.getTime() + 30 * 60_000);
 
@@ -201,8 +211,8 @@ export function downloadReminderIcs(rem: {
     'BEGIN:VEVENT',
     `UID:rem-${rem.id || Date.now()}@minadental.ir`,
     `DTSTAMP:${fmt(new Date())}`,
-    `DTSTART:${fmt(start)}`,
-    `DTEND:${fmt(end)}`,
+    `DTSTART;TZID=Asia/Tehran:${fmt(start)}`,
+    `DTEND;TZID=Asia/Tehran:${fmt(end)}`,
     ...(rem.recurrence && rruleMap[rem.recurrence] ? [rruleMap[rem.recurrence]] : []),
     `SUMMARY:مینادنتال: ${rem.title.replace(/\r?\n/g, ' ')}`,
     `DESCRIPTION:${(rem.subtitle || rem.title).replace(/\r?\n/g, ' ')}`,
@@ -220,9 +230,11 @@ export function downloadReminderIcs(rem: {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `MinaDental-Reminder-${rem.dateKey}.ics`;
+  a.download = `MinaDental-Reminder-${toAsciiDigits(rem.dateKey)}.ics`;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**

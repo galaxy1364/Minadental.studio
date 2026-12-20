@@ -142,6 +142,7 @@ import {
 import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } from '../utils/clinicMood';
 import { unpackFinancialItem } from '../utils/financialMeta';
 import { unpackImplantCaseItem, unpackInventoryItem } from '../utils/implantMeta';
+import { getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
 import { unpackPatientItem } from '../utils/patientMeta';
 import {
   addDaysToJalaliKey,
@@ -851,7 +852,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       outcome: 'ok' | 'offline_queued' | 'conflict' | 'forbidden',
       actionTitle: string,
       summaryText: string,
-      kind: 'create' | 'update'
+      kind: 'create' | 'update' | 'delete'
     ) => {
       if (outcome === 'ok') {
         showCommittedNotice(actionTitle, summaryText, kind);
@@ -4126,15 +4127,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const existing = inventory.find((i) => i.id === input.id);
       const record: InventoryItem = { ...input, id: input.id ?? genId('inv') };
+      const invTitle = isNew
+        ? `ثبت کالای جدید در انبار (${record.name})`
+        : `تغییر موجودی / ویرایش کالای انبار (${record.name})`;
+      const invSummary = `موجودی جدید: ${toPersianDigits(record.quantity)} ${record.unit} (حداقل مجاز: ${toPersianDigits(record.minQuantity)})`;
 
       if (!options?.skipConfirmation) {
         await requestTwoStepConfirmation({
           kind: isNew ? 'create' : 'update',
           moduleLabel: 'انبار و متریال',
-          actionTitle: isNew
-            ? `ثبت کالای جدید در انبار (${record.name})`
-            : `تغییر موجودی / ویرایش کالای انبار (${record.name})`,
-          summaryText: `موجودی جدید: ${toPersianDigits(record.quantity)} ${record.unit} (حداقل مجاز: ${toPersianDigits(record.minQuantity)})`,
+          actionTitle: invTitle,
+          summaryText: invSummary,
+          deferNotice: true,
           fields: [
             {
               label: 'نام کالا / متریال',
@@ -4167,27 +4171,43 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setInventory((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
-      await writeDocCloud(
+      const writeResult = await writeDocCloud(
         'inventory',
         record.id,
         record as unknown as Record<string, unknown>,
         isNew
       );
+      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+        if (isNew) {
+          setInventory((prev) => prev.filter((x) => x.id !== record.id));
+        } else if (existing) {
+          setInventory((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
+        }
+        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
+      if (!options?.skipConfirmation) {
+        emitWriteNotice(writeResult, invTitle, invSummary, isNew ? 'create' : 'update');
+      }
       return record;
     },
-    [inventory, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
+    [inventory, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting, emitWriteNotice]
   );
 
   const deleteInventory = useCallback(
     async (id: string) => {
       if (!assertCanDelete('حذف کالای انبار')) return;
       const target = inventory.find((i) => i.id === id);
+      const delInvTitle = `حذف کالای انبار (${target?.name || ''})`;
+      const delInvSummary = target
+        ? `موجودی: ${toPersianDigits(target.quantity)} ${target.unit}`
+        : 'حذف از انبار';
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'انبار و متریال',
-        actionTitle: `حذف کالای انبار (${target?.name || ''})`,
-        summaryText: target ? `موجودی: ${toPersianDigits(target.quantity)} ${target.unit}` : 'حذف از انبار',
+        actionTitle: delInvTitle,
+        summaryText: delInvSummary,
         requiresDeletePassword: true,
+        deferNotice: true,
         fields: [
           { label: 'نام کالا', afterValue: target?.name || '—' },
           { label: 'دسته‌بندی', afterValue: target?.category || '—' },
@@ -4195,12 +4215,24 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       setInventory((prev) => prev.filter((x) => x.id !== id));
       const deletedOk = await deleteDocCloud('inventory', id);
-      if (!deletedOk && target) {
-        setInventory((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      if (!deletedOk) {
+        if (target) {
+          setInventory((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+        }
+        await lockDeleteNow();
+        return;
       }
+      showCommittedNotice(delInvTitle, delInvSummary, 'delete');
       await lockDeleteNow();
     },
-    [inventory, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
+    [
+      inventory,
+      deleteDocCloud,
+      requestTwoStepConfirmation,
+      assertCanDelete,
+      lockDeleteNow,
+      showCommittedNotice,
+    ]
   );
 
   const upsertMessage = useCallback(
@@ -4212,14 +4244,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isNew && !assertCanEditExisting('ویرایش پیام')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      const existing = messages.find((m) => m.id === input.id);
       const record: ClinicMessage = { ...input, id: input.id ?? genId('msg') };
+      const msgTitle = `ارسال و ثبت پیامک برای ${record.targetName}`;
+      const msgSummary = record.title;
 
       if (!options?.skipConfirmation) {
         await requestTwoStepConfirmation({
           kind: isNew ? 'create' : 'update',
           moduleLabel: 'پیام‌ها و اطلاع‌رسانی',
-          actionTitle: `ارسال و ثبت پیامک برای ${record.targetName}`,
-          summaryText: record.title,
+          actionTitle: msgTitle,
+          summaryText: msgSummary,
+          deferNotice: true,
           fields: [
             { label: 'گیرنده پیام', afterValue: record.targetName },
             { label: 'شماره تماس', afterValue: toPersianDigits(record.targetPhone || '—') },
@@ -4232,37 +4268,63 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setMessages((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
-      await writeDocCloud(
+      const writeResult = await writeDocCloud(
         'messages',
         record.id,
         record as unknown as Record<string, unknown>,
         isNew
       );
+      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+        if (isNew) {
+          setMessages((prev) => prev.filter((x) => x.id !== record.id));
+        } else if (existing) {
+          setMessages((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
+        }
+        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
+      if (!options?.skipConfirmation) {
+        emitWriteNotice(writeResult, msgTitle, msgSummary, isNew ? 'create' : 'update');
+      }
       return record;
     },
-    [writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting]
+    [messages, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting, emitWriteNotice]
   );
 
   const deleteMessage = useCallback(
     async (id: string) => {
       if (!assertCanDelete('حذف پیام')) return;
       const target = messages.find((m) => m.id === id);
+      const delMsgTitle = `حذف پیام (${target?.title || ''})`;
+      const delMsgSummary = target?.targetName || 'حذف پیام';
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'پیام‌ها',
-        actionTitle: `حذف پیام (${target?.title || ''})`,
-        summaryText: target?.targetName || 'حذف پیام',
+        actionTitle: delMsgTitle,
+        summaryText: delMsgSummary,
         requiresDeletePassword: true,
+        deferNotice: true,
         fields: [{ label: 'عنوان پیام', afterValue: target?.title || '—' }],
       });
       setMessages((prev) => prev.filter((x) => x.id !== id));
       const deletedOk = await deleteDocCloud('messages', id);
-      if (!deletedOk && target) {
-        setMessages((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+      if (!deletedOk) {
+        if (target) {
+          setMessages((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
+        }
+        await lockDeleteNow();
+        return;
       }
+      showCommittedNotice(delMsgTitle, delMsgSummary, 'delete');
       await lockDeleteNow();
     },
-    [messages, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, lockDeleteNow]
+    [
+      messages,
+      deleteDocCloud,
+      requestTwoStepConfirmation,
+      assertCanDelete,
+      lockDeleteNow,
+      showCommittedNotice,
+    ]
   );
 
   const upsertStaff = useCallback(
@@ -4284,12 +4346,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         percent: `درصدی (${toPersianDigits(record.sharePercent)}٪)`,
         owner_full: 'مدیر کل و مالک (۱۰۰٪)',
       };
+      const staffTitle = isNew
+        ? `افزودن پرسنل جدید (${record.name})`
+        : `ویرایش مشخصات / سهم ${record.name}`;
+      const staffSummary = `${record.email} · مدل سهم: ${shareLabels[record.shareModel]}`;
 
       await requestTwoStepConfirmation({
         kind: isNew ? 'create' : 'update',
         moduleLabel: 'پرسنل و سهم پزشک',
-        actionTitle: isNew ? `افزودن پرسنل جدید (${record.name})` : `ویرایش مشخصات / سهم ${record.name}`,
-        summaryText: `${record.email} · مدل سهم: ${shareLabels[record.shareModel]}`,
+        actionTitle: staffTitle,
+        summaryText: staffSummary,
+        deferNotice: true,
         fields: [
           {
             label: 'نام پرسنل / پزشک',
@@ -4321,38 +4388,61 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? [...staff, record]
         : staff.map((x) => (x.id === record.id ? record : x));
       setStaff(nextStaff);
-      if (isAdminUser) {
-        await writeDocCloud('staff', record.id, record as unknown as Record<string, unknown>, isNew);
-        if (HAS_FIRESTORE_DB && firebaseUser && firebaseUser.emailVerified) {
-          const rt = await loadFirestoreRuntime();
-          if (rt) {
-            await rt.fs.setDoc(rt.fs.doc(rt.db, 'staffLookup', record.email), {
-              clinicId: CLINIC_ID,
-              email: record.email,
-              role: record.role,
-              active: record.active,
-              updatedAt: rt.fs.serverTimestamp(),
-            }).catch((err) => {
-              console.warn('[staff-sync] firestore staffLookup upsert failed:', err instanceof Error ? err.message : String(err));
-            });
-          }
+      const writeResult = await writeDocCloud(
+        'staff',
+        record.id,
+        record as unknown as Record<string, unknown>,
+        isNew
+      );
+      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+        if (isNew) {
+          setStaff((prev) => prev.filter((x) => x.id !== record.id));
+        } else if (existing) {
+          setStaff((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
+        }
+        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
+      emitWriteNotice(writeResult, staffTitle, staffSummary, isNew ? 'create' : 'update');
+      if (HAS_FIRESTORE_DB && firebaseUser && firebaseUser.emailVerified) {
+        const rt = await loadFirestoreRuntime();
+        if (rt) {
+          await rt.fs.setDoc(rt.fs.doc(rt.db, 'staffLookup', record.email), {
+            clinicId: CLINIC_ID,
+            email: record.email,
+            role: record.role,
+            active: record.active,
+            updatedAt: rt.fs.serverTimestamp(),
+          }).catch((err) => {
+            console.warn('[staff-sync] firestore staffLookup upsert failed:', err instanceof Error ? err.message : String(err));
+          });
         }
       }
       return record;
     },
-    [staff, firebaseUser, writeDocCloud, requestTwoStepConfirmation, isAdminUser, showSecurityAlert]
+    [
+      staff,
+      firebaseUser,
+      writeDocCloud,
+      requestTwoStepConfirmation,
+      isAdminUser,
+      showSecurityAlert,
+      emitWriteNotice,
+    ]
   );
 
   const deleteStaff = useCallback(
     async (id: string) => {
       if (!assertCanDelete('حذف پرسنل مطب')) return;
       const target = staff.find((s) => s.id === id);
+      const delStaffTitle = `حذف دسترسی پرسنل (${target?.name || ''})`;
+      const delStaffSummary = target?.email || 'حذف پرسنل از لیست مجاز';
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'تنظیمات پرسنل',
-        actionTitle: `حذف دسترسی پرسنل (${target?.name || ''})`,
-        summaryText: target?.email || 'حذف پرسنل از لیست مجاز',
+        actionTitle: delStaffTitle,
+        summaryText: delStaffSummary,
         requiresDeletePassword: true,
+        deferNotice: true,
         fields: [
           { label: 'نام پرسنل', afterValue: target?.name || '—' },
           { label: 'جیمیل', afterValue: target?.email || '—' },
@@ -4363,7 +4453,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const deletedOk = await deleteDocCloud('staff', id);
         if (!deletedOk) {
           setStaff((prev) => (prev.some((x) => x.id === id) ? prev : [...prev, target]));
-        } else if (HAS_FIRESTORE_DB) {
+          await lockDeleteNow();
+          return;
+        }
+        showCommittedNotice(delStaffTitle, delStaffSummary, 'delete');
+        if (HAS_FIRESTORE_DB) {
           const rt = await loadFirestoreRuntime();
           if (rt) {
             await rt.fs.deleteDoc(rt.fs.doc(rt.db, 'staffLookup', target.email.toLowerCase())).catch((err) => {
@@ -4374,7 +4468,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       await lockDeleteNow();
     },
-    [staff, deleteDocCloud, requestTwoStepConfirmation, assertCanDelete, isAdminUser, lockDeleteNow]
+    [
+      staff,
+      deleteDocCloud,
+      requestTwoStepConfirmation,
+      assertCanDelete,
+      isAdminUser,
+      lockDeleteNow,
+      showCommittedNotice,
+    ]
   );
 
   const updateClinicCatalogs = useCallback(
@@ -4397,6 +4499,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else {
         if (!assertCanEditExisting('تنظیمات و کاتالوگ کلینیک')) return;
       }
+
+      const prevClinicName = clinicName;
+      const prevServices = services;
+      const prevLabs = labs;
+      const prevPrefs = reminderPrefs;
 
       const nextName = patch.clinicName ?? clinicName;
       const nextServices = patch.services ?? services;
@@ -4451,14 +4558,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
 
+      const catTitle = isCatalogDeletion
+        ? 'حذف آیتم از کاتالوگ خدمات یا لابراتوارها'
+        : 'تغییر در تعرفه‌ها، لابراتوارها یا تنظیمات یادآوری';
+      const catSummary = `اعمال تغییر سراسری در کاتالوگ ${nextName}`;
+
       await requestTwoStepConfirmation({
         kind: isCatalogDeletion ? 'delete' : 'update',
         moduleLabel: 'تنظیمات و تعرفه‌های کلینیک',
-        actionTitle: isCatalogDeletion
-          ? 'حذف آیتم از کاتالوگ خدمات یا لابراتوارها'
-          : 'تغییر در تعرفه‌ها، لابراتوارها یا تنظیمات یادآوری',
-        summaryText: 'اعمال تغییر سراسری در کاتالوگ کلینیک مینادنتال',
+        actionTitle: catTitle,
+        summaryText: catSummary,
         requiresDeletePassword: isCatalogDeletion,
+        deferNotice: true,
         fields:
           fields.length > 0
             ? fields
@@ -4469,6 +4580,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (patch.services !== undefined) setServices(nextServices);
       if (patch.labs !== undefined) setLabs(nextLabs);
       if (patch.reminderPrefs !== undefined) setReminderPrefs(nextPrefs);
+
+      let writeOutcome: 'ok' | 'offline_queued' = 'ok';
 
       if (isAdminUser) {
         const cleanSqlPrefs = patch.reminderPrefs
@@ -4495,21 +4608,32 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             createdAt: Date.now(),
           });
           void refreshOutboxCount();
+          writeOutcome = 'offline_queued';
         } else {
           try {
             const rev = await updateSqlCatalogs(catalogPayload);
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
-            if (!(err instanceof SqlForbiddenError)) {
-              await idbEnqueueOutbox({
-                id: 'catalogs:main',
-                method: 'CATALOGS',
-                payload: catalogPayload,
-                createdAt: Date.now(),
-              });
-              void refreshOutboxCount();
+            if (err instanceof SqlForbiddenError) {
+              setClinicName(prevClinicName);
+              setServices(prevServices);
+              setLabs(prevLabs);
+              setReminderPrefs(prevPrefs);
+              showSecurityAlert('ذخیره تنظیمات کاتالوگ توسط سرور رد شد (دسترسی غیرمجاز).');
+              if (isCatalogDeletion) {
+                await lockDeleteNow();
+              }
+              throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
             }
+            await idbEnqueueOutbox({
+              id: 'catalogs:main',
+              method: 'CATALOGS',
+              payload: catalogPayload,
+              createdAt: Date.now(),
+            });
+            void refreshOutboxCount();
+            writeOutcome = 'offline_queued';
           }
           if (HAS_FIRESTORE_DB) {
             try {
@@ -4530,6 +4654,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
       }
+      emitWriteNotice(
+        writeOutcome,
+        catTitle,
+        catSummary,
+        isCatalogDeletion ? 'delete' : 'update'
+      );
       if (isCatalogDeletion) {
         await lockDeleteNow();
       }
@@ -4547,6 +4677,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       assertCanDelete,
       lockDeleteNow,
       refreshOutboxCount,
+      showSecurityAlert,
+      emitWriteNotice,
     ]
   );
 
@@ -4702,11 +4834,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const changedLines = params.lines.filter((l) => l.variance !== 0);
       const previewVarianceVal = changedLines.reduce((acc, l) => acc + l.varianceValue, 0);
+      const stActionTitle = 'تأیید نهایی انبارگردانی فیزیکی';
+      const stSummaryText = `محدوده: ${params.unitName || 'کل انبار مطب'} · ${toPersianDigits(changedLines.length)} قلم دارای مغایرت`;
       await requestTwoStepConfirmation({
         kind: 'update',
         moduleLabel: 'انبار و تجهیزات مطب',
-        actionTitle: 'تأیید نهایی انبارگردانی فیزیکی',
-        summaryText: `محدوده: ${params.unitName || 'کل انبار مطب'} · ${toPersianDigits(changedLines.length)} قلم دارای مغایرت`,
+        actionTitle: stActionTitle,
+        summaryText: stSummaryText,
+        deferNotice: true,
         fields: [
           { label: 'بخش / یونیت', afterValue: params.unitName || 'کل انبار مطب' },
           { label: 'تعداد اقلام شمارش‌شده', afterValue: `${toPersianDigits(params.lines.length)} قلم` },
@@ -4716,16 +4851,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ],
       });
       const today = getTodayJalaliKey();
-      const now = new Date();
-      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const timeStr = getCurrentIranTehranTimeHHMM();
       const newMovements: InventoryMovement[] = [];
       let totalVarianceValueToman = 0;
+      let stocktakeOutcome: 'ok' | 'offline_queued' = 'ok';
+      let failedStocktakeItems = 0;
 
       for (const line of params.lines) {
         if (line.variance === 0) continue;
         const item = inventory.find((x) => x.id === line.itemId);
         if (!item) continue;
-        totalVarianceValueToman += line.varianceValue;
         const updated =
           line.variance > 0
             ? addInventoryLot(item, {
@@ -4741,7 +4876,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }).updatedItem;
 
         setInventory((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-        await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
+        const writeResult = await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
+        if (writeResult === 'conflict' || writeResult === 'forbidden') {
+          failedStocktakeItems += 1;
+          setInventory((prev) => prev.map((x) => (x.id === item.id ? item : x)));
+          continue;
+        }
+        if (writeResult === 'offline_queued') stocktakeOutcome = 'offline_queued';
+        totalVarianceValueToman += line.varianceValue;
         newMovements.push({
           id: genId('mov'),
           dateKey: today,
@@ -4760,6 +4902,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           reason: `انبارگردانی دوره‌ای (${line.note || (line.variance > 0 ? 'کسری معکوس/مازاد' : 'کسری انبار')})`,
           staffName: activeStaff.name,
         });
+      }
+
+      if (changedLines.length > 0 && failedStocktakeItems === changedLines.length) {
+        throw new Error('CONFLICT_STOCKTAKE_FAILED');
       }
 
       const session: InventoryStocktakeSession = {
@@ -4781,6 +4927,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await updateExtendedOps({
         stocktakes: [session, ...(reminderPrefs.stocktakes ?? [])].slice(0, 100),
       });
+      emitWriteNotice(stocktakeOutcome, stActionTitle, stSummaryText, 'update');
       return session;
     },
     [
@@ -4794,6 +4941,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       reminderPrefs.inventoryMovements,
       updateExtendedOps,
       reminderPrefs.stocktakes,
+      emitWriteNotice,
     ]
   );
 
@@ -4947,11 +5095,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? 'خروج مصرف درمانی'
           : 'تعدیل موجودی انبار';
       const qtyAbsPreview = Math.max(0, Math.abs(params.quantityPieces));
+      const movActionTitle = `${movTypeLabel}: ${existing.name}`;
+      const movSummaryText = `مقدار: ${toPersianDigits(qtyAbsPreview)} ${existing.unit} · موجودی فعلی: ${toPersianDigits(existing.quantity)}`;
       await requestTwoStepConfirmation({
         kind: 'update',
         moduleLabel: 'انبار و تجهیزات مطب',
-        actionTitle: `${movTypeLabel}: ${existing.name}`,
-        summaryText: `مقدار: ${toPersianDigits(qtyAbsPreview)} ${existing.unit} · موجودی فعلی: ${toPersianDigits(existing.quantity)}`,
+        actionTitle: movActionTitle,
+        summaryText: movSummaryText,
+        deferNotice: true,
         fields: [
           { label: 'نام کالا', afterValue: existing.name },
           { label: 'نوع گردش', afterValue: movTypeLabel },
@@ -4996,8 +5147,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      const now = new Date();
-      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const timeStr = getCurrentIranTehranTimeHHMM();
       const movement: InventoryMovement = {
         id: genId('mov'),
         dateKey: getTodayJalaliKey(),
@@ -5031,15 +5181,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       setInventory((prev) => prev.map((x) => (x.id === updatedItem.id ? updatedItem : x)));
-      await writeDocCloud(
+      const writeResult = await writeDocCloud(
         'inventory',
         updatedItem.id,
         updatedItem as unknown as Record<string, unknown>,
         false
       );
+      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+        setInventory((prev) => prev.map((x) => (x.id === existing.id ? existing : x)));
+        throw new Error(writeResult === 'forbidden' ? 'FORBIDDEN_INVENTORY' : 'CONFLICT_INVENTORY');
+      }
       await updateInventoryOps({
         inventoryMovements: [movement, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500),
       });
+      emitWriteNotice(writeResult, movActionTitle, movSummaryText, 'update');
       return { updatedItem, movement };
     },
     [
@@ -5051,6 +5206,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeDocCloud,
       updateInventoryOps,
       reminderPrefs.inventoryMovements,
+      emitWriteNotice,
     ]
   );
 
@@ -5110,11 +5266,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return { po: existingPo };
       }
 
+      const poActionTitle = `تأیید ورود کالاهای سفارش ${existingPo.orderNumber}`;
+      const poSummaryText = `افزایش موجودی ${toPersianDigits(existingPo.lines.length)} قلم${opts?.createExpense !== false ? ' + ثبت سند هزینه در مالی' : ''}`;
       await requestTwoStepConfirmation({
         kind: 'update',
         moduleLabel: 'دریافت سفارش خرید انبار',
-        actionTitle: `تأیید ورود کالاهای سفارش ${existingPo.orderNumber}`,
-        summaryText: `افزایش موجودی ${toPersianDigits(existingPo.lines.length)} قلم${opts?.createExpense !== false ? ' + ثبت سند هزینه در مالی' : ''}`,
+        actionTitle: poActionTitle,
+        summaryText: poSummaryText,
+        deferNotice: true,
         fields: [
           { label: 'شماره سفارش', afterValue: existingPo.orderNumber },
           { label: 'تأمین‌کننده', afterValue: existingPo.supplierName || existingPo.supplier || '—' },
@@ -5125,10 +5284,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       const today = getTodayJalaliKey();
-      const now = new Date();
-      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const timeStr = getCurrentIranTehranTimeHHMM();
       const newMovements: InventoryMovement[] = [];
       let nextInventory = [...inventory];
+      let poWriteOutcome: 'ok' | 'offline_queued' = 'ok';
+      let failedPoLines = 0;
 
       for (const line of existingPo.lines) {
         if (line.quantity <= 0) continue;
@@ -5155,8 +5315,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             unitCost,
             unitName: 'انبار مرکزی',
           });
+          const writeRes = await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
+          if (writeRes === 'conflict' || writeRes === 'forbidden') {
+            failedPoLines += 1;
+            continue;
+          }
+          if (writeRes === 'offline_queued') poWriteOutcome = 'offline_queued';
           nextInventory[targetIdx] = updated;
-          await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
           newMovements.push({
             id: genId('mov'),
             dateKey: today,
@@ -5199,13 +5364,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               unitName: 'انبار مرکزی',
             }
           );
-          nextInventory = [createdItem, ...nextInventory];
-          await writeDocCloud(
+          const writeRes = await writeDocCloud(
             'inventory',
             createdItem.id,
             createdItem as unknown as Record<string, unknown>,
             true
           );
+          if (writeRes === 'conflict' || writeRes === 'forbidden') {
+            failedPoLines += 1;
+            continue;
+          }
+          if (writeRes === 'offline_queued') poWriteOutcome = 'offline_queued';
+          nextInventory = [createdItem, ...nextInventory];
           newMovements.push({
             id: genId('mov'),
             dateKey: today,
@@ -5227,6 +5397,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             staffName: activeStaff?.name || 'کاربر',
           });
         }
+      }
+
+      if (newMovements.length === 0 && failedPoLines > 0) {
+        throw new Error('CONFLICT_PO_RECEIVE_FAILED');
       }
 
       setInventory(nextInventory);
@@ -5275,6 +5449,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         purchaseOrders: nextOrders,
         inventoryMovements: [...newMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500),
       });
+      emitWriteNotice(poWriteOutcome, poActionTitle, poSummaryText, 'update');
       return { po: receivedPo, expense: expenseRecord };
     },
     [
@@ -5289,6 +5464,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isFinanceMonthLocked,
       upsertFinancial,
       updateInventoryOps,
+      emitWriteNotice,
     ]
   );
 
@@ -5308,8 +5484,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!hasPermission('inventory_manage') && !hasPermission('treatments_write')) return;
 
       const today = getTodayJalaliKey();
-      const now = new Date();
-      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const timeStr = getCurrentIranTehranTimeHHMM();
       const newMovements: InventoryMovement[] = [];
       const updatedMap = new Map<string, InventoryItem>();
 
@@ -5347,11 +5522,21 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (updatedMap.size === 0) return;
+      const prevInventoryById = new Map(inventory.map((x) => [x.id, x]));
       setInventory((prev) => prev.map((x) => updatedMap.get(x.id) || x));
+      const failedIds = new Set<string>();
       for (const item of updatedMap.values()) {
-        await writeDocCloud('inventory', item.id, item as unknown as Record<string, unknown>, false);
+        const writeRes = await writeDocCloud('inventory', item.id, item as unknown as Record<string, unknown>, false);
+        if (writeRes === 'conflict' || writeRes === 'forbidden') {
+          failedIds.add(item.id);
+        }
       }
-      const nextMovements = [...newMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
+      if (failedIds.size > 0) {
+        setInventory((prev) => prev.map((x) => (failedIds.has(x.id) ? prevInventoryById.get(x.id) || x : x)));
+      }
+      const persistedMovements = newMovements.filter((m) => !failedIds.has(m.itemId));
+      if (persistedMovements.length === 0) return;
+      const nextMovements = [...persistedMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
       setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
         await idbEnqueueOutbox({
@@ -5428,8 +5613,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const createBackup = useCallback(
     async (label = 'پشتیبان کامل مطب') => {
-      const now = new Date();
-      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const timeStr = getCurrentIranTehranTimeHHMM();
       const payloadJson = exportClinicJson();
       const backup: ClinicBackup = {
         id: genId('bkp'),
@@ -5524,8 +5708,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const payloadJson = exportClinicJson();
         const fileName = `MinaDental-Backup-${getTodayJalaliKey()}-${Date.now()}.json`;
         const driveFile = await uploadBackupToGoogleDrive(token, fileName, payloadJson);
-        const now = new Date();
-        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const timeStr = getCurrentIranTehranTimeHHMM();
         const backup: ClinicBackup = {
           id: genId('bkp'),
           label: `${label} (گوگل درایو)`,
@@ -6051,11 +6234,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isNew && !assertCanEditExisting('ویرایش یادآور سفارشی')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      const remActionTitle = isNew ? `ثبت یادآور جدید (${input.title})` : `ویرایش یادآور (${input.title})`;
+      const remSummaryText = `سررسید: ${formatJalaliDisplay(input.dueDateKey)}${input.patientName ? ` · بیمار: ${input.patientName}` : ''}`;
       await requestTwoStepConfirmation({
         kind: isNew ? 'create' : 'update',
         moduleLabel: 'یادآورهای مطب',
-        actionTitle: isNew ? `ثبت یادآور جدید (${input.title})` : `ویرایش یادآور (${input.title})`,
-        summaryText: `سررسید: ${formatJalaliDisplay(input.dueDateKey)}${input.patientName ? ` · بیمار: ${input.patientName}` : ''}`,
+        actionTitle: remActionTitle,
+        summaryText: remSummaryText,
+        deferNotice: true,
         fields: [
           { label: 'عنوان یادآور', afterValue: input.title },
           { label: 'تاریخ سررسید', afterValue: formatJalaliDisplay(input.dueDateKey), isChanged: true },
@@ -6064,6 +6250,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...(input.patientName ? [{ label: 'بیمار مرتبط', afterValue: input.patientName }] : []),
         ],
       });
+      const prevTarget = isNew ? null : customReminders.find((r) => r.id === input.id) || null;
       const record: CustomReminder = { ...input, id: input.id ?? genId('rem') };
       setCustomReminders((prev) =>
         isNew ? [record, ...prev] : prev.map((r) => (r.id === record.id ? record : r))
@@ -6071,22 +6258,37 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (isNew && typeof totalCloudReminders === 'number') {
         setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
       }
-      await writeDocCloud('reminders', record.id, record as unknown as Record<string, unknown>, isNew);
+      const writeResult = await writeDocCloud('reminders', record.id, record as unknown as Record<string, unknown>, isNew);
+      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+        if (isNew) {
+          setCustomReminders((prev) => prev.filter((r) => r.id !== record.id));
+          if (typeof totalCloudReminders === 'number') {
+            setTotalCloudReminders((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
+          }
+        } else if (prevTarget) {
+          setCustomReminders((prev) => prev.map((r) => (r.id === record.id ? prevTarget : r)));
+        }
+        throw new Error(writeResult === 'forbidden' ? 'FORBIDDEN_REMINDER_WRITE' : 'CONFLICT_REMINDER_WRITE');
+      }
+      emitWriteNotice(writeResult, remActionTitle, remSummaryText, isNew ? 'create' : 'update');
       return record;
     },
-    [assertCanEditExisting, requestTwoStepConfirmation, totalCloudReminders, writeDocCloud]
+    [customReminders, assertCanEditExisting, requestTwoStepConfirmation, totalCloudReminders, writeDocCloud, emitWriteNotice]
   );
 
   const deleteCustomReminder = useCallback(
     async (id: string) => {
       if (!assertCanDelete('حذف یادآور سفارشی')) return;
       const target = customReminders.find((r) => r.id === id);
+      const delTitle = `حذف یادآور (${target?.title || ''})`;
+      const delSummary = target?.dueDateKey ? `سررسید: ${formatJalaliDisplay(target.dueDateKey)}` : 'حذف یادآور';
       await requestTwoStepConfirmation({
         kind: 'delete',
         moduleLabel: 'یادآورهای مطب',
-        actionTitle: `حذف یادآور (${target?.title || ''})`,
-        summaryText: target?.dueDateKey ? `سررسید: ${formatJalaliDisplay(target.dueDateKey)}` : 'حذف یادآور',
+        actionTitle: delTitle,
+        summaryText: delSummary,
         requiresDeletePassword: true,
+        deferNotice: true,
         fields: [{ label: 'عنوان یادآور', afterValue: target?.title || '—' }],
       });
       setCustomReminders((prev) => prev.filter((r) => r.id !== id));
@@ -6099,10 +6301,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (typeof totalCloudReminders === 'number') {
           setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
         }
+      } else if (deletedOk) {
+        showCommittedNotice(delTitle, delSummary, 'delete');
       }
       await lockDeleteNow();
     },
-    [customReminders, totalCloudReminders, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow, deleteDocCloud]
+    [customReminders, totalCloudReminders, assertCanDelete, requestTwoStepConfirmation, lockDeleteNow, deleteDocCloud, showCommittedNotice]
   );
 
   const toggleCustomReminderDone = useCallback(
@@ -6111,11 +6315,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const target = customReminders.find((r) => r.id === id);
       if (!target) return;
       const nextDone = !target.done;
+      const togTitle = nextDone ? `تکمیل یادآور (${target.title})` : `بازگردانی یادآور به فعال (${target.title})`;
+      const togSummary = `سررسید: ${formatJalaliDisplay(target.dueDateKey)}`;
       await requestTwoStepConfirmation({
         kind: 'update',
         moduleLabel: 'یادآورهای مطب',
-        actionTitle: nextDone ? `تکمیل یادآور (${target.title})` : `بازگردانی یادآور به فعال (${target.title})`,
-        summaryText: `سررسید: ${formatJalaliDisplay(target.dueDateKey)}`,
+        actionTitle: togTitle,
+        summaryText: togSummary,
+        deferNotice: true,
         fields: [
           { label: 'عنوان', afterValue: target.title },
           { label: 'وضعیت', beforeValue: target.done ? 'انجام‌شده' : 'فعال', afterValue: nextDone ? 'انجام‌شده' : 'فعال', isChanged: true },
@@ -6156,12 +6363,30 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (spawned && typeof totalCloudReminders === 'number') {
         setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
       }
-      await writeDocCloud('reminders', updated.id, updated as unknown as Record<string, unknown>, false);
-      if (spawned) {
-        await writeDocCloud('reminders', spawned.id, spawned as unknown as Record<string, unknown>, true);
+      const writeRes = await writeDocCloud('reminders', updated.id, updated as unknown as Record<string, unknown>, false);
+      if (writeRes === 'conflict' || writeRes === 'forbidden') {
+        setCustomReminders((prev) =>
+          prev
+            .filter((r) => !spawned || r.id !== spawned.id)
+            .map((r) => (r.id === id ? target : r))
+        );
+        if (spawned && typeof totalCloudReminders === 'number') {
+          setTotalCloudReminders((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
+        }
+        return;
       }
+      if (spawned) {
+        const spawnRes = await writeDocCloud('reminders', spawned.id, spawned as unknown as Record<string, unknown>, true);
+        if (spawnRes === 'conflict' || spawnRes === 'forbidden') {
+          setCustomReminders((prev) => prev.filter((r) => r.id !== spawned!.id));
+          if (typeof totalCloudReminders === 'number') {
+            setTotalCloudReminders((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
+          }
+        }
+      }
+      emitWriteNotice(writeRes, togTitle, togSummary, 'update');
     },
-    [customReminders, totalCloudReminders, assertCanEditExisting, requestTwoStepConfirmation, writeDocCloud]
+    [customReminders, totalCloudReminders, assertCanEditExisting, requestTwoStepConfirmation, writeDocCloud, emitWriteNotice]
   );
 
   // Compute smart clinic notifications — 100% live-synced across Finance, Installments, Patients/Treatment Debt, Appointments, Lab, Implants & Implant Stage Transitions, and Inventory

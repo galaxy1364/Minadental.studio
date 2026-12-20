@@ -18,6 +18,7 @@ import {
   PatientLedgerResult,
 } from '../utils/patientLedger';
 import { formatJalaliDisplay, formatToman, toEnglishDigits, toPersianDigits } from '../utils/jalali';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import { triggerHaptic } from '../utils/haptics';
 import { formatPalmerUnicode, PalmerBadge } from './PalmerBadge';
 import { PrintSlipData } from './PrintSlipModal';
@@ -487,7 +488,7 @@ export const PatientFinancialHistoryDirectory: React.FC<
   }, [patients, treatments, financials, implants, todayKey]);
 
   const filtered = useMemo(() => {
-    const q = (localQuery.trim() || externalSearchQuery.trim()).toLowerCase();
+    const q = normalizePersianSearch(localQuery.trim() || externalSearchQuery.trim());
     const qDigits = cleanPhone(q);
     return patientLedgers.filter(({ patient, ledger }) => {
       if (statusFilter === 'debtor' && ledger.finalBalance <= 0) return false;
@@ -496,14 +497,14 @@ export const PatientFinancialHistoryDirectory: React.FC<
       if (statusFilter === 'credit' && ledger.finalBalance >= 0) return false;
       if (!q) return true;
       return (
-        patient.fullName.toLowerCase().includes(q) ||
-        (patient.fileNumber && patient.fileNumber.toLowerCase().includes(q)) ||
+        matchesPersianSearch(patient.fullName, q) ||
+        matchesPersianSearch(patient.fileNumber, q) ||
         (qDigits && cleanPhone(patient.phone).includes(qDigits)) ||
         ledger.chronological.some(
           (row) =>
-            row.title.toLowerCase().includes(q) ||
-            row.toothPalmer.toLowerCase().includes(q) ||
-            row.doctorName.toLowerCase().includes(q)
+            matchesPersianSearch(row.title, q) ||
+            matchesPersianSearch(row.toothPalmer, q) ||
+            matchesPersianSearch(row.doctorName, q)
         )
       );
     });
@@ -648,11 +649,21 @@ export const PatientFinancialHistoryDirectory: React.FC<
                             پرونده {toPersianDigits(patient.fileNumber)}
                           </span>
                         </div>
-                        <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
-                          {toPersianDigits(patient.phone)}
-                          {daysCount > 0 ? ` · ${toPersianDigits(daysCount)} روز مراجعه` : ' · بدون گردش مالی'}
-                          {lastDate ? ` · آخرین ثبت: ${formatJalaliDisplay(lastDate)}` : ''}
-                        </p>
+                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                          <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                            {toPersianDigits(patient.phone)}
+                          </span>
+                          <span>·</span>
+                          <span>
+                            {daysCount > 0 ? `${toPersianDigits(daysCount)} روز مراجعه` : 'بدون گردش مالی'}
+                          </span>
+                          {lastDate && (
+                            <>
+                              <span>·</span>
+                              <span>آخرین ثبت: {formatJalaliDisplay(lastDate)}</span>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
 

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Search, X } from 'lucide-react';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { triggerHaptic } from '../utils/haptics';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 
 export interface IOSWheelOption {
   value: string;
@@ -68,14 +69,14 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
   }, [categories, options]);
 
   const filteredOptions = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizePersianSearch(query);
     return options.filter((o) => {
       if (activeCategory !== 'همه' && o.category !== activeCategory) return false;
       if (!q) return true;
       return (
-        o.label.toLowerCase().includes(q) ||
-        (o.subtitle && o.subtitle.toLowerCase().includes(q)) ||
-        (o.category && o.category.toLowerCase().includes(q))
+        matchesPersianSearch(o.label, q) ||
+        matchesPersianSearch(o.subtitle, q) ||
+        matchesPersianSearch(o.category, q)
       );
     });
   }, [options, activeCategory, query]);

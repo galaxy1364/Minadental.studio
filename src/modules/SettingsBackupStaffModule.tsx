@@ -41,6 +41,7 @@ import { ExpressiveToothMascot } from '../components/ExpressiveToothMascot';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { GlobalAuditTrailTab } from '../components/GlobalAuditTrailTab';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
+import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
@@ -90,7 +91,7 @@ import {
   triggerHaptic,
 } from '../utils/haptics';
 import { shareClinicContent } from '../utils/iosCapabilities';
-import { formatJalaliDisplay, formatToman, toPersianDigits } from '../utils/jalali';
+import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toEnglishDigits, toPersianDigits } from '../utils/jalali';
 import {
   CURRENT_BUILD_INFO,
   formatBuildTimeJalali,
@@ -306,8 +307,9 @@ const ClinicLetterheadEditor: React.FC<{
             disabled={!canEdit}
             value={draft.medicalCouncilCode || ''}
             onChange={(e) => setDraft({ ...draft, medicalCouncilCode: e.target.value })}
+            dir={draft.medicalCouncilCode ? 'ltr' : 'rtl'}
             placeholder="مثلاً ۱۲۳۴۵۶"
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums text-right"
           />
         </div>
         <div>
@@ -317,8 +319,9 @@ const ClinicLetterheadEditor: React.FC<{
             disabled={!canEdit}
             value={draft.phone || ''}
             onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-            placeholder="021..."
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
+            dir={draft.phone ? 'ltr' : 'rtl'}
+            placeholder="مثلاً ۰۲۱-۸۸۷۷۶۶۵۵"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums text-right"
           />
         </div>
         <div className="sm:col-span-2">
@@ -810,9 +813,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `MinaDental-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `MinaDental-Backup-${getTodayJalaliKey()}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setFeedback('فایل پشتیبان دانلود شد.');
   };
 
@@ -1184,18 +1189,19 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         {m.shareModel === 'percent' && (
                           <input
                             key={`st-pct-${m.id}-${m.sharePercent}`}
-                            type="number"
-                            min={0}
-                            max={100}
-                            defaultValue={m.sharePercent}
+                            type="text"
+                            inputMode="numeric"
+                            defaultValue={toPersianDigits(m.sharePercent)}
                             onBlur={(e) => {
-                              const v = Number(e.target.value);
+                              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                              const v = d ? Math.max(0, Math.min(100, Number(d))) : 0;
+                              e.target.value = toPersianDigits(v);
                               if (!Number.isNaN(v) && v !== m.sharePercent) {
                                 void upsertStaff({ ...m, sharePercent: v });
                               }
                             }}
                             placeholder="درصد سهم"
-                            className="rounded-xl border border-slate-200 px-3 py-2 text-xs tabular-nums bg-slate-50"
+                            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold tabular-nums bg-slate-50"
                           />
                         )}
                       </div>
@@ -1600,7 +1606,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     <div className="rounded-xl bg-white border border-slate-200/70 p-2">
                       <p className="text-[10px] font-bold text-slate-500">میانه / P95</p>
                       <p className="font-black text-slate-900 tabular-nums mt-0.5">
-                        {toPersianDigits(serverObs.latencyMs.p50)} / {toPersianDigits(serverObs.latencyMs.p95)} ms
+                        {toPersianDigits(serverObs.latencyMs.p50)} / {toPersianDigits(serverObs.latencyMs.p95)} میلی‌ثانیه
                       </p>
                     </div>
                     <div className="rounded-xl bg-white border border-slate-200/70 p-2">
@@ -1832,7 +1838,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   const res = await shareClinicContent({
                     title: 'پشتیبان کامل مینادنتال',
                     text: 'نسخه پشتیبان کلینیک مینادنتال',
-                    fileName: `MinaDental-Backup-${new Date().toISOString().slice(0, 10)}.json`,
+                    fileName: `MinaDental-Backup-${getTodayJalaliKey()}.json`,
                     fileBlob: blob,
                   });
                   if (res === 'copied') setFeedback('فایل پشتیبان کپی شد.');
@@ -2396,7 +2402,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <div className="flex items-center gap-2 font-bold text-sky-900">
                 <Database className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>
-                  حافظه دستگاه: {toPersianDigits(cacheStats?.usageMb ?? 0)} MB
+                  حافظه دستگاه: {toPersianDigits(cacheStats?.usageMb ?? 0)} مگابایت
                   {cacheStats?.persisted ? ' · محافظت دائمی فعال' : ' · آماده فعال‌سازی حفاظت دائمی'}
                 </span>
               </div>
@@ -2796,20 +2802,20 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <div>
                   <span className="text-slate-500 block">درج دسته‌ای (۱۰۰۰)</span>
                   <span className="font-black text-emerald-700 tabular-nums">
-                    {toPersianDigits(benchmarkReport.timingsMs.syntheticInsertBatch)} ms
+                    {toPersianDigits(benchmarkReport.timingsMs.syntheticInsertBatch)} میلی‌ثانیه
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block">جستجوی شماره کالرآیدی</span>
                   <span className="font-black text-sky-700 tabular-nums">
-                    {toPersianDigits(benchmarkReport.timingsMs.callerIdPhoneLookup)} ms
+                    {toPersianDigits(benchmarkReport.timingsMs.callerIdPhoneLookup)} میلی‌ثانیه
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block">صفحه‌بندی درمان / مالی</span>
                   <span className="font-black text-indigo-700 tabular-nums">
                     {toPersianDigits(benchmarkReport.timingsMs.treatmentsPage200)} /{' '}
-                    {toPersianDigits(benchmarkReport.timingsMs.financialsPage200)} ms
+                    {toPersianDigits(benchmarkReport.timingsMs.financialsPage200)} میلی‌ثانیه
                   </span>
                 </div>
               </div>
@@ -2967,23 +2973,29 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div>
                     <span className="block text-[10px] font-bold text-slate-500 mb-0.5">شروع کار</span>
-                    <input
-                      type="time"
+                    <PersianTimeSelect
                       value={pb.workStartTime}
-                      onChange={(e) =>
-                        void updatePublicBookingSettings({ ...pb, workStartTime: e.target.value })
+                      onChange={(val) =>
+                        void updatePublicBookingSettings({ ...pb, workStartTime: val })
                       }
+                      startHour={7}
+                      endHour={23}
+                      stepMinutes={15}
+                      ariaLabel="ساعت شروع نوبت‌دهی آنلاین"
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black tabular-nums"
                     />
                   </div>
                   <div>
                     <span className="block text-[10px] font-bold text-slate-500 mb-0.5">پایان کار</span>
-                    <input
-                      type="time"
+                    <PersianTimeSelect
                       value={pb.workEndTime}
-                      onChange={(e) =>
-                        void updatePublicBookingSettings({ ...pb, workEndTime: e.target.value })
+                      onChange={(val) =>
+                        void updatePublicBookingSettings({ ...pb, workEndTime: val })
                       }
+                      startHour={7}
+                      endHour={23}
+                      stepMinutes={15}
+                      ariaLabel="ساعت پایان نوبت‌دهی آنلاین"
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black tabular-nums"
                     />
                   </div>
@@ -3009,16 +3021,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     <span className="block text-[10px] font-bold text-slate-500 mb-0.5">افق رزرو (روز)</span>
                     <input
                       key={`adv-${pb.advanceDays}`}
-                      type="number"
-                      min={1}
-                      max={60}
-                      defaultValue={pb.advanceDays}
-                      onBlur={(e) =>
+                      type="text"
+                      inputMode="numeric"
+                      defaultValue={toPersianDigits(pb.advanceDays)}
+                      onBlur={(e) => {
+                        const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                        const nextDays = Math.max(1, Math.min(60, Number(d) || 14));
+                        e.target.value = toPersianDigits(nextDays);
                         void updatePublicBookingSettings({
                           ...pb,
-                          advanceDays: Math.max(1, Number(e.target.value) || 14),
-                        })
-                      }
+                          advanceDays: nextDays,
+                        });
+                      }}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black text-center tabular-nums"
                     />
                   </div>
@@ -3225,7 +3239,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 required
                 value={stEmail}
                 onChange={(e) => setStEmail(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm dir-ltr text-right"
+                dir={stEmail ? 'ltr' : 'rtl'}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-right"
               />
             </div>
             <div>
@@ -3286,12 +3301,14 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   />
                 ) : (
                   <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={stPercent}
-                    onChange={(e) => setStPercent(Number(e.target.value))}
-                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    value={toPersianDigits(stPercent)}
+                    onChange={(e) => {
+                      const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                      setStPercent(d ? Math.max(0, Math.min(100, Number(d))) : 0);
+                    }}
+                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
                   />
                 )}
               </div>
@@ -3428,8 +3445,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               type="password"
               value={passDraft}
               onChange={(e) => setPassDraft(e.target.value)}
+              dir={passDraft ? 'ltr' : 'rtl'}
               placeholder="مثلاً Mina@2026"
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold dir-ltr text-right focus:outline-none focus:border-violet-500"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-right focus:outline-none focus:border-violet-500"
             />
           </div>
           {passDraft.trim().length < 6 && (

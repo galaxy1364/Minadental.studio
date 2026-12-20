@@ -3,6 +3,7 @@ import { ClinicNotification } from '../types/clinic';
 import { requestPersistentLocalStorage } from './clinicIndexedDb';
 import { getNotificationToothAssets, getSavedToothMood, ToothMood } from './clinicMood';
 import { requestClinicWakeLock } from './iosCapabilities';
+import { getCurrentIranTehranTimeHHMM } from './iranValidation';
 import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from './jalali';
 
 const GLOBAL_REMINDERS_PREF_KEY = 'minadental_global_reminders_enabled_v1';
@@ -318,7 +319,7 @@ export function isWithinQuietHours(opts?: {
   if (!opts?.quietHoursEnabled) return false;
   const start = typeof opts.quietStartHour === 'number' ? opts.quietStartHour : 22;
   const end = typeof opts.quietEndHour === 'number' ? opts.quietEndHour : 8;
-  const nowHour = new Date().getHours();
+  const nowHour = Number.parseInt(getCurrentIranTehranTimeHHMM().split(':')[0] || '0', 10);
   if (start === end) return false;
   if (start > end) {
     return nowHour >= start || nowHour < end;

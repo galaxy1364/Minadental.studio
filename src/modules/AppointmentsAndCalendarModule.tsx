@@ -55,6 +55,7 @@ import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge, PalmerInline, PalmerToothPicker } from '../components/PalmerBadge';
+import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { RadioListPickerModal, RadioPickerOption } from '../components/RadioListPickerModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import {
@@ -68,6 +69,7 @@ import { MinaCard } from '../components/UnifiedRecordCard';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import { computeSinglePatientAging } from '../utils/financeEngine';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import { Appointment, DoctorShiftSchedule, ModuleId } from '../types/clinic';
@@ -80,7 +82,7 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { advanceToNextEmptyControl, advanceToNextRequiredStep } from '../utils/formAutoAdvance';
 import { buildSmsHref, downloadAppointmentIcs } from '../utils/iosCapabilities';
-import { isValidIranianMobile } from '../utils/iranValidation';
+import { isValidIranianMobile, isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
 import {
   addJalaliDays,
   formatGregorianDisplay,
@@ -99,6 +101,7 @@ import {
   formatPersianNumber,
   PERSIAN_WEEKDAYS,
   PERSIAN_WEEKDAYS_SHORT,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 
@@ -695,15 +698,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   }, [bookingPatientMode, newPatientFirstName, newPatientLastName]);
 
   const searchedExistingPatients = useMemo(() => {
-    const q = patientSearchTerm.trim().toLowerCase();
+    const q = normalizePersianSearch(patientSearchTerm);
     const digitsQ = normalizeIranPhoneDigits(patientSearchTerm);
     const list = !q
       ? patients
       : patients.filter((p) => {
           const phoneNorm = normalizeIranPhoneDigits(p.phone);
           return (
-            p.fullName.toLowerCase().includes(q) ||
-            p.fileNumber.toLowerCase().includes(q) ||
+            matchesPersianSearch(p.fullName, q) ||
+            matchesPersianSearch(p.fileNumber, q) ||
+            matchesPersianSearch(p.nationalId, q) ||
             (digitsQ.length >= 2 && phoneNorm.includes(digitsQ))
           );
         });
@@ -2070,10 +2074,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         setFeedback('برای ثبت چک، نام بانک و شماره چک الزامی است.');
         return;
       }
-      const cleanSayadi = quickSayadiId.replace(/[^0-9]/g, '');
-      if (quickKind === 'check' && cleanSayadi.length > 0 && cleanSayadi.length !== 16) {
+      const cleanSayadi = normalizeSayadiId(quickSayadiId);
+      if (quickKind === 'check' && cleanSayadi.length > 0 && !isValidSayadiIdFormat(cleanSayadi)) {
         setQuickTouched(true);
-        setFeedback('شناسه صیادی باید دقیقاً ۱۶ رقم باشد.');
+        setFeedback('شناسه صیادی باید دقیقاً ۱۶ رقم معتبر (و غیرتکراری) باشد.');
         return;
       }
       const instTotal = Math.max(1, Math.min(48, Math.round(quickInstallmentCount || 1)));
@@ -2224,7 +2228,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   };
 
   const filteredAppointments = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     const digitsQ = normalizeIranPhoneDigits(searchQuery);
     return appointments
       .filter((a) => {
@@ -2247,12 +2251,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         }
         if (!q) return true;
         return (
-          a.patientName.toLowerCase().includes(q) ||
-          a.patientPhone.includes(q) ||
+          matchesPersianSearch(a.patientName, q) ||
+          matchesPersianSearch(a.patientPhone, q) ||
           (digitsQ.length >= 2 && normalizeIranPhoneDigits(a.patientPhone).includes(digitsQ)) ||
-          a.doctorName.toLowerCase().includes(q) ||
-          a.reason.toLowerCase().includes(q) ||
-          (a.toothPalmer && a.toothPalmer.toLowerCase().includes(q))
+          matchesPersianSearch(a.doctorName, q) ||
+          matchesPersianSearch(a.reason, q) ||
+          matchesPersianSearch(a.toothPalmer, q)
         );
       })
       .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time));
@@ -2913,7 +2917,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   ref={newPhoneRef}
                   type="tel"
                   inputMode="tel"
-                  dir="ltr"
+                  dir={aptPhone ? 'ltr' : 'rtl'}
                   value={aptPhone}
                   onChange={(e) => {
                     const digits = normalizeIranPhoneDigits(e.target.value).slice(0, 11);
@@ -2922,8 +2926,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       newNotesRef.current?.focus();
                     }
                   }}
-                  placeholder="09123456789 (موبایل *)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold tabular-nums text-left focus:bg-white focus:border-[#0066FF] focus:outline-none"
+                  placeholder="مثلاً ۰۹۱۲۳۴۵۶۷۸۹ (موبایل *)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold tabular-nums text-right focus:bg-white focus:border-[#0066FF] focus:outline-none"
                 />
                 {bookingPhoneExistingPatient && (
                   <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2">
@@ -3466,11 +3470,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 یادآوری (روز قبل)
               </label>
               <input
-                type="number"
-                min={0}
-                max={30}
-                value={aptReminderDays}
-                onChange={(e) => setAptReminderDays(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(aptReminderDays)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setAptReminderDays(d ? Math.max(0, Math.min(30, Number(d))) : 0);
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-extrabold tabular-nums text-center"
               />
             </div>
@@ -5415,12 +5421,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 </div>
                 <input
                   key={`apt-rem-${reminderPrefs.appointmentDaysBefore}`}
-                  type="number"
-                  min={0}
-                  max={15}
-                  defaultValue={reminderPrefs.appointmentDaysBefore}
+                  type="text"
+                  inputMode="numeric"
+                  defaultValue={toPersianDigits(reminderPrefs.appointmentDaysBefore)}
                   onBlur={(e) => {
-                    const v = Number(e.target.value);
+                    const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                    const v = d ? Math.max(0, Math.min(15, Number(d))) : 0;
+                    e.target.value = toPersianDigits(v);
                     if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
                       void updateClinicCatalogs({
                         reminderPrefs: { ...reminderPrefs, appointmentDaysBefore: v },
@@ -5502,28 +5509,38 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         })}
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
-                        <input
-                          type="time"
-                          defaultValue={existingShift.startTime}
-                          key={`st-${doc.id}-${existingShift.startTime}`}
-                          onBlur={(e) => {
-                            if (e.target.value && e.target.value !== existingShift.startTime) {
-                              saveDoctorShift({ ...existingShift, startTime: e.target.value });
-                            }
-                          }}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-extrabold tabular-nums"
-                        />
-                        <input
-                          type="time"
-                          defaultValue={existingShift.endTime}
-                          key={`et-${doc.id}-${existingShift.endTime}`}
-                          onBlur={(e) => {
-                            if (e.target.value && e.target.value !== existingShift.endTime) {
-                              saveDoctorShift({ ...existingShift, endTime: e.target.value });
-                            }
-                          }}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-extrabold tabular-nums"
-                        />
+                        <div>
+                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">شروع شیفت</span>
+                          <PersianTimeSelect
+                            value={existingShift.startTime}
+                            onChange={(val) => {
+                              if (val && val !== existingShift.startTime) {
+                                saveDoctorShift({ ...existingShift, startTime: val });
+                              }
+                            }}
+                            startHour={7}
+                            endHour={23}
+                            stepMinutes={15}
+                            ariaLabel={`شروع شیفت ${doc.name}`}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-extrabold tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">پایان شیفت</span>
+                          <PersianTimeSelect
+                            value={existingShift.endTime}
+                            onChange={(val) => {
+                              if (val && val !== existingShift.endTime) {
+                                saveDoctorShift({ ...existingShift, endTime: val });
+                              }
+                            }}
+                            startHour={7}
+                            endHour={23}
+                            stepMinutes={15}
+                            ariaLabel={`پایان شیفت ${doc.name}`}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-extrabold tabular-nums"
+                          />
+                        </div>
                       </div>
                       {/* Doctor Leave / Blocked Dates */}
                       <div className="pt-2 border-t border-slate-200/70 space-y-1.5">
@@ -5615,19 +5632,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div>
                     <span className="block text-[10px] font-bold text-slate-500 mb-0.5">از ساعت</span>
-                    <input
-                      type="time"
+                    <PersianTimeSelect
                       value={blockStartTime}
-                      onChange={(e) => setBlockStartTime(e.target.value)}
+                      onChange={setBlockStartTime}
+                      startHour={7}
+                      endHour={23}
+                      stepMinutes={15}
+                      ariaLabel="شروع بازه مسدودی"
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-black tabular-nums"
                     />
                   </div>
                   <div>
                     <span className="block text-[10px] font-bold text-slate-500 mb-0.5">تا ساعت</span>
-                    <input
-                      type="time"
+                    <PersianTimeSelect
                       value={blockEndTime}
-                      onChange={(e) => setBlockEndTime(e.target.value)}
+                      onChange={setBlockEndTime}
+                      startHour={7}
+                      endHour={23}
+                      stepMinutes={15}
+                      ariaLabel="پایان بازه مسدودی"
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-black tabular-nums"
                     />
                   </div>
@@ -6210,17 +6233,33 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 </div>
                 <div>
                   <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
-                    ساعت <span className="text-rose-500 font-black">*</span>
+                    ساعت (۲۴ ساعته) <span className="text-rose-500 font-black">*</span>
                   </label>
-                  <input
-                    type="time"
+                  <select
                     required
                     value={aptTime}
                     onChange={(e) => setAptTime(e.target.value)}
                     className={`w-full rounded-xl border px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50 ${
                       quickTouched && !aptTime ? 'border-rose-400' : 'border-slate-200'
                     }`}
-                  />
+                  >
+                    {(() => {
+                      const slots: string[] = [];
+                      for (let h = 8; h <= 21; h += 1) {
+                        for (const m of [0, 15, 30, 45]) {
+                          slots.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+                        }
+                      }
+                      if (aptTime && !slots.includes(aptTime)) {
+                        slots.unshift(aptTime);
+                      }
+                      return slots.map((slot) => (
+                        <option key={slot} value={slot}>
+                          {toPersianDigits(slot)}
+                        </option>
+                      ));
+                    })()}
+                  </select>
                 </div>
               </div>
             </div>
@@ -6273,20 +6312,33 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         <label className="text-[10.5px] font-bold text-slate-700">
                           شناسه صیادی (۱۶ رقم)
                         </label>
-                        <span className="text-[10px] font-black text-amber-800 tabular-nums">
-                          {toPersianDigits(quickSayadiId.replace(/[^0-9]/g, '').length)}/۱۶
+                        <span
+                          className={`text-[10px] font-black tabular-nums ${
+                            quickSayadiId && isValidSayadiIdFormat(quickSayadiId)
+                              ? 'text-emerald-700'
+                              : quickSayadiId
+                              ? 'text-rose-600'
+                              : 'text-amber-800'
+                          }`}
+                        >
+                          {toPersianDigits(normalizeSayadiId(quickSayadiId).length)}/۱۶
                         </span>
                       </div>
                       <input
                         type="text"
                         inputMode="numeric"
                         maxLength={16}
-                        value={quickSayadiId}
-                        onChange={(e) =>
-                          setQuickSayadiId(e.target.value.replace(/[^0-9]/g, '').slice(0, 16))
-                        }
+                        value={quickSayadiId ? toPersianDigits(quickSayadiId) : ''}
+                        onChange={(e) => setQuickSayadiId(normalizeSayadiId(e.target.value))}
+                        dir={quickSayadiId ? 'ltr' : 'rtl'}
                         placeholder="۱۶ رقم صیادی"
-                        className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold tabular-nums bg-white dir-ltr text-right"
+                        className={`w-full rounded-xl border px-2.5 py-2 text-xs font-bold tabular-nums bg-white text-right ${
+                          quickSayadiId && !isValidSayadiIdFormat(quickSayadiId)
+                            ? 'border-rose-400'
+                            : quickSayadiId && isValidSayadiIdFormat(quickSayadiId)
+                            ? 'border-emerald-400'
+                            : 'border-slate-200'
+                        }`}
                       />
                     </div>
                     <div>
@@ -6307,13 +6359,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         تعداد اقساط <span className="text-rose-500 font-black">*</span>
                       </label>
                       <input
-                        type="number"
-                        min={1}
-                        max={48}
-                        value={quickInstallmentCount}
-                        onChange={(e) =>
-                          setQuickInstallmentCount(Math.max(1, Math.min(48, Number(e.target.value) || 1)))
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        value={toPersianDigits(quickInstallmentCount)}
+                        onChange={(e) => {
+                          const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                          setQuickInstallmentCount(Math.max(1, Math.min(48, Number(d) || 1)));
+                        }}
                         className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-black tabular-nums bg-white"
                       />
                     </div>
@@ -6408,12 +6460,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           <span className="text-sm font-black text-slate-900">یادآور پیش‌فرض (روز قبل)</span>
           <input
             key={`cal-rem-${reminderPrefs.appointmentDaysBefore}`}
-            type="number"
-            min={0}
-            max={15}
-            defaultValue={reminderPrefs.appointmentDaysBefore}
+            type="text"
+            inputMode="numeric"
+            defaultValue={toPersianDigits(reminderPrefs.appointmentDaysBefore)}
             onBlur={(e) => {
-              const v = Number(e.target.value);
+              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+              const v = d ? Math.max(0, Math.min(15, Number(d))) : 0;
+              e.target.value = toPersianDigits(v);
               if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
                 void updateClinicCatalogs({
                   reminderPrefs: { ...reminderPrefs, appointmentDaysBefore: v },

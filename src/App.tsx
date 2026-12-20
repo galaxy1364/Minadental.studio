@@ -39,8 +39,12 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
       const alreadyReloaded = sessionStorage.getItem(reloadFlagKey);
       if (!alreadyReloaded) {
         sessionStorage.setItem(reloadFlagKey, '1');
-        window.location.reload();
-        return new Promise<{ default: T }>(() => {});
+        try {
+          window.location.reload();
+        } catch {
+          // fall through to error boundary
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500));
       }
       sessionStorage.removeItem(reloadFlagKey);
     }
@@ -444,63 +448,69 @@ const MinaDentalShell: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <Suspense fallback={<ModuleLoadingSkeleton />}>
-                {(activeModule === 'patients' || activeModule === 'treatments') && (
-                  <PatientsAndTreatmentsModule
-                    mode={activeModule}
-                    onBack={closeCurrentModule}
-                    onNavigate={navigate}
-                  />
-                )}
+              <ErrorBoundary
+                key={`err-${activeModule}`}
+                scopeLabel={MODULE_LABELS[activeModule] || activeModule}
+                onReturnDashboard={() => navigate('dashboard')}
+              >
+                <Suspense fallback={<ModuleLoadingSkeleton />}>
+                  {(activeModule === 'patients' || activeModule === 'treatments') && (
+                    <PatientsAndTreatmentsModule
+                      mode={activeModule}
+                      onBack={closeCurrentModule}
+                      onNavigate={navigate}
+                    />
+                  )}
 
-                {(activeModule === 'appointments' || activeModule === 'calendar') && (
-                  <AppointmentsAndCalendarModule
-                    mode={activeModule}
-                    onBack={closeCurrentModule}
-                    onNavigate={navigate}
-                    prefillAppointment={appointmentPrefill}
-                  />
-                )}
+                  {(activeModule === 'appointments' || activeModule === 'calendar') && (
+                    <AppointmentsAndCalendarModule
+                      mode={activeModule}
+                      onBack={closeCurrentModule}
+                      onNavigate={navigate}
+                      prefillAppointment={appointmentPrefill}
+                    />
+                  )}
 
-                {(activeModule === 'lab' || activeModule === 'implant') && (
-                  <LabAndImplantModule
-                    mode={activeModule}
-                    onBack={closeCurrentModule}
-                    onNavigate={navigate}
-                    onQuickBookAppointment={(prefill) => {
-                      setAppointmentPrefill(prefill);
-                      startTransition(() => {
-                        setNavStack((prev) => [...prev.slice(-6), activeModule]);
-                        setActiveModule('appointments');
-                      });
-                      syncModuleUrl('appointments', 'push');
-                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-                    }}
-                  />
-                )}
+                  {(activeModule === 'lab' || activeModule === 'implant') && (
+                    <LabAndImplantModule
+                      mode={activeModule}
+                      onBack={closeCurrentModule}
+                      onNavigate={navigate}
+                      onQuickBookAppointment={(prefill) => {
+                        setAppointmentPrefill(prefill);
+                        startTransition(() => {
+                          setNavStack((prev) => [...prev.slice(-6), activeModule]);
+                          setActiveModule('appointments');
+                        });
+                        syncModuleUrl('appointments', 'push');
+                        mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+                      }}
+                    />
+                  )}
 
-                {(activeModule === 'finance' || activeModule === 'reminders') && (
-                  <FinanceAndRemindersModule
-                    mode={activeModule}
-                    onBack={closeCurrentModule}
-                    onNavigate={navigate}
-                  />
-                )}
+                  {(activeModule === 'finance' || activeModule === 'reminders') && (
+                    <FinanceAndRemindersModule
+                      mode={activeModule}
+                      onBack={closeCurrentModule}
+                      onNavigate={navigate}
+                    />
+                  )}
 
-                {(activeModule === 'inventory' ||
-                  activeModule === 'messages' ||
-                  activeModule === 'marketing' ||
-                  activeModule === 'ai') && (
-                  <InventoryMessagesMarketingAI
-                    mode={activeModule}
-                    onBack={closeCurrentModule}
-                  />
-                )}
+                  {(activeModule === 'inventory' ||
+                    activeModule === 'messages' ||
+                    activeModule === 'marketing' ||
+                    activeModule === 'ai') && (
+                    <InventoryMessagesMarketingAI
+                      mode={activeModule}
+                      onBack={closeCurrentModule}
+                    />
+                  )}
 
-                {activeModule === 'settings' && (
-                  <SettingsBackupStaffModule onBack={closeCurrentModule} />
-                )}
-              </Suspense>
+                  {activeModule === 'settings' && (
+                    <SettingsBackupStaffModule onBack={closeCurrentModule} />
+                  )}
+                </Suspense>
+              </ErrorBoundary>
             )}
           </div>
         )}

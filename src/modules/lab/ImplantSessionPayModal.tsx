@@ -5,7 +5,8 @@ import { JalaliDatePicker } from '../../components/JalaliDatePicker';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
 import { ImplantCase, ImplantStage, StaffMember } from '../../types/clinic';
 import { computeImplantCaseEconomics } from '../../utils/implantShareCalc';
-import { toPersianDigits } from '../../utils/jalali';
+import { isValidSayadiIdFormat, normalizeSayadiId } from '../../utils/iranValidation';
+import { toEnglishDigits, toPersianDigits } from '../../utils/jalali';
 import {
   IMPLANT_STEPS,
   PAYMENT_METHOD_LABELS,
@@ -36,6 +37,8 @@ export interface ImplantSessionPayModalProps {
   setBankName: React.Dispatch<React.SetStateAction<string>>;
   checkNumber: string;
   setCheckNumber: React.Dispatch<React.SetStateAction<string>>;
+  sayadiId?: string;
+  setSayadiId?: React.Dispatch<React.SetStateAction<string>>;
   installmentMonths: number;
   setInstallmentMonths: React.Dispatch<React.SetStateAction<number>>;
   reminderDays: number;
@@ -69,6 +72,8 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
   setBankName,
   checkNumber,
   setCheckNumber,
+  sayadiId = '',
+  setSayadiId,
   installmentMonths,
   setInstallmentMonths,
   reminderDays,
@@ -80,8 +85,16 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
   onSubmit,
   onClose,
 }) => {
+  const cleanSayadi = normalizeSayadiId(sayadiId);
+  const sayadiInvalid =
+    (docKind === 'check' || docKind === 'guarantee_check') &&
+    cleanSayadi.length > 0 &&
+    !isValidSayadiIdFormat(cleanSayadi);
   const canSubmit =
-    amount > 0 && Boolean(doctor) && (docKind !== 'payment' || Boolean(method));
+    amount > 0 &&
+    Boolean(doctor) &&
+    (docKind !== 'payment' || Boolean(method)) &&
+    !sayadiInvalid;
 
   return (
     <GlassBottomSheet
@@ -241,16 +254,56 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             )}
 
             {(docKind === 'check' || docKind === 'guarantee_check') && (
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">شماره چک</label>
-                <input
-                  type="text"
-                  value={checkNumber}
-                  onChange={(e) => setCheckNumber(e.target.value)}
-                  placeholder="شماره..."
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold dir-ltr"
-                />
-              </div>
+              <>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">شماره چک</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={checkNumber ? toPersianDigits(checkNumber) : ''}
+                    onChange={(e) => setCheckNumber(toEnglishDigits(e.target.value))}
+                    dir={checkNumber ? 'ltr' : 'rtl'}
+                    placeholder="شماره..."
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums"
+                  />
+                </div>
+                {setSayadiId && (
+                  <div className="col-span-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-slate-600">
+                        شناسه صیادی (۱۶ رقم · اختیاری)
+                      </label>
+                      <span
+                        className={`text-[10.5px] font-black tabular-nums ${
+                          cleanSayadi && isValidSayadiIdFormat(cleanSayadi)
+                            ? 'text-emerald-700'
+                            : cleanSayadi
+                            ? 'text-rose-600'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {toPersianDigits(cleanSayadi.length)}/۱۶
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={16}
+                      value={cleanSayadi ? toPersianDigits(cleanSayadi) : ''}
+                      onChange={(e) => setSayadiId(normalizeSayadiId(e.target.value))}
+                      dir={cleanSayadi ? 'ltr' : 'rtl'}
+                      placeholder="شناسه ۱۶ رقمی صیادی چک..."
+                      className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
+                        sayadiInvalid
+                          ? 'border-rose-400'
+                          : cleanSayadi && isValidSayadiIdFormat(cleanSayadi)
+                          ? 'border-emerald-400'
+                          : 'border-slate-200'
+                      }`}
+                    />
+                  </div>
+                )}
+              </>
             )}
 
             <div>
@@ -269,11 +322,13 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                     یادآور (روز قبل)
                   </label>
                   <input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={reminderDays}
-                    onChange={(e) => setReminderDays(Number(e.target.value))}
+                    type="text"
+                    inputMode="numeric"
+                    value={toPersianDigits(reminderDays)}
+                    onChange={(e) => {
+                      const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                      setReminderDays(d ? Math.max(0, Math.min(30, Number(d))) : 0);
+                    }}
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
                   />
                 </div>
@@ -293,8 +348,10 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
           </div>
 
           {!canSubmit && (
-            <p className="text-[11px] font-bold text-slate-500 text-center">
-              برای ثبت، مبلغ، پزشک و روش پرداخت (در پرداخت نقدی) را مشخص کنید.
+            <p className={`text-[11px] font-bold text-center ${sayadiInvalid ? 'text-rose-600' : 'text-slate-500'}`}>
+              {sayadiInvalid
+                ? 'شناسه صیادی باید دقیقاً ۱۶ رقم معتبر و غیرتکراری باشد.'
+                : 'برای ثبت، مبلغ، پزشک و روش پرداخت (در پرداخت نقدی) را مشخص کنید.'}
             </p>
           )}
           <button

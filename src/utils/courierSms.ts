@@ -1,4 +1,5 @@
 import { formatPalmerUnicode } from '../components/PalmerBadge';
+import { getCurrentIranTehranTimeHHMM, toAsciiDigits } from './iranValidation';
 import { formatJalaliDisplay, toPersianDigits } from './jalali';
 
 export interface CourierSmsPayload {
@@ -59,7 +60,7 @@ export function buildCourierSmsText(p: CourierSmsPayload): string {
 }
 
 export function buildNativeSmsHref(phone: string, body: string): string {
-  const cleanPhone = (phone || '').replace(/[^\d+]/g, '');
+  const cleanPhone = toAsciiDigits(phone || '').replace(/[^\d+]/g, '');
   const encodedBody = encodeURIComponent(body);
   const isApple =
     typeof navigator !== 'undefined' &&
@@ -69,8 +70,5 @@ export function buildNativeSmsHref(phone: string, body: string): string {
 }
 
 export function getCurrentJalaliTimeStr(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  return toPersianDigits(`${hh}:${mm}`);
+  return toPersianDigits(getCurrentIranTehranTimeHHMM());
 }

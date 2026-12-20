@@ -23,6 +23,7 @@ import {
   triggerServerPushSweepNow,
 } from '../utils/globalReminders';
 import { triggerHaptic } from '../utils/haptics';
+import { buildTelHref } from '../utils/iranValidation';
 import {
   addJalaliDays,
   diffJalaliDays,
@@ -634,7 +635,7 @@ export const ClinicAutoPilotPanel: React.FC<{
 
                   {act.patientPhone && (
                     <a
-                      href={`tel:${act.patientPhone}`}
+                      href={buildTelHref(act.patientPhone)}
                       className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-black flex items-center gap-1"
                     >
                       <PhoneCall className="w-3.5 h-3.5" />

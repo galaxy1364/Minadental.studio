@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { isValidIranianNationalId } from '../utils/iranValidation.ts';
+import { isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation.ts';
 
 export type TaxInvoiceSubject = 1 | 2 | 3 | 4; // 1=اصلی, 2=اصلاحی, 3=ابطالی, 4=برگشت از فروش
 export type TaxInvoiceType = 1 | 2; // 1=نوع اول (با کد ملی/اقتصادی خریدار), 2=نوع دوم (مصرف‌کننده نهایی)
@@ -58,7 +58,7 @@ export const DEFAULT_DENTAL_SERVICE_CODE = '2330001001001'; // 13-digit Iranian 
  * 6-char fiscal memory ID + 5-char hex days since epoch + 10-char hex serial + 1 Verhoeff-style check digit.
  */
 export function buildMoadianTaxId(memoryId: string, issuedAtMs: bigint, serial: bigint): string {
-  const cleanMem = memoryId.toUpperCase().replace(/[^A-Z0-9]/g, '').padEnd(6, '0').slice(0, 6);
+  const cleanMem = toAsciiDigits(String(memoryId || '')).toUpperCase().replace(/[^A-Z0-9]/g, '').padEnd(6, '0').slice(0, 6);
   const daysSinceEpoch = issuedAtMs / 86_400_000n;
   const daysHex = daysSinceEpoch.toString(16).toUpperCase().padStart(5, '0').slice(-5);
   const serialHex = serial.toString(16).toUpperCase().padStart(10, '0').slice(-10);
@@ -74,9 +74,10 @@ export function validateAndBuildMoadianPayload(
 ): { ok: true; taxId: string; payload: MoadianWirePayload; netRial: bigint; vatRial: bigint; totalBillRial: bigint } | { ok: false; code: string; error: string } {
   const buyerName = String(input.buyerName || '').trim();
   const serviceTitle = String(input.serviceTitle || '').trim();
-  const serviceCode = String(input.serviceCode || '').trim();
-  const buyerNationalId = String(input.buyerNationalId || '').trim();
-  const referenceTaxId = String(input.referenceTaxId || '').trim();
+  const serviceCode = toAsciiDigits(String(input.serviceCode || '')).replace(/[\s-]/g, '');
+  const rawBuyerNationalId = String(input.buyerNationalId || '').trim();
+  const buyerNationalId = toAsciiDigits(rawBuyerNationalId).replace(/[\s-]/g, '');
+  const referenceTaxId = toAsciiDigits(String(input.referenceTaxId || '')).trim().toUpperCase();
 
   if (!buyerName || buyerName.length > 200) {
     return { ok: false, code: 'INVALID_BUYER_NAME', error: 'نام خریدار/بیمار برای صورتحساب مالیاتی الزامی است.' };
@@ -88,10 +89,10 @@ export function validateAndBuildMoadianPayload(
     return { ok: false, code: 'INVALID_SERVICE_CODE', error: 'شناسه خدمت سامانه مودیان باید دقیقاً ۱۳ رقم باشد.' };
   }
   if (input.invoiceType === 1) {
-    if (!buyerNationalId || !isValidIranianNationalId(buyerNationalId)) {
+    if (!rawBuyerNationalId || !isValidIranianNationalId(rawBuyerNationalId)) {
       return { ok: false, code: 'INVALID_BUYER_NATIONAL_ID', error: 'در صورتحساب نوع اول، کد ملی معتبر ۱۰ رقمی خریدار الزامی است.' };
     }
-  } else if (buyerNationalId && !isValidIranianNationalId(buyerNationalId)) {
+  } else if (rawBuyerNationalId && !isValidIranianNationalId(rawBuyerNationalId)) {
     return { ok: false, code: 'INVALID_BUYER_NATIONAL_ID', error: 'کد ملی خریدار معتبر نیست.' };
   }
 

@@ -19,7 +19,7 @@ import type {
   ToothSurfaceMap,
 } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
-import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { formatJalaliDisplay, getTodayJalaliKey, toEnglishDigits, toPersianDigits } from '../utils/jalali';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { formatPalmerUnicode, PalmerBadge } from './PalmerBadge';
 import type { PrintSlipData } from './PrintSlipModal';
@@ -795,21 +795,21 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                   <div className="col-span-3 sm:col-span-2">
                     <label className="block text-[10px] font-bold text-slate-400">WL (mm)</label>
                     <input
-                      type="number"
-                      step="0.5"
-                      min="8"
-                      max="34"
+                      type="text"
+                      inputMode="decimal"
                       value={canal.workingLengthMm}
                       disabled={!canEdit}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const normalized = toEnglishDigits(e.target.value).replace(/[٫,]/g, '.');
+                        const parsed = parseFloat(normalized);
                         setCanals((prev) =>
                           prev.map((c, i) =>
                             i === idx
-                              ? { ...c, workingLengthMm: parseFloat(e.target.value) || 0 }
+                              ? { ...c, workingLengthMm: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0 }
                               : c
                           )
-                        )
-                      }
+                        );
+                      }}
                       className="w-full rounded-lg bg-slate-50 border border-slate-200 px-1.5 py-1 text-[11px] font-black text-slate-900 dir-ltr text-center tabular-nums"
                     />
                   </div>
@@ -968,12 +968,14 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
             <div>
               <label className="block text-[10px] font-bold text-slate-500 mb-0.5">تعداد جلسات</label>
               <input
-                type="number"
-                min={1}
-                max={10}
-                value={sessionCount}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(sessionCount)}
                 disabled={!canEdit}
-                onChange={(e) => setSessionCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setSessionCount(Math.max(1, Math.min(10, Number(d) || 1)));
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-black text-center tabular-nums"
               />
             </div>

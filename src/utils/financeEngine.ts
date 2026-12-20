@@ -42,7 +42,7 @@ export const SAYADI_STATUS_LABELS: Record<SayadiCheckStatus, string> = {
 };
 
 export const PAYMENT_METHOD_LABELS: Record<NonNullable<FinancialItem['paymentMethod']>, string> = {
-  pos: 'کارتخوان (POS)',
+  pos: 'کارتخوان',
   transfer: 'کارت‌به‌کارت',
   cash: 'نقدی',
   card: 'کارت بانکی',
@@ -1397,7 +1397,14 @@ export function downloadFinanceCsvExcel(
   rows: (string | number)[][]
 ): void {
   const esc = (v: string | number): string => {
-    const s = toPersianDigits(String(v ?? '—')).replace(/"/g, '""');
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      return String(v);
+    }
+    let text = String(v ?? '—');
+    if (/^[=+\-@\t\r]/.test(text)) {
+      text = `'${text}`;
+    }
+    const s = toPersianDigits(text).replace(/"/g, '""');
     return `"${s}"`;
   };
   const csvBody = [
@@ -1426,7 +1433,7 @@ export const FINANCE_AUDIT_ACTION_LABELS: Record<FinanceAuditAction, string> = {
 };
 
 export const BANK_ACCOUNT_KIND_LABELS: Record<ClinicBankAccount['kind'], string> = {
-  pos: 'دستگاه کارتخوان (POS)',
+  pos: 'دستگاه کارتخوان',
   bank_account: 'حساب بانکی / کارت‌به‌کارت',
   cash_box: 'صندوق نقدی',
 };

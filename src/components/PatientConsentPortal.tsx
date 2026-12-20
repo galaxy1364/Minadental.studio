@@ -13,7 +13,12 @@ import {
   Upload,
 } from 'lucide-react';
 import { compressImageFile } from '../utils/imageCompress';
-import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation';
+import {
+  getCurrentIranTehranTimeHHMM,
+  isValidForeignId,
+  isValidIranianNationalId,
+  toAsciiDigits,
+} from '../utils/iranValidation';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import {
   fetchPublicConsentByToken,
@@ -112,14 +117,17 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
       return;
     }
     const cleanId = toAsciiDigits(signerNationalId).trim();
+    const isIranianId = isValidIranianNationalId(cleanId);
     const idDigits = cleanId.replace(/\D/g, '');
-    const idValid =
-      (idDigits.length === 10 && isValidIranianNationalId(idDigits)) ||
-      (isValidForeignId(cleanId) && (/[A-Za-z]/.test(cleanId) || idDigits.length >= 11));
-    if (!idValid) {
+    const isForeignId =
+      !isIranianId &&
+      isValidForeignId(cleanId) &&
+      (/[A-Za-z]/.test(cleanId) || idDigits.length >= 11);
+    if (!isIranianId && !isForeignId) {
       setSubmitError('کد ملی ۱۰ رقمی معتبر (یا کد فراگیر اتباع خارجی) الزامی است.');
       return;
     }
+    const normalizedSignerId = isIranianId ? cleanId.replace(/[\s-]/g, '') : cleanId;
     if (signerRole === 'guardian' && !guardianRelation.trim()) {
       setSubmitError('نسبت قانونی ولی با بیمار (پدر، مادر، قیم قانونی) را مشخص کنید.');
       return;
@@ -137,10 +145,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
       return;
     }
 
-    const now = new Date();
-    const signedTime = `${String(now.getHours()).padStart(2, '0')}:${String(
-      now.getMinutes()
-    ).padStart(2, '0')}`;
+    const signedTime = getCurrentIranTehranTimeHHMM();
     const todayKey = getTodayJalaliKey();
 
     setSubmitting(true);
@@ -149,7 +154,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
         verificationCode: toAsciiDigits(verificationCode).trim(),
         signerFullName: signerFullName.trim(),
         signerFatherName: signerFatherName.trim(),
-        signerNationalId: cleanId,
+        signerNationalId: normalizedSignerId,
         signerRole,
         guardianRelation: signerRole === 'guardian' ? guardianRelation.trim() : undefined,
         signatureDataUrl,
@@ -185,7 +190,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
 
   if (loading) {
     return (
-      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6">
+      <div dir="rtl" className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6">
         <div className="rounded-3xl bg-white border border-slate-200 p-6 text-center space-y-2 shadow-sm max-w-sm w-full">
           <div className="w-10 h-10 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center animate-pulse">
             <ShieldCheck className="w-5 h-5" />
@@ -198,7 +203,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
 
   if (loadError || !consent) {
     return (
-      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
+      <div dir="rtl" className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
         <div className="rounded-3xl bg-white border border-rose-200 p-6 text-center space-y-3 shadow-sm max-w-md w-full">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
             <AlertCircle className="w-6 h-6" />
@@ -214,7 +219,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
 
   if (consent.status === 'expired') {
     return (
-      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
+      <div dir="rtl" className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
         <div className="rounded-3xl bg-white border border-amber-200 p-6 text-center space-y-3 shadow-sm max-w-md w-full">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
             <Clock className="w-6 h-6" />
@@ -230,7 +235,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
 
   if (consent.status === 'signed') {
     return (
-      <div className="min-h-[100dvh] bg-gradient-to-b from-emerald-50/70 via-white to-slate-50 p-4 flex items-center justify-center">
+      <div dir="rtl" className="min-h-[100dvh] bg-gradient-to-b from-emerald-50/70 via-white to-slate-50 p-4 flex items-center justify-center">
         <div className="max-w-lg w-full rounded-[28px] bg-white border border-emerald-200 shadow-xl p-5 sm:p-6 space-y-4 print:shadow-none print:border-0">
           <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
             <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
@@ -313,7 +318,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
   }
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-b from-indigo-50/70 via-white to-slate-50 p-3 sm:p-6">
+    <div dir="rtl" className="min-h-[100dvh] bg-gradient-to-b from-indigo-50/70 via-white to-slate-50 p-3 sm:p-6">
       <form
         onSubmit={handleSubmit}
         className="max-w-xl mx-auto rounded-[28px] bg-white border border-indigo-200/70 shadow-xl p-4 sm:p-6 space-y-4"
@@ -331,7 +336,11 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
                 {consent.medicalCouncilCode && (
                   <span>کد نظام پزشکی: {toPersianDigits(consent.medicalCouncilCode)}</span>
                 )}
-                {consent.clinicPhone && <span>تلفن مطب: {toPersianDigits(consent.clinicPhone)}</span>}
+                {consent.clinicPhone && (
+                  <span>
+                    تلفن مطب: <bdi dir="ltr">{toPersianDigits(consent.clinicPhone)}</bdi>
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -422,10 +431,11 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
               <input
                 type="tel"
                 inputMode="numeric"
+                dir={verificationCode ? 'ltr' : 'rtl'}
                 value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value)}
                 placeholder={consent.requireOtp ? 'کد ۶ رقمی ارسالی در پیامک یا واتساپ' : '۴ رقم آخر کد ملی یا موبایل'}
-                className="w-full rounded-2xl border border-indigo-200 bg-indigo-50/30 px-3.5 py-2.5 text-xs font-black tabular-nums dir-ltr text-right"
+                className="w-full rounded-2xl border border-indigo-200 bg-indigo-50/30 px-3.5 py-2.5 text-xs font-black tabular-nums text-right"
               />
             </div>
           )}
@@ -489,10 +499,11 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
               <input
                 type="tel"
                 inputMode="numeric"
+                dir={signerNationalId ? 'ltr' : 'rtl'}
                 value={signerNationalId}
                 onChange={(e) => setSignerNationalId(e.target.value)}
                 placeholder="۱۰ رقم کد ملی (یا کد فراگیر اتباع)"
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums text-right"
               />
             </div>
             {signerRole === 'guardian' && (
@@ -538,7 +549,6 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
             <input
               type="file"
               accept="image/*"
-              capture="user"
               onChange={handlePhotoSelect}
               className="hidden"
             />

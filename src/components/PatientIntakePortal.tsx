@@ -10,12 +10,14 @@ import {
 } from 'lucide-react';
 import { PatientMedicalChecklist } from '../types/clinic';
 import {
+  calculateJalaliAge,
   isValidForeignId,
   isValidIranianMobile,
   isValidIranianNationalId,
   normalizeIranianMobile,
   toAsciiDigits,
 } from '../utils/iranValidation';
+import { toPersianDigits } from '../utils/jalali';
 import {
   fetchPublicIntakeByToken,
   PublicIntakeView,
@@ -122,12 +124,13 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
     }
 
     const cleanNat = toAsciiDigits(nationalId).trim();
+    let normalizedNat = cleanNat;
     if (idType === 'iranian') {
-      const natDigits = cleanNat.replace(/\D/g, '');
-      if (!isValidIranianNationalId(natDigits)) {
+      if (!isValidIranianNationalId(cleanNat)) {
         setFormError('کد ملی ۱۰ رقمی معتبر وارد کنید.');
         return;
       }
+      normalizedNat = cleanNat.replace(/[\s-]/g, '');
     } else if (idType === 'foreign') {
       if (!isValidForeignId(cleanNat)) {
         setFormError('کد فراگیر یا شماره پاسپورت معتبر وارد کنید.');
@@ -135,21 +138,34 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
       }
     }
 
+    const cleanBirthYear = toAsciiDigits(birthYear).replace(/\D/g, '');
+    if (birthYear.trim() && calculateJalaliAge(cleanBirthYear) === null) {
+      setFormError('سال تولد شمسی معتبر نیست (۴ رقم شمسی، مثلاً ۱۳۷۲).');
+      return;
+    }
+
+    const cleanSecondaryPhone = secondaryPhone.trim()
+      ? toAsciiDigits(secondaryPhone).replace(/[^\d+]/g, '')
+      : '';
+    const cleanPolicyNumber = policyNumber.trim()
+      ? toAsciiDigits(policyNumber).trim()
+      : '';
+
     setSubmitting(true);
     try {
       const res = await submitPublicIntakeByToken(token, {
         fullName: cleanName,
         phone: cleanPhone,
         idType,
-        nationalId: cleanNat,
+        nationalId: normalizedNat,
         gender: gender || undefined,
-        birthYear: birthYear.trim() || undefined,
-        secondaryPhone: secondaryPhone.trim() || undefined,
+        birthYear: cleanBirthYear || undefined,
+        secondaryPhone: cleanSecondaryPhone || undefined,
         address: address.trim() || undefined,
         insuranceDetail: {
           baseInsurer,
           supplementaryInsurer: supplementaryInsurer.trim() || undefined,
-          policyNumber: policyNumber.trim() || undefined,
+          policyNumber: cleanPolicyNumber || undefined,
         },
         medicalChecklist: checklist,
         allergiesText: allergiesText.trim() || undefined,
@@ -221,18 +237,20 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
           {submittedResult?.fileNumber && (
             <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3">
               <div className="text-[11px] font-bold text-emerald-700">شماره پرونده شما</div>
-              <div className="text-base font-black text-emerald-950 dir-ltr mt-0.5">
-                {submittedResult.fileNumber}
+              <div className="text-base font-black text-emerald-950 dir-ltr mt-0.5 tabular-nums">
+                {toPersianDigits(submittedResult.fileNumber)}
               </div>
             </div>
           )}
           {intake.clinicPhone && (
             <a
-              href={`tel:${intake.clinicPhone}`}
+              href={`tel:${toAsciiDigits(intake.clinicPhone).replace(/[^\d+]/g, '')}`}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold"
             >
               <Phone className="w-3.5 h-3.5" />
-              تماس با پذیرش ({intake.clinicPhone})
+              <span>
+                تماس با پذیرش (<bdi dir="ltr">{toPersianDigits(intake.clinicPhone)}</bdi>)
+              </span>
             </a>
           )}
         </div>
@@ -323,10 +341,15 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
               <input
                 type="tel"
                 inputMode="numeric"
+                dir={phone ? 'ltr' : 'rtl'}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder={intake.maskedPhoneHint ? `مثلاً 0912... (${intake.maskedPhoneHint})` : '09123456789'}
-                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 dir-ltr text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
+                placeholder={
+                  intake.maskedPhoneHint
+                    ? `مثلاً ۰۹۱۲... (${toPersianDigits(intake.maskedPhoneHint)})`
+                    : '۰۹۱۲۳۴۵۶۷۸۹'
+                }
+                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 tabular-nums text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
                 required
               />
             </div>
@@ -338,10 +361,11 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
               <input
                 type="tel"
                 inputMode="numeric"
+                dir={secondaryPhone ? 'ltr' : 'rtl'}
                 value={secondaryPhone}
                 onChange={(e) => setSecondaryPhone(e.target.value)}
                 placeholder="اختیاری"
-                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 dir-ltr text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
+                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 tabular-nums text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
               />
             </div>
           </div>
@@ -378,10 +402,11 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
               <input
                 type="text"
                 inputMode={idType === 'iranian' ? 'numeric' : 'text'}
+                dir={nationalId ? 'ltr' : 'rtl'}
                 value={nationalId}
                 onChange={(e) => setNationalId(e.target.value)}
-                placeholder={idType === 'iranian' ? '۱۰ رقم بدون خط تیره' : 'شماره مدرک هویتی'}
-                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 dir-ltr text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
+                placeholder={idType === 'iranian' ? 'مثلاً ۰۰۱۲۳۴۵۶۷۸' : 'شماره مدرک هویتی'}
+                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 tabular-nums text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
               />
             </div>
           )}
@@ -395,10 +420,11 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
                 type="text"
                 inputMode="numeric"
                 maxLength={4}
+                dir={birthYear ? 'ltr' : 'rtl'}
                 value={birthYear}
                 onChange={(e) => setBirthYear(e.target.value)}
-                placeholder="مثلاً 1372"
-                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 dir-ltr text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
+                placeholder="مثلاً ۱۳۷۲"
+                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 tabular-nums text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
               />
             </div>
             <div>
@@ -467,7 +493,7 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
                 type="text"
                 value={supplementaryInsurer}
                 onChange={(e) => setSupplementaryInsurer(e.target.value)}
-                placeholder="مثلاً: دانا، ایران، آسیا، sos..."
+                placeholder="مثلاً: دانا، ایران، آسیا، کمک‌رسان..."
                 className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
               />
             </div>
@@ -479,10 +505,11 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
               </label>
               <input
                 type="text"
+                dir={policyNumber ? 'ltr' : 'rtl'}
                 value={policyNumber}
                 onChange={(e) => setPolicyNumber(e.target.value)}
                 placeholder="اختیاری"
-                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 dir-ltr text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
+                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 tabular-nums text-right focus:outline-none focus:border-emerald-500 focus:bg-white"
               />
             </div>
           )}

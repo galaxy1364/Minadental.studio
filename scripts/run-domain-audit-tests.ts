@@ -19,6 +19,7 @@ import { db, pool } from '../src/db/index.ts';
 import { idempotencyKeys, rateLimits } from '../src/db/schema.ts';
 import { signStaffSessionToken } from '../src/lib/staffSession.ts';
 import {
+  buildSafePersianSqlSearchPatterns,
   consumeRateLimitSql,
   pruneExpiredOperationalTablesSql,
   readIdempotencyKeySql,
@@ -65,6 +66,22 @@ import {
   buildUnifiedDentalUnits,
   resolveAppointmentUnit,
 } from '../src/utils/dentalUnits.ts';
+import { validateAndBuildMoadianPayload } from '../src/domain/taxInvoice.ts';
+import {
+  buildTelHref,
+  calculateJalaliAge,
+  getCurrentIranTehranTimeHHMM,
+  isValidIranianNationalId,
+  isValidSayadiIdFormat,
+} from '../src/utils/iranValidation.ts';
+import {
+  buildSmsHref,
+  buildWhatsAppHref,
+} from '../src/utils/iosCapabilities.ts';
+import {
+  matchesPersianSearch,
+  normalizePersianSearch,
+} from '../src/utils/persianNlp.ts';
 import type { FinancialItem, StaffMember, Treatment } from '../src/types/clinic.ts';
 
 // Deterministic Mulberry32 PRNG for reproducible property-based fuzzing
@@ -1004,6 +1021,180 @@ async function main() {
       resolveAppointmentUnit({ unitName: 'یونیت ۱ (جراحی و ایمپلنت)', reason: 'عصب‌کشی' }, ['یونیت آبی', 'یونیت زرد']),
       'یونیت ۱ (جراحی و ایمپلنت)'
     );
+  });
+
+  await test('MD-TC-IR-01', 'Moadian tax invoice normalizes Persian digits into ASCII wire payload & rejects invalid buyer national IDs', () => {
+    const validRes = validateAndBuildMoadianPayload({
+      clinicMemoryId: 'A۱B۲C۳',
+      serialNumber: 42n,
+      issuedAtMs: 1780315200000n,
+      invoiceType: 1,
+      subject: 1,
+      buyerNationalId: '۰۰۱-۳۵۴۲۴۱-۹',
+      buyerName: 'سارا محمدی',
+      serviceCode: '۲۳۳۰۰۰۱۰۰۱۰۰۱',
+      serviceTitle: 'عصب‌کشی دندان مولر',
+      grossRial: 45_000_000n,
+      discountRial: 5_000_000n,
+      vatRatePct: 0,
+    });
+    assert.equal(validRes.ok, true);
+    if (validRes.ok) {
+      assert.equal(validRes.payload.header.tinb, '0013542419');
+      assert.equal(validRes.payload.body[0].sstid, '2330001001001');
+      assert.match(validRes.payload.header.taxid, /^A1B2C3[A-Z0-9]{16}$/);
+      assert.equal(validRes.netRial, 40_000_000n);
+      assert.equal(validRes.totalBillRial, 40_000_000n);
+    }
+
+    const badChecksum = validateAndBuildMoadianPayload({
+      clinicMemoryId: 'A1B2C3',
+      serialNumber: 43n,
+      issuedAtMs: 1780315200000n,
+      invoiceType: 1,
+      subject: 1,
+      buyerNationalId: '0013542418',
+      buyerName: 'سارا محمدی',
+      serviceCode: '2330001001001',
+      serviceTitle: 'ترمیم کامپوزیت',
+      grossRial: 20_000_000n,
+      discountRial: 0n,
+    });
+    assert.equal(badChecksum.ok, false);
+    if (!badChecksum.ok) assert.equal(badChecksum.code, 'INVALID_BUYER_NATIONAL_ID');
+
+    const badEmbeddedLetters = validateAndBuildMoadianPayload({
+      clinicMemoryId: 'A1B2C3',
+      serialNumber: 44n,
+      issuedAtMs: 1780315200000n,
+      invoiceType: 1,
+      subject: 1,
+      buyerNationalId: '0013542419abc',
+      buyerName: 'سارا محمدی',
+      serviceCode: '2330001001001',
+      serviceTitle: 'ترمیم کامپوزیت',
+      grossRial: 20_000_000n,
+      discountRial: 0n,
+    });
+    assert.equal(badEmbeddedLetters.ok, false);
+    if (!badEmbeddedLetters.ok) assert.equal(badEmbeddedLetters.code, 'INVALID_BUYER_NATIONAL_ID');
+  });
+
+  await test('MD-TC-IR-02', 'Iranian National ID & 16-digit Sayadi cheque validation accept Persian digits and reject malformed/repeated IDs', () => {
+    assert.equal(isValidIranianNationalId('۰۰۱۳۵۴۲۴۱۹'), true);
+    assert.equal(isValidIranianNationalId('۰۰۱-۳۵۴-۲۴۱۹'), true);
+    assert.equal(isValidIranianNationalId('0013542419abc'), false);
+    assert.equal(isValidIranianNationalId('1111111111'), false);
+    assert.equal(isValidIranianNationalId('۰۰۰۰۰۰۰۰۰۰'), false);
+
+    assert.equal(isValidSayadiIdFormat('۱۲۳۴-۵۶۷۸-۹۰۱۲-۳۴۵۶'), true);
+    assert.equal(isValidSayadiIdFormat('۰۰۰۰۰۰۰۰۰۰۰۰۰۰۰۰'), false);
+    assert.equal(isValidSayadiIdFormat('1111111111111111'), false);
+    assert.equal(isValidSayadiIdFormat('123456789012345'), false);
+  });
+
+  await test('MD-TC-IR-03', 'Tehran wall-clock helper, Jalali age validation, and Persian-digit tel/sms/WhatsApp URIs work deterministically', () => {
+    assert.equal(getCurrentIranTehranTimeHHMM(new Date('2026-06-01T12:00:00.000Z')), '15:30');
+    assert.equal(getCurrentIranTehranTimeHHMM(new Date('2026-01-15T21:15:00.000Z')), '00:45');
+
+    assert.equal(buildTelHref('۰۹۱۲-۳۴۵ ۶۷۸۹'), 'tel:09123456789');
+    assert.equal(buildTelHref('۰۰۹۸۹۱۲۳۴۵۶۷۸۹'), 'tel:+989123456789');
+    assert.equal(buildTelHref(''), '#');
+
+    assert.equal(buildSmsHref('۰۹۱۲ ۳۴۵۶۷۸۹', 'سلام'), 'sms:09123456789?body=%D8%B3%D9%84%D8%A7%D9%85');
+    assert.equal(
+      buildWhatsAppHref('۰۰۹۸۹۱۲۳۴۵۶۷۸۹', 'نوبت شما'),
+      'https://wa.me/989123456789?text=%D9%86%D9%88%D8%A8%D8%AA%20%D8%B4%D9%85%D8%A7'
+    );
+
+    const validAge = calculateJalaliAge('۱۳۷۵');
+    assert.ok(validAge !== null && validAge >= 25 && validAge <= 40, `Expected realistic Jalali age for 1375, got ${validAge}`);
+    assert.equal(calculateJalaliAge('1995'), null);
+    assert.equal(calculateJalaliAge('1499'), null);
+    assert.equal(calculateJalaliAge('۷۵'), null);
+  });
+
+  await test('MD-TC-IR-04', 'Public booking schema normalizes Persian digits and rejects invalid mobile, Jalali dates, or times', () => {
+    const persianValid = validatePublicBookingPayload({
+      fullName: 'زهرا کریمی',
+      phone: '۰۰۹۸-۹۱۲-۳۴۵-۶۷۸۹',
+      doctorName: 'دکتر امیری',
+      dateKey: '۱۴۰۵/۰۲/۲۰',
+      time: '۹:۳۰',
+    });
+    assert.equal(persianValid.ok, true);
+    if (persianValid.ok) {
+      assert.equal(persianValid.data.phone, '09123456789');
+      assert.equal(persianValid.data.dateKey, '1405-02-20');
+      assert.equal(persianValid.data.time, '09:30');
+    }
+
+    assert.equal(
+      validatePublicBookingPayload({
+        fullName: 'زهرا کریمی',
+        phone: '12345',
+        doctorName: 'دکتر امیری',
+        dateKey: '1405-02-20',
+        time: '10:00',
+      }).ok,
+      false
+    );
+    assert.equal(
+      validatePublicBookingPayload({
+        fullName: 'زهرا کریمی',
+        phone: '09123456789',
+        doctorName: 'دکتر امیری',
+        dateKey: '1405-12-30',
+        time: '10:00',
+      }).ok,
+      false
+    );
+    assert.equal(
+      validatePublicBookingPayload({
+        fullName: 'زهرا کریمی',
+        phone: '09123456789',
+        doctorName: 'دکتر امیری',
+        dateKey: '1405-02-20',
+        time: '25:99',
+      }).ok,
+      false
+    );
+  });
+
+  await test('MD-TC-IR-05', 'Persian/Arabic search normalizer unifies ي/ك/ة/آ, ZWNJ half-spaces, Persian digits, and Latin case', () => {
+    const qKafYeh = normalizePersianSearch('كريمي');
+    assert.equal(matchesPersianSearch('مریم کریمی', qKafYeh), true);
+
+    const qZwnj = normalizePersianSearch('عصب کشی');
+    assert.equal(matchesPersianSearch('عصب‌کشی مولر اول', qZwnj), true);
+    assert.equal(matchesPersianSearch('عصب كشي مولر اول', qZwnj), true);
+
+    const qAlef = normalizePersianSearch('ارمان');
+    assert.equal(matchesPersianSearch('آرمان رضایی', qAlef), true);
+
+    const qPersianDigits = normalizePersianSearch('۰۹۱۲۳۴۵');
+    assert.equal(matchesPersianSearch('09123456789', qPersianDigits), true);
+
+    const qLatin = normalizePersianSearch('straumann');
+    assert.equal(matchesPersianSearch('Straumann BLX 4.5', qLatin), true);
+  });
+
+  await test('MD-TC-IR-06', 'PostgreSQL search pattern builder escapes LIKE wildcards and generates Persian/Arabic dual-script patterns', () => {
+    const arabicQuery = buildSafePersianSqlSearchPatterns('كريمي');
+    assert.equal(arabicQuery.primary, '%کریمی%');
+    assert.equal(arabicQuery.arabicAlt, '%كريمي%');
+
+    const wildcardQuery = buildSafePersianSqlSearchPatterns('100%_test\\x');
+    assert.equal(wildcardQuery.primary, '%100\\%\\_test\\\\x%');
+    assert.equal(wildcardQuery.arabicAlt, null);
+
+    const persianDigitsQuery = buildSafePersianSqlSearchPatterns('۰۹۱۲۳۴۵');
+    assert.equal(persianDigitsQuery.primary, '%0912345%');
+    assert.equal(persianDigitsQuery.arabicAlt, null);
+
+    const emptyQuery = buildSafePersianSqlSearchPatterns('   ');
+    assert.equal(emptyQuery.primary, '');
+    assert.equal(emptyQuery.arabicAlt, null);
   });
 
   // 6. Live PostgreSQL Persistence, Rate-Limit, Idempotency & Cryptographic Hash-Chain Integration

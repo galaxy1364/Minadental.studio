@@ -17,7 +17,8 @@ import { formatPalmerUnicode } from './PalmerBadge';
 import { useClinic } from '../context/ClinicContext';
 import { getFirebaseIdToken } from '../firebase';
 import { triggerHaptic } from '../utils/haptics';
-import { buildSmsHref } from '../utils/iosCapabilities';
+import { buildSmsHref, buildWhatsAppHref } from '../utils/iosCapabilities';
+import { buildTelHref } from '../utils/iranValidation';
 import {
   diffJalaliDays,
   formatJalaliDisplay,
@@ -428,12 +429,12 @@ export const SmartSmsModal: React.FC<{
             <div className="min-w-0">
               <span className="text-[11px] font-extrabold text-violet-700">ارسال پیامک</span>
               <h3 className="text-base font-black text-slate-900 truncate mt-0.5">
-                {patientName} · <span className="tabular-nums text-xs text-slate-500">{toPersianDigits(phone)}</span>
+                {patientName} · <bdi dir="ltr" className="tabular-nums text-xs text-slate-500">{toPersianDigits(phone)}</bdi>
               </h3>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <a
-                href={`tel:${phone}`}
+                href={buildTelHref(phone)}
                 onClick={() => triggerHaptic('light')}
                 className="w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center"
                 title="تماس تلفنی"
@@ -523,13 +524,7 @@ export const SmartSmsModal: React.FC<{
           )}
 
           {(() => {
-            const digits = phone.replace(/\D/g, '');
-            const waPhone = digits.startsWith('0')
-              ? `98${digits.slice(1)}`
-              : digits.startsWith('98')
-              ? digits
-              : `98${digits}`;
-            const waHref = `https://wa.me/${waPhone}?text=${encodeURIComponent(messageBody)}`;
+            const waHref = buildWhatsAppHref(phone, messageBody);
             return (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button

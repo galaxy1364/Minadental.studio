@@ -2,11 +2,34 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 interface Props {
   children: ReactNode;
+  scopeLabel?: string;
+  onReturnDashboard?: () => void;
 }
 
 interface State {
   hasError: boolean;
   message: string;
+}
+
+function getFriendlyPersianError(rawMessage: string): string {
+  if (
+    /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+      rawMessage
+    )
+  ) {
+    return 'نسخه جدید سامانه منتشر شده یا بارگذاری این بخش قطع شده است. با تلاش مجدد یا بارگذاری مجدد، صفحه به‌درستی باز می‌شود.';
+  }
+  if (rawMessage.trim().startsWith('{') || /permission-denied|unauthorized|forbidden/i.test(rawMessage)) {
+    return 'دسترسی یا همگام‌سازی ابری با محدودیت مواجه شد. لطفاً وضعیت حساب کاربری خود را بررسی کنید.';
+  }
+  if (/network|failed to fetch|offline|timeout/i.test(rawMessage)) {
+    return 'اتصال شبکه موقتاً برقرار نبود. لطفاً پس از بررسی اینترنت دوباره تلاش کنید.';
+  }
+  // Never expose raw English technical stack/TypeError messages to clinic staff
+  if (/[a-zA-Z]{4,}/.test(rawMessage)) {
+    return 'در نمایش این بخش خطای غیرمنتظره‌ای رخ داد. اطلاعات شما محفوظ است؛ می‌توانید دوباره تلاش کنید یا به داشبورد برگردید.';
+  }
+  return rawMessage || 'خطای غیرمنتظره‌ای رخ داد. لطفاً دوباره تلاش کنید.';
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -16,49 +39,74 @@ export class ErrorBoundary extends Component<Props, State> {
   };
 
   public static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, message: error.message || 'خطای غیرمنتظره رخ داد.' };
+    return { hasError: true, message: error?.message || 'خطای غیرمنتظره رخ داد.' };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('MinaDental ErrorBoundary:', error, errorInfo);
   }
 
+  private handleReturnToDashboard = () => {
+    this.setState({ hasError: false, message: '' });
+    if (this.props.onReturnDashboard) {
+      this.props.onReturnDashboard();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('module');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // ignore restricted history
+      }
+      window.location.reload();
+    }
+  };
+
   public render() {
     if (this.state.hasError) {
-      const isChunkError =
-        /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed/i.test(
-          this.state.message
-        );
+      const friendlyMessage = getFriendlyPersianError(this.state.message);
       return (
-        <div dir="rtl" className="min-h-screen flex items-center justify-center bg-[#F6F5FB] p-6">
+        <div
+          dir="rtl"
+          className="min-h-[80dvh] flex items-center justify-center bg-[#F6F5FB] p-6 pb-28"
+        >
           <div className="max-w-md w-full rounded-3xl bg-white p-6 shadow-xl border border-violet-100 text-center space-y-4">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-2xl font-bold">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-2xl font-black">
               !
             </div>
-            <h2 className="text-lg font-bold text-slate-900">بروز خطا در سامانه مینادنتال</h2>
-            <p className="text-sm text-slate-600 leading-relaxed break-words">
-              {isChunkError
-                ? 'نسخه جدید سامانه منتشر شده است. با بارگذاری مجدد، نسخه تازه دریافت می‌شود.'
-                : this.state.message.startsWith('{')
-                  ? 'دسترسی یا همگام‌سازی ابری با محدودیت مواجه شد. لطفاً با حساب مجاز کلینیک وارد شوید.'
-                  : this.state.message}
+            <h2 className="text-lg font-black text-slate-900">
+              {this.props.scopeLabel
+                ? `خطا در بخش «${this.props.scopeLabel}»`
+                : 'بروز خطا در سامانه مینادنتال'}
+            </h2>
+            <p className="text-sm font-medium text-slate-600 leading-relaxed break-words">
+              {friendlyMessage}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <button
                 type="button"
                 onClick={() => this.setState({ hasError: false, message: '' })}
-                className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-700 font-semibold text-sm hover:bg-slate-200 transition"
+                className="flex-1 min-h-[44px] py-3 px-4 rounded-2xl bg-slate-100 text-slate-800 font-extrabold text-sm hover:bg-slate-200 transition"
               >
                 تلاش مجدد
               </button>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
-                className="flex-1 py-3 rounded-2xl bg-violet-600 text-white font-semibold text-sm hover:bg-violet-700 transition"
+                onClick={this.handleReturnToDashboard}
+                className="flex-1 min-h-[44px] py-3 px-4 rounded-2xl bg-violet-600 text-white font-extrabold text-sm hover:bg-violet-700 transition"
               >
-                بارگذاری مجدد برنامه
+                بازگشت به داشبورد
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full min-h-[40px] py-2 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition"
+            >
+              بارگذاری مجدد کل برنامه
+            </button>
           </div>
         </div>
       );

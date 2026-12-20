@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronDown, ChevronUp, Phone, Wallet } from 'lucide-react';
 import type { LabCatalogItem, LabOrder } from '../../types/clinic';
+import { buildTelHref } from '../../utils/iranValidation';
 import { formatJalaliDisplay, formatToman, toPersianDigits } from '../../utils/jalali';
 import { shortToman } from './constants';
 
@@ -150,7 +151,7 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                     </button>
                     {partner.labInfo?.phone && (
                       <a
-                        href={`tel:${partner.labInfo.phone}`}
+                        href={buildTelHref(partner.labInfo.phone)}
                         className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black flex items-center gap-1"
                       >
                         <Phone className="w-3.5 h-3.5" />

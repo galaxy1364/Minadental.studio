@@ -29,8 +29,16 @@ export function PaginatedCardList<T>({
     setVisibleCount(pageSize);
   }, [items.length, pageSize]);
 
-  if (items.length === 0 && emptyState) {
-    return <>{emptyState}</>;
+  if (items.length === 0) {
+    if (emptyState) return <>{emptyState}</>;
+    return (
+      <div className="rounded-[22px] bg-white/90 border border-slate-200/80 px-4 py-8 text-center">
+        <p className="text-xs font-black text-slate-600">موردی برای نمایش یافت نشد</p>
+        <p className="text-[11px] font-bold text-slate-400 mt-1">
+          فیلتر یا عبارت جستجو را تغییر دهید یا مورد جدید ثبت کنید.
+        </p>
+      </div>
+    );
   }
 
   const visibleItems = items.slice(0, visibleCount);

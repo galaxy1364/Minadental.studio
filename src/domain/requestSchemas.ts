@@ -4,6 +4,9 @@
  * to block malformed payloads, prototype pollution keys, and unbounded field sizes.
  */
 
+import { isValidIranianMobile, normalizeIranianMobile, toAsciiDigits } from '../utils/iranValidation.ts';
+import { isValidJalaliDateKeyPure } from './clinicRules.ts';
+
 export interface SchemaValidationResult<T> {
   ok: true;
   data: T;
@@ -101,10 +104,17 @@ export function validatePublicBookingPayload(
   }
   const raw = body as Record<string, unknown>;
   const fullName = typeof raw.fullName === 'string' ? raw.fullName.trim().slice(0, 120) : '';
-  const phone = typeof raw.phone === 'string' ? raw.phone.trim().slice(0, 24) : '';
+  const rawPhone = typeof raw.phone === 'string' ? raw.phone.trim().slice(0, 24) : '';
+  const phone = normalizeIranianMobile(rawPhone);
   const doctorName = typeof raw.doctorName === 'string' ? raw.doctorName.trim().slice(0, 80) : '';
-  const dateKey = typeof raw.dateKey === 'string' ? raw.dateKey.trim().slice(0, 16) : '';
-  const time = typeof raw.time === 'string' ? raw.time.trim().slice(0, 8) : '';
+  const rawDateKey = typeof raw.dateKey === 'string' ? raw.dateKey.trim().slice(0, 16) : '';
+  const dateKey = toAsciiDigits(rawDateKey).replace(/\//g, '-');
+  const rawTime = typeof raw.time === 'string' ? raw.time.trim().slice(0, 8) : '';
+  const asciiTime = toAsciiDigits(rawTime);
+  const timeMatch = asciiTime.match(/^(\d{1,2}):(\d{2})$/);
+  const time = timeMatch
+    ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`
+    : asciiTime;
   const reason =
     typeof raw.reason === 'string' && raw.reason.trim()
       ? raw.reason.trim().slice(0, 140)
@@ -114,11 +124,16 @@ export function validatePublicBookingPayload(
   if (fullName.length < 3) {
     return { ok: false, error: 'لطفاً نام و نام خانوادگی کامل را وارد کنید.' };
   }
-  if (!phone) {
-    return { ok: false, error: 'شماره موبایل الزامی است.' };
+  if (!phone || !isValidIranianMobile(phone)) {
+    return { ok: false, error: 'شماره موبایل معتبر ۱۱ رقمی (با ۰۹) وارد کنید.' };
   }
-  if (!dateKey || !time) {
-    return { ok: false, error: 'تاریخ و ساعت نوبت الزامی است.' };
+  if (!dateKey || !isValidJalaliDateKeyPure(dateKey)) {
+    return { ok: false, error: 'تاریخ شمسی انتخابی نامعتبر است.' };
+  }
+  const hour = timeMatch ? Number(timeMatch[1]) : -1;
+  const minute = timeMatch ? Number(timeMatch[2]) : -1;
+  if (!timeMatch || hour < 6 || hour > 23 || minute < 0 || minute > 59) {
+    return { ok: false, error: 'ساعت نوبت انتخابی نامعتبر است.' };
   }
 
   return {

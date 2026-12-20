@@ -62,6 +62,7 @@ import { ToothSurfaceEndoPanel } from '../components/ToothSurfaceEndoPanel';
 import { MinaCard } from '../components/UnifiedRecordCard';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ImplantStage,
@@ -85,6 +86,7 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { advanceToNextRequiredStep } from '../utils/formAutoAdvance';
 import {
+  buildTelHref,
   calculateJalaliAge,
   IRAN_BASE_INSURANCES,
   IRAN_SUPPLEMENTARY_INSURANCES,
@@ -618,15 +620,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
   const filteredPatients = useMemo(() => {
     const todayKey = getTodayJalaliKey();
-    const q = toEnglishDigits(searchQuery.trim()).toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     const list = patients.filter((p) => {
       if (q) {
         const hit =
-          p.fullName.toLowerCase().includes(q) ||
-          toEnglishDigits(p.fileNumber).toLowerCase().includes(q) ||
-          toEnglishDigits(p.phone).includes(q) ||
-          toEnglishDigits(p.secondaryPhone || '').includes(q) ||
-          toEnglishDigits(p.nationalId).includes(q);
+          matchesPersianSearch(p.fullName, q) ||
+          matchesPersianSearch(p.fileNumber, q) ||
+          matchesPersianSearch(p.phone, q) ||
+          matchesPersianSearch(p.secondaryPhone, q) ||
+          matchesPersianSearch(p.nationalId, q);
         if (!hit) return false;
       }
       if (patientListFilter === 'debtors') {
@@ -714,16 +716,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   ]);
 
   const filteredTreatments = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return treatments.filter((t) => {
       if (trtStatusFilter !== 'all' && t.status !== trtStatusFilter) return false;
       if (!q) return true;
       return (
-        t.patientName.toLowerCase().includes(q) ||
-        t.title.toLowerCase().includes(q) ||
-        (t.diagnosis && t.diagnosis.toLowerCase().includes(q)) ||
-        t.doctorName.toLowerCase().includes(q) ||
-        t.toothPalmer.toLowerCase().includes(q)
+        matchesPersianSearch(t.patientName, q) ||
+        matchesPersianSearch(t.title, q) ||
+        matchesPersianSearch(t.diagnosis, q) ||
+        matchesPersianSearch(t.doctorName, q) ||
+        matchesPersianSearch(t.toothPalmer, q)
       );
     });
   }, [treatments, trtStatusFilter, searchQuery]);
@@ -1450,7 +1452,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <a
-                  href={`tel:${dp.phone}`}
+                  href={buildTelHref(dp.phone)}
                   className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center"
                 >
                   <Phone className="w-3.5 h-3.5" />
@@ -1648,6 +1650,47 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             }
             onLoadMoreCloud={loadMorePatientsCloud}
             loadingMoreCloud={loadingMorePatients}
+            emptyState={
+              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+                  <Users className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-slate-800">
+                    {searchQuery.trim() || patientListFilter !== 'all'
+                      ? 'بیماری با این جستجو یا فیلتر یافت نشد'
+                      : 'هنوز پرونده بیماری ثبت نشده است'}
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    {searchQuery.trim() || patientListFilter !== 'all'
+                      ? 'فیلترها را پاک کنید یا پرونده جدید تشکیل دهید.'
+                      : 'با ثبت اولین بیمار، چارت پالمر، نوبت‌ها و حساب مالی او یکجا مدیریت می‌شود.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(searchQuery.trim() || patientListFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setPatientListFilter('all');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                    >
+                      نمایش همه بیماران
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openNewPatientSheet}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>ثبت بیمار جدید</span>
+                  </button>
+                </div>
+              </div>
+            }
             renderItem={(p, idx) => {
               const pTreatments = treatments.filter((t) => matchPatientRecord(p, t));
               const pAppointments = appointments.filter(
@@ -1698,16 +1741,28 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   fileNumber={p.fileNumber}
                   recordTitle={summaryTitle}
                   toothPalmer={latestTrt?.toothPalmer}
-                  statusLabel={balance > 0 ? 'بدهکار' : 'تسویه'}
-                  statusTone={balance > 0 ? 'danger' : 'success'}
+                  statusLabel={
+                    balance > 0 ? 'بدهکار' : debtInfo.creditBalance > 0 ? 'بستانکار' : 'تسویه'
+                  }
+                  statusTone={
+                    balance > 0 ? 'danger' : debtInfo.creditBalance > 0 ? 'info' : 'success'
+                  }
                   doctorName={latestTrt?.doctorName || ''}
                   dateLabel="سن"
                   dateText={ageVal !== null ? `${toPersianDigits(ageVal)} سال` : 'ثبت نشده'}
                   amountLabel="هزینه کل"
                   amountText={shortToman(totalFee)}
-                  balanceLabel="مانده"
-                  balanceText={balance > 0 ? shortToman(balance) : 'تسویه'}
-                  balanceTone={balance > 0 ? 'danger' : 'success'}
+                  balanceLabel={debtInfo.creditBalance > 0 ? 'بستانکاری' : 'مانده'}
+                  balanceText={
+                    balance > 0
+                      ? shortToman(balance)
+                      : debtInfo.creditBalance > 0
+                      ? shortToman(debtInfo.creditBalance)
+                      : 'تسویه'
+                  }
+                  balanceTone={
+                    balance > 0 ? 'danger' : debtInfo.creditBalance > 0 ? 'info' : 'success'
+                  }
                   accentHex="#0EA5E9"
                   smsContextHint="general"
                   onOpenSmartSms={(t) => setSmsTarget(t)}
@@ -1728,17 +1783,26 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         {hasAlert && (() => {
                           const mc = p.medicalChecklist;
                           const alertItems: string[] = [];
-                          if (mc?.penicillinAllergy) alertItems.push('پنی‌سیلین');
-                          if (mc?.anestheticAllergy) alertItems.push('بی‌حسی/لیدوکائین');
+                          if (mc?.penicillinAllergy) alertItems.push('حساسیت پنی‌سیلین');
+                          if (mc?.anestheticAllergy) alertItems.push('حساسیت بی‌حسی');
+                          if (mc?.heartOrValve) alertItems.push('قلبی/دریچه');
+                          if (mc?.hypertension) alertItems.push('فشار خون');
+                          if (mc?.diabetes) alertItems.push('دیابت');
+                          if (mc?.bloodThinners) alertItems.push('رقیق‌کننده خون');
+                          if (mc?.pregnantOrNursing) alertItems.push('بارداری/شیردهی');
+                          if (mc?.bisphosphonates) alertItems.push('بیس‌فسفونات');
+                          if (mc?.infectiousRisk) alertItems.push('ریسک عفونی');
+                          if (mc?.asthmaOrEpilepsy) alertItems.push('آسم/صرع');
                           const rawAlert =
                             p.medicalAlerts && p.medicalAlerts.trim() && p.medicalAlerts !== 'ندارد'
                               ? p.medicalAlerts.trim()
                               : '';
                           const alertDetail = alertItems.length > 0 ? alertItems.join('، ') : rawAlert;
+                          if (!alertDetail) return null;
                           return (
                             <span className="inline-flex items-center gap-1 text-rose-700">
                               <AlertCircle className="w-3 h-3 shrink-0" />
-                              <span>{alertDetail ? `هشدار پزشکی: ${alertDetail}` : 'دارای حساسیت پزشکی'}</span>
+                              <span>هشدار پزشکی: {alertDetail}</span>
                             </span>
                           );
                         })()}
@@ -1853,8 +1917,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             </span>
                           )}
                           {p.secondaryPhone && (
-                            <a href={`tel:${p.secondaryPhone}`} className="text-emerald-700 tabular-nums">
-                              تلفن دوم: {toPersianDigits(p.secondaryPhone)}
+                            <a href={buildTelHref(p.secondaryPhone)} className="text-emerald-700 tabular-nums">
+                              تلفن دوم: <bdi dir="ltr">{toPersianDigits(p.secondaryPhone)}</bdi>
                             </a>
                           )}
                           {p.insurance && <span>بیمه: {p.insurance}</span>}
@@ -1924,10 +1988,18 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                   </span>
                                   <span
                                     className={`block text-[10px] font-bold ${
-                                      trtRem > 0 ? 'text-rose-500' : 'text-emerald-600'
+                                      trtRem > 0
+                                        ? balance === 0
+                                          ? 'text-emerald-700'
+                                          : 'text-rose-500'
+                                        : 'text-emerald-600'
                                     }`}
                                   >
-                                    {trtRem > 0 ? `ثبت نشده در درمان: ${shortToman(trtRem)}` : 'تسویه'}
+                                    {trtRem > 0
+                                      ? balance === 0
+                                        ? 'تسویه در حساب کل'
+                                        : `مانده درمان: ${shortToman(trtRem)}`
+                                      : 'تسویه'}
                                   </span>
                                 </div>
                               </div>
@@ -2047,7 +2119,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           <MessageSquareText className="w-4 h-4" />
                         </button>
                         <a
-                          href={`tel:${p.phone}`}
+                          href={buildTelHref(p.phone)}
                           className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-emerald-700 flex items-center justify-center"
                           title="تماس"
                         >
@@ -2338,16 +2410,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     key={p.id}
                     className="rounded-[22px] bg-white border border-slate-200/80 p-3.5 space-y-2.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-black text-slate-900">{p.fullName}</span>
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-black text-slate-900 truncate">{p.fullName}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => {
                             setActiveDetailTab('history');
                             setActiveDetailPatientId(p.id);
                           }}
-                          className="text-xs font-bold text-teal-600"
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-teal-50 text-teal-700 hover:bg-teal-100 text-xs font-black whitespace-nowrap"
                         >
                           تاریخچه
                         </button>
@@ -2357,7 +2429,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setActiveDetailTab('info');
                             setActiveDetailPatientId(p.id);
                           }}
-                          className="text-xs font-bold text-emerald-600"
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-black whitespace-nowrap"
                         >
                           پرونده
                         </button>
@@ -2370,19 +2442,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       return (
                         <div key={l.id} className="rounded-xl bg-pink-50/70 p-2.5 space-y-1.5">
                           <div className="flex items-center justify-between text-xs gap-2">
-                            <span className="font-bold text-pink-900 flex items-center gap-1.5">
+                            <span className="font-bold text-pink-900 flex items-center gap-1.5 min-w-0">
                               <PalmerBadge code={l.toothPalmer} accentHex="#DB2777" size="xs" />
-                              {l.workType} ({l.labName})
+                              <span className="min-w-0 break-words leading-snug">
+                                {l.workType} ({l.labName})
+                              </span>
                             </span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] font-black text-pink-700">
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[11px] font-black text-pink-700 whitespace-nowrap">
                                 {LAB_STAGES_FA[l.stage]}
                               </span>
                               {nextStage && hasPermission('lab_manage') && canEditExistingRecords && (
                                 <button
                                   type="button"
                                   onClick={() => void upsertLabOrder({ ...l, stage: nextStage })}
-                                  className="px-2 py-0.5 rounded-lg bg-pink-600 text-white text-[10px] font-black"
+                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-pink-600 text-white text-[10.5px] font-black whitespace-nowrap shrink-0"
                                 >
                                   مرحله بعد
                                 </button>
@@ -2407,19 +2481,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       return (
                         <div key={im.id} className="rounded-xl bg-cyan-50/70 p-2.5 space-y-1.5">
                           <div className="flex items-center justify-between text-xs gap-2">
-                            <span className="font-bold text-cyan-900 flex items-center gap-1.5">
+                            <span className="font-bold text-cyan-900 flex items-center gap-1.5 min-w-0">
                               <PalmerBadge code={im.toothPalmer} accentHex="#0891B2" size="xs" />
-                              ایمپلنت {im.brand}
+                              <span className="min-w-0 break-words leading-snug">
+                                ایمپلنت {im.brand}
+                              </span>
                             </span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] font-black text-cyan-700">
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[11px] font-black text-cyan-700 whitespace-nowrap">
                                 {IMPLANT_STAGES_FA[im.stage]}
                               </span>
                               {nextStage && hasPermission('implant_manage') && canEditExistingRecords && (
                                 <button
                                   type="button"
                                   onClick={() => void upsertImplant({ ...im, stage: nextStage })}
-                                  className="px-2 py-0.5 rounded-lg bg-cyan-600 text-white text-[10px] font-black"
+                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-cyan-600 text-white text-[10.5px] font-black whitespace-nowrap shrink-0"
                                 >
                                   مرحله بعد
                                 </button>
@@ -2588,6 +2664,47 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             hasMoreCloudOverride={treatmentsHasMore}
             loadingMoreCloud={loadingMoreTreatments}
             onLoadMoreCloud={loadMoreTreatmentsCloud}
+            emptyState={
+              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mx-auto">
+                  <Stethoscope className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-slate-800">
+                    {searchQuery.trim() || trtStatusFilter !== 'all'
+                      ? 'درمانی با این فیلتر یا عبارت یافت نشد'
+                      : 'هنوز درمانی ثبت نشده است'}
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    {searchQuery.trim() || trtStatusFilter !== 'all'
+                      ? 'فیلتر وضعیت را روی همه بگذارید یا درمان جدید ثبت کنید.'
+                      : 'برای شروع طرح درمان، تعرفه و محاسبه خودکار سهم پزشک، اولین درمان را ثبت کنید.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(searchQuery.trim() || trtStatusFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setTrtStatusFilter('all');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                    >
+                      نمایش همه درمان‌ها
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openNewTreatmentSheet()}
+                    className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>ثبت درمان جدید</span>
+                  </button>
+                </div>
+              </div>
+            }
             renderItem={(t) => {
               const remaining = Math.max(0, t.finalPrice - t.paidAmount);
               const pct = t.finalPrice > 0 ? Math.min(100, Math.round((t.paidAmount / t.finalPrice) * 100)) : 100;
@@ -3024,8 +3141,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           setAllowSharedFamilyPhone(false);
                           setSharedPhoneMatch(null);
                         }}
-                        placeholder="0912..."
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums dir-ltr text-right ${
+                        placeholder="۰۹۱۲..."
+                        dir={phone ? 'ltr' : 'rtl'}
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums text-right ${
                           patientFormError && !isValidIranianMobile(phone)
                             ? 'border-rose-400'
                             : 'border-slate-200'
@@ -3051,8 +3169,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         maxLength={idType === 'foreign' ? 16 : 10}
                         value={nationalId}
                         onChange={(e) => setNationalId(e.target.value)}
-                        placeholder={idType === 'foreign' ? 'کد فراگیر / گذرنامه' : '۱۰ رقم'}
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums dir-ltr text-right ${
+                        dir={nationalId ? 'ltr' : 'rtl'}
+                        placeholder={idType === 'foreign' ? 'کد فراگیر / گذرنامه' : 'مثلاً ۰۰۱۲۳۴۵۶۷۸'}
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums text-right ${
                           patientFormError &&
                           idType === 'iranian' &&
                           !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
@@ -3087,8 +3206,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         type="text"
                         required
                         value={fileNumber}
-                        onChange={(e) => setFileNumber(e.target.value)}
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm font-bold tabular-nums dir-ltr text-right ${
+                        onChange={(e) => setFileNumber(toEnglishDigits(e.target.value))}
+                        dir={fileNumber ? 'ltr' : 'rtl'}
+                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm font-bold tabular-nums text-right ${
                           patientFormError && !fileNumber.trim() ? 'border-rose-400' : 'border-slate-200'
                         }`}
                       />
@@ -3459,16 +3579,20 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">درصد فرانشیز</label>
                     <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={insuranceDetail.franchisePercent ?? ''}
-                      onChange={(e) =>
+                      type="text"
+                      inputMode="numeric"
+                      value={
+                        insuranceDetail.franchisePercent !== undefined
+                          ? toPersianDigits(insuranceDetail.franchisePercent)
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                         setInsuranceDetail((prev) => ({
                           ...prev,
-                          franchisePercent: e.target.value ? Number(e.target.value) : undefined,
-                        }))
-                      }
+                          franchisePercent: d ? Math.max(0, Math.min(100, Number(d))) : undefined,
+                        }));
+                      }}
                       placeholder="۱۰"
                       className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
                     />
@@ -3566,8 +3690,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     autoComplete="tel-national"
                     value={secondaryPhone}
                     onChange={(e) => setSecondaryPhone(e.target.value)}
-                    placeholder="021..."
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm tabular-nums dir-ltr text-right"
+                    dir={secondaryPhone ? 'ltr' : 'rtl'}
+                    placeholder="مثلاً ۰۲۱-۸۸۷۷۶۶۵۵"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm tabular-nums text-right"
                   />
                 </div>
 
@@ -4149,11 +4274,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 >
                   <span className="font-bold text-slate-800 truncate flex-1">{c.itemName}</span>
                   <input
-                    type="number"
-                    min={1}
-                    value={c.quantityPieces}
+                    type="text"
+                    inputMode="numeric"
+                    value={toPersianDigits(c.quantityPieces)}
                     onChange={(e) => {
-                      const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                      const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                      const q = Math.max(1, Number(d) || 1);
                       setTrtConsumables((prev) =>
                         prev.map((x, i) => (i === idx ? { ...x, quantityPieces: q } : x))
                       );

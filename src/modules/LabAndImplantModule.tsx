@@ -51,6 +51,7 @@ import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
 import { useClinic } from '../context/ClinicContext';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   computeImplantTimelineDates,
   IMPLANT_ABUTMENT_OPTIONS,
@@ -101,6 +102,7 @@ import {
   getCurrentJalaliTimeStr,
 } from '../utils/courierSms';
 import { triggerHaptic } from '../utils/haptics';
+import { buildTelHref, isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
 import {
   computeImplantCaseEconomics,
   computePerDoctorLabLedger,
@@ -113,6 +115,7 @@ import {
   formatPersianNumber,
   formatToman,
   getTodayJalaliKey,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 import {
@@ -236,6 +239,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [sessionPayMethod, setSessionPayMethod] = useState<PaymentMethod | ''>('');
   const [sessionPayBankName, setSessionPayBankName] = useState('');
   const [sessionPayCheckNumber, setSessionPayCheckNumber] = useState('');
+  const [sessionPaySayadiId, setSessionPaySayadiId] = useState('');
   const [sessionPayInstallmentMonths, setSessionPayInstallmentMonths] = useState(3);
   const [sessionPayReminderDays, setSessionPayReminderDays] = useState(3);
   const [sessionPayDoctor, setSessionPayDoctor] = useState(isDoctorRole ? defaultDoctorNameForStaff : '');
@@ -712,7 +716,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         ];
 
   const filteredLabs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return labOrders.filter((l) => {
       if (activeChip === 'overdue' && !isLabOrderOverdue(l)) return false;
       if (activeChip === 'sent' && l.stage !== 'sent' && l.stage !== 'impression') return false;
@@ -721,26 +725,26 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       if (activeChip === 'delivered' && l.stage !== 'delivered') return false;
       if (!q) return true;
       return (
-        l.patientName.toLowerCase().includes(q) ||
-        l.labName.toLowerCase().includes(q) ||
-        l.workType.toLowerCase().includes(q) ||
-        l.toothPalmer.toLowerCase().includes(q) ||
-        l.doctorName.toLowerCase().includes(q)
+        matchesPersianSearch(l.patientName, q) ||
+        matchesPersianSearch(l.labName, q) ||
+        matchesPersianSearch(l.workType, q) ||
+        matchesPersianSearch(l.toothPalmer, q) ||
+        matchesPersianSearch(l.doctorName, q)
       );
     });
   }, [labOrders, activeChip, searchQuery, today]);
 
   const filteredImplants = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     if (!q) return implants;
     return implants.filter(
       (i) =>
-        i.patientName.toLowerCase().includes(q) ||
-        i.brand.toLowerCase().includes(q) ||
-        i.toothPalmer.toLowerCase().includes(q) ||
-        i.doctorName.toLowerCase().includes(q) ||
-        (i.fixtureBarcode && i.fixtureBarcode.toLowerCase().includes(q)) ||
-        (i.fixtureRefCode && i.fixtureRefCode.toLowerCase().includes(q))
+        matchesPersianSearch(i.patientName, q) ||
+        matchesPersianSearch(i.brand, q) ||
+        matchesPersianSearch(i.toothPalmer, q) ||
+        matchesPersianSearch(i.doctorName, q) ||
+        matchesPersianSearch(i.fixtureBarcode, q) ||
+        matchesPersianSearch(i.fixtureRefCode, q)
     );
   }, [implants, searchQuery]);
 
@@ -1496,6 +1500,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setSessionPayMethod('');
     setSessionPayBankName('');
     setSessionPayCheckNumber('');
+    setSessionPaySayadiId('');
     setSessionPayInstallmentMonths(3);
     setSessionPayReminderDays(3);
     setSessionPayDoctor(stageDoc);
@@ -1515,6 +1520,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       (!sessionPayBankName.trim() || !sessionPayCheckNumber.trim())
     ) {
       setFeedback('برای ثبت چک ایمپلنت، وارد کردن نام بانک و شماره چک الزامی است.');
+      return;
+    }
+    const cleanSayadi = normalizeSayadiId(sessionPaySayadiId);
+    if (
+      (sessionPayDocKind === 'check' || sessionPayDocKind === 'guarantee_check') &&
+      cleanSayadi.length > 0 &&
+      !isValidSayadiIdFormat(cleanSayadi)
+    ) {
+      setFeedback('شناسه صیادی چک باید دقیقاً ۱۶ رقم معتبر و غیرتکراری باشد.');
       return;
     }
 
@@ -1605,6 +1619,17 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           sessionPayDocKind === 'check' || sessionPayDocKind === 'guarantee_check'
             ? sessionPayCheckNumber.trim()
             : '',
+        sayadiId:
+          (sessionPayDocKind === 'check' || sessionPayDocKind === 'guarantee_check') &&
+          cleanSayadi
+            ? cleanSayadi
+            : undefined,
+        sayadiStatus:
+          sessionPayDocKind === 'check' || sessionPayDocKind === 'guarantee_check'
+            ? cleanSayadi.length === 16
+              ? 'registered'
+              : 'unregistered'
+            : undefined,
         backedTotalAmount:
           sessionPayDocKind === 'guarantee_check'
             ? Math.round(sessionPayAmount / 1.2)
@@ -2873,7 +2898,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             </button>
             {courierSmsBanner.phone && (
               <a
-                href={`tel:${courierSmsBanner.phone}`}
+                href={buildTelHref(courierSmsBanner.phone)}
                 className="px-2.5 py-2 rounded-xl bg-amber-100 text-amber-900 text-[11px] font-black flex items-center gap-1"
               >
                 <Phone className="w-3.5 h-3.5" />
@@ -2894,10 +2919,64 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             items={filteredLabs}
             pageSize={30}
             emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-8 text-center text-xs font-bold text-slate-400">
-                {activeChip === 'overdue'
-                  ? 'هیچ کار لابراتوار تأخیرداری وجود ندارد.'
-                  : 'سفارش لابراتواری در این بخش ثبت نشده است.'}
+              <div
+                className={`rounded-[24px] border p-6 text-center space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)] ${
+                  activeChip === 'overdue'
+                    ? 'bg-emerald-50/70 border-emerald-200/80'
+                    : 'bg-white/95 border-slate-200/80'
+                }`}
+              >
+                <div
+                  className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
+                    activeChip === 'overdue'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-pink-50 text-pink-600'
+                  }`}
+                >
+                  {activeChip === 'overdue' ? (
+                    <CheckCircle2 className="w-6 h-6" />
+                  ) : (
+                    <FlaskConical className="w-6 h-6" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-slate-800">
+                    {activeChip === 'overdue'
+                      ? 'هیچ کار لابراتوار تأخیرداری وجود ندارد'
+                      : searchQuery.trim()
+                      ? 'سفارشی با این جستجو یافت نشد'
+                      : 'سفارش لابراتواری در این بخش ثبت نشده است'}
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    {activeChip === 'overdue'
+                      ? 'همه کارهای پروتز و لابراتوار مطابق زمان‌بندی در حال پیگیری هستند.'
+                      : 'با ثبت سفارش، مراحل تحویل پیک، رنگ دندان و حساب لابراتوار یکپارچه مدیریت می‌شود.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(activeChip !== 'all' || searchQuery.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveChip('all');
+                        setSearchQuery('');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                    >
+                      نمایش همه سفارش‌ها
+                    </button>
+                  )}
+                  {canManageCurrent && (
+                    <button
+                      type="button"
+                      onClick={openNewLabOrderSheet}
+                      className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>سفارش لابراتوار جدید</span>
+                    </button>
+                  )}
+                </div>
               </div>
             }
             renderItem={(l) => {
@@ -3180,7 +3259,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                         {pat?.phone && (
                           <a
-                            href={`tel:${pat.phone}`}
+                            href={buildTelHref(pat.phone)}
                             className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Phone className="w-3.5 h-3.5" />
@@ -3190,7 +3269,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                         {labPartner?.phone && (
                           <a
-                            href={`tel:${labPartner.phone}`}
+                            href={buildTelHref(labPartner.phone)}
                             className="px-2.5 py-2 rounded-xl bg-pink-50 text-pink-700 hover:bg-pink-100 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Phone className="w-3.5 h-3.5" />
@@ -3422,8 +3501,41 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           items={filteredImplants}
           pageSize={30}
           emptyState={
-            <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-8 text-center text-xs font-bold text-slate-400">
-              هیچ پرونده ایمپلنتی در این بخش ثبت نشده است.
+            <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-cyan-50 text-cyan-600 flex items-center justify-center mx-auto">
+                <Stethoscope className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-black text-slate-800">
+                  {searchQuery.trim()
+                    ? 'پرونده ایمپلنتی با این جستجو یافت نشد'
+                    : 'هنوز پرونده ایمپلنتی ثبت نشده است'}
+                </p>
+                <p className="text-xs font-bold text-slate-500">
+                  مراحل جراحی، بارکد فیکسچر، پروتز، گارانتی و دریافتی‌های مرحله‌ای در این بخش ثبت می‌شوند.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {searchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                  >
+                    پاک کردن جستجو
+                  </button>
+                )}
+                {canManageCurrent && (
+                  <button
+                    type="button"
+                    onClick={openNewImplantSheet}
+                    className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>ثبت پرونده ایمپلنت</span>
+                  </button>
+                )}
+              </div>
             </div>
           }
           renderItem={(im) => {
@@ -4427,12 +4539,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           </h3>
           <input
             key={`rem-${mode}-${mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore}`}
-            type="number"
-            min={0}
-            max={30}
-            defaultValue={mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore}
+            type="text"
+            inputMode="numeric"
+            defaultValue={toPersianDigits(
+              mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore
+            )}
             onBlur={(e) => {
-              const v = Number(e.target.value);
+              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+              const v = d ? Math.max(0, Math.min(30, Number(d))) : 0;
+              e.target.value = toPersianDigits(v);
               const cur = mode === 'lab' ? reminderPrefs.labDaysBefore : reminderPrefs.implantDaysBefore;
               if (!Number.isNaN(v) && v !== cur) {
                 void updateClinicCatalogs({
@@ -4443,7 +4558,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 });
               }
             }}
-            className="w-32 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold tabular-nums"
+            className="w-32 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-center tabular-nums"
           />
         </div>
       )}
@@ -4720,6 +4835,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         setBankName={setSessionPayBankName}
         checkNumber={sessionPayCheckNumber}
         setCheckNumber={setSessionPayCheckNumber}
+        sayadiId={sessionPaySayadiId}
+        setSayadiId={setSessionPaySayadiId}
         installmentMonths={sessionPayInstallmentMonths}
         setInstallmentMonths={setSessionPayInstallmentMonths}
         reminderDays={sessionPayReminderDays}

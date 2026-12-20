@@ -377,11 +377,11 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                         <span className="text-sky-600">در حال جستجوی آنی...</span>
                       ) : lookupSource === 'server' ? (
                         <span className="text-emerald-700">
-                          تطبیق سرور + حافظه گوشی ({toPersianDigits(lookupMs)}ms)
+                          تطبیق سرور + حافظه گوشی ({toPersianDigits(lookupMs)} میلی‌ثانیه)
                         </span>
                       ) : lookupSource === 'local' ? (
                         <span className="text-teal-700">
-                          شناسایی آنی از حافظه گوشی ({toPersianDigits(lookupMs)}ms)
+                          شناسایی آنی از حافظه گوشی ({toPersianDigits(lookupMs)} میلی‌ثانیه)
                         </span>
                       ) : (
                         <span>آماده شناسایی از حافظه گوشی و سرور</span>
@@ -410,8 +410,9 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                       type="tel"
                       value={callerPhone}
                       onChange={(e) => setCallerPhone(e.target.value)}
-                      placeholder="0912..."
-                      className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-black tabular-nums dir-ltr text-right focus:bg-white focus:border-emerald-400 outline-none"
+                      dir={callerPhone ? 'ltr' : 'rtl'}
+                      placeholder="۰۹۱۲..."
+                      className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-black tabular-nums text-right focus:bg-white focus:border-emerald-400 outline-none"
                     />
                     <button
                       type="button"

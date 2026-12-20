@@ -100,8 +100,14 @@ import {
   unpackInventoryItem,
 } from '../utils/implantMeta.ts';
 import { packLabNotesForSql, unpackLabOrderItem } from '../utils/labMeta.ts';
-import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation.ts';
+import {
+  getCurrentIranianJalaliYear,
+  isValidForeignId,
+  isValidIranianNationalId,
+  toAsciiDigits,
+} from '../utils/iranValidation.ts';
 import { isValidJalaliKey } from '../utils/jalali.ts';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp.ts';
 import { packPatientNotesForSql, unpackPatientItem } from '../utils/patientMeta.ts';
 import { packTreatmentNotesForSql, unpackTreatmentItem } from '../utils/treatmentMeta.ts';
 
@@ -1404,29 +1410,48 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
   };
 }
 
+/**
+ * Escapes SQL LIKE wildcards (%, _, \) and normalizes Persian/Arabic digits & Yeh/Kaf variants
+ * while preserving pg_trgm GIN index compatibility for sub-10ms searches.
+ */
+export function buildSafePersianSqlSearchPatterns(term: string): {
+  primary: string;
+  arabicAlt: string | null;
+} {
+  const clean = toAsciiDigits(String(term ?? '').trim())
+    .replace(/[\u064A\u0649]/g, 'ی')
+    .replace(/[\u0643\u06AA]/g, 'ک')
+    .replace(/ة/g, 'ه')
+    .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
+    .slice(0, 80);
+  if (!clean) return { primary: '', arabicAlt: null };
+  const escapeLike = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
+  const escapedPrimary = escapeLike(clean);
+  const arabicRaw = clean.replace(/ی/g, 'ي').replace(/ک/g, 'ك');
+  const arabicAlt = arabicRaw !== clean ? `%${escapeLike(arabicRaw)}%` : null;
+  return { primary: `%${escapedPrimary}%`, arabicAlt };
+}
+
 export async function searchPatientsSql(term: string): Promise<Patient[]> {
-  const q = toAsciiDigits(term.trim()).slice(0, 80);
-  if (!q) return [];
-  const pattern = `%${q}%`;
+  const { primary, arabicAlt } = buildSafePersianSqlSearchPatterns(term);
+  if (!primary) return [];
   try {
     // Queries exclusively GIN trigram-indexed columns (full_name, phone, secondary_phone, file_number, national_id)
     // so search remains sub-10ms even across 5,000,000+ patients.
+    const matchClauses = [
+      ilike(patients.fullName, primary),
+      ilike(patients.phone, primary),
+      ilike(patients.secondaryPhone, primary),
+      ilike(patients.fileNumber, primary),
+      ilike(patients.nationalId, primary),
+    ];
+    if (arabicAlt) {
+      matchClauses.push(ilike(patients.fullName, arabicAlt));
+    }
     const rows = await db
       .select()
       .from(patients)
-      .where(
-        and(
-          eq(patients.clinicId, CLINIC_ID),
-          isNull(patients.archivedAt),
-          or(
-            ilike(patients.fullName, pattern),
-            ilike(patients.phone, pattern),
-            ilike(patients.secondaryPhone, pattern),
-            ilike(patients.fileNumber, pattern),
-            ilike(patients.nationalId, pattern)
-          )
-        )
-      )
+      .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt), or(...matchClauses)))
       .orderBy(desc(patients.updatedAt))
       .limit(50);
 
@@ -2499,7 +2524,7 @@ export async function getGlobalAuditLogsSql(opts?: {
 }): Promise<GlobalAuditLogEntry[]> {
   const limit = clampLimit(opts?.limit, 200, 10, 400);
   const entityFilter = (opts?.entityType || '').trim();
-  const searchTerm = (opts?.search || '').trim().toLowerCase();
+  const searchTerm = normalizePersianSearch(opts?.search);
 
   try {
     const [rows, staffRows] = await Promise.all([
@@ -2537,11 +2562,11 @@ export async function getGlobalAuditLogsSql(opts?: {
     if (!searchTerm) return mapped;
     return mapped.filter(
       (x) =>
-        x.actorName.toLowerCase().includes(searchTerm) ||
-        x.actorEmail.toLowerCase().includes(searchTerm) ||
-        x.action.toLowerCase().includes(searchTerm) ||
-        x.entityType.toLowerCase().includes(searchTerm) ||
-        x.entityId.toLowerCase().includes(searchTerm)
+        matchesPersianSearch(x.actorName, searchTerm) ||
+        matchesPersianSearch(x.actorEmail, searchTerm) ||
+        matchesPersianSearch(x.action, searchTerm) ||
+        matchesPersianSearch(x.entityType, searchTerm) ||
+        matchesPersianSearch(x.entityId, searchTerm)
     );
   } catch (error) {
     console.error('Database getGlobalAuditLogsSql failed:', error);
@@ -3336,8 +3361,8 @@ function hashConsentOtp(id: string, token: string, otp: string): string {
 }
 
 function generateConsentTrackingCode(dateKey: string): string {
-  const dynamicYear = String(new Date().getUTCFullYear() - 621);
-  const year = (dateKey || '').slice(0, 4).replace(/\D/g, '') || dynamicYear;
+  const dynamicYear = String(getCurrentIranianJalaliYear());
+  const year = toAsciiDigits(dateKey || '').slice(0, 4).replace(/\D/g, '') || dynamicYear;
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `MD-${year}-${suffix}`;
 }
@@ -3345,8 +3370,8 @@ function generateConsentTrackingCode(dateKey: string): string {
 function isValidLegalSignerId(raw: string): boolean {
   const clean = toAsciiDigits(raw || '').trim();
   if (!clean) return false;
+  if (isValidIranianNationalId(clean)) return true;
   const digits = clean.replace(/\D/g, '');
-  if (digits.length === 10 && isValidIranianNationalId(digits)) return true;
   if (isValidForeignId(clean) && (/[A-Za-z]/.test(clean) || digits.length >= 11)) return true;
   return false;
 }
@@ -4574,19 +4599,23 @@ export async function listRemindersPageSql(opts?: {
  * Sub-15ms GIN trigram search across 1,000,000+ reminders (`reminders_title_trgm_idx` & `reminders_pat_name_trgm_idx`).
  */
 export async function searchRemindersSql(term: string, limit = 50): Promise<CustomReminder[]> {
-  const q = toAsciiDigits(term.trim()).slice(0, 80);
-  if (!q) return [];
-  const pattern = `%${q}%`;
+  const { primary, arabicAlt } = buildSafePersianSqlSearchPatterns(term);
+  if (!primary) return [];
   const safeLimit = clampLimit(limit, 50, 1, 200);
+  const matchClauses = [
+    ilike(clinicReminders.title, primary),
+    ilike(clinicReminders.patientName, primary),
+  ];
+  if (arabicAlt) {
+    matchClauses.push(
+      ilike(clinicReminders.title, arabicAlt),
+      ilike(clinicReminders.patientName, arabicAlt)
+    );
+  }
   const rows = await db
     .select()
     .from(clinicReminders)
-    .where(
-      and(
-        eq(clinicReminders.clinicId, CLINIC_ID),
-        or(ilike(clinicReminders.title, pattern), ilike(clinicReminders.patientName, pattern))
-      )
-    )
+    .where(and(eq(clinicReminders.clinicId, CLINIC_ID), or(...matchClauses)))
     .orderBy(asc(clinicReminders.done), asc(clinicReminders.dueDateKey))
     .limit(safeLimit);
   return rows.map(mapReminderRow);
@@ -4984,24 +5013,26 @@ export async function listTreatmentsPageSql(opts: {
 }
 
 export async function searchTreatmentsSql(term: string, limit = 80): Promise<Treatment[]> {
-  const q = toAsciiDigits(term.trim()).slice(0, 80);
-  if (!q) return [];
-  const pattern = `%${q}%`;
+  const { primary, arabicAlt } = buildSafePersianSqlSearchPatterns(term);
+  if (!primary) return [];
   const safeLimit = clampLimit(limit, 80, 1, 200);
+  const matchClauses = [
+    ilike(treatments.patientName, primary),
+    ilike(treatments.title, primary),
+    ilike(treatments.doctorName, primary),
+    ilike(treatments.toothPalmer, primary),
+  ];
+  if (arabicAlt) {
+    matchClauses.push(
+      ilike(treatments.patientName, arabicAlt),
+      ilike(treatments.title, arabicAlt),
+      ilike(treatments.doctorName, arabicAlt)
+    );
+  }
   const rows = await db
     .select()
     .from(treatments)
-    .where(
-      and(
-        eq(treatments.clinicId, CLINIC_ID),
-        or(
-          ilike(treatments.patientName, pattern),
-          ilike(treatments.title, pattern),
-          ilike(treatments.doctorName, pattern),
-          ilike(treatments.toothPalmer, pattern)
-        )
-      )
-    )
+    .where(and(eq(treatments.clinicId, CLINIC_ID), or(...matchClauses)))
     .orderBy(desc(treatments.updatedAt))
     .limit(safeLimit);
   return rows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
@@ -5058,24 +5089,26 @@ export async function listFinancialsPageSql(opts: {
 }
 
 export async function searchFinancialsSql(term: string, limit = 80): Promise<FinancialItem[]> {
-  const q = toAsciiDigits(term.trim()).slice(0, 80);
-  if (!q) return [];
-  const pattern = `%${q}%`;
+  const { primary, arabicAlt } = buildSafePersianSqlSearchPatterns(term);
+  if (!primary) return [];
   const safeLimit = clampLimit(limit, 80, 1, 200);
+  const matchClauses = [
+    ilike(financialItems.patientName, primary),
+    ilike(financialItems.title, primary),
+    ilike(financialItems.checkNumber, primary),
+    ilike(financialItems.doctorName, primary),
+  ];
+  if (arabicAlt) {
+    matchClauses.push(
+      ilike(financialItems.patientName, arabicAlt),
+      ilike(financialItems.title, arabicAlt),
+      ilike(financialItems.doctorName, arabicAlt)
+    );
+  }
   const rows = await db
     .select()
     .from(financialItems)
-    .where(
-      and(
-        eq(financialItems.clinicId, CLINIC_ID),
-        or(
-          ilike(financialItems.patientName, pattern),
-          ilike(financialItems.title, pattern),
-          ilike(financialItems.checkNumber, pattern),
-          ilike(financialItems.doctorName, pattern)
-        )
-      )
-    )
+    .where(and(eq(financialItems.clinicId, CLINIC_ID), or(...matchClauses)))
     .orderBy(desc(financialItems.updatedAt))
     .limit(safeLimit);
   return rows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));

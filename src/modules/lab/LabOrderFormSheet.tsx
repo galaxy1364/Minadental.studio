@@ -36,6 +36,7 @@ import {
   addDaysToJalaliKey,
   formatJalaliDisplay,
   formatToman,
+  toEnglishDigits,
   toPersianDigits,
 } from '../../utils/jalali';
 import { LAB_STEPS } from './constants';
@@ -499,12 +500,12 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">واحد</label>
                   <input
-                    type="number"
-                    min={1}
-                    max={28}
-                    value={labUnitCount}
+                    type="text"
+                    inputMode="numeric"
+                    value={toPersianDigits(labUnitCount)}
                     onChange={(e) => {
-                      const nextUnits = Math.max(1, Number(e.target.value) || 1);
+                      const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                      const nextUnits = Math.max(1, Math.min(28, Number(d) || 1));
                       const prevUnits = Math.max(1, labUnitCount);
                       if (labCost > 0) {
                         const unitPrice = Math.round(labCost / prevUnits);
@@ -984,10 +985,15 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 یادآور (روز قبل)
               </label>
               <input
-                type="number"
-                value={labRemDays}
-                onChange={(e) => setLabRemDays(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm tabular-nums"
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(labRemDays)}
+                onChange={(e) => {
+                  const digits = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  const n = digits ? Math.max(0, Math.min(90, Number(digits))) : 0;
+                  setLabRemDays(n);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
           </div>
@@ -999,10 +1005,13 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               type="text"
               inputMode="numeric"
               maxLength={8}
-              value={pendingHandoverPin}
-              onChange={(e) => setPendingHandoverPin(e.target.value.replace(/\s/g, ''))}
-              placeholder="مثلاً 4821"
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-black tracking-widest"
+              value={pendingHandoverPin ? toPersianDigits(pendingHandoverPin) : ''}
+              onChange={(e) =>
+                setPendingHandoverPin(toEnglishDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 8))
+              }
+              dir={pendingHandoverPin ? 'ltr' : 'rtl'}
+              placeholder="مثلاً ۴۸۲۱"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-black tracking-widest text-right tabular-nums"
             />
           </div>
           <div>

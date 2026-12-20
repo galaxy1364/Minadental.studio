@@ -26,6 +26,7 @@ import {
   ReminderFollowupLog,
 } from '../types/clinic';
 import { getSavedToothMood } from '../utils/clinicMood';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   activateAllPhoneCapabilities,
   getServerWebPushStatus,
@@ -40,11 +41,13 @@ import {
   subscribePhoneWebPush,
 } from '../utils/globalReminders';
 import { triggerHaptic } from '../utils/haptics';
+import { getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
 import {
   addJalaliMonths,
   diffJalaliDays,
   formatJalaliDisplay,
   getTodayJalaliKey,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 
@@ -404,11 +407,11 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
         <div className="flex items-center gap-2">
           <input
             type="tel"
-            dir="ltr"
+            dir={smsTestPhone ? 'ltr' : 'rtl'}
             value={smsTestPhone}
             onChange={(e) => setSmsTestPhone(e.target.value)}
-            placeholder="0912..."
-            className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold tabular-nums"
+            placeholder="۰۹۱۲..."
+            className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold tabular-nums text-right"
           />
           <button
             type="button"
@@ -457,12 +460,12 @@ export const ClinicComplianceTab: React.FC<{
 
   const filtered = items
     .filter((it) => {
-      const q = searchQuery.trim().toLowerCase();
+      const q = normalizePersianSearch(searchQuery);
       if (!q) return true;
       return (
-        it.title.toLowerCase().includes(q) ||
-        (it.provider || '').toLowerCase().includes(q) ||
-        COMPLIANCE_CATEGORY_LABELS[it.category].includes(q)
+        matchesPersianSearch(it.title, q) ||
+        matchesPersianSearch(it.provider, q) ||
+        matchesPersianSearch(COMPLIANCE_CATEGORY_LABELS[it.category], q)
       );
     })
     .sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey));
@@ -678,11 +681,13 @@ export const ClinicComplianceTab: React.FC<{
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">هشدار (روز قبل)</label>
               <input
-                type="number"
-                min={1}
-                max={90}
-                value={reminderDaysBefore}
-                onChange={(e) => setReminderDaysBefore(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(reminderDaysBefore)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setReminderDaysBefore(d ? Math.max(1, Math.min(90, Number(d))) : 1);
+                }}
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
@@ -722,11 +727,10 @@ export const ReminderFollowupLogModal: React.FC<{
   const handleSaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!target) return;
-    const now = new Date();
     const entry: ReminderFollowupLog = {
       id: `flog_${Date.now()}`,
       dateKey: getTodayJalaliKey(),
-      time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+      time: getCurrentIranTehranTimeHHMM(),
       outcome,
       note: note.trim() || undefined,
       staffName: activeStaff?.name || 'کاربر',

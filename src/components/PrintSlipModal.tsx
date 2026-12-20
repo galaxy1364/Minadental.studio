@@ -1,7 +1,16 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
-import { formatJalaliDisplay, formatPersianNumber, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import {
+  formatJalaliDisplay,
+  formatPersianNumber,
+  formatToman,
+  getJalaliKeyInTehran,
+  getTodayJalaliKey,
+  toPersianDigits,
+} from '../utils/jalali';
+import { getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
 import { PalmerInline, parsePalmerCode } from './PalmerBadge';
 
 export interface PrintSlipRow {
@@ -155,6 +164,14 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
   const { clinicName: ctxClinicName, reminderPrefs } = useClinic();
   const [invoiceCopy, setInvoiceCopy] = React.useState<'patient' | 'insurance' | 'tax'>('patient');
 
+  useEffect(() => {
+    if (!slip || typeof document === 'undefined') return;
+    document.body.classList.add('md-print-slip-active');
+    return () => {
+      document.body.classList.remove('md-print-slip-active');
+    };
+  }, [slip]);
+
   if (!slip) return null;
 
   const lh = reminderPrefs?.letterhead;
@@ -195,9 +212,20 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
   );
   const netBalance = slip.balanceAmount ?? 0;
 
-  return (
+  const tehranSignedAuditLabel = (() => {
+    const iso = slip.legalAudit?.signedAtIso;
+    if (!iso) return '';
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    const jKey = getJalaliKeyInTehran(dt);
+    const hhmm = getCurrentIranTehranTimeHHMM(dt);
+    return `${formatJalaliDisplay(jKey)} ساعت ${toPersianDigits(hhmm)} (تهران)`;
+  })();
+
+  const modalNode = (
     <div
-      className="fixed inset-0 z-[85] flex items-stretch sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-2 print:static print:bg-white print:p-0"
+      dir="rtl"
+      className="md-print-slip-root fixed inset-0 z-[85] flex items-stretch sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-2 print:static print:bg-white print:p-0"
       role="dialog"
       aria-modal="true"
       aria-label={slip.title}
@@ -206,7 +234,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
       }}
     >
       <div
-        className={`w-full ${
+        className={`md-print-slip-sheet w-full ${
           hasRichDoc ? 'sm:max-w-[780px]' : 'sm:max-w-[540px]'
         } h-full sm:h-[96dvh] sm:max-h-[96dvh] overflow-y-auto rounded-none sm:rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:h-auto print:max-h-none print:shadow-none print:border-0 print:rounded-none`}
       >
@@ -256,7 +284,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                   className="w-12 h-12 rounded-2xl object-contain border border-slate-200 bg-white p-1 shrink-0"
                 />
               ) : (
-                <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0 text-sm font-black">
+                <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white print:bg-slate-100 print:text-slate-950 print:border print:border-slate-900 flex items-center justify-center shrink-0 text-sm font-black">
                   MD
                 </div>
               )}
@@ -270,7 +298,11 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                     {lh?.medicalCouncilCode && (
                       <span>نظام پزشکی: {toPersianDigits(lh.medicalCouncilCode)}</span>
                     )}
-                    {lh?.phone && <span className="dir-ltr">تلفن مطب: {toPersianDigits(lh.phone)}</span>}
+                    {lh?.phone && (
+                      <span>
+                        تلفن مطب: <bdi dir="ltr">{toPersianDigits(lh.phone)}</bdi>
+                      </span>
+                    )}
                     {slip.insuranceName && <span>بیمه: {slip.insuranceName}</span>}
                   </p>
                 )}
@@ -287,7 +319,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
               <div className="text-left text-[11px] font-bold text-slate-700 tabular-nums space-y-1 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
                 <p className="font-black text-slate-950">{slip.title}</p>
                 {slip.kind === 'official_invoice' && (
-                  <span className="inline-block px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-black">
+                  <span className="inline-block px-2 py-0.5 rounded-md bg-slate-900 text-white print:bg-slate-100 print:text-slate-950 print:border print:border-slate-900 text-[10px] font-black">
                     {copyBadgeLabel}
                   </span>
                 )}
@@ -357,7 +389,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
             <div className="rounded-2xl border border-slate-300 overflow-x-auto">
               <table className="w-full text-[11px] border-collapse">
                 <thead>
-                  <tr className="bg-slate-900 text-white text-right">
+                  <tr className="bg-slate-900 text-white print:bg-slate-100 print:text-slate-950 print:border-b-2 print:border-slate-900 text-right">
                     <th className="py-2 px-2 font-black whitespace-nowrap">ردیف</th>
                     <th className="py-2 px-2 font-black whitespace-nowrap">تاریخ</th>
                     <th className="py-2 px-2 font-black whitespace-nowrap">دندان</th>
@@ -421,8 +453,8 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                 </tbody>
               </table>
             </div>
-          ) : (
-            /* Structured Key-Value Rows (single receipt or lab work order) */
+          ) : slip.rows.length > 0 ? (
+            /* Structured Key-Value Rows (single receipt, prescription metadata, or lab work order) */
             <div className="rounded-2xl border border-slate-200 divide-y divide-slate-200/80 text-xs">
               {slip.rows.map((r, idx) => (
                 <div key={`${r.label}-${idx}`} className="px-3 py-2 flex items-start justify-between gap-2">
@@ -457,14 +489,14 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                 </div>
               ))}
             </div>
-          )}
+          ) : null}
 
           {/* Dental Prescription & Radiography Referral Block */}
           {slip.kind === 'prescription' && (
             <div className="space-y-3">
               {slip.rxLines && slip.rxLines.length > 0 && (
                 <div className="rounded-2xl border border-slate-300 overflow-hidden">
-                  <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between text-xs font-black">
+                  <div className="bg-slate-900 text-white print:bg-slate-100 print:text-slate-950 print:border-b print:border-slate-900 px-3 py-2 flex items-center justify-between text-xs font-black">
                     <span>نسخه دارویی تجویز‌شده (Rx)</span>
                     <span className="dir-ltr font-serif italic">Rx</span>
                   </div>
@@ -476,7 +508,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                             {toPersianDigits(idx + 1)}. {rx.drugName}
                           </span>
                           <span className="font-extrabold text-teal-800 tabular-nums shrink-0">
-                            {rx.quantity}
+                            {toPersianDigits(rx.quantity)}
                           </span>
                         </div>
                         <p className="text-[11px] font-bold text-slate-600">{rx.instructions}</p>
@@ -573,9 +605,23 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                     </p>
                     {slip.legalAudit.signedAtIso && (
                       <p className="col-span-2 sm:col-span-3">
-                        مهر زمان دقیق سرور (UTC):{' '}
+                        {tehranSignedAuditLabel && (
+                          <>
+                            زمان ثبت قانونی:{' '}
+                            <span className="font-black text-slate-950">{tehranSignedAuditLabel}</span>
+                            {' · '}
+                          </>
+                        )}
+                        مهر زمان سرور (UTC):{' '}
                         <span className="font-mono dir-ltr inline-block">{slip.legalAudit.signedAtIso}</span>
-                        {slip.legalAudit.signerIpHash ? ` · IP Hash: ${slip.legalAudit.signerIpHash}` : ''}
+                        {slip.legalAudit.signerIpHash ? (
+                          <>
+                            {' · '}اثرانگشت شبکه:{' '}
+                            <span className="font-mono dir-ltr inline-block">{slip.legalAudit.signerIpHash}</span>
+                          </>
+                        ) : (
+                          ''
+                        )}
                       </p>
                     )}
                   </div>
@@ -591,53 +637,53 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
 
           {/* Financial Summary Box */}
           {typeof slip.totalAmount === 'number' && (
-            <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-1.5 text-xs tabular-nums">
+            <div className="md-print-avoid-break rounded-2xl bg-slate-900 text-white print:bg-slate-50 print:text-slate-950 print:border-2 print:border-slate-900 p-3.5 space-y-1.5 text-xs tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-300 font-bold">جمع کل هزینه خدمات درمانی</span>
+                <span className="text-slate-300 print:text-slate-700 font-bold">جمع کل هزینه خدمات درمانی</span>
                 <span className="font-black">{formatToman(slip.totalAmount)}</span>
               </div>
               {typeof slip.discountTotal === 'number' && slip.discountTotal > 0 && (
                 <div className="flex items-center justify-between">
-                  <span className="text-amber-300 font-bold">تخفیف اعمال‌شده</span>
-                  <span className="font-black text-amber-300">{formatToman(slip.discountTotal)}</span>
+                  <span className="text-amber-300 print:text-slate-700 font-bold">تخفیف اعمال‌شده</span>
+                  <span className="font-black text-amber-300 print:text-slate-950">{formatToman(slip.discountTotal)}</span>
                 </div>
               )}
               {typeof slip.insuranceShareTotal === 'number' && slip.insuranceShareTotal > 0 && (
                 <div className="flex items-center justify-between">
-                  <span className="text-cyan-300 font-bold">
+                  <span className="text-cyan-300 print:text-slate-700 font-bold">
                     سهم بیمه ({slip.insuranceName || 'پایه / تکمیلی'})
                   </span>
-                  <span className="font-black text-cyan-300">
+                  <span className="font-black text-cyan-300 print:text-slate-950">
                     {formatToman(slip.insuranceShareTotal)}
                   </span>
                 </div>
               )}
               {typeof slip.patientShareTotal === 'number' && (
                 <div className="flex items-center justify-between">
-                  <span className="text-white font-bold">سهم قابل پرداخت بیمار</span>
-                  <span className="font-black text-white">{formatToman(slip.patientShareTotal)}</span>
+                  <span className="text-white print:text-slate-950 font-bold">سهم قابل پرداخت بیمار</span>
+                  <span className="font-black text-white print:text-slate-950">{formatToman(slip.patientShareTotal)}</span>
                 </div>
               )}
               {typeof slip.paidAmount === 'number' && (
                 <div className="flex items-center justify-between">
-                  <span className="text-emerald-300 font-bold">جمع کل مبالغ پرداخت‌شده و چک‌های وصولی</span>
-                  <span className="font-black text-emerald-300">
+                  <span className="text-emerald-300 print:text-slate-700 font-bold">جمع کل مبالغ پرداخت‌شده و چک‌های وصولی</span>
+                  <span className="font-black text-emerald-300 print:text-slate-950">
                     {formatToman(slip.paidAmount)}
                   </span>
                 </div>
               )}
               {typeof slip.balanceAmount === 'number' && (
-                <div className="flex items-center justify-between pt-1.5 border-t border-white/15">
+                <div className="flex items-center justify-between pt-1.5 border-t border-white/15 print:border-slate-300">
                   <span className="font-black">
                     {netBalance < 0 ? 'مانده بستانکاری بیمار' : 'مانده بدهی قابل پرداخت'}
                   </span>
                   <span
                     className={`font-black ${
                       netBalance > 0
-                        ? 'text-rose-300'
+                        ? 'text-rose-300 print:text-slate-950'
                         : netBalance < 0
-                        ? 'text-sky-300'
-                        : 'text-emerald-300'
+                        ? 'text-sky-300 print:text-slate-950'
+                        : 'text-emerald-300 print:text-slate-950'
                     }`}
                   >
                     {netBalance > 0
@@ -658,7 +704,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
           )}
 
           {/* Official Clinic Stamp & Doctor Signature Footer */}
-          <div className="pt-4 mt-2 border-t border-dashed border-slate-300 grid grid-cols-3 gap-3 items-end text-center text-[10.5px] font-bold text-slate-600">
+          <div className="md-print-avoid-break pt-4 mt-2 border-t border-dashed border-slate-300 grid grid-cols-3 gap-3 items-end text-center text-[10.5px] font-bold text-slate-600">
             <div className="space-y-1.5">
               <div className="h-16 flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-1">
                 {lh?.stampDataUrl ? (
@@ -723,4 +769,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 };

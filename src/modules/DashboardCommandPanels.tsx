@@ -36,6 +36,13 @@ import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 export type DashboardHubChip = 'pulse' | 'reception' | 'clinical' | 'finance';
 export type DashboardFullScreenCard = 'queue' | 'clinical' | 'finance' | 'urgent' | null;
 
+const QUICK_TIME_SLOTS: string[] = Array.from({ length: 56 }, (_, idx) => {
+  const totalMin = 8 * 60 + idx * 15;
+  const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+  const mm = String(totalMin % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+});
+
 interface DashboardCommandPanelsProps {
   today: string;
   activeChip: DashboardHubChip;
@@ -555,7 +562,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
         kind: 'create',
         moduleLabel: 'صندوق و امور مالی',
         actionTitle: sendToPosTerminal
-          ? 'ارسال مبلغ به کارت‌خوان PC-POS و ثبت دریافتی'
+          ? 'ارسال مبلغ به کارت‌خوان و ثبت دریافتی'
           : 'ثبت دریافتی مستقیم صندوق',
         summaryText: `${pat.fullName} · ${formatToman(collectAmount)}`,
         fields: [
@@ -565,7 +572,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
             label: 'روش پرداخت',
             afterValue:
               chosenMethod === 'pos'
-                ? 'کارت‌خوان POS'
+                ? 'کارت‌خوان'
                 : chosenMethod === 'cash'
                 ? 'نقدی'
                 : 'کارت‌به‌کارت',
@@ -576,7 +583,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               ? bankAcc.label || bankAcc.bankName
               : chosenMethod === 'cash'
               ? 'صندوق نقدی'
-              : 'پوز اصلی مطب',
+              : 'کارت‌خوان اصلی مطب',
           },
         ],
       });
@@ -612,7 +619,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           kind: 'payment',
           subType: 'standard',
           title: sendToPosTerminal
-            ? `دریافتی کارت‌خوان PC-POS (${bankAcc?.bankName || 'پوز مطب'})`
+            ? `دریافتی کارت‌خوان (${bankAcc?.bankName || 'کارت‌خوان مطب'})`
             : `دریافتی صندوق (${chosenMethod === 'cash' ? 'نقدی' : chosenMethod === 'pos' ? 'کارت‌خوان' : 'کارت‌به‌کارت'})`,
           amount: collectAmount,
           dueDateKey: today,
@@ -623,7 +630,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           checkNumber: `RRN-${traceNo}`,
           reminderDaysBefore: 0,
           notes: sendToPosTerminal
-            ? `تراکنش مستقیم PC-POS · کد پیگیری ${traceNo}`
+            ? `تراکنش مستقیم کارت‌خوان · کد پیگیری ${traceNo}`
             : 'ثبت مستقیم از صندوق زنده داشبورد',
         },
         { skipConfirmation: true }
@@ -737,7 +744,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     dir="ltr"
                     value={aptNewPhone}
                     onChange={(e) => setAptNewPhone(e.target.value)}
-                    placeholder="0912..."
+                    placeholder="۰۹۱۲..."
                     className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 text-right"
                   />
                   <select
@@ -769,12 +776,18 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 items-center">
-                <input
-                  type="time"
+                <select
                   value={aptTime}
                   onChange={(e) => setAptTime(e.target.value)}
-                  className="w-full min-w-[110px] rounded-xl border border-sky-200 bg-white px-3 py-1.5 text-sm font-black text-slate-900 tabular-nums"
-                />
+                  className="w-full min-w-[110px] rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 tabular-nums"
+                >
+                  <option value="">— ساعت نوبت —</option>
+                  {QUICK_TIME_SLOTS.map((slot) => (
+                    <option key={slot} value={slot}>
+                      {toPersianDigits(slot)}
+                    </option>
+                  ))}
+                </select>
                 <select
                   value={aptDuration}
                   onChange={(e) => setAptDuration(Number(e.target.value))}
@@ -1025,7 +1038,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               className="py-2 px-3 rounded-xl bg-white border border-violet-300 text-violet-900 text-xs font-black flex items-center justify-center gap-1 transition active:scale-95"
             >
               <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0" />
-              <span>چارت ۵ سطحی و اندو 3D</span>
+              <span>چارت ۵ سطحی و اندو سه‌بعدی</span>
             </button>
           </div>
         </form>
@@ -1235,11 +1248,13 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         : fullScreenCard === 'clinical'
                         ? 'میز درمان پزشک و ثبت آنی'
                         : fullScreenCard === 'finance'
-                        ? 'مالی، سررسیدها و صندوق PC-POS'
-                        : 'پیگیری‌های فوری (لابراتوار، ایمپلنت، انبار و یادآوری)'}
+                        ? 'مالی، سررسیدها و صندوق کارتخوان'
+                        : 'پیگیری‌های فوری'}
                     </h2>
                     <p className="text-[11px] font-bold text-slate-500 truncate">
-                      {formatJalaliDisplay(today, true)}
+                      {fullScreenCard === 'urgent'
+                        ? `لابراتوار، ایمپلنت، انبار و یادآوری · ${formatJalaliDisplay(today, true)}`
+                        : formatJalaliDisplay(today, true)}
                     </p>
                   </div>
                 </div>
@@ -1473,7 +1488,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                               dir="ltr"
                               value={aptNewPhone}
                               onChange={(e) => setAptNewPhone(e.target.value)}
-                              placeholder="0912..."
+                              placeholder="۰۹۱۲..."
                               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold text-right"
                             />
                             <select
@@ -1512,12 +1527,18 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         )}
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-center">
-                          <input
-                            type="time"
+                          <select
                             value={aptTime}
                             onChange={(e) => setAptTime(e.target.value)}
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black tabular-nums"
-                          />
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
+                          >
+                            <option value="">— ساعت نوبت * —</option>
+                            {QUICK_TIME_SLOTS.map((slot) => (
+                              <option key={slot} value={slot}>
+                                {toPersianDigits(slot)}
+                              </option>
+                            ))}
+                          </select>
                           <select
                             value={aptDuration}
                             onChange={(e) => setAptDuration(Number(e.target.value))}
@@ -1707,7 +1728,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           className="py-2.5 px-4 rounded-xl bg-violet-50 border border-violet-300 text-violet-900 text-xs font-black flex items-center justify-center gap-1.5"
                         >
                           <Sparkles className="w-4 h-4 text-violet-600" />
-                          <span>چارت ۵ سطحی و اندو 3D</span>
+                          <span>چارت ۵ سطحی و اندو سه‌بعدی</span>
                         </button>
                       </div>
                     </form>

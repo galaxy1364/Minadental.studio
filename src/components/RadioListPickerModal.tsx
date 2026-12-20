@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Plus, Search, X } from 'lucide-react';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { triggerHaptic } from '../utils/haptics';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 
 export interface RadioPickerOption {
   value: string;
@@ -86,13 +87,13 @@ export const RadioListPickerModal: React.FC<RadioListPickerModalProps> = ({
   }, [open]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizePersianSearch(query);
     if (!q) return options;
     return options.filter(
       (opt) =>
-        opt.label.toLowerCase().includes(q) ||
-        (opt.subtitle && opt.subtitle.toLowerCase().includes(q)) ||
-        (opt.badge && opt.badge.toLowerCase().includes(q))
+        matchesPersianSearch(opt.label, q) ||
+        matchesPersianSearch(opt.subtitle, q) ||
+        matchesPersianSearch(opt.badge, q)
     );
   }, [options, query]);
 

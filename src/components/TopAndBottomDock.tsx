@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -31,6 +31,7 @@ import {
 } from '../utils/jalali';
 import { computeClinicMood } from '../utils/clinicMood';
 import { syncIOSThemeColor } from '../utils/iosCapabilities';
+import { buildTelHref, getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
 import { ClinicModuleIcon } from './ClinicModuleIcons';
 import { ExpressiveToothMascot } from './ExpressiveToothMascot';
 import { GlassBottomSheet } from './GlassBottomSheet';
@@ -98,19 +99,12 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
   const [staffPassword, setStaffPassword] = useState('');
   const [staffLoginBusy, setStaffLoginBusy] = useState(false);
   const [staffLoginError, setStaffLoginError] = useState('');
-  const [manualStageOverride, setManualStageOverride] = useState<1 | 2 | 3 | null>(null);
-  const [nowClock, setNowClock] = useState(() => {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  });
+  const [nowClock, setNowClock] = useState(() => getCurrentIranTehranTimeHHMM());
   const { isKeyboardOpen } = useMobileKeyboard();
 
   useEffect(() => {
     const updateClock = () => {
-      const d = new Date();
-      setNowClock(
-        `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-      );
+      setNowClock(getCurrentIranTehranTimeHHMM());
     };
     const timer = window.setInterval(updateClock, 15000);
     return () => window.clearInterval(timer);
@@ -140,15 +134,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     ]
   );
 
-  const effectiveToothStage: 1 | 2 | 3 = manualStageOverride ?? clinicMood.escalationStage;
-  const effectiveToothMood =
-    effectiveToothStage === 3
-      ? 'angry'
-      : effectiveToothStage === 2
-      ? 'crying'
-      : clinicMood.mood === 'surprised'
-      ? 'surprised'
-      : 'happy';
+  const effectiveToothStage: 1 | 2 | 3 = 1;
+  const effectiveToothMood = 'happy' as const;
 
   const activeTheme = MODULE_THEMES[activeModule] ?? MODULE_THEMES.dashboard;
 
@@ -296,7 +283,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
     });
   }, [visibleDockCount]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    measureDockSlots();
     const raf = window.requestAnimationFrame(measureDockSlots);
     return () => window.cancelAnimationFrame(raf);
   }, [measureDockSlots, activeModule, isKeyboardOpen]);
@@ -457,9 +445,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
   const displayIdx = dragState.active ? dragState.hoverIdx : activeSlotIdx;
   const displayItem = visibleDockItems[displayIdx] ?? visibleDockItems[0];
-  const displayTheme = displayItem.activeModules.includes(activeModule)
-    ? activeTheme
-    : MODULE_THEMES[displayItem.id];
+  const displayTheme = MODULE_THEMES[displayItem.id] ?? activeTheme;
   const restMetric = slotMetrics[activeSlotIdx];
   const dropletLeftPx = dragState.active ? dragState.dropletLeft : restMetric?.left ?? 0;
   const dropletWidthPx = dragState.active ? dragState.dropletWidth : restMetric?.width ?? 0;
@@ -486,14 +472,11 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               <ExpressiveToothMascot
                 mood={effectiveToothMood}
                 escalationStage={effectiveToothStage}
-                enableEscalationScale
+                enableEscalationScale={false}
                 size={38}
                 interactive
                 onTap={() => {
-                  setManualStageOverride((prev) => {
-                    const current = prev ?? clinicMood.escalationStage;
-                    return current === 1 ? 2 : current === 2 ? 3 : 1;
-                  });
+                  triggerHaptic('light');
                   setNotifOpen(true);
                 }}
                 showSparkles={false}
@@ -826,7 +809,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               <div className="p-4 bg-gradient-to-l from-rose-500 via-violet-500 to-indigo-500 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <ExpressiveToothMascot
-                    mood={clinicMood.mood}
+                    mood="happy"
                     size={46}
                     showSparkles={false}
                     className="shrink-0"
@@ -944,7 +927,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           {n.patientPhone && (
                             <a
-                              href={`tel:${n.patientPhone}`}
+                              href={buildTelHref(n.patientPhone)}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 triggerHaptic('light');
@@ -1227,17 +1210,19 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       type="text"
                       value={staffIdentifier}
                       onChange={(e) => setStaffIdentifier(e.target.value)}
+                      dir={staffIdentifier ? 'ltr' : 'rtl'}
                       placeholder="جیمیل یا شماره موبایل پرسنل..."
                       autoComplete="username"
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 dir-ltr text-right focus:outline-none focus:border-violet-500"
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 text-right focus:outline-none focus:border-violet-500"
                     />
                     <input
                       type="password"
                       value={staffPassword}
                       onChange={(e) => setStaffPassword(e.target.value)}
+                      dir={staffPassword ? 'ltr' : 'rtl'}
                       placeholder="رمز عبور تعیین‌شده توسط مدیر..."
                       autoComplete="current-password"
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 dir-ltr text-right focus:outline-none focus:border-violet-500"
+                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 text-right focus:outline-none focus:border-violet-500"
                     />
                     {staffLoginError && (
                       <p className="text-[11px] font-black text-rose-600">{staffLoginError}</p>

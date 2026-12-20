@@ -1,5 +1,6 @@
 import type { Patient } from '../types/clinic';
 import { normalizePhoneSuffixKey } from './clinicIndexedDb';
+import { toAsciiDigits } from './iranValidation';
 
 export interface CallerIdPrefs {
   enabled: boolean;
@@ -224,14 +225,18 @@ export function downloadPatientsCallerIdVCard(patients: Patient[], clinicName = 
     const note = p.medicalAlerts
       ? `هشدار پزشکی: ${p.medicalAlerts.replace(/[\r\n]/g, ' ')}`
       : `${fileLabel} · ${clinicName}`;
+    const cleanPhone = toAsciiDigits(p.phone).replace(/[^\d+]/g, '');
+    const cleanSecondary = p.secondaryPhone
+      ? toAsciiDigits(p.secondaryPhone).replace(/[^\d+]/g, '')
+      : '';
     lines.push(
       'BEGIN:VCARD',
       'VERSION:3.0',
       `FN:${cleanName} (${clinicName})`,
       `N:${cleanName};;;;`,
       `ORG:${clinicName} - ${fileLabel}`,
-      `TEL;TYPE=CELL:${p.phone.trim()}`,
-      ...(p.secondaryPhone?.trim() ? [`TEL;TYPE=HOME:${p.secondaryPhone.trim()}`] : []),
+      `TEL;TYPE=CELL:${cleanPhone}`,
+      ...(cleanSecondary ? [`TEL;TYPE=HOME:${cleanSecondary}`] : []),
       `NOTE:${note}`,
       'END:VCARD'
     );
@@ -245,6 +250,6 @@ export function downloadPatientsCallerIdVCard(patients: Patient[], clinicName = 
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   return valid.length;
 }

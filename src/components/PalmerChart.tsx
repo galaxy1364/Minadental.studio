@@ -401,7 +401,7 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
       {/* Header + Selected Tooth Anatomy + Dentition Switch */}
       <div dir="rtl" className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h4 className="text-sm font-extrabold text-slate-900">چارت دندانپزشکی سیستم پالمر (Palmer)</h4>
+          <h4 className="text-sm font-extrabold text-slate-900">چارت دندانپزشکی سیستم پالمر</h4>
           <div className="flex flex-wrap items-center gap-1.5 mt-1">
             <PalmerBadge code={selectedTooth} accentHex="#E11D48" size="xs" />
             <span className="text-[11px] font-extrabold text-slate-700">
@@ -470,34 +470,39 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
       </div>
 
       {/* Interactive 4-Quadrant Anatomical Palmer Odontogram */}
-      <div className="overflow-x-auto no-scrollbar ios-momentum-scroll pb-1.5">
-        <div className="min-w-[580px] grid grid-cols-2">
-          <div className="border-b-2 border-r-2 border-slate-300 p-2">
-            <div className="text-[10px] font-bold text-slate-400 mb-1.5 text-left">UR · بالا راست</div>
-            <div className="flex items-center justify-end gap-1">
-              {rightOrder.map((n) => renderTooth('UR', n))}
+      <div className="space-y-1">
+        <p dir="rtl" className="sm:hidden text-[10px] font-bold text-slate-400 text-center">
+          برای مشاهده کامل هر دو سمت فک، چارت را به چپ و راست بکشید
+        </p>
+        <div className="overflow-x-auto no-scrollbar ios-momentum-scroll pb-1.5">
+          <div className="min-w-[580px] grid grid-cols-2">
+            <div className="border-b-2 border-r-2 border-slate-300 p-2">
+              <div className="text-[10px] font-bold text-slate-500 mb-1.5 text-left">بالا راست</div>
+              <div className="flex items-center justify-end gap-1">
+                {rightOrder.map((n) => renderTooth('UR', n))}
+              </div>
             </div>
-          </div>
 
-          <div className="border-b-2 border-slate-300 p-2">
-            <div className="text-[10px] font-bold text-slate-400 mb-1.5 text-right">UL · بالا چپ</div>
-            <div className="flex items-center justify-start gap-1">
-              {leftOrder.map((n) => renderTooth('UL', n))}
+            <div className="border-b-2 border-slate-300 p-2">
+              <div className="text-[10px] font-bold text-slate-500 mb-1.5 text-right">بالا چپ</div>
+              <div className="flex items-center justify-start gap-1">
+                {leftOrder.map((n) => renderTooth('UL', n))}
+              </div>
             </div>
-          </div>
 
-          <div className="border-r-2 border-slate-300 p-2">
-            <div className="flex items-center justify-end gap-1">
-              {rightOrder.map((n) => renderTooth('LR', n))}
+            <div className="border-r-2 border-slate-300 p-2">
+              <div className="flex items-center justify-end gap-1">
+                {rightOrder.map((n) => renderTooth('LR', n))}
+              </div>
+              <div className="text-[10px] font-bold text-slate-500 mt-1.5 text-left">پایین راست</div>
             </div>
-            <div className="text-[10px] font-bold text-slate-400 mt-1.5 text-left">LR · پایین راست</div>
-          </div>
 
-          <div className="p-2">
-            <div className="flex items-center justify-start gap-1">
-              {leftOrder.map((n) => renderTooth('LL', n))}
+            <div className="p-2">
+              <div className="flex items-center justify-start gap-1">
+                {leftOrder.map((n) => renderTooth('LL', n))}
+              </div>
+              <div className="text-[10px] font-bold text-slate-500 mt-1.5 text-right">پایین چپ</div>
             </div>
-            <div className="text-[10px] font-bold text-slate-400 mt-1.5 text-right">LL · پایین چپ</div>
           </div>
         </div>
       </div>

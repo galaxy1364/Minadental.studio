@@ -62,6 +62,7 @@ import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from '../components/PalmerBadge';
+import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
@@ -70,6 +71,7 @@ import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
 import { PatientFinancialHistoryDirectory } from '../components/PatientFinancialHistoryPanel';
 import { useClinic } from '../context/ClinicContext';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ClinicExpenseCategory,
@@ -99,7 +101,7 @@ import {
   computeImplantCaseEconomics,
   ensureImplantSurgeryItems,
 } from '../utils/implantShareCalc';
-import { isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
+import { buildTelHref, isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
 import {
   getNotificationPermissionState,
   isGlobalRemindersEnabled,
@@ -690,7 +692,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           value: FIN_STATUS_LABELS[f.status],
           highlight: f.status === 'paid' ? 'success' : 'danger',
         },
-        ...(f.bankAccountName ? [{ label: 'حساب / POS', value: f.bankAccountName }] : []),
+        ...(f.bankAccountName ? [{ label: 'حساب و کارتخوان', value: f.bankAccountName }] : []),
         ...(f.bankName ? [{ label: 'بانک', value: f.bankName }] : []),
         ...(f.checkNumber ? [{ label: 'شماره سند', value: toPersianDigits(f.checkNumber) }] : []),
         ...(f.sayadiId ? [{ label: 'شناسه صیادی', value: toPersianDigits(f.sayadiId) }] : []),
@@ -714,7 +716,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   };
 
   const debtors = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     // Pre-group once in O(T + I + F) instead of scanning full clinic arrays per patient
     const allTrtsByPat = new Map<string, Treatment[]>();
     for (const t of treatments) {
@@ -756,9 +758,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       if (debtInfo.totalDebt <= 0) continue;
       if (q) {
         const matchedQ =
-          p.fullName.toLowerCase().includes(q) ||
-          p.phone.includes(q) ||
-          p.fileNumber.toLowerCase().includes(q);
+          matchesPersianSearch(p.fullName, q) ||
+          matchesPersianSearch(p.phone, q) ||
+          matchesPersianSearch(p.fileNumber, q);
         if (!matchedQ) continue;
       }
       const pAllTrts = allTrtsByPat.get(p.id) ?? allTrtsByPat.get(p.fullName.trim()) ?? [];
@@ -838,24 +840,24 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   }, [doctorShares, selectedDoctorId]);
 
   const filteredOverviewFinancials = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return financials.filter((f) => {
       if (f.subType === 'shift_close') return false;
       if (overviewFilter === 'income' && f.kind === 'expense') return false;
       if (overviewFilter === 'expense' && f.kind !== 'expense') return false;
       if (!q) return true;
       return (
-        f.patientName.toLowerCase().includes(q) ||
-        f.title.toLowerCase().includes(q) ||
-        f.checkNumber.includes(q) ||
-        (f.sayadiId && f.sayadiId.includes(q)) ||
-        f.bankName.toLowerCase().includes(q)
+        matchesPersianSearch(f.patientName, q) ||
+        matchesPersianSearch(f.title, q) ||
+        matchesPersianSearch(f.checkNumber, q) ||
+        matchesPersianSearch(f.sayadiId, q) ||
+        matchesPersianSearch(f.bankName, q)
       );
     });
   }, [financials, overviewFilter, searchQuery]);
 
   const filteredFinancials = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return financials.filter((f) => {
       if (activeChip === 'installments' && f.kind !== 'installment') return false;
       if (activeChip === 'checks' && f.kind !== 'check') return false;
@@ -863,12 +865,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       if (activeChip === 'promissory' && f.kind !== 'promissory_note') return false;
       if (!q) return true;
       return (
-        f.patientName.toLowerCase().includes(q) ||
-        f.title.toLowerCase().includes(q) ||
-        f.checkNumber.includes(q) ||
-        (f.sayadiId && f.sayadiId.includes(q)) ||
-        f.bankName.toLowerCase().includes(q) ||
-        (f.guarantorName && f.guarantorName.toLowerCase().includes(q))
+        matchesPersianSearch(f.patientName, q) ||
+        matchesPersianSearch(f.title, q) ||
+        matchesPersianSearch(f.checkNumber, q) ||
+        matchesPersianSearch(f.sayadiId, q) ||
+        matchesPersianSearch(f.bankName, q) ||
+        matchesPersianSearch(f.guarantorName, q)
       );
     });
   }, [financials, activeChip, searchQuery]);
@@ -981,7 +983,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   ]);
 
   const groupedInstallmentPlans = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     const allInst = financials.filter((f) => f.kind === 'installment');
     const byPlan = new Map<string, FinancialItem[]>();
     const standalone: FinancialItem[] = [];
@@ -1064,8 +1066,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       .filter((g) => {
         if (!q) return true;
         return (
-          g.primary.patientName.toLowerCase().includes(q) ||
-          g.primary.title.toLowerCase().includes(q)
+          matchesPersianSearch(g.primary.patientName, q) ||
+          matchesPersianSearch(g.primary.title, q)
         );
       })
       .sort((a, b) => {
@@ -1245,7 +1247,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           method: 'pos',
           accountId: splitPosAccountId || undefined,
           amount: splitPosAmount,
-          label: 'کارتخوان (POS)',
+          label: 'کارتخوان',
           dueDateKey: finDueDate,
         });
       }
@@ -2191,6 +2193,47 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             hasMoreCloudOverride={financialsHasMore}
             onLoadMoreCloud={loadMoreFinancialsCloud}
             loadingMoreCloud={loadingMoreFinancials}
+            emptyState={
+              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+                  <Wallet className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-slate-800">
+                    {searchQuery.trim() || overviewFilter !== 'all'
+                      ? 'تراکنشی با این فیلتر یافت نشد'
+                      : 'هنوز تراکنش مالی ثبت نشده است'}
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    دریافتی‌ها، هزینه‌های مطب، چک‌ها و اقساط در این بخش گزارش می‌شوند.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(searchQuery.trim() || overviewFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setOverviewFilter('all');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                    >
+                      نمایش همه تراکنش‌ها
+                    </button>
+                  )}
+                  {canManageFinance && (
+                    <button
+                      type="button"
+                      onClick={() => openNewFinancialSheet('payment')}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>ثبت سند مالی</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            }
             renderItem={(f) => {
               const isExpense = f.kind === 'expense';
               const displayName =
@@ -2346,6 +2389,44 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <PaginatedCardList
                 items={groupedInstallmentPlans}
                 pageSize={30}
+                emptyState={
+                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mx-auto">
+                      <Repeat className="w-6 h-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-black text-slate-800">
+                        {searchQuery.trim()
+                          ? 'طرح اقساطی با این جستجو یافت نشد'
+                          : 'هنوز طرح اقساطی ثبت نشده است'}
+                      </p>
+                      <p className="text-xs font-bold text-slate-500">
+                        با ثبت طرح اقساط، سررسید ماهانه و یادآور پیامکی بیمار خودکار زمان‌بندی می‌شود.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {searchQuery.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                        >
+                          پاک کردن جستجو
+                        </button>
+                      )}
+                      {canManageFinance && (
+                        <button
+                          type="button"
+                          onClick={() => openNewFinancialSheet('installment')}
+                          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>ثبت طرح اقساط</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                }
                 renderItem={(grp) => {
                   const f = grp.primary;
                   const pct = Math.min(100, Math.round((grp.paidSteps / Math.max(1, grp.totalSteps)) * 100));
@@ -2372,7 +2453,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             {f.patientName}
                           </h4>
                           <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10.5px] font-bold text-slate-500 leading-tight">
-                            <span className="break-words">{f.title}</span>
+                            <span className="break-words">
+                              {f.toothPalmer && f.toothPalmer !== 'مطب'
+                                ? f.title.replace(/\s*[┘└┐┌][۰-۹0-9A-Ea-e]+/g, '').trim() || f.title
+                                : f.title}
+                            </span>
                             {f.toothPalmer && f.toothPalmer !== 'مطب' && (
                               <PalmerBadge code={f.toothPalmer} accentHex={theme.primaryHex} size="xs" />
                             )}
@@ -2558,6 +2643,48 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <PaginatedCardList
                 items={filteredFinancials}
                 pageSize={30}
+                emptyState={
+                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                      <FileCheck2 className="w-6 h-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-black text-slate-800">
+                        {searchQuery.trim()
+                          ? 'سندی با این مشخصات یافت نشد'
+                          : activeChip === 'guarantee'
+                          ? 'هنوز چک ضمانتی ثبت نشده است'
+                          : activeChip === 'promissory'
+                          ? 'هنوز سفته‌ای ثبت نشده است'
+                          : 'هنوز چک صیادی ثبت نشده است'}
+                      </p>
+                      <p className="text-xs font-bold text-slate-500">
+                        اسناد دریافتی با سررسید شمسی و شناسه صیادی در این بخش پیگیری می‌شوند.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {searchQuery.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                        >
+                          پاک کردن جستجو
+                        </button>
+                      )}
+                      {canManageFinance && (
+                        <button
+                          type="button"
+                          onClick={() => openNewFinancialSheet()}
+                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>ثبت سند جدید</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                }
                 renderItem={(f) => {
                   const isGuarantee = f.kind === 'guarantee_check';
                   const isCheck = f.kind === 'check';
@@ -2853,6 +2980,34 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         <PaginatedCardList
           items={debtors}
           pageSize={30}
+          emptyState={
+            <div className="rounded-[24px] bg-emerald-50/70 border border-emerald-200/80 shadow-[0_3px_14px_rgba(16,185,129,0.06)] p-6 text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <p className="text-sm font-black text-emerald-950">
+                {searchQuery.trim()
+                  ? 'بدهکاری با این جستجو یافت نشد'
+                  : 'بیمار بدهکاری وجود ندارد — همه حساب‌ها تسویه هستند'}
+              </p>
+              <p className="text-xs font-bold text-emerald-700/90">
+                {searchQuery.trim()
+                  ? 'عبارت جستجو را پاک کنید تا فهرست کامل بدهکاران نمایش داده شود.'
+                  : 'در حال حاضر هیچ مانده پرداخت‌نشده‌ای در پرونده بیماران ثبت نشده است.'}
+              </p>
+              {searchQuery.trim() && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="px-3.5 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-xs font-black transition"
+                  >
+                    پاک کردن جستجو
+                  </button>
+                </div>
+              )}
+            </div>
+          }
           renderItem={(d) => {
             const isOpen = expandedDebtors[d.patient.id] ?? false;
             return (
@@ -3473,18 +3628,19 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         {doc.shareModel === 'percent' && (
                           <input
                             key={`pct-${doc.id}-${doc.sharePercent}`}
-                            type="number"
-                            min={0}
-                            max={100}
-                            defaultValue={doc.sharePercent}
+                            type="text"
+                            inputMode="numeric"
+                            defaultValue={toPersianDigits(doc.sharePercent)}
                             onBlur={(e) => {
-                              const v = Number(e.target.value);
+                              const digits = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                              const v = digits ? Math.max(0, Math.min(100, Number(digits))) : 0;
+                              e.target.value = toPersianDigits(v);
                               if (!Number.isNaN(v) && v !== doc.sharePercent) {
                                 void upsertStaff({ ...doc, sharePercent: v });
                               }
                             }}
                             placeholder="درصد سهم"
-                            className="rounded-xl border border-slate-200 px-3 py-2 text-xs tabular-nums bg-white"
+                            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold tabular-nums bg-white"
                           />
                         )}
                         {doc.shareModel === 'fixed' && (
@@ -3662,20 +3818,54 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               if (activeChip === 'inv_rem' && n.category !== 'inventory') {
                 return false;
               }
-              const q = searchQuery.trim().toLowerCase();
+              const q = normalizePersianSearch(searchQuery);
               if (!q) return true;
               return (
-                n.title.toLowerCase().includes(q) ||
-                n.subtitle.toLowerCase().includes(q) ||
-                (n.patientName && n.patientName.toLowerCase().includes(q)) ||
-                (n.patientPhone && n.patientPhone.includes(q)) ||
-                (n.doctorName && n.doctorName.toLowerCase().includes(q)) ||
-                (n.assignedToName && n.assignedToName.toLowerCase().includes(q)) ||
-                (n.toothPalmer && n.toothPalmer.toLowerCase().includes(q)) ||
-                n.dueDateKey.includes(q)
+                matchesPersianSearch(n.title, q) ||
+                matchesPersianSearch(n.subtitle, q) ||
+                matchesPersianSearch(n.patientName, q) ||
+                matchesPersianSearch(n.patientPhone, q) ||
+                matchesPersianSearch(n.doctorName, q) ||
+                matchesPersianSearch(n.assignedToName, q) ||
+                matchesPersianSearch(n.toothPalmer, q) ||
+                matchesPersianSearch(n.dueDateKey, q)
               );
             })}
             pageSize={30}
+            emptyState={
+              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-6 text-center space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center">
+                  <Bell className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-black text-slate-800">
+                    یادآوری فعالی در این بخش وجود ندارد
+                  </p>
+                  <p className="text-xs font-bold text-slate-500">
+                    می‌توانید یادآوری پیگیری جدید برای تیم مطب یا بیماران ثبت کنید.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setRemModalOpen(true)}
+                    className="min-h-[42px] px-4 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <BellPlus className="w-4 h-4" />
+                    <span>ثبت یادآوری جدید</span>
+                  </button>
+                  {activeChip !== 'all_rem' && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveChip('all_rem')}
+                      className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+                    >
+                      نمایش همه یادآوری‌ها
+                    </button>
+                  )}
+                </div>
+              </div>
+            }
             renderItem={(n) => {
               const badgeMeta =
                 n.urgency === 'urgent'
@@ -3824,7 +4014,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
                     {contactPhone && (
                       <a
-                        href={`tel:${contactPhone.replace(/[^\d+]/g, '')}`}
+                        href={buildTelHref(contactPhone)}
                         className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0"
                         title="تماس مستقیم"
                         aria-label="تماس مستقیم"
@@ -4052,12 +4242,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">{item.label}</label>
                   <input
                     key={`${item.key}-${curVal}`}
-                    type="number"
-                    min={0}
-                    max={120}
-                    defaultValue={curVal}
+                    type="text"
+                    inputMode="numeric"
+                    defaultValue={toPersianDigits(curVal)}
                     onBlur={(e) => {
-                      const v = Number(e.target.value);
+                      const digits = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                      const v = digits ? Math.max(0, Math.min(120, Number(digits))) : 0;
+                      e.target.value = toPersianDigits(v);
                       if (!Number.isNaN(v) && v !== curVal) {
                         void updateClinicCatalogs({
                           reminderPrefs: {
@@ -4209,7 +4400,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           </button>
         }
       >
-        <form id="fin-entry-form" onSubmit={handleSaveFinancial} className="space-y-3">
+        <form id="fin-entry-form" onSubmit={handleSaveFinancial} className="space-y-3 pb-6">
           {/* Kind & Patient */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
@@ -4418,20 +4609,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       }`}
                     >
                       <option value="">— انتخاب روش پرداخت —</option>
-                      <option value="pos">کارتخوان (POS)</option>
+                      <option value="pos">کارتخوان</option>
                       <option value="transfer">کارت‌به‌کارت</option>
                       <option value="cash">نقدی</option>
                     </select>
                   </div>
                   {bankAccounts.length > 0 && (
                     <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">حساب / کارتخوان</label>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">حساب و کارتخوان</label>
                       <select
                         value={finBankAccountId}
                         onChange={(e) => setFinBankAccountId(e.target.value)}
                         className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
                       >
-                        <option value="">انتخاب حساب / POS...</option>
+                        <option value="">انتخاب حساب و کارتخوان...</option>
                         {bankAccounts.map((acc) => (
                           <option key={acc.id} value={acc.id}>
                             {acc.label} ({acc.bankName})
@@ -4475,7 +4666,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <span>
                           {posSending
                             ? 'در حال ارسال به کارتخوان...'
-                            : `ارسال مبلغ (${formatToman(finAmount)}) به کارتخوان PC-POS`}
+                            : `ارسال مبلغ (${formatToman(finAmount)}) به دستگاه کارتخوان`}
                         </span>
                       </button>
                       {posBridgeStatus && (
@@ -4498,7 +4689,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2.5">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ کارتخوان (POS)</label>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ کارتخوان</label>
                       <TomanAmountInput
                         value={splitPosAmount}
                         onChange={setSplitPosAmount}
@@ -4541,7 +4732,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         onChange={(e) => setSplitPosAccountId(e.target.value)}
                         className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold"
                       >
-                        <option value="">کارتخوان (POS)...</option>
+                        <option value="">انتخاب کارتخوان...</option>
                         {bankAccounts.map((acc) => (
                           <option key={acc.id} value={acc.id}>
                             {acc.label}
@@ -4636,7 +4827,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     }`}
                   >
                     <option value="">— انتخاب روش پرداخت —</option>
-                    <option value="pos">کارتخوان (POS)</option>
+                    <option value="pos">کارتخوان</option>
                     <option value="transfer">کارت‌به‌کارت</option>
                     <option value="cash">نقدی</option>
                   </select>
@@ -4672,11 +4863,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   </label>
                   <input
                     type="text"
+                    inputMode="numeric"
                     required
-                    value={finCheckNo}
-                    onChange={(e) => setFinCheckNo(e.target.value)}
+                    value={finCheckNo ? toPersianDigits(finCheckNo) : ''}
+                    onChange={(e) => setFinCheckNo(toEnglishDigits(e.target.value))}
+                    dir={finCheckNo ? 'ltr' : 'rtl'}
                     placeholder="شماره چک"
-                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums ${
+                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
                       finFormError && !finCheckNo.trim() ? 'border-rose-400' : 'border-slate-200'
                     }`}
                   />
@@ -4701,20 +4894,33 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-bold text-slate-600">شناسه صیادی</label>
-                    <span className="text-[10px] font-black text-sky-700 tabular-nums">
-                      {toPersianDigits(finSayadiId.replace(/[^0-9]/g, '').length)}/۱۶
+                    <span
+                      className={`text-[10px] font-black tabular-nums ${
+                        finSayadiId && isValidSayadiIdFormat(finSayadiId)
+                          ? 'text-emerald-700'
+                          : finSayadiId
+                          ? 'text-rose-600'
+                          : 'text-sky-700'
+                      }`}
+                    >
+                      {toPersianDigits(normalizeSayadiId(finSayadiId).length)}/۱۶
                     </span>
                   </div>
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={16}
-                    value={finSayadiId}
-                    onChange={(e) =>
-                      setFinSayadiId(e.target.value.replace(/[^0-9]/g, '').slice(0, 16))
-                    }
+                    value={finSayadiId ? toPersianDigits(normalizeSayadiId(finSayadiId)) : ''}
+                    onChange={(e) => setFinSayadiId(normalizeSayadiId(e.target.value))}
+                    dir={finSayadiId ? 'ltr' : 'rtl'}
                     placeholder="۱۶ رقم صیاد"
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
+                      finSayadiId && !isValidSayadiIdFormat(finSayadiId)
+                        ? 'border-rose-400'
+                        : finSayadiId && isValidSayadiIdFormat(finSayadiId)
+                        ? 'border-emerald-400'
+                        : 'border-slate-200'
+                    }`}
                   />
                 </div>
                 <div>
@@ -4742,11 +4948,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   required
-                  value={finCheckNo}
-                  onChange={(e) => setFinCheckNo(e.target.value)}
+                  value={finCheckNo ? toPersianDigits(finCheckNo) : ''}
+                  onChange={(e) => setFinCheckNo(toEnglishDigits(e.target.value))}
+                  dir={finCheckNo ? 'ltr' : 'rtl'}
                   placeholder="شماره سفته"
-                  className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums ${
+                  className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
                     finFormError && !finCheckNo.trim() ? 'border-rose-400' : 'border-slate-200'
                   }`}
                 />
@@ -4845,12 +5053,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     تعداد اقساط <span className="text-rose-500 font-black">*</span>
                   </label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
                     required
-                    min={1}
-                    max={48}
-                    value={finInstTotal}
-                    onChange={(e) => setFinInstTotal(Math.max(1, Number(e.target.value) || 1))}
+                    value={toPersianDigits(finInstTotal)}
+                    onChange={(e) => {
+                      const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
+                      setFinInstTotal(Math.min(48, Math.max(1, parsed || 1)));
+                    }}
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
                   />
                 </div>
@@ -4917,9 +5127,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">یادآوری (روز قبل)</label>
                 <input
-                  type="number"
-                  value={finRemDays}
-                  onChange={(e) => setFinRemDays(Number(e.target.value))}
+                  type="text"
+                  inputMode="numeric"
+                  value={toPersianDigits(finRemDays)}
+                  onChange={(e) => {
+                    const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
+                    setFinRemDays(Math.min(90, Math.max(0, Number.isFinite(parsed) ? parsed : 0)));
+                  }}
                   className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
                 />
               </div>
@@ -5083,22 +5297,31 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <label className="text-xs font-bold text-slate-600">شناسه صیادی (۱۶ رقم)</label>
               <span
                 className={`text-[11px] font-black tabular-nums ${
-                  sayadiEditId.length === 16 ? 'text-emerald-600' : 'text-sky-700'
+                  sayadiEditId && isValidSayadiIdFormat(sayadiEditId)
+                    ? 'text-emerald-600'
+                    : sayadiEditId
+                    ? 'text-rose-600'
+                    : 'text-sky-700'
                 }`}
               >
-                {toPersianDigits(sayadiEditId.length)}/۱۶
+                {toPersianDigits(normalizeSayadiId(sayadiEditId).length)}/۱۶
               </span>
             </div>
             <input
               type="text"
               inputMode="numeric"
               maxLength={16}
-              value={sayadiEditId}
-              onChange={(e) =>
-                setSayadiEditId(e.target.value.replace(/[^0-9]/g, '').slice(0, 16))
-              }
+              value={sayadiEditId ? toPersianDigits(normalizeSayadiId(sayadiEditId)) : ''}
+              onChange={(e) => setSayadiEditId(normalizeSayadiId(e.target.value))}
+              dir={sayadiEditId ? 'ltr' : 'rtl'}
               placeholder="شناسه ۱۶ رقمی صیاد"
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-black tracking-wider tabular-nums"
+              className={`w-full rounded-2xl border bg-slate-50 px-3.5 py-2.5 text-sm font-black tracking-wider text-right tabular-nums ${
+                sayadiEditId && !isValidSayadiIdFormat(sayadiEditId)
+                  ? 'border-rose-400'
+                  : sayadiEditId && isValidSayadiIdFormat(sayadiEditId)
+                  ? 'border-emerald-400'
+                  : 'border-slate-200'
+              }`}
             />
           </div>
 
@@ -5401,12 +5624,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <JalaliDatePicker value={remDateKey} onChange={setRemDateKey} required />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ساعت</label>
-              <input
-                type="time"
+              <label className="block text-xs font-bold text-slate-600 mb-1">ساعت (۲۴ ساعته)</label>
+              <PersianTimeSelect
                 value={remTime}
-                onChange={(e) => setRemTime(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                onChange={setRemTime}
+                startHour={7}
+                endHour={23}
+                stepMinutes={15}
+                allowEmpty
+                emptyLabel="بدون ساعت مشخص"
+                ariaLabel="ساعت یادآوری"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
           </div>

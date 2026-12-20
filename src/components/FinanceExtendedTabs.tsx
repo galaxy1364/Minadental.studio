@@ -20,6 +20,7 @@ import { GlassBottomSheet } from './GlassBottomSheet';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PaginatedCardList } from './PaginatedCardList';
 import { PalmerBadge } from './PalmerBadge';
+import { PersianTimeSelect } from './PersianTimeSelect';
 import { PrintSlipData } from './PrintSlipModal';
 import { TomanAmountInput } from './TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
@@ -39,6 +40,7 @@ import {
   SAYADI_STATUS_LABELS,
 } from '../utils/financeEngine';
 import { triggerHaptic } from '../utils/haptics';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   addJalaliMonths,
   formatJalaliDisplay,
@@ -47,6 +49,7 @@ import {
   formatPersianNumber,
   parseJalaliKey,
   PERSIAN_MONTHS,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 
@@ -200,7 +203,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       patientName: item?.patientName || activeStaff?.name || 'صندوق مطب',
       doctorName: item?.shiftHandoverTo || 'مدیر مطب',
       rows: [
-        { label: 'کارتخوان (POS)', value: formatToman(pos), highlight: 'primary' },
+        { label: 'کارتخوان', value: formatToman(pos), highlight: 'primary' },
         { label: 'کارت‌به‌کارت', value: formatToman(transfer) },
         { label: 'دریافتی نقدی', value: formatToman(cash), highlight: 'success' },
         { label: 'چک پاس‌شده', value: formatToman(check) },
@@ -331,19 +334,19 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       }
     }
 
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return Array.from(map.values())
       .map((r) => ({ ...r, balanceDue: Math.max(0, r.totalBilled - r.totalSettled) }))
       .filter((r) => {
         if (apFilterKind !== 'all' && r.vendorType !== apFilterKind) return false;
-        if (q && !r.vendorName.toLowerCase().includes(q)) return false;
+        if (q && !matchesPersianSearch(r.vendorName, q)) return false;
         return true;
       })
       .sort((a, b) => b.balanceDue - a.balanceDue);
   }, [labOrders, reminderPrefs.purchaseOrders, financials, apFilterKind, searchQuery]);
 
   const clinicExpensesList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return financials
       .filter((f) => {
         if (f.kind !== 'expense') return false;
@@ -353,9 +356,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         }
         if (!q) return true;
         return (
-          f.title.toLowerCase().includes(q) ||
-          f.patientName.toLowerCase().includes(q) ||
-          (f.notes || '').toLowerCase().includes(q)
+          matchesPersianSearch(f.title, q) ||
+          matchesPersianSearch(f.patientName, q) ||
+          matchesPersianSearch(f.notes, q)
         );
       })
       .sort((a, b) => b.dueDateKey.localeCompare(a.dueDateKey));
@@ -524,7 +527,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const patientMap = useMemo(() => new Map(patients.map((p) => [p.id, p])), [patients]);
 
   const insuredTreatments = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return treatments
       .filter((t) => t.status !== 'planned' && (t.insuranceShare || 0) > 0)
       .map((t) => {
@@ -552,10 +555,10 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         if (insCompanyFilter !== 'all' && row.insurer !== insCompanyFilter) return false;
         if (!q) return true;
         return (
-          row.trt.patientName.toLowerCase().includes(q) ||
-          row.trt.title.toLowerCase().includes(q) ||
-          row.insurer.toLowerCase().includes(q) ||
-          (row.trt.insuranceBatchCode || '').toLowerCase().includes(q)
+          matchesPersianSearch(row.trt.patientName, q) ||
+          matchesPersianSearch(row.trt.title, q) ||
+          matchesPersianSearch(row.insurer, q) ||
+          matchesPersianSearch(row.trt.insuranceBatchCode, q)
         );
       })
       .sort((a, b) => b.trt.dateKey.localeCompare(a.trt.dateKey));
@@ -627,7 +630,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const [walletReason, setWalletReason] = useState('');
 
   const walletRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return patients
       .map((p) => {
         const info = getPatientDebtInfo(p.id, p.fullName, p.phone);
@@ -637,16 +640,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         if (r.info.creditBalance <= 0) return false;
         if (!q) return true;
         return (
-          r.patient.fullName.toLowerCase().includes(q) ||
-          r.patient.phone.includes(q) ||
-          r.patient.fileNumber.toLowerCase().includes(q)
+          matchesPersianSearch(r.patient.fullName, q) ||
+          matchesPersianSearch(r.patient.phone, q) ||
+          matchesPersianSearch(r.patient.fileNumber, q)
         );
       })
       .sort((a, b) => b.info.creditBalance - a.info.creditBalance);
   }, [patients, getPatientDebtInfo, searchQuery]);
 
   const refundAndCreditHistory = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return financials
       .filter(
         (f) =>
@@ -657,8 +660,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       .filter((f) => {
         if (!q) return true;
         return (
-          f.patientName.toLowerCase().includes(q) ||
-          f.title.toLowerCase().includes(q)
+          matchesPersianSearch(f.patientName, q) ||
+          matchesPersianSearch(f.title, q)
         );
       })
       .sort((a, b) => b.dueDateKey.localeCompare(a.dueDateKey));
@@ -931,7 +934,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             {/* Fixed-Position Vertical Colored Register Summary */}
             <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs font-bold tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">کارتخوان (POS)</span>
+                <span className="text-slate-500">کارتخوان</span>
                 <strong className="font-black text-cyan-700">{shortToman(registerSummary.posTotal)}</strong>
               </div>
               <div className="flex items-center justify-between">
@@ -1196,6 +1199,33 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             <PaginatedCardList
               items={clinicExpensesList}
               pageSize={25}
+              emptyState={
+                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                    <Receipt className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-black text-slate-800">
+                      هنوز هزینه‌ای در این ماه ثبت نشده است
+                    </p>
+                    <p className="text-xs font-bold text-slate-500">
+                      اجاره، قبوض، خرید مواد و سایر هزینه‌های مطب را ثبت کنید تا سود خالص ماهانه دقیق محاسبه شود.
+                    </p>
+                  </div>
+                  {canManageFinance && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setExpModalOpen(true)}
+                        className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>ثبت هزینه جدید</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              }
               renderItem={(f) => (
                 <div
                   key={f.id}
@@ -1515,8 +1545,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
 
           {insuredTreatments.length === 0 ? (
-            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
-              پرونده بیمه‌ای یافت نشد.
+            <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <p className="text-sm font-black text-slate-800">
+                پرونده بیمه‌ای برای پیگیری یافت نشد
+              </p>
+              <p className="text-xs font-bold text-slate-500">
+                درمان‌هایی که دارای سهم بیمه پایه یا تکمیلی باشند به صورت خودکار در این لیست نمایش داده می‌شوند.
+              </p>
             </div>
           ) : (
             <PaginatedCardList
@@ -2435,39 +2473,55 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1">ساعت ورود</label>
-                <input
-                  type="time"
+                <PersianTimeSelect
                   value={attClockIn}
-                  onChange={(e) => setAttClockIn(e.target.value)}
+                  onChange={setAttClockIn}
+                  startHour={6}
+                  endHour={23}
+                  stepMinutes={15}
+                  allowEmpty
+                  emptyLabel="—"
+                  ariaLabel="ساعت ورود پرسنل"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black tabular-nums"
                 />
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1">ساعت خروج</label>
-                <input
-                  type="time"
+                <PersianTimeSelect
                   value={attClockOut}
-                  onChange={(e) => setAttClockOut(e.target.value)}
+                  onChange={setAttClockOut}
+                  startHour={6}
+                  endHour={23}
+                  stepMinutes={15}
+                  allowEmpty
+                  emptyLabel="—"
+                  ariaLabel="ساعت خروج پرسنل"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black tabular-nums"
                 />
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1">تأخیر (دقیقه)</label>
                 <input
-                  type="number"
-                  min={0}
-                  value={attLateMinutes}
-                  onChange={(e) => setAttLateMinutes(Number(e.target.value) || 0)}
+                  type="text"
+                  inputMode="numeric"
+                  value={toPersianDigits(attLateMinutes)}
+                  onChange={(e) => {
+                    const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
+                    setAttLateMinutes(Math.min(600, Math.max(0, parsed || 0)));
+                  }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black text-center tabular-nums"
                 />
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1">اضافه‌کاری (دقیقه)</label>
                 <input
-                  type="number"
-                  min={0}
-                  value={attOvertimeMinutes}
-                  onChange={(e) => setAttOvertimeMinutes(Number(e.target.value) || 0)}
+                  type="text"
+                  inputMode="numeric"
+                  value={toPersianDigits(attOvertimeMinutes)}
+                  onChange={(e) => {
+                    const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
+                    setAttOvertimeMinutes(Math.min(600, Math.max(0, parsed || 0)));
+                  }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black text-center tabular-nums"
                 />
               </div>

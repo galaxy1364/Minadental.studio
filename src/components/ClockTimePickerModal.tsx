@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Clock, Keyboard } from 'lucide-react';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { triggerHaptic } from '../utils/haptics';
+import { toAsciiDigits } from '../utils/iranValidation';
 import { toPersianDigits } from '../utils/jalali';
 
 interface ClockTimePickerModalProps {
@@ -15,7 +16,7 @@ interface ClockTimePickerModalProps {
 }
 
 function parse24To12(time24: string): { hour12: number; minute: number; isPm: boolean } {
-  const [hStr = '9', mStr = '0'] = (time24 || '09:00').split(':');
+  const [hStr = '9', mStr = '0'] = toAsciiDigits(time24 || '09:00').split(':');
   const h24 = Math.min(23, Math.max(0, parseInt(hStr, 10) || 9));
   const minute = Math.min(59, Math.max(0, parseInt(mStr, 10) || 0));
   const isPm = h24 >= 12;
@@ -123,8 +124,8 @@ export const ClockTimePickerModal: React.FC<ClockTimePickerModalProps> = ({
   const commitConfirm = () => {
     triggerHaptic('medium');
     if (inputMode === 'type') {
-      const parsedH = Math.min(12, Math.max(1, parseInt(hourInput, 10) || hour12));
-      const parsedM = Math.min(59, Math.max(0, parseInt(minuteInput, 10) || 0));
+      const parsedH = Math.min(12, Math.max(1, parseInt(toAsciiDigits(hourInput), 10) || hour12));
+      const parsedM = Math.min(59, Math.max(0, parseInt(toAsciiDigits(minuteInput), 10) || 0));
       onChange(to24String(parsedH, parsedM, isPm));
     } else {
       onChange(to24String(hour12, minute, isPm));
@@ -320,13 +321,12 @@ export const ClockTimePickerModal: React.FC<ClockTimePickerModalProps> = ({
                   <div className="flex items-center justify-center gap-3" dir="ltr">
                     <div className="w-16">
                       <input
-                        type="number"
-                        min={1}
-                        max={12}
+                        type="text"
                         inputMode="numeric"
+                        maxLength={2}
                         value={hourInput}
                         onChange={(e) => {
-                          const v = e.target.value.slice(0, 2);
+                          const v = toAsciiDigits(e.target.value).replace(/\D/g, '').slice(0, 2);
                           setHourInput(v);
                           const n = parseInt(v, 10);
                           if (n >= 1 && n <= 12) setHour12(n);
@@ -340,13 +340,12 @@ export const ClockTimePickerModal: React.FC<ClockTimePickerModalProps> = ({
                     <span className="text-2xl font-bold text-slate-700 pb-4">:</span>
                     <div className="w-16">
                       <input
-                        type="number"
-                        min={0}
-                        max={59}
+                        type="text"
                         inputMode="numeric"
+                        maxLength={2}
                         value={minuteInput}
                         onChange={(e) => {
-                          const v = e.target.value.slice(0, 2);
+                          const v = toAsciiDigits(e.target.value).replace(/\D/g, '').slice(0, 2);
                           setMinuteInput(v);
                           const n = parseInt(v, 10);
                           if (n >= 0 && n <= 59) setMinute(n);

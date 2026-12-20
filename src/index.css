@@ -1002,3 +1002,85 @@ html.dark .from-violet-50, html.dark .from-indigo-50\/70 { --tw-gradient-from: v
 html.dark .via-indigo-50\/50 { --tw-gradient-via: var(--md-tone-violet-bg); }
 html.dark .to-violet-50, html.dark .to-indigo-50 { --tw-gradient-to: var(--md-tone-violet-bg); }
 
+/* ==================== OFFICIAL CLINIC PRINT ISOLATION & DARK-MODE RESET ==================== */
+@media print {
+  html,
+  html.dark,
+  body,
+  html.dark body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    color-scheme: light !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  body.md-print-slip-active > *:not(.md-print-slip-root) {
+    display: none !important;
+  }
+
+  .md-print-slip-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+  }
+
+  .md-print-slip-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  html.dark .md-print-slip-sheet,
+  html.dark .md-print-slip-sheet .bg-white,
+  html.dark .md-print-slip-sheet .bg-slate-50,
+  html.dark .md-print-slip-sheet .bg-slate-50\/70,
+  html.dark .md-print-slip-sheet .bg-slate-50\/50,
+  html.dark .md-print-slip-sheet .bg-slate-50\/40 {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  html.dark .md-print-slip-sheet .text-slate-950,
+  html.dark .md-print-slip-sheet .text-slate-900,
+  html.dark .md-print-slip-sheet .text-slate-800 {
+    color: #0f172a !important;
+  }
+
+  html.dark .md-print-slip-sheet .text-slate-700,
+  html.dark .md-print-slip-sheet .text-slate-600,
+  html.dark .md-print-slip-sheet .text-slate-500 {
+    color: #334155 !important;
+  }
+
+  html.dark .md-print-slip-sheet .border-slate-200,
+  html.dark .md-print-slip-sheet .border-slate-300 {
+    border-color: #cbd5e1 !important;
+  }
+
+  .md-print-slip-sheet thead {
+    display: table-header-group;
+  }
+
+  .md-print-slip-sheet tr,
+  .md-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+

@@ -23,7 +23,12 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { compressImageFile } from '../utils/imageCompress';
 import { getConsentTemplateById, IRANIAN_CONSENT_TEMPLATES } from '../utils/iranianLegalConsents';
-import { isValidForeignId, isValidIranianNationalId, toAsciiDigits } from '../utils/iranValidation';
+import {
+  getCurrentIranTehranTimeHHMM,
+  isValidForeignId,
+  isValidIranianNationalId,
+  toAsciiDigits,
+} from '../utils/iranValidation';
 import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import {
   createConsentRequestSqlApi,
@@ -267,14 +272,17 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       return;
     }
     const cleanId = toAsciiDigits(signerNationalId).trim();
+    const isIranianId = isValidIranianNationalId(cleanId);
     const idDigits = cleanId.replace(/\D/g, '');
-    const idValid =
-      (idDigits.length === 10 && isValidIranianNationalId(idDigits)) ||
-      (isValidForeignId(cleanId) && (/[A-Za-z]/.test(cleanId) || idDigits.length >= 11));
-    if (!idValid) {
+    const isForeignId =
+      !isIranianId &&
+      isValidForeignId(cleanId) &&
+      (/[A-Za-z]/.test(cleanId) || idDigits.length >= 11);
+    if (!isIranianId && !isForeignId) {
       setErrorMsg('کد ملی ۱۰ رقمی معتبر (یا کد فراگیر اتباع) برای اعتبار قانونی الزامی است.');
       return;
     }
+    const normalizedSignerId = isIranianId ? cleanId.replace(/[\s-]/g, '') : cleanId;
     if (signerRole === 'guardian' && !guardianRelation.trim()) {
       setErrorMsg('نسبت ولی قانونی با بیمار را وارد کنید.');
       return;
@@ -298,9 +306,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
     const today = getTodayJalaliKey();
     const now = new Date();
-    const signedTime = `${String(now.getHours()).padStart(2, '0')}:${String(
-      now.getMinutes()
-    ).padStart(2, '0')}`;
+    const signedTime = getCurrentIranTehranTimeHHMM(now);
 
     try {
       await requestTwoStepConfirmation({
@@ -343,7 +349,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
           signedTime,
           signerFullName: signerFullName.trim(),
           signerFatherName: signerFatherName.trim(),
-          signerNationalId: cleanId,
+          signerNationalId: normalizedSignerId,
           signerRole,
           guardianRelation: signerRole === 'guardian' ? guardianRelation.trim() : undefined,
           witnessName: witnessName.trim() || doctorName,
@@ -723,10 +729,12 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  dir={signerNationalId ? 'ltr' : 'rtl'}
                   value={signerNationalId}
                   onChange={(e) => setSignerNationalId(e.target.value)}
                   placeholder="کد ملی ۱۰ رقمی معتبر *"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums dir-ltr text-right"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums text-right"
                 />
                 <input
                   type="text"
@@ -753,7 +761,6 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                 <input
                   type="file"
                   accept="image/*"
-                  capture="user"
                   onChange={handlePhotoUpload}
                   className="hidden"
                 />

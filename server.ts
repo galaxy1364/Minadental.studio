@@ -65,6 +65,7 @@ import {
 } from './src/server/securityMiddleware.ts';
 import { readJsonSafe, registerPlatformRoutes } from './src/server/platformRoutes.ts';
 import { formatPersianNumber } from './src/utils/jalali.ts';
+import { isValidSayadiIdFormat } from './src/utils/iranValidation.ts';
 import {
   computeLiveDaysLeftIran,
   getIranNowParts,
@@ -4698,9 +4699,10 @@ export async function createClinicApiApp(): Promise<express.Express> {
         if (fin.sayadiStatus === 'replaced') continue;
         const dLeft = computeLiveDaysLeftIran(fin.dueDateKey, 99);
         const isCheck = fin.kind === 'check' || fin.kind === 'guarantee_check';
-        const sayadiDigits = typeof fin.sayadiId === 'string' ? fin.sayadiId.replace(/\D/g, '') : '';
+        const hasValidSayadi =
+          typeof fin.sayadiId === 'string' && isValidSayadiIdFormat(fin.sayadiId);
         const unregisteredSayadi =
-          isCheck && (sayadiDigits.length < 16 || fin.sayadiStatus === 'unregistered');
+          isCheck && (!hasValidSayadi || fin.sayadiStatus === 'unregistered');
         const lead = isCheck ? checkLead : instLead;
 
         if (fin.status === 'bounced' || dLeft <= lead || (unregisteredSayadi && dLeft <= 10)) {

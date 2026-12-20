@@ -222,7 +222,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
   onSearchChange,
   searchPlaceholder = 'جستجو...',
   onBack,
-  showBack = false,
+  showBack = true,
   headerAction,
   children,
 }) => {
@@ -319,9 +319,9 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
       <div className="max-w-6xl mx-auto space-y-2.5">
         {/* Sticky Full-Screen iOS 27 Liquid Glass Module Header Card */}
         <section
-          className={`sticky top-0 z-20 pt-1 pb-1.5 -mx-0.5 px-0.5 bg-[#dce8f7]/95 dark:bg-[#0b1220]/95 backdrop-blur-md`}
+          className="sticky top-0 z-20 pt-1 pb-2 -mx-1.5 sm:-mx-3 px-1.5 sm:px-3 bg-[#dce8f7] dark:bg-[#0b1220]"
         >
-          <div className={`glass-surface rounded-[22px] ${isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'}`}>
+          <div className={`glass-surface !bg-white/95 dark:!bg-slate-900/95 rounded-[22px] ${isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div

@@ -47,7 +47,7 @@ import {
   Treatment,
 } from '../../types/clinic';
 import { triggerHaptic } from '../../utils/haptics';
-import { formatToman, toPersianDigits } from '../../utils/jalali';
+import { formatToman, toEnglishDigits, toPersianDigits } from '../../utils/jalali';
 import { IMPLANT_STEPS, shortToman } from './constants';
 
 export interface ImplantOrderFormSheetProps {
@@ -1369,11 +1369,13 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 یادآور (روز قبل)
               </label>
               <input
-                type="number"
-                min={0}
-                max={30}
-                value={impRemDays}
-                onChange={(e) => setImpRemDays(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(impRemDays)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setImpRemDays(d ? Math.max(0, Math.min(30, Number(d))) : 0);
+                }}
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
               />
             </div>
@@ -1445,23 +1447,27 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 تورک (Ncm)
               </label>
               <input
-                type="number"
-                min={5}
-                max={80}
-                value={impTorqueNcm}
-                onChange={(e) => setImpTorqueNcm(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black dir-ltr text-center tabular-nums"
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(impTorqueNcm)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setImpTorqueNcm(d ? Math.max(5, Math.min(80, Number(d))) : 5);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-center tabular-nums"
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">ثبات (ISQ)</label>
               <input
-                type="number"
-                min={30}
-                max={99}
-                value={impIsqValue}
-                onChange={(e) => setImpIsqValue(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black dir-ltr text-center tabular-nums"
+                type="text"
+                inputMode="numeric"
+                value={toPersianDigits(impIsqValue)}
+                onChange={(e) => {
+                  const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                  setImpIsqValue(d ? Math.max(30, Math.min(99, Number(d))) : 30);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-center tabular-nums"
               />
             </div>
             <div>
@@ -1510,8 +1516,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               type="text"
               value={impExtraToothDraft}
               onChange={(e) => setImpExtraToothDraft(e.target.value)}
+              dir={impExtraToothDraft ? 'ltr' : 'rtl'}
               placeholder="پایه همزمان (مثلاً UR 5)"
-              className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-right"
+              className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-right"
             />
             <button
               type="button"

@@ -141,6 +141,30 @@ export function normalizePersianPhrase(input: string): string {
   return normalizePersianText(input, { preserveZwnj: false });
 }
 
+/**
+ * Search-oriented Persian/Arabic/Latin normalizer:
+ * - Unifies Arabic Yeh/Kaf/Teh-Marbuta/Alef variants (ي ى ئ -> ی, ك ڪ -> ک, ة -> ه, آ أ إ -> ا)
+ * - Converts Persian & Arabic-Indic digits to ASCII 0-9
+ * - Collapses ZWNJ (\u200c) and whitespace so "عصب‌کشی" matches "عصب کشی" and "عصب كشي"
+ * - Lowercases Latin text for Palmer codes, barcodes, and implant brands
+ */
+export function normalizePersianSearch(input: string | null | undefined): string {
+  return normalizePersianText(String(input ?? ''), { preserveZwnj: false })
+    .replace(/ئ/g, 'ی')
+    .replace(/ة/g, 'ه')
+    .replace(/[آأإ]/g, 'ا')
+    .toLowerCase();
+}
+
+export function matchesPersianSearch(
+  haystack: string | null | undefined,
+  normalizedQuery: string
+): boolean {
+  if (!normalizedQuery) return true;
+  if (!haystack) return false;
+  return normalizePersianSearch(haystack).includes(normalizedQuery);
+}
+
 export function parsePersianNumberWords(input: string): number | null {
   const norm = normalizePersianPhrase(input);
   const directNum = norm.match(/\b(\d+)\b/);

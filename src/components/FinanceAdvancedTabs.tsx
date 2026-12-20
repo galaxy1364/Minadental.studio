@@ -40,7 +40,8 @@ import {
 } from '../utils/financeEngine';
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, buildWhatsAppHref } from '../utils/iosCapabilities';
-import { isValidIranianSheba, normalizeIranianSheba } from '../utils/iranValidation';
+import { buildTelHref, isValidIranianSheba, normalizeIranianSheba } from '../utils/iranValidation';
+import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   formatJalaliDisplay,
   formatToman,
@@ -48,6 +49,7 @@ import {
   formatPersianNumber,
   parseJalaliKey,
   PERSIAN_MONTHS,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 
@@ -197,7 +199,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   );
 
   const filteredAgingRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return agingReport.rows.filter((r) => {
       if (agingFilter === 'high_risk' && !r.isHighRisk) return false;
       if (
@@ -209,9 +211,9 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       }
       if (!q) return true;
       return (
-        r.patientName.toLowerCase().includes(q) ||
-        r.fileNumber.toLowerCase().includes(q) ||
-        r.patientPhone.includes(q)
+        matchesPersianSearch(r.patientName, q) ||
+        matchesPersianSearch(r.fileNumber, q) ||
+        matchesPersianSearch(r.patientPhone, q)
       );
     });
   }, [agingReport.rows, agingFilter, searchQuery]);
@@ -240,14 +242,14 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   );
 
   const filteredProfRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     if (!q) return profReport.rows;
     return profReport.rows.filter(
       (r) =>
-        r.patientName.toLowerCase().includes(q) ||
-        r.title.toLowerCase().includes(q) ||
-        r.doctorName.toLowerCase().includes(q) ||
-        r.category.toLowerCase().includes(q)
+        matchesPersianSearch(r.patientName, q) ||
+        matchesPersianSearch(r.title, q) ||
+        matchesPersianSearch(r.doctorName, q) ||
+        matchesPersianSearch(r.category, q)
     );
   }, [profReport.rows, searchQuery]);
 
@@ -259,14 +261,14 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
   const auditLogs = reminderPrefs.financeAuditLogs ?? [];
   const filteredAuditLogs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizePersianSearch(searchQuery);
     return auditLogs.filter((l) => {
       if (auditFilter !== 'all' && l.action !== auditFilter) return false;
       if (!q) return true;
       return (
-        l.patientName.toLowerCase().includes(q) ||
-        l.staffName.toLowerCase().includes(q) ||
-        l.title.toLowerCase().includes(q)
+        matchesPersianSearch(l.patientName, q) ||
+        matchesPersianSearch(l.staffName, q) ||
+        matchesPersianSearch(l.title, q)
       );
     });
   }, [auditLogs, auditFilter, searchQuery]);
@@ -352,7 +354,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
               <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
                 <Landmark className="w-5 h-5" />
               </div>
-              <span className="text-sm font-black text-slate-900">حساب‌ها و کارتخوان (POS)</span>
+              <span className="text-sm font-black text-slate-900">حساب‌ها و کارتخوان</span>
             </div>
             {canManageFinance && (
               <button
@@ -361,7 +363,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 className="px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-black flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
-                حساب / POS
+                حساب و کارتخوان
               </button>
             )}
           </div>
@@ -396,7 +398,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 onClick={() =>
                   downloadFinanceCsvExcel(
                     `bank-recon-${today}`,
-                    ['حساب / POS', 'بانک', 'تعداد تراکنش', 'ورودی', 'خروجی', 'خالص'],
+                    ['حساب / کارتخوان', 'بانک', 'تعداد تراکنش', 'ورودی', 'خروجی', 'خالص'],
                     bankRecon.rows.map((r) => [
                       r.label,
                       r.bankName,
@@ -467,10 +469,10 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleDeleteBankAccount(row.accountId)}
-                      className="p-1 text-rose-500 hover:text-rose-700"
+                      className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-rose-500 hover:text-rose-700 hover:bg-rose-50"
                       aria-label="حذف حساب"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -478,7 +480,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
               <div className="rounded-xl bg-slate-50/80 border border-slate-100 px-3 py-2 space-y-1 text-xs tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">واریزی (تطبیق POS)</span>
+                  <span className="font-bold text-slate-500">واریزی (تطبیق کارتخوان)</span>
                   <span className="font-black text-emerald-700">{shortToman(row.inflow)}</span>
                 </div>
                 <div className="flex items-center justify-between">
@@ -571,31 +573,34 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">شماره پایانه POS</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">شماره پایانه کارتخوان</label>
                 <input
                   type="text"
-                  dir="ltr"
+                  dir={accTerminalId ? 'ltr' : 'rtl'}
                   value={accTerminalId}
-                  onChange={(e) => setAccTerminalId(e.target.value)}
+                  onChange={(e) => setAccTerminalId(toEnglishDigits(e.target.value))}
                   placeholder="اختیاری"
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-right tabular-nums"
                 />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">۴ رقم آخر کارت</label>
                 <input
                   type="text"
-                  dir="ltr"
+                  inputMode="numeric"
+                  dir={accCardLast4 ? 'ltr' : 'rtl'}
                   maxLength={4}
-                  value={accCardLast4}
-                  onChange={(e) => setAccCardLast4(e.target.value)}
-                  placeholder="1234"
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums"
+                  value={accCardLast4 ? toPersianDigits(accCardLast4) : ''}
+                  onChange={(e) =>
+                    setAccCardLast4(toEnglishDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 4))
+                  }
+                  placeholder="۱۲۳۴"
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-right tabular-nums"
                 />
               </div>
             </div>
             <p className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">
-              اتصال مستقیم کارتخوان PC-POS از طریق تنظیمات سرور انجام می‌شود.
+              اتصال مستقیم دستگاه کارتخوان از طریق تنظیمات سرور انجام می‌شود.
             </p>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -807,7 +812,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 {row.patientPhone && (
                   <div className="flex items-center gap-1.5">
                     <a
-                      href={`tel:${row.patientPhone}`}
+                      href={buildTelHref(row.patientPhone)}
                       className="flex-1 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black flex items-center justify-center gap-1"
                     >
                       <Phone className="w-3.5 h-3.5" />
@@ -1255,7 +1260,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
           <div className="rounded-2xl bg-slate-50/70 border border-slate-200/60 p-3 space-y-1 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-500">کارتخوان (POS)</span>
+              <span className="font-bold text-slate-500">کارتخوان</span>
               <span className="font-black text-sky-700">{shortToman(taxReport.posCollected)}</span>
             </div>
             <div className="flex items-center justify-between">
@@ -1370,11 +1375,13 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <input
-              type="number"
-              min={0}
-              max={100}
-              value={discountCapDraft}
-              onChange={(e) => setDiscountCapDraft(Number(e.target.value))}
+              type="text"
+              inputMode="numeric"
+              value={toPersianDigits(discountCapDraft)}
+              onChange={(e) => {
+                const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                setDiscountCapDraft(d ? Math.max(0, Math.min(100, Number(d))) : 0);
+              }}
               className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black tabular-nums"
             />
             <span className="text-xs font-black text-slate-600">درصد</span>

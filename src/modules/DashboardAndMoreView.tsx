@@ -647,9 +647,9 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                 }}
                 className="cursor-pointer rounded-[22px] p-4 sm:p-4.5 min-h-[144px] sm:min-h-[154px] bg-gradient-to-br from-emerald-50 to-white border border-emerald-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2.5 transition active:scale-[0.985]"
               >
-                <div className="flex items-start justify-between gap-1.5">
+                <div className="flex items-start justify-between gap-1">
                   <div className="min-w-0">
-                    <span className="block text-[12px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap">
+                    <span className="block text-[11.5px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap">
                       مالی و سررسید
                     </span>
                     <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-emerald-600 mt-0.5 whitespace-nowrap">
@@ -657,8 +657,8 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       <span>تمام‌صفحه</span>
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
-                    {toPersianDigits(dueTodayOrOverdueFinancials.length)} سررسید
+                  <span className="px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-black tabular-nums whitespace-nowrap shrink-0">
+                    {toPersianDigits(dueTodayOrOverdueFinancials.length)} مورد
                   </span>
                 </div>
                 <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2 tabular-nums">

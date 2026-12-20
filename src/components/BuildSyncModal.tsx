@@ -264,12 +264,24 @@ export const BuildSyncModal: React.FC<BuildSyncModalProps> = ({ open, onClose })
               </div>
 
               {lastChecked && (
-                <p className="text-[10px] text-slate-400 text-center font-bold">
-                  آخرین استعلام زنده از سرور:{' '}
+                <p className="text-[10px] text-slate-400 text-center font-bold tabular-nums">
+                  آخرین استعلام زنده از سرور (تهران):{' '}
                   {toPersianDigits(
-                    `${String(lastChecked.getHours()).padStart(2, '0')}:${String(
-                      lastChecked.getMinutes()
-                    ).padStart(2, '0')}:${String(lastChecked.getSeconds()).padStart(2, '0')}`
+                    (() => {
+                      try {
+                        return new Intl.DateTimeFormat('en-GB', {
+                          timeZone: 'Asia/Tehran',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                          hour12: false,
+                        }).format(lastChecked);
+                      } catch {
+                        return `${String(lastChecked.getHours()).padStart(2, '0')}:${String(
+                          lastChecked.getMinutes()
+                        ).padStart(2, '0')}:${String(lastChecked.getSeconds()).padStart(2, '0')}`;
+                      }
+                    })()
                   )}
                 </p>
               )}

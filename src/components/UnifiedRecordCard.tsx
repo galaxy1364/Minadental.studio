@@ -6,6 +6,7 @@ import {
   inferClinicalProcedureTag,
 } from '../utils/clinicalProcedures';
 import { triggerHaptic } from '../utils/haptics';
+import { buildTelHref } from '../utils/iranValidation';
 import { PalmerBadge } from './PalmerBadge';
 import { SmartSmsContextHint, SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
@@ -47,7 +48,7 @@ export interface UnifiedRecordCardProps {
   /** Slot 9 Value */
   balanceText: string;
   /** Semantic tone for Slot 9 remaining balance */
-  balanceTone?: 'neutral' | 'success' | 'danger' | 'warning';
+  balanceTone?: 'neutral' | 'info' | 'success' | 'danger' | 'warning';
   /** Optional subtle accent hex from the active module theme */
   accentHex?: string;
   /** Optional context hint so Smart SMS pre-selects the most relevant template */
@@ -77,6 +78,7 @@ const STATUS_BADGE_COLORS: Record<NonNullable<UnifiedRecordCardProps['statusTone
 
 const BALANCE_TEXT_COLORS: Record<NonNullable<UnifiedRecordCardProps['balanceTone']>, string> = {
   neutral: 'text-slate-900 dark:text-slate-100',
+  info: 'text-sky-700 dark:text-sky-300',
   success: 'text-emerald-800 dark:text-emerald-300',
   danger: 'text-red-700 dark:text-red-300',
   warning: 'text-amber-800 dark:text-amber-300',
@@ -234,7 +236,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             >
               {resolvedPhone ? (
                 <a
-                  href={`tel:${resolvedPhone}`}
+                  href={buildTelHref(resolvedPhone)}
                   onClick={(e) => {
                     e.stopPropagation();
                     triggerHaptic('light');
@@ -285,15 +287,13 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
 
             <div
               data-mina-slot="4"
-              title={safeTooth || '—'}
+              title={safeTooth || undefined}
               className="w-[52px] h-[22px] flex items-center justify-center overflow-hidden shrink-0"
             >
               {safeTooth ? (
                 <PalmerBadge code={safeTooth} accentHex={accentHex} size="xs" />
               ) : (
-                <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 leading-none">
-                  —
-                </span>
+                <span aria-hidden="true" className="text-[10.5px] leading-none" />
               )}
             </div>
 

@@ -1,6 +1,6 @@
-import { toJalaali } from 'jalaali-js';
 import { useCallback, useEffect, useState } from 'react';
-import { toPersianDigits, PERSIAN_MONTHS } from './jalali';
+import { getCurrentIranTehranTimeHHMM } from './iranValidation';
+import { getJalaliInTehran, toPersianDigits, PERSIAN_MONTHS } from './jalali';
 
 export interface AppBuildInfo {
   version: string;
@@ -39,11 +39,10 @@ export function formatBuildTimeJalali(isoString?: string): string {
   try {
     const d = new Date(isoString);
     if (isNaN(d.getTime())) return isoString;
-    const j = toJalaali(d.getFullYear(), d.getMonth() + 1, d.getDate());
-    const hours = String(d.getHours()).padStart(2, '0');
-    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const j = getJalaliInTehran(d);
+    const hhmm = getCurrentIranTehranTimeHHMM(d);
     const monthName = PERSIAN_MONTHS[j.jm - 1] || '';
-    return `${toPersianDigits(j.jd)} ${monthName} ${toPersianDigits(j.jy)} — ساعت ${toPersianDigits(`${hours}:${minutes}`)}`;
+    return `${toPersianDigits(j.jd)} ${monthName} ${toPersianDigits(j.jy)} — ساعت ${toPersianDigits(hhmm)}`;
   } catch {
     return isoString;
   }

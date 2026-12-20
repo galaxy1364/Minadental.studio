@@ -38,10 +38,12 @@ import type {
 import { triggerHaptic } from '../utils/haptics';
 import { compressImageFile } from '../utils/imageCompress';
 import { DEFAULT_CLINIC_UNITS } from '../utils/inventoryEngine';
-import { addDaysToJalaliKey, formatJalaliDisplay, formatPersianTimeHHMM, formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
+import { addDaysToJalaliKey, formatJalaliDisplay, formatPersianTimeHHMM, formatToman, getTodayJalaliKey, toEnglishDigits, toPersianDigits } from '../utils/jalali';
 import { runAiAgentApi, runAiVisionApi, transcribeAiAudioApi } from '../utils/sqlSyncClient';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PalmerToothPicker } from './PalmerBadge';
+import { PersianTimeSelect } from './PersianTimeSelect';
 import { TomanAmountInput } from './TomanAmountInput';
 
 interface ChatTurn {
@@ -837,34 +839,37 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 mb-0.5">ساعت</label>
-                  <input
-                    type="time"
+                  <PersianTimeSelect
                     value={p.time}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       updateProposalInTurns(proposal.id, (prev) => ({
                         ...prev,
-                        payload: { ...(prev as AiAppointmentProposal).payload, time: e.target.value },
+                        payload: { ...(prev as AiAppointmentProposal).payload, time: val },
                       }) as AiActionProposal)
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-xs font-black dir-ltr tabular-nums"
+                    startHour={8}
+                    endHour={22}
+                    stepMinutes={15}
+                    ariaLabel="ساعت نوبت پیشنهادی"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-xs font-black tabular-nums"
                   />
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 mb-0.5">مدت (دقیقه)</label>
                   <input
-                    type="number"
-                    min={10}
-                    step={5}
-                    value={p.durationMin}
-                    onChange={(e) =>
+                    type="text"
+                    inputMode="numeric"
+                    value={toPersianDigits(p.durationMin)}
+                    onChange={(e) => {
+                      const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                       updateProposalInTurns(proposal.id, (prev) => ({
                         ...prev,
                         payload: {
                           ...(prev as AiAppointmentProposal).payload,
-                          durationMin: Math.max(10, parseInt(e.target.value, 10) || 30),
+                          durationMin: Math.max(10, Math.min(240, Number(d) || 30)),
                         },
-                      }) as AiActionProposal)
-                    }
+                      }) as AiActionProposal);
+                    }}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-xs font-black text-center tabular-nums"
                   />
                 </div>
@@ -995,18 +1000,41 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               {isCheck && (
                 <>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-0.5">شناسه صیادی (۱۶ رقم)</label>
+                    <div className="flex items-center justify-between mb-0.5">
+                      <label className="text-[10px] font-bold text-slate-500">شناسه صیادی (۱۶ رقم)</label>
+                      <span
+                        className={`text-[10px] font-black tabular-nums ${
+                          p.sayadiId && isValidSayadiIdFormat(p.sayadiId)
+                            ? 'text-emerald-700'
+                            : p.sayadiId
+                            ? 'text-rose-600'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {toPersianDigits(normalizeSayadiId(p.sayadiId || '').length)}/۱۶
+                      </span>
+                    </div>
                     <input
                       type="text"
-                      value={p.sayadiId || ''}
-                      onChange={(e) =>
+                      inputMode="numeric"
+                      maxLength={16}
+                      value={p.sayadiId ? toPersianDigits(normalizeSayadiId(p.sayadiId)) : ''}
+                      onChange={(e) => {
+                        const clean = normalizeSayadiId(e.target.value);
                         updateProposalInTurns(proposal.id, (prev) => ({
                           ...prev,
-                          payload: { ...(prev as AiFinancialProposal).payload, sayadiId: e.target.value },
-                        }) as AiActionProposal)
-                      }
+                          payload: { ...(prev as AiFinancialProposal).payload, sayadiId: clean },
+                        }) as AiActionProposal);
+                      }}
+                      dir={p.sayadiId ? 'ltr' : 'rtl'}
                       placeholder="۱۶ رقم صیادی"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono font-bold dir-ltr"
+                      className={`w-full rounded-xl border bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-right tabular-nums ${
+                        p.sayadiId && !isValidSayadiIdFormat(p.sayadiId)
+                          ? 'border-rose-400'
+                          : p.sayadiId && isValidSayadiIdFormat(p.sayadiId)
+                          ? 'border-emerald-400'
+                          : 'border-slate-200'
+                      }`}
                     />
                   </div>
                   <div>
@@ -1151,16 +1179,19 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                   }) as AiActionProposal)
                 }
               />
-              <input
-                type="time"
+              <PersianTimeSelect
                 value={p.time || '10:00'}
-                onChange={(e) =>
+                onChange={(val) =>
                   updateProposalInTurns(proposal.id, (prev) => ({
                     ...prev,
-                    payload: { ...(prev as AiReminderProposal).payload, time: e.target.value },
+                    payload: { ...(prev as AiReminderProposal).payload, time: val },
                   }) as AiActionProposal)
                 }
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold dir-ltr"
+                startHour={7}
+                endHour={23}
+                stepMinutes={15}
+                ariaLabel="ساعت یادآور پیشنهادی"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold tabular-nums"
               />
             </div>
           );
@@ -1269,10 +1300,12 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 mb-0.5">تعداد ({p.unit})</label>
                 <input
-                  type="number"
-                  value={Math.abs(p.quantityDelta)}
+                  type="text"
+                  inputMode="numeric"
+                  value={toPersianDigits(Math.abs(p.quantityDelta))}
                   onChange={(e) => {
-                    const q = Math.max(1, parseInt(e.target.value, 10) || 1);
+                    const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                    const q = Math.max(1, Number(d) || 1);
                     updateProposalInTurns(proposal.id, (prev) => ({
                       ...prev,
                       payload: {
