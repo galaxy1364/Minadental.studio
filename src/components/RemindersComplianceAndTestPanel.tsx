@@ -264,16 +264,20 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
           <button
             type="button"
             onClick={handleToggleAlwaysOn}
-            className={`w-10 h-6 rounded-full transition-colors relative shrink-0 ${
-              alwaysOn ? 'bg-emerald-500' : 'bg-slate-300'
-            }`}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0"
             aria-label="تغییر حالت همیشه فعال"
           >
             <span
-              className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
-                alwaysOn ? 'left-0.5' : 'left-4.5'
+              className={`w-10 h-6 rounded-full transition-colors relative block ${
+                alwaysOn ? 'bg-emerald-500' : 'bg-slate-300'
               }`}
-            />
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                  alwaysOn ? 'left-0.5' : 'left-4.5'
+                }`}
+              />
+            </span>
           </button>
         </div>
 

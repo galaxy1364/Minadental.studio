@@ -46,6 +46,7 @@ import {
 } from '../domain/taxInvoice.ts';
 import { invokeExternalProviderContract } from '../server/externalContracts.ts';
 import { redactPiiText } from '../server/observability.ts';
+import { getJalaliKeyInTehran } from '../utils/jalali.ts';
 import {
   AUDIT_CHAIN_GENESIS_HASH,
   computeAuditEntryHash,
@@ -2329,7 +2330,7 @@ export async function deleteEntitySql(params: {
       throw error;
     }
     console.error('Database deleteEntity failed:', error);
-    throw new Error('خطا در بروزرسانی رکورد در پایگاه داده', { cause: error });
+    throw new Error('خطا در به‌روزرسانی رکورد در پایگاه داده', { cause: error });
   }
 }
 
@@ -5632,7 +5633,7 @@ export async function processIncomingSmsReplySql(params: {
     };
   }
 
-  const isConfirm = /^(1|تایید|تائید|بله|ok|yes|موافقم)$/i.test(cleanText) || /تایید|تائید|حتما|میام/i.test(cleanText);
+  const isConfirm = /^(1|تایید|تأیید|تائید|بله|ok|yes|موافقم)$/i.test(cleanText) || /تایید|تأیید|تائید|حتما|میام/i.test(cleanText);
   const isCancel = /^(2|لغو|کنسل|نه|cancel|no|نمیام)$/i.test(cleanText) || /لغو|کنسل|انصراف/i.test(cleanText);
 
   const upcomingRows = await db
@@ -5675,7 +5676,7 @@ export async function processIncomingSmsReplySql(params: {
       category: 'sms',
       title:
         newStatus === 'confirmed'
-          ? 'پاسخ پیامک: تایید نوبت توسط بیمار ✓'
+          ? 'پاسخ پیامک: تأیید نوبت توسط بیمار ✓'
           : newStatus === 'cancelled'
           ? 'پاسخ پیامک: لغو نوبت توسط بیمار ✕'
           : 'پیامک ورودی از بیمار',
@@ -7057,13 +7058,22 @@ export async function runMigrationDryRunOrApplySql(params: {
     },
   };
 
+  const backupNow = new Date();
+  const backupJalaliKey = getJalaliKeyInTehran(backupNow);
+  const backupTehranTime = new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Tehran',
+  }).format(backupNow);
+
   await db.transaction(async (tx) => {
     await tx.insert(clinicBackups).values({
       id: backupId,
       clinicId: CLINIC_ID,
-      label: `بکاپ پیش از انتقال (${params.source.batchId})`,
-      jalaliDateKey: new Date().toISOString().slice(0, 10),
-      jalaliTime: new Date().toISOString().slice(11, 16),
+      label: `پشتیبان پیش از انتقال (${params.source.batchId})`,
+      jalaliDateKey: backupJalaliKey,
+      jalaliTime: backupTehranTime,
       createdBy: params.actorEmail,
       summary: `SHA256=${preMigrationSha256}`,
       driveFileId: preMigrationSha256,

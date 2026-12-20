@@ -806,14 +806,19 @@ html.dark .bg-white\/60 {
 html.dark .bg-\[\#EAF0F6\],
 html.dark .bg-\[\#EEF3F8\],
 html.dark .bg-\[\#F1F5F9\],
+html.dark .bg-\[\#F6F5FB\],
 html.dark .bg-slate-50,
 html.dark .bg-slate-50\/95,
 html.dark .bg-slate-50\/90,
 html.dark .bg-slate-50\/85,
 html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/60,
+html.dark .bg-slate-50\/40,
 html.dark .bg-slate-100,
 html.dark .bg-slate-100\/90,
-html.dark .bg-slate-100\/80 {
+html.dark .bg-slate-100\/80,
+html.dark .bg-slate-100\/70 {
   background-color: var(--md-surface-muted);
   color: var(--md-ink-primary);
 }
@@ -862,7 +867,7 @@ html.dark .divide-slate-200 > :not(:first-child) {
 }
 
 /* Semantic tinted surfaces & accessible foregrounds (all 6 core modules) */
-html.dark .bg-emerald-50, html.dark .bg-emerald-50\/80, html.dark .bg-emerald-100, html.dark .bg-emerald-100\/80 {
+html.dark .bg-emerald-50, html.dark .bg-emerald-50\/90, html.dark .bg-emerald-50\/80, html.dark .bg-emerald-50\/70, html.dark .bg-emerald-100, html.dark .bg-emerald-100\/80 {
   background-color: var(--md-tone-emerald-bg);
 }
 html.dark .text-emerald-700, html.dark .text-emerald-800, html.dark .text-emerald-900 {
@@ -872,7 +877,7 @@ html.dark .border-emerald-200, html.dark .border-emerald-200\/80, html.dark .bor
   border-color: var(--md-tone-emerald-border);
 }
 
-html.dark .bg-rose-50, html.dark .bg-rose-50\/80, html.dark .bg-rose-100, html.dark .bg-red-50, html.dark .bg-red-100 {
+html.dark .bg-rose-50, html.dark .bg-rose-50\/80, html.dark .bg-rose-50\/70, html.dark .bg-rose-100, html.dark .bg-rose-100\/90, html.dark .bg-red-50, html.dark .bg-red-100 {
   background-color: var(--md-tone-rose-bg);
 }
 html.dark .text-rose-700, html.dark .text-rose-800, html.dark .text-rose-900, html.dark .text-red-700, html.dark .text-red-800 {
@@ -882,7 +887,7 @@ html.dark .border-rose-200, html.dark .border-rose-200\/80, html.dark .border-ro
   border-color: var(--md-tone-rose-border);
 }
 
-html.dark .bg-amber-50, html.dark .bg-amber-50\/80, html.dark .bg-amber-100, html.dark .bg-orange-50, html.dark .bg-orange-100 {
+html.dark .bg-amber-50, html.dark .bg-amber-50\/80, html.dark .bg-amber-50\/70, html.dark .bg-amber-100, html.dark .bg-orange-50, html.dark .bg-orange-100 {
   background-color: var(--md-tone-amber-bg);
 }
 html.dark .text-amber-700, html.dark .text-amber-800, html.dark .text-amber-900, html.dark .text-orange-700, html.dark .text-orange-800 {
@@ -892,7 +897,7 @@ html.dark .border-amber-200, html.dark .border-amber-200\/80, html.dark .border-
   border-color: var(--md-tone-amber-border);
 }
 
-html.dark .bg-sky-50, html.dark .bg-sky-50\/80, html.dark .bg-sky-100, html.dark .bg-blue-50, html.dark .bg-blue-100 {
+html.dark .bg-sky-50, html.dark .bg-sky-50\/80, html.dark .bg-sky-50\/70, html.dark .bg-sky-100, html.dark .bg-blue-50, html.dark .bg-blue-100 {
   background-color: var(--md-tone-sky-bg);
 }
 html.dark .text-sky-700, html.dark .text-sky-800, html.dark .text-sky-900, html.dark .text-blue-700, html.dark .text-blue-800 {
@@ -902,7 +907,7 @@ html.dark .border-sky-200, html.dark .border-sky-200\/80, html.dark .border-sky-
   border-color: var(--md-tone-sky-border);
 }
 
-html.dark .bg-cyan-50, html.dark .bg-cyan-100, html.dark .bg-teal-50, html.dark .bg-teal-100 {
+html.dark .bg-cyan-50, html.dark .bg-cyan-50\/70, html.dark .bg-cyan-50\/50, html.dark .bg-cyan-100, html.dark .bg-teal-50, html.dark .bg-teal-100 {
   background-color: var(--md-tone-cyan-bg);
 }
 html.dark .text-cyan-700, html.dark .text-cyan-800, html.dark .text-cyan-900, html.dark .text-teal-700, html.dark .text-teal-800 {
@@ -912,7 +917,7 @@ html.dark .border-cyan-200, html.dark .border-cyan-300, html.dark .border-teal-2
   border-color: var(--md-tone-cyan-border);
 }
 
-html.dark .bg-violet-50, html.dark .bg-violet-100, html.dark .bg-indigo-50, html.dark .bg-indigo-100, html.dark .bg-purple-50, html.dark .bg-purple-100 {
+html.dark .bg-violet-50, html.dark .bg-violet-50\/70, html.dark .bg-violet-100, html.dark .bg-indigo-50, html.dark .bg-indigo-50\/70, html.dark .bg-indigo-100, html.dark .bg-purple-50, html.dark .bg-purple-100 {
   background-color: var(--md-tone-violet-bg);
 }
 html.dark .text-violet-700, html.dark .text-violet-800, html.dark .text-violet-900, html.dark .text-indigo-700, html.dark .text-indigo-800, html.dark .text-purple-700, html.dark .text-purple-800 {
@@ -934,4 +939,66 @@ html.dark input::placeholder,
 html.dark textarea::placeholder {
   color: var(--md-input-placeholder);
 }
+
+/* Gradient stop overrides so light gradient cards/banners remain dark and readable in html.dark */
+html.dark .from-white,
+html.dark .from-white\/95,
+html.dark .from-white\/90,
+html.dark .from-white\/85,
+html.dark .from-white\/80 {
+  --tw-gradient-from: var(--md-surface-bg);
+}
+html.dark .via-white,
+html.dark .via-white\/95,
+html.dark .via-white\/90,
+html.dark .via-white\/85,
+html.dark .via-white\/80 {
+  --tw-gradient-via: var(--md-surface-bg);
+}
+html.dark .to-white,
+html.dark .to-white\/95,
+html.dark .to-white\/90,
+html.dark .to-white\/85,
+html.dark .to-white\/80 {
+  --tw-gradient-to: var(--md-surface-bg);
+}
+
+html.dark .from-slate-50,
+html.dark .from-slate-50\/90,
+html.dark .from-slate-50\/80,
+html.dark .from-slate-100,
+html.dark .from-slate-100\/75 {
+  --tw-gradient-from: var(--md-surface-muted);
+}
+html.dark .via-slate-50,
+html.dark .via-slate-100 {
+  --tw-gradient-via: var(--md-surface-muted);
+}
+html.dark .to-slate-50,
+html.dark .to-slate-100,
+html.dark .to-slate-100\/75 {
+  --tw-gradient-to: var(--md-surface-muted);
+}
+
+html.dark .from-emerald-50, html.dark .from-emerald-50\/80, html.dark .from-emerald-50\/70 { --tw-gradient-from: var(--md-tone-emerald-bg); }
+html.dark .via-emerald-50, html.dark .via-emerald-50\/50 { --tw-gradient-via: var(--md-tone-emerald-bg); }
+html.dark .to-emerald-50 { --tw-gradient-to: var(--md-tone-emerald-bg); }
+
+html.dark .from-rose-50, html.dark .from-rose-50\/60 { --tw-gradient-from: var(--md-tone-rose-bg); }
+html.dark .via-rose-50\/30 { --tw-gradient-via: var(--md-tone-rose-bg); }
+html.dark .to-rose-50 { --tw-gradient-to: var(--md-tone-rose-bg); }
+
+html.dark .from-amber-50, html.dark .from-amber-50\/90, html.dark .from-amber-50\/70 { --tw-gradient-from: var(--md-tone-amber-bg); }
+html.dark .via-amber-50\/30 { --tw-gradient-via: var(--md-tone-amber-bg); }
+html.dark .to-amber-50 { --tw-gradient-to: var(--md-tone-amber-bg); }
+
+html.dark .from-sky-50 { --tw-gradient-from: var(--md-tone-sky-bg); }
+html.dark .to-sky-50 { --tw-gradient-to: var(--md-tone-sky-bg); }
+
+html.dark .from-cyan-50 { --tw-gradient-from: var(--md-tone-cyan-bg); }
+html.dark .to-cyan-50, html.dark .to-cyan-50\/90 { --tw-gradient-to: var(--md-tone-cyan-bg); }
+
+html.dark .from-violet-50, html.dark .from-indigo-50\/70 { --tw-gradient-from: var(--md-tone-violet-bg); }
+html.dark .via-indigo-50\/50 { --tw-gradient-via: var(--md-tone-violet-bg); }
+html.dark .to-violet-50, html.dark .to-indigo-50 { --tw-gradient-to: var(--md-tone-violet-bg); }
 

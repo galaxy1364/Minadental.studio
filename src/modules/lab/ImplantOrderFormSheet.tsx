@@ -1,0 +1,1627 @@
+import React from 'react';
+import {
+  ChevronLeft,
+  Edit3,
+  ScanBarcode,
+  Search,
+  ShieldCheck,
+  Stethoscope,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
+import { DoctorLockField } from '../../components/DoctorLockField';
+import { GlassBottomSheet, SheetDrillRow } from '../../components/GlassBottomSheet';
+import { JalaliDatePicker } from '../../components/JalaliDatePicker';
+import {
+  formatPalmerUnicode,
+  PalmerBadge,
+  PalmerToothPicker,
+} from '../../components/PalmerBadge';
+import { TomanAmountInput } from '../../components/TomanAmountInput';
+import { VoiceDictationButton } from '../../components/VoiceDictationButton';
+import {
+  computeImplantTimelineDates,
+  IMPLANT_ABUTMENT_OPTIONS,
+  IMPLANT_ADJUNCT_PRESETS,
+  IMPLANT_BONE_DENSITY_OPTIONS,
+  IMPLANT_BRAND_PRESETS,
+  IMPLANT_CROWN_MATERIALS,
+  IMPLANT_FAILURE_REASONS,
+  IMPLANT_HEALING_CUFF_OPTIONS,
+  IMPLANT_IMPRESSION_TECHNIQUES,
+  IMPLANT_LOADING_PROTOCOLS,
+  ImplantAdjunctPreset,
+  matchBarcodeToImplantPreset,
+  OSSEOINTEGRATION_PROTOCOLS,
+} from '../../data/implantCatalog';
+import { CUSTOM_OTHER_VALUE } from '../../data/labCatalog';
+import {
+  ImplantExtraUnit,
+  ImplantPreOpChecklist,
+  ImplantSessionPayment,
+  ImplantStage,
+  ImplantSurgeryItem,
+  LabCatalogItem,
+  Patient,
+  StaffMember,
+  Treatment,
+} from '../../types/clinic';
+import { triggerHaptic } from '../../utils/haptics';
+import { formatToman, toPersianDigits } from '../../utils/jalali';
+import { IMPLANT_STEPS, shortToman } from './constants';
+
+export interface ImplantOrderFormSheetProps {
+  open: boolean;
+  implantSubSheet: null | 'surgeries' | 'doctors' | 'barcode_lab' | 'clinical';
+  setImplantSubSheet: React.Dispatch<
+    React.SetStateAction<null | 'surgeries' | 'doctors' | 'barcode_lab' | 'clinical'>
+  >;
+  editingImplantId: string | undefined;
+  editingSurgeryItemId: string | null;
+  setEditingSurgeryItemId: React.Dispatch<React.SetStateAction<string | null>>;
+  today: string;
+  onClose: () => void;
+
+  patients: Patient[];
+  treatments: Treatment[];
+  labs: LabCatalogItem[];
+  doctors: StaffMember[];
+
+  impPatientId: string;
+  setImpPatientId: React.Dispatch<React.SetStateAction<string>>;
+  impPatientSnapshot: Patient | null;
+  setImpPatientSnapshot: React.Dispatch<React.SetStateAction<Patient | null>>;
+  impPatientSearch: string;
+  setImpPatientSearch: React.Dispatch<React.SetStateAction<string>>;
+  impPatientLookupBusy: boolean;
+  impRemotePatients: Patient[];
+
+  impTooth: string;
+  setImpTooth: React.Dispatch<React.SetStateAction<string>>;
+  impBrandChoice: string;
+  setImpBrandChoice: React.Dispatch<React.SetStateAction<string>>;
+  impCustomBrand: string;
+  setImpCustomBrand: React.Dispatch<React.SetStateAction<string>>;
+  resolvedImpBrand: string;
+  impSize: string;
+  setImpSize: React.Dispatch<React.SetStateAction<string>>;
+  impStage: ImplantStage;
+  setImpStage: React.Dispatch<React.SetStateAction<ImplantStage>>;
+  impDoctor: string;
+  setImpDoctor: React.Dispatch<React.SetStateAction<string>>;
+  impAllowMultiDoctorStages: boolean;
+  setImpAllowMultiDoctorStages: React.Dispatch<React.SetStateAction<boolean>>;
+  impStageDoctors: Partial<Record<ImplantStage, string>>;
+  setImpStageDoctors: React.Dispatch<
+    React.SetStateAction<Partial<Record<ImplantStage, string>>>
+  >;
+
+  impProtocolId: string;
+  impOsseoMonths: number;
+  surgeryDate: string;
+  setSurgeryDate: React.Dispatch<React.SetStateAction<string>>;
+  healingDate: string;
+  setHealingDate: React.Dispatch<React.SetStateAction<string>>;
+  impressionDate: string;
+  setImpressionDate: React.Dispatch<React.SetStateAction<string>>;
+  labOrderDate: string;
+  setLabOrderDate: React.Dispatch<React.SetStateAction<string>>;
+  deliveryDate: string;
+  setDeliveryDate: React.Dispatch<React.SetStateAction<string>>;
+
+  impSurgeryItems: ImplantSurgeryItem[];
+  setImpSurgeryItems: React.Dispatch<React.SetStateAction<ImplantSurgeryItem[]>>;
+  impCustomAdjunctTitle: string;
+  setImpCustomAdjunctTitle: React.Dispatch<React.SetStateAction<string>>;
+  impPaidAmount: number;
+  setImpPaidAmount: React.Dispatch<React.SetStateAction<number>>;
+  impSessionPayments: ImplantSessionPayment[];
+  setImpSessionPayments: React.Dispatch<React.SetStateAction<ImplantSessionPayment[]>>;
+  impNotes: string;
+  setImpNotes: React.Dispatch<React.SetStateAction<string>>;
+
+  impFixtureBarcode: string;
+  setImpFixtureBarcode: React.Dispatch<React.SetStateAction<string>>;
+  impFixtureRef: string;
+  setImpFixtureRef: React.Dispatch<React.SetStateAction<string>>;
+  impFixtureLot: string;
+  setImpFixtureLot: React.Dispatch<React.SetStateAction<string>>;
+  impBarcodeCheckedOut: boolean;
+  setImpBarcodeCheckedOut: React.Dispatch<React.SetStateAction<boolean>>;
+
+  impLabName: string;
+  setImpLabName: React.Dispatch<React.SetStateAction<string>>;
+  impAbutmentType: string;
+  setImpAbutmentType: React.Dispatch<React.SetStateAction<string>>;
+  impCrownMaterial: string;
+  setImpCrownMaterial: React.Dispatch<React.SetStateAction<string>>;
+  impCrownShade: string;
+  setImpCrownShade: React.Dispatch<React.SetStateAction<string>>;
+  impImpressionTech:
+    | 'open_tray'
+    | 'closed_tray'
+    | 'digital_scan'
+    | 'digital_scan_body';
+  setImpImpressionTech: React.Dispatch<
+    React.SetStateAction<
+      'open_tray' | 'closed_tray' | 'digital_scan' | 'digital_scan_body'
+    >
+  >;
+  impCrownRetention: 'screw_retained' | 'cement_retained';
+  setImpCrownRetention: React.Dispatch<
+    React.SetStateAction<'screw_retained' | 'cement_retained'>
+  >;
+  impRemDays: number;
+  setImpRemDays: React.Dispatch<React.SetStateAction<number>>;
+
+  impBoneDensity: 'D1' | 'D2' | 'D3' | 'D4';
+  setImpBoneDensity: React.Dispatch<React.SetStateAction<'D1' | 'D2' | 'D3' | 'D4'>>;
+  impTorqueNcm: number;
+  setImpTorqueNcm: React.Dispatch<React.SetStateAction<number>>;
+  impIsqValue: number;
+  setImpIsqValue: React.Dispatch<React.SetStateAction<number>>;
+  impLoadingProtocol:
+    | 'two_stage'
+    | 'one_stage'
+    | 'one_stage_healing'
+    | 'immediate_load'
+    | 'immediate_loading';
+  setImpLoadingProtocol: React.Dispatch<
+    React.SetStateAction<
+      | 'two_stage'
+      | 'one_stage'
+      | 'one_stage_healing'
+      | 'immediate_load'
+      | 'immediate_loading'
+    >
+  >;
+  impSutureDate: string;
+  setImpSutureDate: React.Dispatch<React.SetStateAction<string>>;
+  impSutureRemoved: boolean;
+  setImpSutureRemoved: React.Dispatch<React.SetStateAction<boolean>>;
+  impHealingCuff: string;
+  setImpHealingCuff: React.Dispatch<React.SetStateAction<string>>;
+  impExtraToothDraft: string;
+  setImpExtraToothDraft: React.Dispatch<React.SetStateAction<string>>;
+  impExtraUnits: ImplantExtraUnit[];
+  impWarrantyStatus: 'active' | 'failed_warranty_claim' | 'reimplanted_warranty';
+  setImpWarrantyStatus: React.Dispatch<
+    React.SetStateAction<'active' | 'failed_warranty_claim' | 'reimplanted_warranty'>
+  >;
+  impFailureReason: string;
+  setImpFailureReason: React.Dispatch<React.SetStateAction<string>>;
+  impReplacedBarcode: string;
+  setImpReplacedBarcode: React.Dispatch<React.SetStateAction<string>>;
+  impPreOpChecklist: ImplantPreOpChecklist;
+  setImpPreOpChecklist: React.Dispatch<React.SetStateAction<ImplantPreOpChecklist>>;
+
+  onSave: (e: React.FormEvent) => void;
+  onSelectBrandPreset: (brand: string) => void;
+  onSelectOsseoProtocol: (
+    protoOrId: string | { id: string; months: number },
+    baseSurgeryDate?: string
+  ) => void;
+  onAddAdjunctSurgeryItem: (preset: ImplantAdjunctPreset) => string;
+  onUpdateSurgeryItem: (id: string, patch: Partial<ImplantSurgeryItem>) => void;
+  onRemoveSurgeryItem: (id: string) => void;
+  onRecalcTotals: (items: ImplantSurgeryItem[]) => void;
+  onAddExtraUnit: () => void;
+  onRemoveExtraUnit: (unitId: string) => void;
+  onOpenBarcodeScanner: () => void;
+}
+
+export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
+  open,
+  implantSubSheet,
+  setImplantSubSheet,
+  editingImplantId,
+  editingSurgeryItemId,
+  setEditingSurgeryItemId,
+  today,
+  onClose,
+  patients,
+  treatments,
+  labs,
+  doctors,
+  impPatientId,
+  setImpPatientId,
+  impPatientSnapshot,
+  setImpPatientSnapshot,
+  impPatientSearch,
+  setImpPatientSearch,
+  impPatientLookupBusy,
+  impRemotePatients,
+  impTooth,
+  setImpTooth,
+  impBrandChoice,
+  setImpBrandChoice,
+  impCustomBrand,
+  setImpCustomBrand,
+  resolvedImpBrand,
+  impSize,
+  setImpSize,
+  impStage,
+  setImpStage,
+  impDoctor,
+  setImpDoctor,
+  impAllowMultiDoctorStages,
+  setImpAllowMultiDoctorStages,
+  impStageDoctors,
+  setImpStageDoctors,
+  impProtocolId,
+  impOsseoMonths,
+  surgeryDate,
+  setSurgeryDate,
+  healingDate,
+  setHealingDate,
+  impressionDate,
+  setImpressionDate,
+  labOrderDate,
+  setLabOrderDate,
+  deliveryDate,
+  setDeliveryDate,
+  impSurgeryItems,
+  setImpSurgeryItems,
+  impCustomAdjunctTitle,
+  setImpCustomAdjunctTitle,
+  impPaidAmount,
+  setImpPaidAmount,
+  impSessionPayments,
+  setImpSessionPayments,
+  impNotes,
+  setImpNotes,
+  impFixtureBarcode,
+  setImpFixtureBarcode,
+  impFixtureRef,
+  setImpFixtureRef,
+  impFixtureLot,
+  setImpFixtureLot,
+  impBarcodeCheckedOut,
+  setImpBarcodeCheckedOut,
+  impLabName,
+  setImpLabName,
+  impAbutmentType,
+  setImpAbutmentType,
+  impCrownMaterial,
+  setImpCrownMaterial,
+  impCrownShade,
+  setImpCrownShade,
+  impImpressionTech,
+  setImpImpressionTech,
+  impCrownRetention,
+  setImpCrownRetention,
+  impRemDays,
+  setImpRemDays,
+  impBoneDensity,
+  setImpBoneDensity,
+  impTorqueNcm,
+  setImpTorqueNcm,
+  impIsqValue,
+  setImpIsqValue,
+  impLoadingProtocol,
+  setImpLoadingProtocol,
+  impSutureDate,
+  setImpSutureDate,
+  impSutureRemoved,
+  setImpSutureRemoved,
+  impHealingCuff,
+  setImpHealingCuff,
+  impExtraToothDraft,
+  setImpExtraToothDraft,
+  impExtraUnits,
+  impWarrantyStatus,
+  setImpWarrantyStatus,
+  impFailureReason,
+  setImpFailureReason,
+  impReplacedBarcode,
+  setImpReplacedBarcode,
+  impPreOpChecklist,
+  setImpPreOpChecklist,
+  onSave,
+  onSelectBrandPreset,
+  onSelectOsseoProtocol,
+  onAddAdjunctSurgeryItem,
+  onUpdateSurgeryItem,
+  onRemoveSurgeryItem,
+  onRecalcTotals,
+  onAddExtraUnit,
+  onRemoveExtraUnit,
+  onOpenBarcodeScanner,
+}) => {
+  const totalImpFee = impSurgeryItems.reduce((s, x) => s + (Number(x.patientFee) || 0), 0);
+  const totalImpPaid =
+    impSessionPayments.length > 0
+      ? impSessionPayments.reduce((s, sp) => s + sp.amount, 0)
+      : impPaidAmount;
+  const totalImpRemain = Math.max(0, totalImpFee - totalImpPaid);
+  const totalImpFixtureCost = impSurgeryItems.reduce(
+    (s, x) => s + (Number(x.materialOwnerCost) || 0),
+    0
+  );
+  const totalImpLabCost = impSurgeryItems.reduce((s, x) => s + (Number(x.labCost) || 0), 0);
+  const preOpApprovedCount = Object.values(impPreOpChecklist).filter((v) => v !== false).length;
+  const activeEditSurgeryItem = editingSurgeryItemId
+    ? impSurgeryItems.find((it) => it.id === editingSurgeryItemId) ?? null
+    : null;
+  const canSaveImplant =
+    Boolean(impPatientId) &&
+    Boolean(impTooth.trim()) &&
+    Boolean(resolvedImpBrand.trim()) &&
+    Boolean(impDoctor.trim()) &&
+    Boolean(surgeryDate);
+
+  return (
+    <>
+      <GlassBottomSheet
+        open={open}
+        onClose={onClose}
+        title={editingImplantId ? 'ویرایش ایمپلنت' : 'ایمپلنت جدید'}
+        accentHex="#06B6D4"
+        icon={
+          editingImplantId ? (
+            <Edit3 className="w-5 h-5" />
+          ) : (
+            <Stethoscope className="w-5 h-5" />
+          )
+        }
+        footer={
+          <div className="space-y-1.5 w-full">
+            {!canSaveImplant && (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ذخیره، بیمار، دندان، برند، پزشک و تاریخ جایگذاری را تکمیل کنید.
+              </p>
+            )}
+            <button
+              type="submit"
+              form="implant-main-form"
+              disabled={!canSaveImplant}
+              className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
+            >
+              ذخیره
+            </button>
+          </div>
+        }
+      >
+        <form id="implant-main-form" onSubmit={onSave} className="space-y-2.5">
+          {/* Core Clinical Fields */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-600">
+                بیمار <span className="text-rose-600">*</span>
+              </label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={impPatientSearch}
+                  onChange={(e) => setImpPatientSearch(e.target.value)}
+                  placeholder="جستجو..."
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 pr-9 pl-3 py-2 text-xs font-bold"
+                />
+              </div>
+              {impPatientSearch.trim().length >= 2 && (
+                <div className="rounded-2xl border border-cyan-200/80 bg-white max-h-32 overflow-y-auto divide-y divide-slate-100">
+                  {impPatientLookupBusy ? (
+                    <p className="text-[11px] font-bold text-slate-400 p-2 text-center">
+                      در حال جستجو...
+                    </p>
+                  ) : impRemotePatients.length === 0 ? (
+                    <p className="text-[11px] font-bold text-slate-400 p-2 text-center">
+                      یافت نشد
+                    </p>
+                  ) : (
+                    impRemotePatients.slice(0, 6).map((rp) => (
+                      <button
+                        key={rp.id}
+                        type="button"
+                        onClick={() => {
+                          setImpPatientId(rp.id);
+                          setImpPatientSnapshot(rp);
+                          setImpPatientSearch('');
+                          const latest = treatments
+                            .filter(
+                              (t) =>
+                                t.patientId === rp.id ||
+                                t.patientName.trim() === rp.fullName.trim()
+                            )
+                            .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0];
+                          if (latest?.toothPalmer) setImpTooth(latest.toothPalmer);
+                          if (latest?.doctorName && !impDoctor.trim()) {
+                            setImpDoctor(latest.doctorName);
+                          }
+                        }}
+                        className="w-full px-3 py-2 text-right hover:bg-cyan-50 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="font-black text-slate-900">{rp.fullName}</span>
+                        <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                          {toPersianDigits(rp.fileNumber)}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+              <select
+                required
+                value={impPatientId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setImpPatientId(id);
+                  const snap =
+                    patients.find((p) => p.id === id) ??
+                    impRemotePatients.find((p) => p.id === id) ??
+                    null;
+                  setImpPatientSnapshot(snap);
+                  const latest = id
+                    ? treatments
+                        .filter(
+                          (t) =>
+                            t.patientId === id ||
+                            (snap && t.patientName.trim() === snap.fullName.trim())
+                        )
+                        .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0]
+                    : undefined;
+                  if (latest?.toothPalmer) setImpTooth(latest.toothPalmer);
+                  if (latest?.doctorName && !impDoctor.trim()) {
+                    setImpDoctor(latest.doctorName);
+                  }
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
+              >
+                <option value="">— انتخاب بیمار —</option>
+                {impPatientSnapshot &&
+                  !patients.some((p) => p.id === impPatientSnapshot.id) && (
+                    <option value={impPatientSnapshot.id}>
+                      {impPatientSnapshot.fullName} ({impPatientSnapshot.fileNumber})
+                    </option>
+                  )}
+                {patients.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.fullName} ({p.fileNumber})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-600">
+                شماره دندان <span className="text-rose-600">*</span>
+              </label>
+              {impPatientId &&
+                (() => {
+                  const impPatTrts = treatments
+                    .filter((t) => t.patientId === impPatientId && t.toothPalmer)
+                    .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+                    .slice(0, 6);
+                  if (impPatTrts.length === 0) return null;
+                  return (
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      <span className="text-[10px] font-black text-cyan-800 shrink-0">
+                        دندان‌های ثبت‌شده:
+                      </span>
+                      {impPatTrts.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setImpTooth(t.toothPalmer);
+                            if (t.doctorName) setImpDoctor(t.doctorName);
+                          }}
+                          className={`shrink-0 px-2 py-1 rounded-xl border text-[10px] font-black transition ${
+                            impTooth === t.toothPalmer
+                              ? 'bg-cyan-600 text-white border-cyan-600'
+                              : 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'
+                          }`}
+                        >
+                          {formatPalmerUnicode(t.toothPalmer)} · {t.title}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+              <PalmerToothPicker
+                value={impTooth}
+                onChange={setImpTooth}
+                required
+                label=""
+                accentHex="#06B6D4"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  برند <span className="text-rose-600">*</span>
+                </label>
+                <select
+                  value={impBrandChoice}
+                  onChange={(e) => onSelectBrandPreset(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                >
+                  <option value="">— انتخاب برند ایمپلنت —</option>
+                  {IMPLANT_BRAND_PRESETS.map((b) => (
+                    <option key={b.id} value={b.brand}>
+                      {b.brand}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_OTHER_VALUE}>سایر...</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  سایز ایمپلنت
+                </label>
+                <input
+                  type="text"
+                  value={impSize}
+                  onChange={(e) => setImpSize(e.target.value)}
+                  placeholder="4.0 × 10 mm"
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold dir-ltr text-center"
+                />
+              </div>
+            </div>
+
+            {impBrandChoice === CUSTOM_OTHER_VALUE && (
+              <input
+                type="text"
+                required
+                value={impCustomBrand}
+                onChange={(e) => setImpCustomBrand(e.target.value)}
+                placeholder="نام برند..."
+                className="w-full rounded-2xl border border-cyan-300 bg-white px-3.5 py-2.5 text-xs font-bold"
+              />
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">مرحله</label>
+                <select
+                  value={impStage}
+                  onChange={(e) => setImpStage(e.target.value as ImplantStage)}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                >
+                  {IMPLANT_STEPS.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <DoctorLockField
+                mode="name"
+                value={impDoctor}
+                onChange={(nextDoc) => {
+                  setImpDoctor(nextDoc);
+                  setImpStageDoctors((prev) => ({
+                    ...prev,
+                    planned: prev.planned || nextDoc,
+                    surgery: prev.surgery || nextDoc,
+                  }));
+                }}
+                doctors={doctors}
+                label="پزشک ایمپلنت"
+                defaultUnlocked
+                allowOverrideCheckbox
+                overrideLabel="تغییر پزشک (انجام ایمپلنت توسط پزشک دیگر)"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                پروتکل جوش‌خوردن
+              </label>
+              <select
+                value={impProtocolId}
+                onChange={(e) => {
+                  const matched = OSSEOINTEGRATION_PROTOCOLS.find(
+                    (p) => p.id === e.target.value
+                  );
+                  if (matched) onSelectOsseoProtocol(matched);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {OSSEOINTEGRATION_PROTOCOLS.map((pr) => (
+                  <option key={pr.id} value={pr.id}>
+                    {pr.label} · {pr.subtitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  تاریخ جایگذاری <span className="text-rose-600">*</span>
+                </label>
+                <JalaliDatePicker
+                  required
+                  value={surgeryDate}
+                  onChange={(nextDate) => {
+                    setSurgeryDate(nextDate);
+                    const computed = computeImplantTimelineDates(nextDate, impOsseoMonths);
+                    setHealingDate(computed.healingDateKey);
+                    setImpressionDate(computed.impressionDateKey);
+                    setLabOrderDate(computed.labOrderDateKey);
+                    setDeliveryDate(computed.deliveryDateKey);
+                  }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  تاریخ هیلینگ
+                </label>
+                <JalaliDatePicker value={healingDate} onChange={setHealingDate} />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  تاریخ قالب‌گیری
+                </label>
+                <JalaliDatePicker value={impressionDate} onChange={setImpressionDate} />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  تاریخ روکش
+                </label>
+                <JalaliDatePicker value={deliveryDate} onChange={setDeliveryDate} />
+              </div>
+            </div>
+          </div>
+
+          {/* Fixed-Position Vertical Colored Financial Summary + Quick Inputs */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <div className="space-y-1.5 rounded-xl bg-slate-50/90 border border-slate-100 px-3 py-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-500">هزینه کل</span>
+                <span className="font-black text-cyan-700 tabular-nums">
+                  {formatToman(totalImpFee)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-500">پرداخت‌شده</span>
+                <span className="font-black text-emerald-700 tabular-nums">
+                  {formatToman(totalImpPaid)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-500">مانده</span>
+                <span
+                  className={`font-black tabular-nums ${
+                    totalImpRemain > 0 ? 'text-rose-600' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatToman(totalImpRemain)}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  هزینه کل (تومان)
+                </label>
+                <TomanAmountInput
+                  value={totalImpFee}
+                  onChange={(v) => {
+                    const firstFixture =
+                      impSurgeryItems.find((x) => x.category === 'fixture_surgery') ||
+                      impSurgeryItems[0];
+                    if (firstFixture) {
+                      const othersSum = impSurgeryItems
+                        .filter((x) => x.id !== firstFixture.id)
+                        .reduce((s, x) => s + (Number(x.patientFee) || 0), 0);
+                      onUpdateSurgeryItem(firstFixture.id, {
+                        patientFee: Math.max(0, v - othersSum),
+                      });
+                    }
+                  }}
+                  inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  پرداخت‌شده (تومان)
+                </label>
+                <TomanAmountInput
+                  value={totalImpPaid}
+                  onChange={(v) => {
+                    setImpPaidAmount(v);
+                    if (v > 0 && impSessionPayments.length === 0) {
+                      setImpSessionPayments([
+                        {
+                          id: `isp-${Date.now().toString(36)}`,
+                          stage: impStage,
+                          amount: v,
+                          dateKey: surgeryDate || today,
+                          method: 'card',
+                          doctorName: impDoctor,
+                          note: 'دریافتی جلسه جراحی',
+                        },
+                      ]);
+                    } else if (impSessionPayments.length === 1) {
+                      setImpSessionPayments([{ ...impSessionPayments[0], amount: v }]);
+                    }
+                  }}
+                  inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* iOS 27 Stacked Sub-Sheet Drill Rows */}
+          <div className="space-y-2">
+            <SheetDrillRow
+              label="جراحی مکمل"
+              value={`${toPersianDigits(impSurgeryItems.length)} مورد · ${shortToman(totalImpFee)}`}
+              valueTone="cyan"
+              icon={<Stethoscope className="w-4 h-4" />}
+              iconBgClass="bg-cyan-50 text-cyan-600"
+              onClick={() => setImplantSubSheet('surgeries')}
+            />
+            <SheetDrillRow
+              label="پزشک هر مرحله"
+              value={impAllowMultiDoctorStages ? 'پزشک مجزا' : impDoctor || 'انتخاب'}
+              valueTone={impAllowMultiDoctorStages ? 'violet' : 'slate'}
+              icon={<UserCheck className="w-4 h-4" />}
+              iconBgClass="bg-violet-50 text-violet-600"
+              onClick={() => setImplantSubSheet('doctors')}
+            />
+            <SheetDrillRow
+              label="بارکد و لابراتوار"
+              value={impFixtureBarcode ? 'بارکد ✓' : impLabName || 'تنظیم'}
+              valueTone={impFixtureBarcode ? 'emerald' : 'amber'}
+              icon={<ScanBarcode className="w-4 h-4" />}
+              iconBgClass="bg-amber-50 text-amber-600"
+              onClick={() => setImplantSubSheet('barcode_lab')}
+            />
+            <SheetDrillRow
+              label="مشخصات بالینی و گارانتی"
+              value={`${impBoneDensity} · ${toPersianDigits(preOpApprovedCount)}/۵`}
+              valueTone={impWarrantyStatus !== 'active' ? 'rose' : 'emerald'}
+              icon={<ShieldCheck className="w-4 h-4" />}
+              iconBgClass="bg-emerald-50 text-emerald-600"
+              onClick={() => setImplantSubSheet('clinical')}
+            />
+          </div>
+
+          {/* Notes */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-slate-600">یادداشت</label>
+              <VoiceDictationButton
+                compact
+                onTranscript={(t) => setImpNotes((prev) => (prev ? `${prev} ${t}` : t))}
+              />
+            </div>
+            <textarea
+              rows={2}
+              value={impNotes}
+              onChange={(e) => setImpNotes(e.target.value)}
+              placeholder="یادداشت..."
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold"
+            />
+          </div>
+        </form>
+      </GlassBottomSheet>
+
+      {/* ==================== STACKED SUB-SHEET 1: SURGERIES & ADJUNCTS ==================== */}
+      <GlassBottomSheet
+        open={open && implantSubSheet === 'surgeries'}
+        onClose={() => {
+          setEditingSurgeryItemId(null);
+          setImplantSubSheet(null);
+        }}
+        stackLevel={1}
+        title="جراحی مکمل و بیومتریال"
+        subtitle={`${toPersianDigits(impSurgeryItems.length)} مورد ثبت‌شده`}
+        accentHex="#06B6D4"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('success');
+              setImplantSubSheet(null);
+            }}
+            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
+          >
+            تأیید و بازگشت
+          </button>
+        }
+      >
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              افزودن جراحی مکمل
+            </label>
+            <select
+              value=""
+              onChange={(e) => {
+                const pr = IMPLANT_ADJUNCT_PRESETS.find((x) => x.id === e.target.value);
+                if (pr) {
+                  const newId = onAddAdjunctSurgeryItem(pr);
+                  setEditingSurgeryItemId(newId);
+                }
+              }}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            >
+              <option value="">انتخاب جراحی یا بیومتریال...</option>
+              {IMPLANT_ADJUNCT_PRESETS.map((pr) => (
+                <option key={pr.id} value={pr.id}>
+                  {pr.shortTitle} · {shortToman(pr.defaultPatientFee)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={impCustomAdjunctTitle}
+              onChange={(e) => setImpCustomAdjunctTitle(e.target.value)}
+              placeholder="مورد دلخواه..."
+              className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+            />
+            <button
+              type="button"
+              disabled={!impCustomAdjunctTitle.trim()}
+              onClick={() => {
+                if (!impCustomAdjunctTitle.trim()) return;
+                const customId = `ims-${Date.now().toString(36)}`;
+                const next = [
+                  ...impSurgeryItems,
+                  {
+                    id: customId,
+                    category: 'custom' as const,
+                    title: impCustomAdjunctTitle.trim(),
+                    brandOrDetail: '',
+                    stage: impStage,
+                    stageTag: impStage,
+                    doctorName:
+                      impStageDoctors[impStage] || impDoctor || doctors[0]?.name || '',
+                    dateKey: surgeryDate || today,
+                    patientFee: 3000000,
+                    materialOwnerCost: 0,
+                    labCost: 0,
+                    done: true,
+                  },
+                ];
+                setImpSurgeryItems(next);
+                onRecalcTotals(next);
+                setImpCustomAdjunctTitle('');
+                setEditingSurgeryItemId(customId);
+              }}
+              className="px-3 py-2 rounded-xl bg-slate-800 disabled:bg-slate-300 text-white text-xs font-black"
+            >
+              + افزودن
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-slate-500">جمع تعرفه جراحی‌ها</span>
+            <span className="font-black text-cyan-700 tabular-nums">
+              {formatToman(totalImpFee)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-slate-500">فیکسچر مطب</span>
+            <span className="font-black text-amber-700 tabular-nums">
+              {formatToman(totalImpFixtureCost)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-slate-500">جمع هزینه لابراتوار</span>
+            <span className="font-black text-pink-700 tabular-nums">
+              {formatToman(totalImpLabCost)}
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {impSurgeryItems.map((it) => {
+            const isFixtureItem = it.category === 'fixture_surgery';
+            const isDone = it.done !== false;
+            return (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setEditingSurgeryItemId(it.id);
+                }}
+                className="w-full text-right rounded-2xl bg-white border border-slate-200/85 hover:border-cyan-300 active:scale-[0.99] p-3 space-y-2 transition"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-black text-slate-900 truncate">{it.title}</p>
+                    <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
+                      {it.doctorName}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${
+                        isDone
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-700'
+                      }`}
+                    >
+                      {isDone ? 'انجام شد' : 'در انتظار'}
+                    </span>
+                    <ChevronLeft className="w-4 h-4 text-slate-400" />
+                  </div>
+                </div>
+
+                <div className="space-y-1 pt-1.5 border-t border-slate-100 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-400">تعرفه</span>
+                    <span className="font-black text-cyan-700 tabular-nums">
+                      {formatToman(it.patientFee)}
+                    </span>
+                  </div>
+                  {isFixtureItem && (
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-400">فیکسچر مطب</span>
+                      <span className="font-black text-amber-700 tabular-nums">
+                        {formatToman(it.materialOwnerCost || 0)}
+                      </span>
+                    </div>
+                  )}
+                  {(it.labCost || 0) > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-400">لابراتوار</span>
+                      <span className="font-black text-pink-700 tabular-nums">
+                        {formatToman(it.labCost || 0)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </GlassBottomSheet>
+
+      {/* ==================== STACKED LEVEL-2 SUB-SHEET: SURGERY ITEM EDITOR ==================== */}
+      <GlassBottomSheet
+        open={open && implantSubSheet === 'surgeries' && Boolean(activeEditSurgeryItem)}
+        onClose={() => setEditingSurgeryItemId(null)}
+        stackLevel={2}
+        title={activeEditSurgeryItem?.title || 'ویرایش مورد'}
+        accentHex="#0891B2"
+        footer={
+          activeEditSurgeryItem && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('warning');
+                  onRemoveSurgeryItem(activeEditSurgeryItem.id);
+                  setEditingSurgeryItemId(null);
+                }}
+                className="px-4 py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black flex items-center gap-1.5 transition"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>حذف</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('success');
+                  setEditingSurgeryItemId(null);
+                }}
+                className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
+              >
+                تأیید و بازگشت
+              </button>
+            </div>
+          )
+        }
+      >
+        {activeEditSurgeryItem && (
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
+              <input
+                type="text"
+                value={activeEditSurgeryItem.title}
+                onChange={(e) =>
+                  onUpdateSurgeryItem(activeEditSurgeryItem.id, { title: e.target.value })
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">پزشک</label>
+              <select
+                value={activeEditSurgeryItem.doctorName}
+                onChange={(e) =>
+                  onUpdateSurgeryItem(activeEditSurgeryItem.id, {
+                    doctorName: e.target.value,
+                  })
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
+              >
+                {doctors.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <label className="flex items-center justify-between rounded-2xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2.5 text-xs font-black text-emerald-900 cursor-pointer">
+              <span>انجام شده</span>
+              <input
+                type="checkbox"
+                checked={activeEditSurgeryItem.done !== false}
+                onChange={(e) =>
+                  onUpdateSurgeryItem(activeEditSurgeryItem.id, {
+                    done: e.target.checked,
+                  })
+                }
+                className="rounded accent-emerald-600 w-4 h-4"
+              />
+            </label>
+
+            <div>
+              <label className="block text-xs font-bold text-cyan-700 mb-1">
+                تعرفه بیمار (تومان)
+              </label>
+              <TomanAmountInput
+                value={activeEditSurgeryItem.patientFee}
+                onChange={(v) =>
+                  onUpdateSurgeryItem(activeEditSurgeryItem.id, { patientFee: v })
+                }
+                inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
+              />
+            </div>
+
+            {activeEditSurgeryItem.category === 'fixture_surgery' && (
+              <div>
+                <label className="block text-xs font-bold text-amber-700 mb-1">
+                  هزینه فیکسچر مطب (تومان)
+                </label>
+                <TomanAmountInput
+                  value={activeEditSurgeryItem.materialOwnerCost || 0}
+                  onChange={(v) =>
+                    onUpdateSurgeryItem(activeEditSurgeryItem.id, {
+                      materialOwnerCost: v,
+                    })
+                  }
+                  inputClassName="rounded-2xl py-2.5 text-sm bg-amber-50/40 border-amber-200"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-pink-700 mb-1">
+                هزینه لابراتوار (تومان)
+              </label>
+              <TomanAmountInput
+                value={activeEditSurgeryItem.labCost || 0}
+                onChange={(v) =>
+                  onUpdateSurgeryItem(activeEditSurgeryItem.id, { labCost: v })
+                }
+                inputClassName="rounded-2xl py-2.5 text-sm bg-pink-50/40 border-pink-200"
+              />
+            </div>
+          </div>
+        )}
+      </GlassBottomSheet>
+
+      {/* ==================== STACKED SUB-SHEET 2: MULTI-DOCTOR PER STAGE ==================== */}
+      <GlassBottomSheet
+        open={open && implantSubSheet === 'doctors'}
+        onClose={() => setImplantSubSheet(null)}
+        stackLevel={1}
+        title="پزشک هر مرحله"
+        accentHex="#7C3AED"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('success');
+              setImplantSubSheet(null);
+            }}
+            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition"
+          >
+            تأیید و بازگشت
+          </button>
+        }
+      >
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+          <label className="flex items-center justify-between gap-2 rounded-2xl bg-violet-50/60 border border-violet-200/70 px-3 py-2.5 text-xs font-black text-violet-900 cursor-pointer">
+            <span>پزشک مجزا برای هر مرحله</span>
+            <input
+              type="checkbox"
+              checked={impAllowMultiDoctorStages}
+              onChange={(e) => setImpAllowMultiDoctorStages(e.target.checked)}
+              className="rounded accent-violet-600 w-4 h-4"
+            />
+          </label>
+
+          <div className="space-y-2.5">
+            {[
+              { id: 'surgery' as ImplantStage, title: 'پزشک جراحی' },
+              { id: 'healing' as ImplantStage, title: 'پزشک هیلینگ' },
+              { id: 'impression' as ImplantStage, title: 'پزشک قالب‌گیری' },
+              { id: 'delivered' as ImplantStage, title: 'پزشک تحویل روکش' },
+            ].map((st) => (
+              <div key={st.id}>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {st.title}
+                </label>
+                <select
+                  disabled={!impAllowMultiDoctorStages}
+                  value={impStageDoctors[st.id] || impDoctor}
+                  onChange={(e) => {
+                    const chosen = e.target.value;
+                    setImpStageDoctors((prev) => ({ ...prev, [st.id]: chosen }));
+                    setImpSurgeryItems((prev) =>
+                      prev.map((it) =>
+                        it.stage === st.id || it.stageTag === st.id
+                          ? { ...it, doctorName: chosen }
+                          : it
+                      )
+                    );
+                  }}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 disabled:opacity-50 px-3 py-2.5 text-xs font-black"
+                >
+                  {doctors.map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </div>
+      </GlassBottomSheet>
+
+      {/* ==================== STACKED SUB-SHEET 3: BARCODE & LAB ==================== */}
+      <GlassBottomSheet
+        open={open && implantSubSheet === 'barcode_lab'}
+        onClose={() => setImplantSubSheet(null)}
+        stackLevel={1}
+        title="بارکد و لابراتوار"
+        accentHex="#F59E0B"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('success');
+              setImplantSubSheet(null);
+            }}
+            className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black shadow-md transition"
+          >
+            تأیید و بازگشت
+          </button>
+        }
+      >
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+          <button
+            type="button"
+            onClick={onOpenBarcodeScanner}
+            className="w-full py-2.5 rounded-2xl bg-cyan-600 text-white text-xs font-black flex items-center justify-center gap-2"
+          >
+            <ScanBarcode className="w-4 h-4" />
+            <span>اسکن بارکد فیکسچر</span>
+          </button>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">بارکد</label>
+              <input
+                type="text"
+                value={impFixtureBarcode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setImpFixtureBarcode(val);
+                  const matched = matchBarcodeToImplantPreset(val);
+                  if (matched) {
+                    setImpBrandChoice(matched.preset.brand);
+                    setImpSize(matched.detectedSize || matched.preset.defaultSize);
+                    setImpFixtureRef(matched.detectedRef || matched.preset.defaultRefCode);
+                    setImpFixtureLot(
+                      matched.detectedLot || matched.preset.defaultLotNumber
+                    );
+                  }
+                }}
+                placeholder="880..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black dir-ltr tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">REF</label>
+              <input
+                type="text"
+                value={impFixtureRef}
+                onChange={(e) => setImpFixtureRef(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold dir-ltr"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">LOT</label>
+              <input
+                type="text"
+                value={impFixtureLot}
+                onChange={(e) => setImpFixtureLot(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold dir-ltr"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center justify-between rounded-2xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-xs font-black text-emerald-900 cursor-pointer">
+            <span>ثبت خروجی و کسر از انبار</span>
+            <input
+              type="checkbox"
+              checked={impBarcodeCheckedOut}
+              onChange={(e) => setImpBarcodeCheckedOut(e.target.checked)}
+              className="rounded accent-emerald-600 w-4 h-4"
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">لابراتوار</label>
+              <select
+                value={impLabName}
+                onChange={(e) => setImpLabName(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="">— انتخاب لابراتوار —</option>
+                {labs.map((lb) => (
+                  <option key={lb.id} value={lb.name}>
+                    {lb.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تاریخ سفارش لابراتوار
+              </label>
+              <JalaliDatePicker value={labOrderDate} onChange={setLabOrderDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">اباتمنت</label>
+              <select
+                value={impAbutmentType}
+                onChange={(e) => setImpAbutmentType(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {IMPLANT_ABUTMENT_OPTIONS.map((ab) => (
+                  <option key={ab} value={ab}>
+                    {ab}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">جنس روکش</label>
+              <select
+                value={impCrownMaterial}
+                onChange={(e) => setImpCrownMaterial(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {IMPLANT_CROWN_MATERIALS.map((cm) => (
+                  <option key={cm} value={cm}>
+                    {cm}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">قالب‌گیری</label>
+              <select
+                value={impImpressionTech}
+                onChange={(e) =>
+                  setImpImpressionTech(
+                    e.target.value as
+                      | 'open_tray'
+                      | 'closed_tray'
+                      | 'digital_scan'
+                      | 'digital_scan_body'
+                  )
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {IMPLANT_IMPRESSION_TECHNIQUES.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                اتصال روکش
+              </label>
+              <select
+                value={impCrownRetention}
+                onChange={(e) =>
+                  setImpCrownRetention(
+                    e.target.value as 'screw_retained' | 'cement_retained'
+                  )
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                <option value="screw_retained">پیچ‌شونده</option>
+                <option value="cement_retained">سمان‌شونده</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">رنگ روکش</label>
+              <input
+                type="text"
+                value={impCrownShade}
+                onChange={(e) => setImpCrownShade(e.target.value)}
+                placeholder="A2"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black dir-ltr text-center"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                یادآور (روز قبل)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={30}
+                value={impRemDays}
+                onChange={(e) => setImpRemDays(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
+              />
+            </div>
+          </div>
+        </div>
+      </GlassBottomSheet>
+
+      {/* ==================== STACKED SUB-SHEET 4: CLINICAL SPECS & WARRANTY ==================== */}
+      <GlassBottomSheet
+        open={open && implantSubSheet === 'clinical'}
+        onClose={() => setImplantSubSheet(null)}
+        stackLevel={1}
+        title="مشخصات بالینی و گارانتی"
+        accentHex="#10B981"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('success');
+              setImplantSubSheet(null);
+            }}
+            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition"
+          >
+            تأیید و بازگشت
+          </button>
+        }
+      >
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تراکم استخوان
+              </label>
+              <select
+                value={impBoneDensity}
+                onChange={(e) => {
+                  const nextD = e.target.value as 'D1' | 'D2' | 'D3' | 'D4';
+                  setImpBoneDensity(nextD);
+                  const opt = IMPLANT_BONE_DENSITY_OPTIONS.find((x) => x.id === nextD);
+                  if (opt) onSelectOsseoProtocol(opt.suggestedProtocolId, surgeryDate);
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {IMPLANT_BONE_DENSITY_OPTIONS.map((bd) => (
+                  <option key={bd.id} value={bd.id}>
+                    {bd.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                سایز هیلینگ
+              </label>
+              <select
+                value={impHealingCuff}
+                onChange={(e) => setImpHealingCuff(e.target.value)}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {IMPLANT_HEALING_CUFF_OPTIONS.map((hc) => (
+                  <option key={hc} value={hc}>
+                    {hc}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                تورک (Ncm)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={80}
+                value={impTorqueNcm}
+                onChange={(e) => setImpTorqueNcm(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black dir-ltr text-center tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">ثبات (ISQ)</label>
+              <input
+                type="number"
+                min={30}
+                max={99}
+                value={impIsqValue}
+                onChange={(e) => setImpIsqValue(Number(e.target.value))}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black dir-ltr text-center tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                پروتکل کاشت
+              </label>
+              <select
+                value={impLoadingProtocol}
+                onChange={(e) =>
+                  setImpLoadingProtocol(
+                    e.target.value as
+                      | 'two_stage'
+                      | 'one_stage'
+                      | 'one_stage_healing'
+                      | 'immediate_load'
+                      | 'immediate_loading'
+                  )
+                }
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              >
+                {IMPLANT_LOADING_PROTOCOLS.map((lp) => (
+                  <option key={lp.id} value={lp.id}>
+                    {lp.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ بخیه</label>
+              <JalaliDatePicker value={impSutureDate} onChange={setImpSutureDate} />
+            </div>
+          </div>
+
+          <label className="flex items-center justify-between rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs font-black text-slate-800 cursor-pointer">
+            <span>بخیه کشیده شد</span>
+            <input
+              type="checkbox"
+              checked={impSutureRemoved}
+              onChange={(e) => setImpSutureRemoved(e.target.checked)}
+              className="rounded accent-cyan-600 w-4 h-4"
+            />
+          </label>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={impExtraToothDraft}
+              onChange={(e) => setImpExtraToothDraft(e.target.value)}
+              placeholder="پایه همزمان (مثلاً UR 5)"
+              className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-right"
+            />
+            <button
+              type="button"
+              onClick={onAddExtraUnit}
+              className="px-3 py-2 rounded-2xl bg-cyan-600 text-white text-xs font-black"
+            >
+              + پایه
+            </button>
+          </div>
+          {impExtraUnits.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {impExtraUnits.map((exu) => (
+                <span
+                  key={exu.id}
+                  className="rounded-xl bg-cyan-50 border border-cyan-200 px-2.5 py-1 text-[11px] font-black text-cyan-800 flex items-center gap-1.5"
+                >
+                  <PalmerBadge code={exu.toothPalmer} accentHex="#06B6D4" size="xs" />
+                  <button
+                    type="button"
+                    onClick={() => onRemoveExtraUnit(exu.id)}
+                    className="text-rose-600"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">گارانتی</label>
+            <select
+              value={impWarrantyStatus}
+              onChange={(e) =>
+                setImpWarrantyStatus(
+                  e.target.value as
+                    | 'active'
+                    | 'failed_warranty_claim'
+                    | 'reimplanted_warranty'
+                )
+              }
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            >
+              <option value="active">گارانتی فعال</option>
+              <option value="failed_warranty_claim">مرجوعی گارانتی</option>
+              <option value="reimplanted_warranty">کاشت مجدد گارانتی</option>
+            </select>
+          </div>
+
+          {impWarrantyStatus !== 'active' && (
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={impFailureReason || IMPLANT_FAILURE_REASONS[0]}
+                onChange={(e) => setImpFailureReason(e.target.value)}
+                className="rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs font-bold"
+              >
+                {IMPLANT_FAILURE_REASONS.map((fr) => (
+                  <option key={fr} value={fr}>
+                    {fr}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={impReplacedBarcode}
+                onChange={(e) => setImpReplacedBarcode(e.target.value)}
+                placeholder="بارکد قبلی"
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              تأییدیه قبل عمل
+            </label>
+            <select
+              value=""
+              onChange={(e) => {
+                const k = e.target.value as keyof ImplantPreOpChecklist;
+                if (!k) return;
+                setImpPreOpChecklist((prev) => ({
+                  ...prev,
+                  [k]: prev[k] === false ? true : false,
+                }));
+              }}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+            >
+              <option value="">
+                تغییر وضعیت ({toPersianDigits(preOpApprovedCount)} از ۵ تأیید شده)
+              </option>
+              <option value="cbctBoneVerified">
+                {impPreOpChecklist.cbctBoneVerified !== false ? '✓ ' : '○ '}CBCT
+              </option>
+              <option value="nerveSinusClearance">
+                {impPreOpChecklist.nerveSinusClearance !== false ? '✓ ' : '○ '}عصب و سینوس
+              </option>
+              <option value="anticoagulantChecked">
+                {impPreOpChecklist.anticoagulantChecked !== false ? '✓ ' : '○ '}ضدانعقاد
+              </option>
+              <option value="diabetesHbA1cControlled">
+                {impPreOpChecklist.diabetesHbA1cControlled !== false ? '✓ ' : '○ '}قند و فشار
+              </option>
+              <option value="prophylacticAntibiotic">
+                {impPreOpChecklist.prophylacticAntibiotic !== false ? '✓ ' : '○ '}پروفیلاکسی
+              </option>
+            </select>
+          </div>
+        </div>
+      </GlassBottomSheet>
+    </>
+  );
+};

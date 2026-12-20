@@ -1123,7 +1123,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <button
                     type="button"
                     onClick={openNewStaffSheet}
-                    className="w-9 h-9 rounded-full bg-indigo-500 text-white flex items-center justify-center shadow-xs"
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-indigo-500 text-white flex items-center justify-center shadow-xs"
                     aria-label="افزودن سهم"
                   >
                     <Plus className="w-4.5 h-4.5" />

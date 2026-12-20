@@ -188,7 +188,7 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   settings: {
     id: 'settings',
     title: 'پرسنل و تنظیمات',
-    subtitle: 'پرسنل، تعرفه و بکاپ',
+    subtitle: 'پرسنل، تعرفه و پشتیبان',
     primaryHex: '#6366F1',
     lightHex: '#EEF2FF',
     blobAHex: '#A5B4FC',

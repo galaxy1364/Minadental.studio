@@ -85,6 +85,24 @@ function getModuleGroupKey(mod: ModuleId): string {
   return 'inventory';
 }
 
+const MODULE_LABELS: Record<ModuleId, string> = {
+  dashboard: 'داشبورد',
+  more: 'منوی بیشتر',
+  patients: 'بیماران',
+  treatments: 'درمان و پرونده پالمر',
+  appointments: 'نوبت‌دهی',
+  calendar: 'تقویم مطب',
+  lab: 'لابراتوار',
+  implant: 'ایمپلنت',
+  finance: 'مالی و اقساط',
+  reminders: 'یادآورها',
+  inventory: 'انبار و تجهیزات',
+  messages: 'پیام‌ها',
+  marketing: 'بازاریابی و جذب بیمار',
+  ai: 'دستیار هوشمند',
+  settings: 'تنظیمات و کارکنان',
+};
+
 function prefetchModule(mod: ModuleId): void {
   const group = getModuleGroupKey(mod);
   if (group === 'dashboard') return;
@@ -414,7 +432,7 @@ const MinaDentalShell: React.FC = () => {
                     ۴۰۳ — دسترسی غیرمجاز به این بخش
                   </h2>
                   <p className="text-xs font-semibold text-slate-600">
-                    نقش کاربری فعلی شما مجوز مشاهده یا تغییر در ماژول «{activeModule}» را ندارد.
+                    نقش کاربری فعلی شما مجوز مشاهده یا تغییر در بخش «{MODULE_LABELS[activeModule] || activeModule}» را ندارد.
                   </p>
                   <button
                     type="button"
@@ -451,9 +469,12 @@ const MinaDentalShell: React.FC = () => {
                     onNavigate={navigate}
                     onQuickBookAppointment={(prefill) => {
                       setAppointmentPrefill(prefill);
-                      setNavStack((prev) => [...prev.slice(-6), activeModule]);
-                      setActiveModule('appointments');
-                      window.scrollTo({ top: 0, behavior: 'auto' });
+                      startTransition(() => {
+                        setNavStack((prev) => [...prev.slice(-6), activeModule]);
+                        setActiveModule('appointments');
+                      });
+                      syncModuleUrl('appointments', 'push');
+                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
                     }}
                   />
                 )}
@@ -496,7 +517,13 @@ const MinaDentalShell: React.FC = () => {
             }}
             onQuickBook={(prefill) => {
               setAppointmentPrefill(prefill);
-              setActiveModule('appointments');
+              startTransition(() => {
+                if (activeModule !== 'appointments') {
+                  setNavStack((prev) => [...prev.slice(-6), activeModule]);
+                }
+                setActiveModule('appointments');
+              });
+              syncModuleUrl('appointments', activeModule === 'appointments' ? 'replace' : 'push');
             }}
             onOpenPatientDossier={(patientId, patientName) => {
               sessionStorage.setItem(
@@ -509,7 +536,13 @@ const MinaDentalShell: React.FC = () => {
                   initialTab: 'info',
                 })
               );
-              setActiveModule('patients');
+              startTransition(() => {
+                if (activeModule !== 'patients') {
+                  setNavStack((prev) => [...prev.slice(-6), activeModule]);
+                }
+                setActiveModule('patients');
+              });
+              syncModuleUrl('patients', activeModule === 'patients' ? 'replace' : 'push');
             }}
           />
         </Suspense>

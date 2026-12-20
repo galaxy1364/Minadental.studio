@@ -237,7 +237,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="بستن"
-              className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center justify-center"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>

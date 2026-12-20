@@ -11,7 +11,7 @@
   "android": {
     "packageId": "ir.minadental.app",
     "versionName": "1.3.0",
-    "versionCode": 10328,
+    "versionCode": 10333,
     "minWebViewVersion": 90,
     "allowMixedContent": false,
     "webContentsDebuggingEnabled": false,
@@ -26,7 +26,7 @@
   "ios": {
     "bundleId": "ir.minadental.ios",
     "version": "1.3.0",
-    "buildNumber": "10328",
+    "buildNumber": "10333",
     "contentInset": "always",
     "limitsNavigationsToAppBoundDomains": true,
     "allowsLinkPreview": false,

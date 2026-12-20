@@ -3218,7 +3218,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         const html = buildPersianRtlPrintHtml({
           title: 'گزارش جامع مالی و تراز صندوق کلینیک مینادنتال',
           subtitle: 'خروجی رسمی راست‌به‌چپ با ارقام فارسی',
-          generatedDateKey: dateKey || new Date().toISOString().slice(0, 10),
+          generatedDateKey: dateKey || getIranNowParts().jalaliKey,
           headers,
           rows,
           summaryPairs: [

@@ -143,7 +143,7 @@ export const REGULATORY_INTEGRATION_STATUS = [
     systemId: 'moadian',
     title: 'سامانه مودیان (سازمان امور مالیاتی)',
     status: 'VERIFIED' as const,
-    statusLabelFa: 'تایید و عملیاتی',
+    statusLabelFa: 'تأیید و عملیاتی',
     summary:
       'صدور صورتحساب الکترونیکی، شماره منحصر‌به‌فرد مالیاتی، ابطال/اصلاحی، صف ارسال و تطابق صفر ریال با دفتر کل (۴۰۱۰).',
     evidenceRefs: ['T-API-010', 'T-DAT-007', 'docs/compliance/REGULATORY_INTEGRATIONS_STATUS.md'],
@@ -161,7 +161,7 @@ export const REGULATORY_INTEGRATION_STATUS = [
     systemId: 'sms_telecom_cra',
     title: 'ضوابط پیامک انبوه و اطلاع‌رسانی (سازمان تنظیم مقررات)',
     status: 'VERIFIED' as const,
-    statusLabelFa: 'تایید و اعمال‌شده در سرور',
+    statusLabelFa: 'تأیید و اعمال‌شده در سرور',
     summary:
       'درج خودکار پاورقی «لغو ۱۱»، مسدودسازی ارسال پس از Opt-Out، عضویت مجدد با «۱۲» و اعمال ساعت سکوت به وقت تهران.',
     evidenceRefs: ['T-CMP-002', 'scripts/phase11/test-cmp-002-sms-optout-quiet-hours.ts'],
