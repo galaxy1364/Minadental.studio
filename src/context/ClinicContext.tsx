@@ -29,7 +29,7 @@ import {
   testConnection,
 } from '../firebase';
 import { buildDefaultClinicSnapshot, DEFAULT_STAFF } from '../data/defaultClinicData';
-import { checkAppointmentDomainRules } from '../domain/clinicRules';
+import { checkAppointmentDomainRules, validateFinancialDomainRules } from '../domain/clinicRules';
 import {
   Appointment,
   ClinicBackup,
@@ -3928,7 +3928,31 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         );
         throw new Error('FINANCE_PERIOD_LOCKED');
       }
-      const record: FinancialItem = { ...input, id: input.id ?? genId('fin') };
+      const normalizedAmount = Number.isFinite(Number(input.amount))
+        ? Math.round(Number(input.amount))
+        : NaN;
+      const record: FinancialItem = {
+        ...input,
+        amount: normalizedAmount,
+        id: input.id ?? genId('fin'),
+      };
+      const finCheck = validateFinancialDomainRules(record);
+      if (!finCheck.ok) {
+        showSecurityAlert(finCheck.message);
+        throw new Error(finCheck.code);
+      }
+      if (record.subType !== 'shift_close' && record.amount <= 0) {
+        showSecurityAlert('مبلغ سند دریافتی / چک / قسط باید بزرگ‌تر از صفر تومان باشد.');
+        throw new Error('INVALID_FINANCIAL_AMOUNT_ZERO');
+      }
+      const isAlteringSettledReceipt = Boolean(
+        existing &&
+          existing.status === 'paid' &&
+          (existing.kind === 'payment' || existing.kind === 'check') &&
+          (existing.amount !== record.amount ||
+            existing.status !== record.status ||
+            existing.kind !== record.kind)
+      );
       const finKindLabels: Record<FinancialItem['kind'], string> = {
         installment: 'قسط بیمار',
         check: 'چک بانکی',
@@ -3946,8 +3970,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const finTitle = isNew
         ? `ثبت ${finKindLabels[record.kind]} برای ${record.patientName}`
+        : isAlteringSettledReceipt
+        ? `حفاظت ویژه: تغییر سند دریافتی قطعی (${record.patientName})`
         : `تغییر وضعیت / ویرایش ${finKindLabels[record.kind]} (${record.patientName})`;
-      const finSummary = `${record.title} · مبلغ: ${formatToman(record.amount)} · وضعیت: ${finStatusLabels[record.status]}`;
+      const finSummary = `${isAlteringSettledReceipt ? 'هشدار حفاظتی: تغییر رسید قطعی صندوق · ' : ''}${record.title} · مبلغ: ${formatToman(record.amount)} · وضعیت: ${finStatusLabels[record.status]}`;
       if (!options?.skipConfirmation) {
         await requestTwoStepConfirmation({
         kind: isNew ? 'create' : 'update',

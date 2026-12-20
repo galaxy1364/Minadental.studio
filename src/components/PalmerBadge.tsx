@@ -295,3 +295,167 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
     </div>
   );
 };
+
+interface PalmerMultiToothPickerProps {
+  primaryTooth: string;
+  extraTeeth: string[];
+  onToggleTooth: (palmerCode: string) => void;
+  accentHex?: string;
+  defaultOpen?: boolean;
+}
+
+/**
+ * Interactive multi-tooth Palmer selector:
+ * First tapped tooth becomes the primary tooth; subsequent taps add/remove simultaneous teeth cleanly.
+ * Always LTR-isolated so patient right/left quadrants stay anatomically exact inside Persian RTL.
+ */
+export const PalmerMultiToothPicker: React.FC<PalmerMultiToothPickerProps> = ({
+  primaryTooth,
+  extraTeeth,
+  onToggleTooth,
+  accentHex = '#06B6D4',
+  defaultOpen = false,
+}) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const selectedSet = new Set(
+    [primaryTooth, ...extraTeeth]
+      .map((c) => c.trim().toUpperCase())
+      .filter(Boolean)
+  );
+  const allSelected = [primaryTooth, ...extraTeeth].filter(Boolean);
+
+  const renderBtn = (q: PalmerQuadrant, t: string) => {
+    const code = `${q} ${t}`;
+    const isPrimary = primaryTooth.trim().toUpperCase() === code;
+    const isExtra = extraTeeth.some((ex) => ex.trim().toUpperCase() === code);
+    const active = isPrimary || isExtra;
+    return (
+      <button
+        key={code}
+        type="button"
+        onClick={() => {
+          triggerHaptic('selection');
+          onToggleTooth(code);
+        }}
+        className={`min-w-[28px] h-8 rounded-lg text-[11px] font-black transition relative ${
+          isPrimary
+            ? 'text-white shadow-xs ring-2 ring-cyan-200'
+            : isExtra
+            ? 'bg-cyan-100 text-cyan-900 border border-cyan-400'
+            : 'bg-white text-slate-700 border border-slate-200 hover:border-cyan-400'
+        }`}
+        style={isPrimary ? { backgroundColor: accentHex } : undefined}
+      >
+        {toPersianDigits(t)}
+        {active && (
+          <span
+            className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ${
+              isPrimary ? 'bg-amber-300' : 'bg-cyan-600'
+            }`}
+          />
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic('selection');
+          setOpen((v) => !v);
+        }}
+        className="w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-white px-3 py-2 flex items-center justify-between gap-2 transition"
+      >
+        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+          {allSelected.length === 0 ? (
+            <span className="text-xs font-bold text-slate-500">
+              انتخاب یک یا چند دندان (پالمر)
+            </span>
+          ) : (
+            <>
+              {allSelected.map((code, idx) => (
+                <PalmerBadge
+                  key={`${code}-${idx}`}
+                  code={code}
+                  accentHex={idx === 0 ? accentHex : '#0284C7'}
+                  size="xs"
+                />
+              ))}
+              <span className="text-[11px] font-black text-cyan-800 tabular-nums">
+                ({toPersianDigits(allSelected.length)} دندان)
+              </span>
+            </>
+          )}
+        </div>
+        <span className="text-[11px] font-extrabold shrink-0" style={{ color: accentHex }}>
+          {open ? 'بستن چارت' : 'انتخاب چند دندان'}
+        </span>
+      </button>
+
+      {open && (
+        <div dir="ltr" className="rounded-2xl border border-cyan-200/80 bg-slate-50 p-2.5 space-y-2">
+          <div dir="rtl" className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-extrabold text-slate-700">
+              هر تعداد دندان را لمس کنید تا به این جراحی اضافه شود
+            </span>
+            <span className="font-black text-cyan-700 tabular-nums">
+              {toPersianDigits(selectedSet.size)} انتخاب‌شده
+            </span>
+          </div>
+
+          <div className="overflow-x-auto no-scrollbar">
+            <div className="min-w-[460px] grid grid-cols-2">
+              <div className="border-b-2 border-r-2 border-slate-400 p-1.5">
+                <div className="text-[10px] font-bold text-slate-500 mb-1 text-left">بالا راست</div>
+                <div className="flex items-center justify-end gap-1">
+                  {PERMANENT_TEETH.map((n) => renderBtn('UR', n))}
+                </div>
+              </div>
+              <div className="border-b-2 border-slate-400 p-1.5">
+                <div className="text-[10px] font-bold text-slate-500 mb-1 text-right">بالا چپ</div>
+                <div className="flex items-center justify-start gap-1">
+                  {PERMANENT_TEETH_REV.map((n) => renderBtn('UL', n))}
+                </div>
+              </div>
+              <div className="border-r-2 border-slate-400 p-1.5">
+                <div className="flex items-center justify-end gap-1">
+                  {PERMANENT_TEETH.map((n) => renderBtn('LR', n))}
+                </div>
+                <div className="text-[10px] font-bold text-slate-500 mt-1 text-left">پایین راست</div>
+              </div>
+              <div className="p-1.5">
+                <div className="flex items-center justify-start gap-1">
+                  {PERMANENT_TEETH_REV.map((n) => renderBtn('LL', n))}
+                </div>
+                <div className="text-[10px] font-bold text-slate-500 mt-1 text-right">پایین چپ</div>
+              </div>
+            </div>
+          </div>
+
+          {allSelected.length > 0 && (
+            <div dir="rtl" className="flex items-center flex-wrap gap-1.5 pt-1 border-t border-slate-200/70">
+              {allSelected.map((code, idx) => (
+                <button
+                  key={`chip-${code}`}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onToggleTooth(code);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-cyan-200 text-[11px] font-black text-cyan-900 hover:bg-rose-50 hover:border-rose-200 transition"
+                >
+                  <PalmerBadge code={code} accentHex={idx === 0 ? accentHex : '#0284C7'} size="xs" />
+                  <span>{idx === 0 ? 'اصلی' : 'همزمان'}</span>
+                  <span className="text-rose-600 mr-0.5">×</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+

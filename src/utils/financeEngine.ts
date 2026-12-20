@@ -108,6 +108,37 @@ export function getImplantTotalPaid(im: ImplantCase): number {
   return Math.max(im.paidAmount || 0, sessionsPaid);
 }
 
+/**
+ * Canonical Realized Cash Receipt Guard:
+ * Strictly excludes non-cash ledger movements (credit_usage, shift_close, adjustment_credit,
+ * adjustment_debit, refund) so clinic cash-in-hand can NEVER be inflated.
+ */
+export function isRealizedCashPayment(f: FinancialItem): boolean {
+  return (
+    f.kind === 'payment' &&
+    f.status === 'paid' &&
+    f.subType !== 'credit_usage' &&
+    f.subType !== 'shift_close' &&
+    f.subType !== 'adjustment_credit' &&
+    f.subType !== 'adjustment_debit' &&
+    f.subType !== 'refund'
+  );
+}
+
+/**
+ * Canonical Realized Cleared Check Guard:
+ * Strictly requires kind === 'check', status === 'paid', and excludes bounced/replaced Sayadi checks.
+ * Collateral guarantee checks (`guarantee_check`) are NEVER counted as realized cash.
+ */
+export function isRealizedClearedCheck(f: FinancialItem): boolean {
+  return (
+    f.kind === 'check' &&
+    f.status === 'paid' &&
+    f.sayadiStatus !== 'bounced' &&
+    f.sayadiStatus !== 'replaced'
+  );
+}
+
 export interface ClinicCashflowSummary {
   treatmentCollected: number;
   implantSessionCollected: number;
@@ -158,20 +189,11 @@ export function computeClinicCashflowSummary(params: {
     0
   );
   const receiptCollected = financials
-    .filter(
-      (f) =>
-        f.kind === 'payment' &&
-        f.status === 'paid' &&
-        f.subType !== 'credit_usage' &&
-        f.subType !== 'shift_close' &&
-        !linkedImplantFinIds.has(f.id)
-    )
-    .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+    .filter((f) => isRealizedCashPayment(f) && !linkedImplantFinIds.has(f.id))
+    .reduce((s, f) => s + Math.max(0, Math.round(f.amount || 0)), 0);
   const clearedChecksCollected = financials
-    .filter(
-      (f) => f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id)
-    )
-    .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+    .filter((f) => isRealizedClearedCheck(f) && !linkedImplantFinIds.has(f.id))
+    .reduce((s, f) => s + Math.max(0, Math.round(f.amount || 0)), 0);
 
   const totalCollected =
     treatmentCollected +
@@ -200,24 +222,20 @@ export function computeClinicCashflowSummary(params: {
   const todayReceiptCollected = financials
     .filter(
       (f) =>
-        f.kind === 'payment' &&
-        f.status === 'paid' &&
-        f.subType !== 'credit_usage' &&
-        f.subType !== 'shift_close' &&
+        isRealizedCashPayment(f) &&
         !linkedImplantFinIds.has(f.id) &&
         (f.dueDateKey === todayKey || f.issueDateKey === todayKey)
     )
-    .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+    .reduce((s, f) => s + Math.max(0, Math.round(f.amount || 0)), 0);
 
   const todayClearedCheckCollected = financials
     .filter(
       (f) =>
-        f.kind === 'check' &&
-        f.status === 'paid' &&
+        isRealizedClearedCheck(f) &&
         !linkedImplantFinIds.has(f.id) &&
         (f.spentDateKey || f.dueDateKey) === todayKey
     )
-    .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+    .reduce((s, f) => s + Math.max(0, Math.round(f.amount || 0)), 0);
 
   const todayRefunds = financials
     .filter(
@@ -405,13 +423,14 @@ export function computeClinicCashflowSummary(params: {
       f.subType !== 'credit_usage' &&
       f.subType !== 'shift_close' &&
       f.subType !== 'insurance_settlement' &&
+      f.subType !== 'refund' &&
       !linkedImplantFinIds.has(f.id)
     ) {
-      acc.paid += Math.max(0, f.amount || 0);
-    } else if (f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id)) {
-      acc.paid += Math.max(0, f.amount || 0);
+      acc.paid += Math.max(0, Math.round(f.amount || 0));
+    } else if (isRealizedClearedCheck(f) && !linkedImplantFinIds.has(f.id)) {
+      acc.paid += Math.max(0, Math.round(f.amount || 0));
     } else if (f.subType === 'refund' && f.status === 'paid') {
-      acc.paid -= Math.max(0, f.amount || 0);
+      acc.paid -= Math.max(0, Math.round(f.amount || 0));
     } else if (
       f.kind !== 'expense' &&
       f.kind !== 'payment' &&
@@ -419,7 +438,10 @@ export function computeClinicCashflowSummary(params: {
       (f.status === 'pending' || f.status === 'bounced') &&
       (f.kind !== 'guarantee_check' || f.status === 'bounced')
     ) {
-      acc.finDebt += Math.max(0, f.amount || 0);
+      acc.finDebt +=
+        f.kind === 'installment'
+          ? getInstallmentRemainingAmount(f)
+          : Math.max(0, Math.round(f.amount || 0));
     }
   }
   let totalPatientDebt = 0;
@@ -500,12 +522,24 @@ export function computeRealMonthlyWeeklyStats(params: {
     }
   });
 
+  const subtractIfInMonth = (dateKey: string | undefined, amount: number) => {
+    if (!dateKey || amount <= 0) return;
+    const p = parseJalaliKey(dateKey);
+    if (p.jy === jy && p.jm === jm) {
+      const wIdx = Math.min(3, Math.max(0, Math.floor((p.jd - 1) / 7)));
+      weeks[wIdx] = Math.max(0, weeks[wIdx] - amount);
+      monthTotal = Math.max(0, monthTotal - amount);
+    }
+  };
+
   financials.forEach((f) => {
     if (linkedImplantFinIds.has(f.id)) return;
-    if (f.kind === 'payment' && f.status === 'paid') {
-      addIfInMonth(f.dueDateKey || f.issueDateKey, Math.max(0, f.amount || 0));
-    } else if (f.kind === 'check' && f.status === 'paid') {
-      addIfInMonth(f.spentDateKey || f.dueDateKey, Math.max(0, f.amount || 0));
+    if (isRealizedCashPayment(f)) {
+      addIfInMonth(f.dueDateKey || f.issueDateKey, Math.max(0, Math.round(f.amount || 0)));
+    } else if (isRealizedClearedCheck(f)) {
+      addIfInMonth(f.spentDateKey || f.dueDateKey, Math.max(0, Math.round(f.amount || 0)));
+    } else if (f.subType === 'refund' && f.status === 'paid') {
+      subtractIfInMonth(f.dueDateKey || f.issueDateKey, Math.max(0, Math.round(f.amount || 0)));
     }
   });
 
@@ -790,18 +824,20 @@ export function computeDoctorSharesReport(params: {
       extraNonImplantLabOrders += Math.max(0, l.cost || 0);
     }
 
-    const trtLabTotal = trtLabDirect + extraNonImplantLabOrders;
-    const trtNet = Math.max(0, trtGross - trtLabTotal - materials - other);
+    const trtLabTotal = Math.round(trtLabDirect + extraNonImplantLabOrders);
+    const trtNet = Math.max(0, Math.round(trtGross - trtLabTotal - materials - other));
 
     let trtDoctorShare = 0;
     if (doc.shareModel === 'owner_full') {
-      trtDoctorShare = Math.round(trtNet);
+      trtDoctorShare = trtNet;
     } else if (doc.shareModel === 'net_half') {
       trtDoctorShare = Math.round(trtNet / 2);
     } else if (doc.shareModel === 'fixed') {
-      trtDoctorShare = Math.round(completedTrts.length * doc.fixedSurgeryFee);
+      const safeFixed = Math.max(0, Math.round(Number(doc.fixedSurgeryFee ?? 0) || 0));
+      trtDoctorShare = Math.round(completedTrts.length * safeFixed);
     } else if (doc.shareModel === 'percent') {
-      trtDoctorShare = Math.round((trtNet * doc.sharePercent) / 100);
+      const safePct = Math.min(100, Math.max(0, Number(doc.sharePercent ?? 0) || 0));
+      trtDoctorShare = Math.round((trtNet * safePct) / 100);
     }
 
     const docImplantItems = implantItemsByDoc.get(docNameTrim) ?? [];
@@ -1000,8 +1036,8 @@ export function computeDailyCashRegister(params: {
     const fDate = f.spentDateKey || f.dueDateKey || f.issueDateKey;
     if (fDate !== dateKey) return;
 
-    if (f.kind === 'payment' && f.status === 'paid' && f.subType !== 'credit_usage') {
-      const amt = Math.max(0, f.amount || 0);
+    if (isRealizedCashPayment(f)) {
+      const amt = Math.max(0, Math.round(f.amount || 0));
       const method = normalizeMethod(f.paymentMethod);
       if (method === 'cash') cashTotal += amt;
       else if (method === 'transfer') transferTotal += amt;
@@ -1020,8 +1056,8 @@ export function computeDailyCashRegister(params: {
             ? 'واریزی بیمه'
             : 'دریافتی',
       });
-    } else if (f.kind === 'check' && f.status === 'paid') {
-      const amt = Math.max(0, f.amount || 0);
+    } else if (isRealizedClearedCheck(f)) {
+      const amt = Math.max(0, Math.round(f.amount || 0));
       checkTotal += amt;
       entries.push({
         id: `reg-chk-${f.id}`,
@@ -1179,24 +1215,20 @@ export function computeClinicPnLReport(params: {
     financials
       .filter(
         (f) =>
-          f.kind === 'payment' &&
-          f.status === 'paid' &&
-          f.subType !== 'credit_usage' &&
-          f.subType !== 'shift_close' &&
+          isRealizedCashPayment(f) &&
           f.subType !== 'insurance_settlement' &&
           !linkedImplantFinIds.has(f.id) &&
           inRange(f.dueDateKey || f.issueDateKey)
       )
-      .reduce((s, f) => s + Math.max(0, f.amount || 0), 0) +
+      .reduce((s, f) => s + Math.max(0, Math.round(f.amount || 0)), 0) +
     financials
       .filter(
         (f) =>
-          f.kind === 'check' &&
-          f.status === 'paid' &&
+          isRealizedClearedCheck(f) &&
           !linkedImplantFinIds.has(f.id) &&
           inRange(f.spentDateKey || f.dueDateKey)
       )
-      .reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
+      .reduce((s, f) => s + Math.max(0, Math.round(f.amount || 0)), 0);
 
   const totalRevenue = treatmentAndImplantCash + receiptsAndChecksCash + insuranceCollected;
 

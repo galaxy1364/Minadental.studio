@@ -1,10 +1,47 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { triggerHaptic } from '../utils/haptics';
 import { advanceToNextEmptyControl } from '../utils/formAutoAdvance';
+
+// Reference-counted modal stack so nested sheets never unlock body scroll early
+// and Escape / auto-advance only act on the topmost active sheet.
+const activeSheetStack: string[] = [];
+const stackListeners = new Set<() => void>();
+let savedBodyOverflow: string | null = null;
+
+function notifyStackListeners() {
+  stackListeners.forEach((cb) => cb());
+}
+
+function registerSheetInStack(id: string) {
+  if (!activeSheetStack.includes(id)) {
+    if (activeSheetStack.length === 0 && typeof document !== 'undefined') {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    activeSheetStack.push(id);
+    notifyStackListeners();
+  }
+}
+
+function unregisterSheetFromStack(id: string) {
+  const idx = activeSheetStack.indexOf(id);
+  if (idx !== -1) {
+    activeSheetStack.splice(idx, 1);
+    if (activeSheetStack.length === 0 && typeof document !== 'undefined') {
+      document.body.style.overflow = savedBodyOverflow ?? '';
+      savedBodyOverflow = null;
+    }
+    notifyStackListeners();
+  }
+}
+
+function isTopmostSheet(id: string): boolean {
+  return activeSheetStack.length > 0 && activeSheetStack[activeSheetStack.length - 1] === id;
+}
 
 interface GlassBottomSheetProps {
   open: boolean;
@@ -23,11 +60,11 @@ interface GlassBottomSheetProps {
 }
 
 /**
- * Standardized iOS 27 Liquid Glass Sheet with native stacked drill-down support:
- * - stackLevel 0: Full-screen frosted modal sheet (z-[55])
- * - stackLevel 1/2: Pushes smoothly ON TOP of the parent sheet with depth offset and a Back button
- * - Portaled to document.body so top/bottom docks never overlap
- * - Tracks visualViewport dynamically on mobile so soft keyboards never cover inputs
+ * Standardized iOS 27 Liquid Glass Sheet with rock-solid stacked drill-down support:
+ * - Portaled to document.body so top/bottom docks and ancestor transforms never clip or tear
+ * - Reference-counted body scroll lock and topmost-only Escape & auto-advance handling
+ * - Zero nested backdrop-blur-2xl or scale transforms on Android Chrome (prevents blank body & GPU tile tearing)
+ * - Stable CSS inset-0 h-[100dvh] at rest; only adapts to visualViewport when soft keyboard is open
  */
 export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   open,
@@ -43,30 +80,49 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   footer,
   children,
 }) => {
+  const sheetId = useId();
   const { isMobile, isKeyboardOpen, viewportHeight, viewportTop } = useMobileKeyboard();
   const isStacked = stackLevel > 0;
+  const [topmost, setTopmost] = useState(false);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    const syncTopmost = () => setTopmost(isTopmostSheet(sheetId));
+    stackListeners.add(syncTopmost);
+    if (open) {
+      // Blur any lingering focus in background sheets so Android keyboard doesn't jump
+      if (isStacked && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      registerSheetInStack(sheetId);
+      syncTopmost();
+    } else {
+      unregisterSheetFromStack(sheetId);
+      syncTopmost();
+    }
+    return () => {
+      stackListeners.delete(syncTopmost);
+      unregisterSheetFromStack(sheetId);
+    };
+  }, [open, sheetId, isStacked]);
+
+  useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && isTopmostSheet(sheetId)) {
         e.stopPropagation();
         onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, sheetId]);
 
-  const compactTyping = isMobile && isKeyboardOpen;
+  const compactTyping = isMobile && isKeyboardOpen && topmost;
 
   const dismissKeyboard = () => {
     triggerHaptic('light');
@@ -83,63 +139,63 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   const zIndexClass =
     stackLevel === 2 ? 'z-[95]' : stackLevel === 1 ? 'z-[75]' : 'z-[55]';
 
+  // Use stable CSS inset-0 / 100dvh when keyboard is closed so Android Chrome address bar
+  // and native pickers NEVER cause sheet jumping. Only bind JS visualViewport while typing.
+  const mobileViewportStyle: React.CSSProperties | undefined =
+    isMobile && isKeyboardOpen && topmost && viewportHeight > 200
+      ? {
+          top: `${viewportTop}px`,
+          height: `${viewportHeight}px`,
+          left: 0,
+          right: 0,
+        }
+      : undefined;
+
   const sheetNode = (
     <AnimatePresence>
       {open && (
         <div
-          className={`fixed ${zIndexClass} flex items-end sm:items-center justify-center sm:p-2 sm:inset-0`}
-          style={
-            isMobile
-              ? {
-                  top: `${viewportTop}px`,
-                  height: `${viewportHeight}px`,
-                  left: 0,
-                  right: 0,
-                }
-              : undefined
-          }
+          data-glass-sheet-id={sheetId}
+          data-glass-sheet-level={stackLevel}
+          data-glass-sheet-topmost={topmost ? 'true' : 'false'}
+          className={`fixed ${zIndexClass} inset-0 h-[100dvh] flex items-end sm:items-center justify-center sm:p-2`}
+          style={mobileViewportStyle}
           role="dialog"
           aria-modal="true"
           aria-label={title}
         >
+          {/* Single clean scrim — avoid stacking backdrop-blur on nested sheets (Android Chrome GPU tearing) */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
+            transition={{ duration: 0.14 }}
             onClick={onClose}
             className={`absolute inset-0 ${
-              isStacked ? 'bg-slate-950/45 backdrop-blur-[2px]' : 'bg-slate-950/65 backdrop-blur-sm'
+              isStacked ? 'bg-slate-950/50' : 'bg-slate-950/60 sm:backdrop-blur-xs'
             }`}
           />
 
+          {/* Pure translate-y + opacity entry (NO scale transform, NO nested backdrop-blur-2xl) */}
           <motion.div
-            initial={
-              isStacked
-                ? { opacity: 0, y: 44, scale: 0.97 }
-                : { opacity: 0, y: 28, scale: 0.985 }
-            }
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={
-              isStacked
-                ? { opacity: 0, y: 36, scale: 0.97 }
-                : { opacity: 0, y: 22, scale: 0.985 }
-            }
-            transition={{ type: 'spring', stiffness: 460, damping: 36, mass: 0.78 }}
+            initial={{ opacity: 0, y: isStacked ? 24 : 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: isStacked ? 20 : 14 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className={`relative z-10 w-full ${resolvedMaxWidth} ${
               isStacked
                 ? stackLevel === 2
-                  ? 'h-[88%] rounded-t-[28px] sm:h-[86dvh] sm:max-h-[86dvh] sm:rounded-[28px]'
-                  : 'h-[93%] rounded-t-[28px] sm:h-[91dvh] sm:max-h-[91dvh] sm:rounded-[28px]'
+                  ? 'h-[90%] rounded-t-[26px] sm:h-[88dvh] sm:max-h-[88dvh] sm:rounded-[26px]'
+                  : 'h-[94%] rounded-t-[26px] sm:h-[92dvh] sm:max-h-[92dvh] sm:rounded-[26px]'
                 : fullHeightMobile || compactTyping
-                ? 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
-                : 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[28px]'
-            } bg-[#EAF0F6] dark:bg-slate-950 shadow-[0_28px_70px_rgba(15,23,42,0.46)] flex flex-col overflow-hidden`}
+                ? 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[26px]'
+                : 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[26px]'
+            } bg-[#EAF0F6] dark:bg-slate-950 shadow-[0_24px_60px_rgba(15,23,42,0.42)] flex flex-col overflow-hidden`}
             style={{ borderTop: `3.5px solid ${accentHex}` }}
           >
-            {/* iOS 27 Liquid Glass Compact Header */}
+            {/* iOS 27 Porcelain Header (solid opaque surface avoids Android Chrome GPU tile drop) */}
             <div
-              className={`relative z-20 shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl px-3 sm:px-4 border-b border-slate-200/80 dark:border-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-none ${
+              className={`relative z-20 shrink-0 bg-white dark:bg-slate-900 px-3 sm:px-4 border-b border-slate-200/85 dark:border-slate-800 ${
                 compactTyping
                   ? 'py-1.5 pt-[max(6px,env(safe-area-inset-top))]'
                   : isStacked
@@ -155,18 +211,17 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   {isStacked ? (
-                    <motion.button
+                    <button
                       type="button"
-                      whileTap={{ scale: 0.92 }}
                       onClick={() => {
                         triggerHaptic('light');
                         onClose();
                       }}
-                      className="h-10 px-3 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black flex items-center gap-0.5 shrink-0 transition"
+                      className="h-10 px-3 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-100 text-xs font-black flex items-center gap-0.5 shrink-0 transition"
                     >
                       <ChevronRight className="w-4 h-4" />
                       <span>بازگشت</span>
-                    </motion.button>
+                    </button>
                   ) : (
                     icon &&
                     !compactTyping && (
@@ -207,41 +262,50 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                     </button>
                   )}
                   {!isStacked && (
-                    <motion.button
+                    <button
                       type="button"
-                      whileTap={{ scale: 0.9 }}
                       onClick={() => {
                         triggerHaptic('light');
                         onClose();
                       }}
                       aria-label="بستن"
-                      className="w-10 h-10 rounded-full bg-slate-100/95 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition"
+                      className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition"
                     >
                       <X className="w-4.5 h-4.5" />
-                    </motion.button>
+                    </button>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* Full-Height Spacious Scrollable Body */}
+            {/* Full-Height Spacious Scrollable Body — explicit bg + overscroll-contain */}
             <div
               data-auto-advance-scope="true"
               onChangeCapture={(e) => {
                 const target = e.target;
-                if (target instanceof HTMLSelectElement && target.value !== '') {
-                  advanceToNextEmptyControl(target, 90);
+                if (
+                  target instanceof HTMLSelectElement &&
+                  target.value !== '' &&
+                  target.dataset.noAutoAdvance !== 'true' &&
+                  isTopmostSheet(sheetId)
+                ) {
+                  // Delay check verifies no nested sheet opened as a result of this select change
+                  window.setTimeout(() => {
+                    if (isTopmostSheet(sheetId) && target.isConnected) {
+                      advanceToNextEmptyControl(target, 0);
+                    }
+                  }, 110);
                 }
               }}
-              className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-4 pt-2.5 pb-8 space-y-2.5"
+              className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#EAF0F6] dark:bg-slate-950 px-2.5 sm:px-4 pt-2.5 pb-8 space-y-2.5"
             >
               {children}
               {footer && compactTyping && <div className="pt-2 pb-4">{footer}</div>}
             </div>
 
-            {/* Pinned iOS 27 Frosted Bottom Footer */}
+            {/* Pinned iOS 27 Solid Bottom Footer */}
             {footer && !compactTyping && (
-              <div className="relative z-20 shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl px-3 sm:px-4 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-none pb-[max(10px,env(safe-area-inset-bottom))]">
+              <div className="relative z-20 shrink-0 bg-white dark:bg-slate-900 px-3 sm:px-4 py-2.5 border-t border-slate-200/85 dark:border-slate-800 pb-[max(10px,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}

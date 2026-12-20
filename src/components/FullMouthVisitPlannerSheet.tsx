@@ -1,0 +1,968 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ClipboardList,
+  Play,
+  Plus,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Stethoscope,
+  Trash2,
+} from 'lucide-react';
+import { GlassBottomSheet } from './GlassBottomSheet';
+import { formatPalmerUnicode, PalmerBadge } from './PalmerBadge';
+import {
+  describePalmerToothAnatomy,
+  inferToothClinicalCategory,
+  PalmerChart,
+  ToothClinicalCategory,
+  TreatedToothInfo,
+} from './PalmerChart';
+import { TomanAmountInput } from './TomanAmountInput';
+import { useClinic } from '../context/ClinicContext';
+import {
+  CLINICAL_PROCEDURE_GROUPS,
+  CLINICAL_PROCEDURE_PRESETS,
+  ClinicalProcedureGroupId,
+} from '../utils/clinicalProcedures';
+import {
+  clearWorkflowDraft,
+  FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY,
+  loadWorkflowDraft,
+  saveWorkflowDraft,
+} from '../utils/draftStorage';
+import { triggerHaptic } from '../utils/haptics';
+import { formatToman, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { Patient, Treatment } from '../types/clinic';
+
+export interface VisitPlannedDraftItem {
+  id: string;
+  toothPalmer: string;
+  title: string;
+  categoryLabel: string;
+  estimatedPrice: number;
+  labCost: number;
+  doctorName: string;
+  note: string;
+}
+
+interface FullMouthVisitPlannerSheetProps {
+  open: boolean;
+  onClose: () => void;
+  /** Optional pre-selected patient (e.g. when opened from PatientDetailSheet) */
+  initialPatient?: Patient | null;
+  stackLevel?: 0 | 1 | 2;
+  /** Optional callback to open Implant module prefilled for a planned implant tooth */
+  onOpenImplantForTooth?: (patient: Patient, toothPalmer: string, doctorName: string) => void;
+}
+
+export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProps> = ({
+  open,
+  onClose,
+  initialPatient = null,
+  stackLevel = 0,
+  onOpenImplantForTooth,
+}) => {
+  const {
+    patients,
+    treatments,
+    implants,
+    labOrders,
+    staff,
+    activeStaff,
+    upsertTreatment,
+    deleteTreatment,
+  } = useClinic();
+
+  const today = getTodayJalaliKey();
+  const doctors = useMemo(
+    () => staff.filter((s) => s.active && (s.role === 'doctor' || s.role === 'admin')),
+    [staff]
+  );
+  const defaultDoctorName =
+    activeStaff.role === 'doctor' || activeStaff.role === 'admin'
+      ? activeStaff.name
+      : doctors[0]?.name || 'دکتر مهدی امیری';
+
+  const [activeMode, setActiveMode] = useState<'exam' | 'roadmap'>('exam');
+  const [patientId, setPatientId] = useState<string>(initialPatient?.id || '');
+  const [patientSearch, setPatientSearch] = useState('');
+  const [selectedTooth, setSelectedTooth] = useState<string>('UR 6');
+  const [wholeMouthMode, setWholeMouthMode] = useState<boolean>(false);
+  const [doctorName, setDoctorName] = useState<string>(defaultDoctorName);
+  const [activeGroup, setActiveGroup] = useState<ClinicalProcedureGroupId>('endo_restorative');
+  const [customTitle, setCustomTitle] = useState('');
+  const [customPrice, setCustomPrice] = useState<number>(2500000);
+  const [draftItems, setDraftItems] = useState<VisitPlannedDraftItem[]>([]);
+  const [visitSummaryNote, setVisitSummaryNote] = useState('');
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState('');
+
+  const resolvedPatient = useMemo(
+    () =>
+      initialPatient && (!patientId || initialPatient.id === patientId)
+        ? initialPatient
+        : patients.find((p) => p.id === patientId) ?? null,
+    [initialPatient, patientId, patients]
+  );
+
+  // Restore unfinished visit draft when opening
+  useEffect(() => {
+    if (!open) return;
+    setFeedback('');
+    const targetPid = initialPatient?.id || '';
+    if (targetPid) setPatientId(targetPid);
+
+    const storageKey = targetPid
+      ? `${FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY}_${targetPid}`
+      : FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY;
+    const saved = loadWorkflowDraft<{
+      patientId?: string;
+      selectedTooth?: string;
+      doctorName?: string;
+      draftItems?: VisitPlannedDraftItem[];
+      visitSummaryNote?: string;
+    }>(storageKey);
+
+    if (
+      saved?.payload &&
+      Array.isArray(saved.payload.draftItems) &&
+      saved.payload.draftItems.length > 0
+    ) {
+      if (!targetPid && saved.payload.patientId) setPatientId(saved.payload.patientId);
+      if (saved.payload.selectedTooth) setSelectedTooth(saved.payload.selectedTooth);
+      if (saved.payload.doctorName) setDoctorName(saved.payload.doctorName);
+      setDraftItems(saved.payload.draftItems);
+      setVisitSummaryNote(saved.payload.visitSummaryNote || '');
+      setDraftRestored(true);
+    } else {
+      setDraftItems([]);
+      setVisitSummaryNote('');
+      setDraftRestored(false);
+    }
+  }, [open, initialPatient?.id]);
+
+  // Continuous auto-save of unfinished visit planner draft
+  useEffect(() => {
+    if (!open) return;
+    if (draftItems.length === 0 && !visitSummaryNote.trim()) return;
+    const targetPid = initialPatient?.id || '';
+    const storageKey = targetPid
+      ? `${FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY}_${targetPid}`
+      : FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY;
+
+    const timer = window.setTimeout(() => {
+      saveWorkflowDraft(storageKey, {
+        patientId: resolvedPatient?.id || patientId,
+        selectedTooth,
+        doctorName,
+        draftItems,
+        visitSummaryNote,
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [
+    open,
+    initialPatient?.id,
+    resolvedPatient?.id,
+    patientId,
+    selectedTooth,
+    doctorName,
+    draftItems,
+    visitSummaryNote,
+  ]);
+
+  const patientTreatments = useMemo(() => {
+    if (!resolvedPatient) return [];
+    return treatments.filter(
+      (t) =>
+        t.patientId === resolvedPatient.id ||
+        t.patientName.trim() === resolvedPatient.fullName.trim()
+    );
+  }, [treatments, resolvedPatient]);
+
+  const patientPlannedRoadmap = useMemo(
+    () => patientTreatments.filter((t) => t.status === 'planned'),
+    [patientTreatments]
+  );
+
+  const patientActiveOrDoneFromVisit = useMemo(
+    () =>
+      patientTreatments.filter(
+        (t) =>
+          t.status !== 'planned' &&
+          (t.treatmentPlan?.includes('ویزیت') || t.diagnosis?.includes('ویزیت'))
+      ),
+    [patientTreatments]
+  );
+
+  // Build odontogram badges combining saved clinical state + current draft exam selections
+  const chartTreatedTeeth = useMemo<Record<string, TreatedToothInfo>>(() => {
+    const map: Record<string, TreatedToothInfo> = {};
+
+    if (resolvedPatient) {
+      const pImplants = implants.filter((im) => im.patientId === resolvedPatient.id);
+      const pLabs = labOrders.filter((l) => l.patientId === resolvedPatient.id);
+      const codes = new Set<string>();
+      patientTreatments.forEach((t) => {
+        if (t.toothPalmer) codes.add(t.toothPalmer);
+      });
+      pImplants.forEach((im) => {
+        if (im.toothPalmer) codes.add(im.toothPalmer);
+      });
+      if (resolvedPatient.toothStatuses) {
+        Object.keys(resolvedPatient.toothStatuses).forEach((c) => codes.add(c));
+      }
+
+      codes.forEach((code) => {
+        const tList = patientTreatments.filter((t) => t.toothPalmer === code);
+        const imList = pImplants.filter((im) => im.toothPalmer === code);
+        const lList = pLabs.filter((l) => l.toothPalmer === code);
+        const manualCat = resolvedPatient.toothStatuses?.[code] as ToothClinicalCategory | undefined;
+        const status: 'planned' | 'in_progress' | 'completed' = tList.some(
+          (x) => x.status === 'in_progress'
+        )
+          ? 'in_progress'
+          : tList.some((x) => x.status === 'planned')
+          ? 'planned'
+          : 'completed';
+        map[code] = {
+          count: tList.length + imList.length,
+          status,
+          category: manualCat || inferToothClinicalCategory(tList, imList, lList),
+        };
+      });
+    }
+
+    // Overlay current unsaved draft visit selections
+    draftItems.forEach((item) => {
+      if (!item.toothPalmer || item.toothPalmer === 'عمومی') return;
+      const existing = map[item.toothPalmer];
+      map[item.toothPalmer] = {
+        count: (existing?.count || 0) + 1,
+        status: 'planned',
+        category: existing?.category || 'caries',
+      };
+    });
+
+    return map;
+  }, [resolvedPatient, patientTreatments, implants, labOrders, draftItems]);
+
+  const activeToothKey = wholeMouthMode ? 'عمومی' : selectedTooth;
+  const activeToothDraftItems = useMemo(
+    () => draftItems.filter((it) => it.toothPalmer === activeToothKey),
+    [draftItems, activeToothKey]
+  );
+
+  const totalDraftEstimate = useMemo(
+    () => draftItems.reduce((s, x) => s + Math.max(0, Number(x.estimatedPrice) || 0), 0),
+    [draftItems]
+  );
+
+  const totalRoadmapEstimate = useMemo(
+    () => patientPlannedRoadmap.reduce((s, x) => s + Math.max(0, x.finalPrice || 0), 0),
+    [patientPlannedRoadmap]
+  );
+
+  const filteredPatients = useMemo(() => {
+    const q = patientSearch.trim().toLowerCase();
+    if (!q) return patients.slice(0, 8);
+    return patients
+      .filter(
+        (p) =>
+          p.fullName.toLowerCase().includes(q) ||
+          p.phone.includes(q) ||
+          p.fileNumber.includes(q)
+      )
+      .slice(0, 8);
+  }, [patients, patientSearch]);
+
+  const groupPresets = useMemo(
+    () => CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === activeGroup),
+    [activeGroup]
+  );
+
+  const addProcedureToActiveTooth = (
+    title: string,
+    defaultPrice: number,
+    defaultLabCost: number,
+    categoryLabel: string
+  ) => {
+    triggerHaptic('selection');
+    const nextItem: VisitPlannedDraftItem = {
+      id: `vp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      toothPalmer: activeToothKey,
+      title,
+      categoryLabel,
+      estimatedPrice: Math.max(0, defaultPrice),
+      labCost: Math.max(0, defaultLabCost),
+      doctorName: doctorName || defaultDoctorName,
+      note: '',
+    };
+    setDraftItems((prev) => [...prev, nextItem]);
+  };
+
+  const updateDraftItem = (id: string, patch: Partial<VisitPlannedDraftItem>) => {
+    setDraftItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  };
+
+  const removeDraftItem = (id: string) => {
+    triggerHaptic('light');
+    setDraftItems((prev) => prev.filter((it) => it.id !== id));
+  };
+
+  const clearDraftCompletely = () => {
+    const targetPid = initialPatient?.id || '';
+    const storageKey = targetPid
+      ? `${FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY}_${targetPid}`
+      : FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY;
+    clearWorkflowDraft(storageKey);
+    setDraftItems([]);
+    setVisitSummaryNote('');
+    setDraftRestored(false);
+  };
+
+  const handleSaveVisitPlan = async () => {
+    if (!resolvedPatient) {
+      setFeedback('لطفاً ابتدا بیمار را انتخاب کنید.');
+      return;
+    }
+    if (draftItems.length === 0) {
+      setFeedback('حداقل یک کار درمانی روی دندان یا سرویس کلی اضافه کنید.');
+      return;
+    }
+
+    setSaving(true);
+    setFeedback('');
+    try {
+      for (const item of draftItems) {
+        const resolvedDocName = item.doctorName || doctorName || defaultDoctorName;
+        const matchedDoc = doctors.find((d) => d.name === resolvedDocName);
+        await upsertTreatment(
+          {
+            patientId: resolvedPatient.id,
+            patientName: resolvedPatient.fullName,
+            toothPalmer: item.toothPalmer === 'عمومی' ? '' : item.toothPalmer,
+            serviceId: 'visit-plan-item',
+            title: item.title,
+            doctorId: matchedDoc?.id || activeStaff.id,
+            doctorName: resolvedDocName,
+            dateKey: today,
+            basePrice: item.estimatedPrice,
+            discount: 0,
+            finalPrice: item.estimatedPrice,
+            paidAmount: 0,
+            labCost: item.labCost || 0,
+            status: 'planned',
+            priceLocked: false,
+            diagnosis: 'ویزیت و معاینه کلی قبل از درمان',
+            treatmentPlan: visitSummaryNote.trim()
+              ? `طرح درمان ویزیت کلی · ${visitSummaryNote.trim()}`
+              : 'طرح درمان ویزیت کلی قبل از شروع درمان',
+            notes: item.note.trim() || 'ثبت‌شده در ویزیت کلی — آماده اجرا طبق اولویت',
+          },
+          { skipConfirmation: true }
+        );
+      }
+
+      clearDraftCompletely();
+      triggerHaptic('success');
+      setFeedback(
+        `${toPersianDigits(draftItems.length)} مورد طرح درمان در پرونده ${resolvedPatient.fullName} ثبت شد (بدون ایجاد بدهی تا زمان شروع درمان).`
+      );
+      setActiveMode('roadmap');
+    } catch {
+      setFeedback('خطا در ذخیره طرح درمان ویزیت کلی.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleProgressRoadmapItem = async (
+    t: Treatment,
+    nextStatus: 'in_progress' | 'completed'
+  ) => {
+    triggerHaptic('success');
+    await upsertTreatment(
+      {
+        ...t,
+        status: nextStatus,
+        dateKey: today,
+      },
+      { skipConfirmation: true }
+    );
+    setFeedback(
+      nextStatus === 'completed'
+        ? `«${t.title}» تکمیل شد و در کارکرد درمان ثبت گردید.`
+        : `«${t.title}» وارد مرحله درمان فعال شد.`
+    );
+  };
+
+  const totalRoadmapSteps =
+    patientPlannedRoadmap.length + patientActiveOrDoneFromVisit.length;
+  const completedOrActiveSteps = patientActiveOrDoneFromVisit.length;
+  const roadmapProgressPct =
+    totalRoadmapSteps > 0
+      ? Math.round((completedOrActiveSteps / totalRoadmapSteps) * 100)
+      : 0;
+
+  return (
+    <GlassBottomSheet
+      open={open}
+      onClose={onClose}
+      stackLevel={stackLevel}
+      title="ویزیت و طرح درمان کلی قبل از درمان"
+      subtitle={
+        resolvedPatient
+          ? `${resolvedPatient.fullName} · ${toPersianDigits(draftItems.length)} مورد در پیش‌نویس · ${toPersianDigits(patientPlannedRoadmap.length)} مورد در برنامه`
+          : 'معاینه کل دهان، تعیین کار هر دندان و پیشروی مرحله‌ای'
+      }
+      accentHex="#0284C7"
+      icon={<ClipboardList className="w-5 h-5" />}
+      footer={
+        activeMode === 'exam' ? (
+          <div className="flex items-center gap-2">
+            {draftItems.length > 0 && (
+              <button
+                type="button"
+                onClick={clearDraftCompletely}
+                className="px-3.5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black shrink-0 transition"
+              >
+                پاک‌سازی
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={saving || !resolvedPatient || draftItems.length === 0}
+              onClick={handleSaveVisitPlan}
+              className="flex-1 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
+            >
+              {saving
+                ? 'در حال ذخیره طرح درمان...'
+                : `ثبت طرح درمان ویزیت (${toPersianDigits(draftItems.length)} مورد · ${formatToman(totalDraftEstimate)})`}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              onClose();
+            }}
+            className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black transition"
+          >
+            بستن
+          </button>
+        )
+      }
+    >
+      {/* Mode Switcher: Full-Mouth Examination vs Saved Execution Roadmap */}
+      <div className="flex items-center gap-1 p-1 rounded-2xl bg-white border border-slate-200/85">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('selection');
+            setActiveMode('exam');
+          }}
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition ${
+            activeMode === 'exam'
+              ? 'bg-sky-600 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          معاینه و انتخاب کار هر دندان ({toPersianDigits(draftItems.length)})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('selection');
+            setActiveMode('roadmap');
+          }}
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition ${
+            activeMode === 'roadmap'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          پیشروی طبق ویزیت ثبت‌شده ({toPersianDigits(patientPlannedRoadmap.length)})
+        </button>
+      </div>
+
+      {feedback && (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-black text-emerald-800 flex items-center justify-between gap-2">
+          <span>{feedback}</span>
+          <button type="button" onClick={() => setFeedback('')} className="underline shrink-0">
+            بستن
+          </button>
+        </div>
+      )}
+
+      {draftRestored && activeMode === 'exam' && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs flex items-center justify-between gap-2">
+          <span className="font-black text-amber-900">
+            ویزیت نیمه‌کاره قبلی بازیابی شد
+          </span>
+          <button
+            type="button"
+            onClick={clearDraftCompletely}
+            className="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-amber-900 text-[11px] font-black flex items-center gap-1"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>شروع ویزیت تازه</span>
+          </button>
+        </div>
+      )}
+
+      {/* Patient & Examining Doctor Selector */}
+      <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+        {!initialPatient ? (
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-slate-600">
+              انتخاب بیمار برای ویزیت کلی <span className="text-rose-600">*</span>
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={patientSearch}
+                onChange={(e) => setPatientSearch(e.target.value)}
+                placeholder="جستجوی نام، موبایل یا شماره پرونده..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 py-2 text-xs font-bold"
+              />
+            </div>
+            {patientSearch.trim().length > 0 && (
+              <div className="rounded-xl border border-sky-200 bg-white max-h-32 overflow-y-auto divide-y divide-slate-100">
+                {filteredPatients.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setPatientId(p.id);
+                      setPatientSearch('');
+                    }}
+                    className="w-full px-3 py-2 text-right hover:bg-sky-50 flex items-center justify-between text-xs"
+                  >
+                    <span className="font-black text-slate-900">{p.fullName}</span>
+                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                      {toPersianDigits(p.fileNumber)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <select
+              data-no-auto-advance="true"
+              value={patientId}
+              onChange={(e) => setPatientId(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+            >
+              <option value="">— انتخاب بیمار —</option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName} ({toPersianDigits(p.fileNumber)})
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-black text-slate-900">{initialPatient.fullName}</span>
+            <span className="font-bold text-slate-500 tabular-nums">
+              پرونده {toPersianDigits(initialPatient.fileNumber)}
+            </span>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+            پزشک ویزیت‌کننده و طراح درمان
+          </label>
+          <select
+            data-no-auto-advance="true"
+            value={doctorName}
+            onChange={(e) => setDoctorName(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+          >
+            {doctors.map((d) => (
+              <option key={d.id} value={d.name}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* ==================== TAB 1: FULL-MOUTH EXAM & TOOTH PLANNER ==================== */}
+      {activeMode === 'exam' && (
+        <div className="space-y-2.5">
+          {/* Tooth vs Whole-Mouth Service Switch */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setWholeMouthMode(false);
+              }}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-black border transition ${
+                !wholeMouthMode
+                  ? 'bg-sky-50 border-sky-300 text-sky-900'
+                  : 'bg-white border-slate-200 text-slate-600'
+              }`}
+            >
+              انتخاب روی چارت دندان پالمر
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setWholeMouthMode(true);
+              }}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-black border transition ${
+                wholeMouthMode
+                  ? 'bg-sky-50 border-sky-300 text-sky-900'
+                  : 'bg-white border-slate-200 text-slate-600'
+              }`}
+            >
+              سرویس کلی دهان (جرم‌گیری / معاینه)
+            </button>
+          </div>
+
+          {!wholeMouthMode && (
+            <PalmerChart
+              selectedTooth={selectedTooth}
+              onSelectTooth={(code) => {
+                setWholeMouthMode(false);
+                setSelectedTooth(code);
+              }}
+              treatedTeeth={chartTreatedTeeth}
+              toothSurfaceMap={resolvedPatient?.toothSurfaceMap}
+              endoRecords={resolvedPatient?.endoRecords}
+            />
+          )}
+
+          {/* Active Tooth / General Procedure Assignment Panel */}
+          <div className="rounded-2xl bg-white border border-sky-200/90 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {wholeMouthMode ? (
+                  <span className="px-2.5 py-1 rounded-xl bg-sky-100 text-sky-800 text-xs font-black">
+                    سرویس کلی دهان
+                  </span>
+                ) : (
+                  <>
+                    <PalmerBadge code={selectedTooth} accentHex="#0284C7" size="sm" />
+                    <span className="text-xs font-black text-slate-900 truncate">
+                      {describePalmerToothAnatomy(selectedTooth)}
+                    </span>
+                  </>
+                )}
+              </div>
+              <span className="text-[11px] font-black text-sky-700 tabular-nums shrink-0">
+                {toPersianDigits(activeToothDraftItems.length)} کار انتخاب‌شده
+              </span>
+            </div>
+
+            {/* Category Tabs */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setActiveGroup(grp.id);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap shrink-0 border transition ${
+                    activeGroup === grp.id
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {grp.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 1-Tap Procedure Grid for Active Tooth */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+              {groupPresets.map((pr) => (
+                <button
+                  key={pr.id}
+                  type="button"
+                  onClick={() =>
+                    addProcedureToActiveTooth(
+                      pr.shortLabel,
+                      pr.defaultPrice,
+                      pr.defaultLabCost,
+                      pr.group
+                    )
+                  }
+                  className="min-h-[46px] rounded-xl bg-slate-50 hover:bg-sky-50 active:scale-[0.98] border border-slate-200/85 hover:border-sky-300 px-2.5 py-2 text-right transition flex flex-col justify-between gap-0.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-black text-slate-900 truncate">
+                      {pr.shortLabel}
+                    </span>
+                    <Plus className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                  </div>
+                  <span className="text-[10px] font-bold text-sky-700 tabular-nums">
+                    {pr.defaultPrice > 0 ? formatToman(pr.defaultPrice) : 'برآورد دستی'}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* Custom Planned Service Input */}
+            <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+              <input
+                type="text"
+                value={customTitle}
+                onChange={(e) => setCustomTitle(e.target.value)}
+                placeholder="خدمت یا کار دلخواه برای این دندان..."
+                className="sm:col-span-6 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              />
+              <div className="sm:col-span-4">
+                <TomanAmountInput
+                  value={customPrice}
+                  onChange={setCustomPrice}
+                  inputClassName="rounded-xl py-2 text-xs bg-slate-50"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={!customTitle.trim()}
+                onClick={() => {
+                  if (!customTitle.trim()) return;
+                  addProcedureToActiveTooth(customTitle.trim(), customPrice, 0, 'other');
+                  setCustomTitle('');
+                }}
+                className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-900 disabled:bg-slate-300 text-white text-xs font-black"
+              >
+                + افزودن
+              </button>
+            </div>
+          </div>
+
+          {/* Live Itemized Pre-Treatment Visit List (Manual Price Editable!) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-slate-900">
+                فهرست کامل طرح درمان ویزیت ({toPersianDigits(draftItems.length)} مورد)
+              </span>
+              <span className="text-xs font-black text-sky-700 tabular-nums">
+                برآورد کل: {formatToman(totalDraftEstimate)}
+              </span>
+            </div>
+
+            {draftItems.length === 0 ? (
+              <p className="text-xs font-bold text-slate-500 text-center py-3">
+                هر دندان را روی چارت لمس کنید و کارهای مورد نیاز آن (عصب‌کشی، ترمیم، روکش، ایمپلنت، جرم‌گیری و...) را اضافه نمایید.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {draftItems.map((it) => (
+                  <div
+                    key={it.id}
+                    className="rounded-xl bg-slate-50 border border-slate-200/85 p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <PalmerBadge code={it.toothPalmer} accentHex="#0284C7" size="xs" />
+                        <span className="text-xs font-black text-slate-900 truncate">
+                          {it.title}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeDraftItem(it.id)}
+                        className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition shrink-0"
+                        aria-label="حذف مورد"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                          قیمت پیشنهادی دستی (تومان)
+                        </label>
+                        <TomanAmountInput
+                          value={it.estimatedPrice}
+                          onChange={(v) => updateDraftItem(it.id, { estimatedPrice: v })}
+                          inputClassName="rounded-xl py-1.5 text-xs bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                          یادداشت بالینی این دندان
+                        </label>
+                        <input
+                          type="text"
+                          value={it.note}
+                          onChange={(e) => updateDraftItem(it.id, { note: e.target.value })}
+                          placeholder="مثلاً پوسیدگی عمیق / اولویت ۱..."
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                جمع‌بندی و اولویت کلی ویزیت
+              </label>
+              <textarea
+                rows={2}
+                value={visitSummaryNote}
+                onChange={(e) => setVisitSummaryNote(e.target.value)}
+                placeholder="توضیح طرح درمان کلی، اولویت فک بالا/پایین یا نیاز به گرافی..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 2: SAVED VISIT ROADMAP & STEP-BY-STEP EXECUTION ==================== */}
+      {activeMode === 'roadmap' && (
+        <div className="space-y-2.5">
+          {!resolvedPatient ? (
+            <div className="rounded-2xl bg-white border border-slate-200 p-5 text-center text-xs font-bold text-slate-500">
+              ابتدا بیمار را از بالا انتخاب کنید تا برنامه ویزیت ثبت‌شده نمایش داده شود.
+            </div>
+          ) : (
+            <>
+              {/* Progress Summary Card */}
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-black text-slate-900">
+                    پیشرفت درمان طبق ویزیت کلی
+                  </span>
+                  <span className="font-black text-emerald-700 tabular-nums">
+                    {toPersianDigits(completedOrActiveSteps)} از {toPersianDigits(totalRoadmapSteps)} انجام/فعال ({toPersianDigits(roadmapProgressPct)}٪)
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all"
+                    style={{ width: `${roadmapProgressPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500 font-bold">
+                  <span>در انتظار شروع: {toPersianDigits(patientPlannedRoadmap.length)} مورد</span>
+                  <span className="tabular-nums">
+                    برآورد باقی‌مانده: {formatToman(totalRoadmapEstimate)}
+                  </span>
+                </div>
+              </div>
+
+              {patientPlannedRoadmap.length === 0 ? (
+                <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-5 text-center space-y-2">
+                  <Sparkles className="w-6 h-6 text-sky-500 mx-auto" />
+                  <p className="text-xs font-black text-slate-800">
+                    هیچ کار برنامه‌ریزی‌شده باقی‌مانده‌ای برای این بیمار وجود ندارد.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMode('exam')}
+                    className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-black"
+                  >
+                    + ثبت ویزیت و طرح درمان جدید
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {patientPlannedRoadmap.map((t) => {
+                    const isImplantPlan =
+                      t.title.includes('ایمپلنت') ||
+                      t.title.includes('فیکسچر') ||
+                      t.title.includes('سینوس');
+                    return (
+                      <div
+                        key={t.id}
+                        className="rounded-2xl bg-white border border-sky-200/80 p-3 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {t.toothPalmer ? (
+                                <PalmerBadge code={t.toothPalmer} accentHex="#0284C7" size="xs" />
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-black">
+                                  کلی
+                                </span>
+                              )}
+                              <p className="text-xs font-black text-slate-900">{t.title}</p>
+                            </div>
+                            <p className="text-[11px] font-bold text-slate-500 tabular-nums">
+                              {t.doctorName} · برآورد: {formatToman(t.finalPrice)}
+                            </p>
+                            {t.notes && (
+                              <p className="text-[11px] font-bold text-slate-600">{t.notes}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('warning');
+                              void deleteTreatment(t.id);
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0"
+                            aria-label="حذف از طرح درمان"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => void handleProgressRoadmapItem(t, 'in_progress')}
+                            className="flex-1 min-w-[110px] py-2 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            <span>شروع درمان</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleProgressRoadmapItem(t, 'completed')}
+                            className="flex-1 min-w-[110px] py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>تکمیل شد</span>
+                          </button>
+                          {isImplantPlan && onOpenImplantForTooth && resolvedPatient && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onOpenImplantForTooth(
+                                  resolvedPatient,
+                                  t.toothPalmer || 'UR 6',
+                                  t.doctorName
+                                );
+                              }}
+                              className="py-2 px-2.5 rounded-xl bg-cyan-50 border border-cyan-200 text-cyan-800 text-[11px] font-black flex items-center gap-1"
+                            >
+                              <Stethoscope className="w-3.5 h-3.5" />
+                              <span>پرونده ایمپلنت</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </GlassBottomSheet>
+  );
+};

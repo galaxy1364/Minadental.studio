@@ -64,11 +64,13 @@ export type TreatmentRuleResult =
 export interface DomainFinancialCandidate {
   id?: string;
   kind?: string;
+  subType?: string;
   status?: string;
   title?: string;
   amount?: number;
   dueDateKey?: string;
   sayadiId?: string;
+  sayadiStatus?: string;
 }
 
 export type FinancialRuleResult =
@@ -486,11 +488,11 @@ export function validateFinancialDomainRules(input: DomainFinancialCandidate): F
     };
   }
   const amount = Number(input.amount ?? 0);
-  if (!Number.isFinite(amount) || amount < 0 || amount > Number.MAX_SAFE_INTEGER) {
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > Number.MAX_SAFE_INTEGER) {
     return {
       ok: false,
       code: 'INVALID_FINANCIAL_DATA',
-      message: 'مبلغ سند مالی باید عدد معتبر، غیرمنفی و در محدوده ایمن باشد.',
+      message: 'مبلغ سند مالی باید عدد صحیح (تومان)، غیرمنفی و در محدوده ایمن باشد.',
     };
   }
   const kind = String(input.kind || 'installment').trim();
@@ -507,6 +509,21 @@ export function validateFinancialDomainRules(input: DomainFinancialCandidate): F
       ok: false,
       code: 'INVALID_FINANCIAL_DATA',
       message: 'وضعیت سند مالی نامعتبر است.',
+    };
+  }
+  const sayadiStatus = String(input.sayadiStatus || '').trim().toLowerCase();
+  if (status === 'paid' && (sayadiStatus === 'bounced' || sayadiStatus === 'replaced')) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'چک برگشتی یا جایگزین‌شده نمی‌تواند هم‌زمان وضعیت وصول‌شده (پاس‌شده) داشته باشد.',
+    };
+  }
+  if (kind === 'guarantee_check' && status === 'paid' && amount > 0) {
+    return {
+      ok: false,
+      code: 'INVALID_FINANCIAL_DATA',
+      message: 'چک ضمانت صرفاً وثیقه است و نمی‌تواند به‌عنوان دریافتی نقدی (وصول‌شده) ثبت شود.',
     };
   }
   if (input.dueDateKey && !isValidJalaliDateKeyPure(input.dueDateKey)) {

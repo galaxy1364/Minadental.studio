@@ -1,4 +1,5 @@
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
+import { getInstallmentRemainingAmount } from './guaranteeValidation';
 import { getJalaliKeyInTehran } from './jalali';
 import { formatTreatmentInvoiceDetail } from './treatmentInvoiceDetail';
 
@@ -295,7 +296,12 @@ export function buildPatientRunningLedger(params: {
         debit: 0,
         credit: Math.max(0, f.amount || 0),
       });
-    } else if (f.kind === 'check' && f.status === 'paid') {
+    } else if (
+      f.kind === 'check' &&
+      f.status === 'paid' &&
+      f.sayadiStatus !== 'bounced' &&
+      f.sayadiStatus !== 'replaced'
+    ) {
       const dateKey = resolveEffectiveDateKey(
         f.spentDateKey || f.dueDateKey,
         f.occurredAtIso,
@@ -389,7 +395,7 @@ export function computePatientDebtAsOfDate(params: {
         f.sayadiStatus !== 'replaced' &&
         (f.dueDateKey || '').localeCompare(resolvedAsOfKey) <= 0
     )
-    .reduce((sum, f) => sum + Math.max(0, f.amount || 0), 0);
+    .reduce((sum, f) => sum + getInstallmentRemainingAmount(f), 0);
 
   return {
     asOfDateKey: resolvedAsOfKey,

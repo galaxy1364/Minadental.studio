@@ -688,6 +688,7 @@ export type ImplantSurgeryCategory =
   | 'fixture_surgery'
   | 'immediate_extraction'
   | 'wisdom_surgery'
+  | 'ridge_split'
   | 'sinus_lift'
   | 'bone_graft'
   | 'membrane'

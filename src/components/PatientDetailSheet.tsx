@@ -12,6 +12,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ClipboardList,
   Clock,
   Copy,
   CreditCard,
@@ -129,6 +130,7 @@ import { TomanAmountInput } from './TomanAmountInput';
 import { ToothSurfaceEndoPanel } from './ToothSurfaceEndoPanel';
 import { PatientFinancialHistoryDetail } from './PatientFinancialHistoryPanel';
 import { VoiceDictationButton } from './VoiceDictationButton';
+import { FullMouthVisitPlannerSheet } from './FullMouthVisitPlannerSheet';
 import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
 
 export type PatientHubTab =
@@ -340,6 +342,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [trtConsumables, setTrtConsumables] = useState<
     Array<{ inventoryItemId: string; itemName: string; quantityPieces: number; unitName?: string }>
   >([]);
+  const [visitPlannerOpen, setVisitPlannerOpen] = useState(false);
 
   useEffect(() => {
     setIntakeUrl('');
@@ -2191,10 +2194,18 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               }}
               onPrintEndoSlip={(slip) => setPrintSlip(slip)}
             />
-            <div className="rounded-[20px] bg-white p-3.5 flex items-center justify-between gap-2">
+            <div className="rounded-[20px] bg-white p-3.5 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-black text-slate-900">عملیات سریع دندان انتخاب‌شده</span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <PalmerBadge code={selectedTooth} accentHex="#E11D48" size="xs" />
+                <button
+                  type="button"
+                  onClick={() => setVisitPlannerOpen(true)}
+                  className="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[10.5px] font-black flex items-center gap-1"
+                >
+                  <ClipboardList className="w-3 h-3" />
+                  <span>ویزیت کلی</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2728,6 +2739,28 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </button>
               </div>
             )}
+
+            {/* Full-Mouth Pre-Treatment Visit & Examination Planner Launcher */}
+            <div className="rounded-[20px] bg-gradient-to-l from-sky-50 via-white to-violet-50/70 border border-sky-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11.5px] font-black text-slate-900 truncate">
+                  ویزیت و طرح درمان کلی (قبل از شروع درمان)
+                </p>
+                <p className="text-[10px] font-bold text-slate-500 truncate">
+                  {plannedTreatments.length > 0
+                    ? `${toPersianDigits(plannedTreatments.length)} خدمت در طرح درمان ثبت شده است · پیشروی مرحله‌ای`
+                    : 'معاینه کل دهان و ثبت کار هر دندان پیش از درمان واقعی'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVisitPlannerOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center gap-1 shrink-0 transition"
+              >
+                <ClipboardList className="w-3.5 h-3.5" />
+                <span>ویزیت کلی</span>
+              </button>
+            </div>
 
             {/* Planned Treatment Proposals (Pre-Invoice — Separated from Active Debt) */}
             {plannedTreatments.length > 0 && (
@@ -5537,6 +5570,33 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           />
         </Suspense>
       )}
+
+      <FullMouthVisitPlannerSheet
+        open={visitPlannerOpen}
+        onClose={() => setVisitPlannerOpen(false)}
+        initialPatient={patient}
+        stackLevel={1}
+        onOpenImplantForTooth={(pat, tooth, doc) => {
+          try {
+            sessionStorage.setItem(
+              'minadental_focus_patient_module',
+              JSON.stringify({
+                patientId: pat.id,
+                patientName: pat.fullName,
+                targetModule: 'implant',
+                autoOpenNew: true,
+                toothPalmer: tooth,
+                doctorName: doc,
+              })
+            );
+          } catch {
+            // ignore storage errors
+          }
+          setVisitPlannerOpen(false);
+          onClose();
+          onNavigate?.('implant');
+        }}
+      />
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />

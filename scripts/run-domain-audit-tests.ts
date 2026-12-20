@@ -56,7 +56,13 @@ import {
   formatTreatmentInvoiceDetail,
   summarizeTreatmentSurfaces,
 } from '../src/utils/treatmentInvoiceDetail.ts';
-import { computeDoctorSharesReport } from '../src/utils/financeEngine.ts';
+import {
+  computeClinicCashflowSummary,
+  computeClinicPnLReport,
+  computeDailyCashRegister,
+  computeDoctorSharesReport,
+  computeRealMonthlyWeeklyStats,
+} from '../src/utils/financeEngine.ts';
 import {
   evaluatePatientGuaranteeCoverage,
   formatGuaranteeReturnBlockers,
@@ -82,7 +88,8 @@ import {
   matchesPersianSearch,
   normalizePersianSearch,
 } from '../src/utils/persianNlp.ts';
-import type { FinancialItem, StaffMember, Treatment } from '../src/types/clinic.ts';
+import { computeImplantCaseEconomics } from '../src/utils/implantShareCalc.ts';
+import type { FinancialItem, ImplantCase, StaffMember, Treatment } from '../src/types/clinic.ts';
 
 // Deterministic Mulberry32 PRNG for reproducible property-based fuzzing
 function createSeededRng(seed: number) {
@@ -1737,6 +1744,557 @@ async function main() {
   } else {
     console.log('  [SKIP] MD-TC-PG-01..03: Live PostgreSQL integration skipped (no SQL_HOST configured in this CI runner)');
   }
+
+  await test('MD-TC-FIN-06', 'Realized cash engines strictly exclude credit_usage, adjustment_credit, guarantee_check, and bounced/replaced checks while deducting refunds', async () => {
+    const todayKey = '1404-09-15';
+    const mkFin = (overrides: Partial<FinancialItem> & Pick<FinancialItem, 'id' | 'kind' | 'status' | 'title' | 'amount'>): FinancialItem => ({
+      patientId: 'p1',
+      patientName: 'بیمار الف',
+      doctorName: 'دکتر مهدی امیری',
+      toothPalmer: '',
+      bankName: '',
+      checkNumber: '',
+      issueDateKey: todayKey,
+      dueDateKey: todayKey,
+      reminderDaysBefore: 3,
+      notes: '',
+      ...overrides,
+    });
+
+    const baseFin: FinancialItem[] = [
+      // Real cash payment: +5,000,000
+      mkFin({
+        id: 'fin-real-pay',
+        kind: 'payment',
+        status: 'paid',
+        title: 'دریافتی کارتخوان',
+        amount: 5_000_000,
+        paymentMethod: 'pos',
+      }),
+      // Real cleared check: +3,000,000
+      mkFin({
+        id: 'fin-real-chk',
+        kind: 'check',
+        status: 'paid',
+        sayadiStatus: 'cleared',
+        title: 'چک پاس‌شده',
+        amount: 3_000_000,
+        issueDateKey: '1404-09-01',
+      }),
+      // MUST BE EXCLUDED: credit_usage (already counted at deposit)
+      mkFin({
+        id: 'fin-credit-use',
+        kind: 'payment',
+        subType: 'credit_usage',
+        status: 'paid',
+        title: 'استفاده از بستانکاری',
+        amount: 2_000_000,
+      }),
+      // MUST BE EXCLUDED FROM CASH: accounting adjustment_credit
+      mkFin({
+        id: 'fin-adj-credit',
+        kind: 'payment',
+        subType: 'adjustment_credit',
+        status: 'paid',
+        title: 'تعدیل بستانکار حسابداری',
+        amount: 1_500_000,
+      }),
+      // MUST BE EXCLUDED: check with contradictory bounced sayadiStatus
+      mkFin({
+        id: 'fin-bounced-chk',
+        kind: 'check',
+        status: 'paid',
+        sayadiStatus: 'bounced',
+        title: 'چک برگشتی متناقض',
+        amount: 4_000_000,
+        issueDateKey: '1404-09-01',
+      }),
+      // MUST BE EXCLUDED: check with replaced sayadiStatus
+      mkFin({
+        id: 'fin-replaced-chk',
+        kind: 'check',
+        status: 'paid',
+        sayadiStatus: 'replaced',
+        title: 'چک جایگزین‌شده',
+        amount: 4_000_000,
+        issueDateKey: '1404-09-01',
+      }),
+      // MUST BE EXCLUDED: guarantee_check collateral
+      mkFin({
+        id: 'fin-guarantee',
+        kind: 'guarantee_check',
+        status: 'pending',
+        title: 'چک ضمانت',
+        amount: 20_000_000,
+        issueDateKey: '1404-09-01',
+      }),
+      // MUST DEDUCT: paid refund -1,000,000
+      mkFin({
+        id: 'fin-refund',
+        kind: 'expense',
+        subType: 'refund',
+        status: 'paid',
+        title: 'استرداد وجه بیمار',
+        amount: 1_000_000,
+        paymentMethod: 'cash',
+      }),
+    ];
+
+    const summary = computeClinicCashflowSummary({
+      treatments: [],
+      implants: [],
+      labOrders: [],
+      financials: baseFin,
+      staff: [],
+      todayKey,
+    });
+    assert.equal(summary.receiptCollected, 5_000_000, 'Only real paid cash receipt counts');
+    assert.equal(summary.clearedChecksCollected, 3_000_000, 'Only real cleared check counts');
+    assert.equal(summary.totalCollected, 8_000_000, 'Total gross realized cash = 5M + 3M');
+    assert.equal(summary.todayCollected, 7_000_000, 'Today net realized cash subtracts 1M refund');
+    assert.equal(summary.totalRefunds, 1_000_000);
+
+    const monthly = computeRealMonthlyWeeklyStats({
+      treatments: [],
+      implants: [],
+      financials: baseFin,
+      jy: 1404,
+      jm: 9,
+    });
+    assert.equal(monthly.monthTotal, 7_000_000, 'Monthly chart must exclude credit_usage/adjustment_credit/bounced/replaced and subtract refund');
+
+    const register = computeDailyCashRegister({
+      dateKey: todayKey,
+      treatments: [],
+      implants: [],
+      financials: baseFin,
+    });
+    assert.equal(register.totalDayInflow, 8_000_000);
+    assert.equal(register.refundsTotal, 1_000_000);
+    assert.equal(register.netDayCashflow, 7_000_000);
+
+    const pnl = computeClinicPnLReport({
+      periodMode: 'month',
+      jy: 1404,
+      jm: 9,
+      jq: 3,
+      periodLabel: 'آذر ۱۴۰۴',
+      treatments: [],
+      implants: [],
+      labOrders: [],
+      financials: baseFin,
+      staff: [],
+    });
+    assert.equal(pnl.receiptsAndChecksCash, 8_000_000);
+  });
+
+  await test('MD-TC-FIN-07', 'validateFinancialDomainRules blocks fractional Toman floats, Sayadi paid/bounced contradictions, and paid guarantee checks', async () => {
+    assert.equal(
+      validateFinancialDomainRules({ kind: 'payment', status: 'paid', amount: 1500.5 }).ok,
+      false,
+      'Fractional Toman amount must be rejected'
+    );
+    assert.equal(
+      validateFinancialDomainRules({ kind: 'check', status: 'paid', sayadiStatus: 'bounced', amount: 5_000_000 }).ok,
+      false,
+      'Paid check with bounced sayadiStatus must be rejected'
+    );
+    assert.equal(
+      validateFinancialDomainRules({ kind: 'check', status: 'paid', sayadiStatus: 'replaced', amount: 5_000_000 }).ok,
+      false,
+      'Paid check with replaced sayadiStatus must be rejected'
+    );
+    assert.equal(
+      validateFinancialDomainRules({ kind: 'guarantee_check', status: 'paid', amount: 10_000_000 }).ok,
+      false,
+      'Guarantee check marked paid with positive amount must be rejected'
+    );
+    assert.equal(
+      validateFinancialDomainRules({ kind: 'check', status: 'paid', sayadiStatus: 'cleared', amount: 5_000_000 }).ok,
+      true,
+      'Valid cleared check must pass'
+    );
+  });
+
+  await test('MD-TC-DOC-01', 'Doctor share is 100% performed-work-only and completely invariant to patient debt, bounced checks, or zero payment', async () => {
+    const staff: StaffMember[] = [
+      {
+        id: 'doc-assoc',
+        name: 'دکتر سارا راد',
+        role: 'doctor',
+        email: 'sara@minadental.ir',
+        phone: '09120000002',
+        shareModel: 'percent',
+        sharePercent: 45,
+        fixedSurgeryFee: 0,
+        permissions: [],
+        active: true,
+      },
+      {
+        id: 'doc-owner',
+        name: 'دکتر مهدی امیری',
+        role: 'admin',
+        email: 'mehdi@minadental.ir',
+        phone: '09120000001',
+        shareModel: 'owner_full',
+        sharePercent: 100,
+        fixedSurgeryFee: 0,
+        permissions: [],
+        active: true,
+      },
+    ];
+
+    const makeTreatments = (paidAmount: number): Treatment[] => [
+      {
+        id: 'trt-done',
+        patientId: 'p1',
+        patientName: 'بیمار بدهکار',
+        toothPalmer: '┘6',
+        serviceId: 'srv-endo',
+        title: 'عصب‌کشی تخصصی مولر',
+        doctorId: 'doc-assoc',
+        doctorName: 'دکتر سارا راد',
+        dateKey: '1404-09-10',
+        status: 'completed',
+        basePrice: 8_000_000,
+        labCost: 2_000_000,
+        materialCost: 0,
+        otherCost: 0,
+        discount: 0,
+        finalPrice: 10_000_000,
+        paidAmount,
+        priceLocked: true,
+        notes: '',
+      },
+      // Planned / in_progress work MUST NOT count in doctorShare
+      {
+        id: 'trt-inprog',
+        patientId: 'p1',
+        patientName: 'بیمار بدهکار',
+        toothPalmer: '└4',
+        serviceId: 'srv-comp',
+        title: 'ترمیم در حال انجام',
+        doctorId: 'doc-assoc',
+        doctorName: 'دکتر سارا راد',
+        dateKey: '1404-09-11',
+        status: 'in_progress',
+        basePrice: 5_000_000,
+        labCost: 0,
+        materialCost: 0,
+        otherCost: 0,
+        discount: 0,
+        finalPrice: 5_000_000,
+        paidAmount: 5_000_000,
+        priceLocked: false,
+        notes: '',
+      },
+    ];
+
+    const reportZeroPaid = computeDoctorSharesReport({
+      staff,
+      treatments: makeTreatments(0),
+      implants: [],
+      labOrders: [],
+      financials: [],
+      scope: 'month',
+      perfYear: 1404,
+      perfMonth: 9,
+    });
+    const reportFullPaid = computeDoctorSharesReport({
+      staff,
+      treatments: makeTreatments(10_000_000),
+      implants: [],
+      labOrders: [],
+      financials: [],
+      scope: 'month',
+      perfYear: 1404,
+      perfMonth: 9,
+    });
+
+    const assocZero = reportZeroPaid.find((r) => r.doc.id === 'doc-assoc')!;
+    const assocFull = reportFullPaid.find((r) => r.doc.id === 'doc-assoc')!;
+
+    // Net performed = 10,000,000 - 2,000,000 lab = 8,000,000; 45% = 3,600,000 exact!
+    assert.equal(assocZero.doctorShare, 3_600_000);
+    assert.equal(assocFull.doctorShare, 3_600_000);
+    assert.equal(assocZero.remainingPayableToDoctor, assocFull.remainingPayableToDoctor);
+    assert.equal(assocZero.patientDebtToClinicOnDocWorks, 10_000_000, 'Patient debt tracked strictly as clinic receivable');
+    assert.equal(assocFull.patientDebtToClinicOnDocWorks, 0);
+  });
+
+  await test('MD-TC-IMP-04', 'Multi-tooth implant with simultaneous extraction, ridge split, sinus lift, bone powder, membrane & manual price edits keeps exact owner fixture isolation and performed-only doctor share', () => {
+    const staff: StaffMember[] = [
+      {
+        id: 'owner-1',
+        name: 'دکتر مهدی امیری',
+        email: 'owner@minadental.ir',
+        phone: '09121111111',
+        role: 'admin',
+        shareModel: 'owner_full',
+        sharePercent: 100,
+        fixedSurgeryFee: 0,
+        permissions: [],
+        active: true,
+      },
+      {
+        id: 'doc-surgeon',
+        name: 'دکتر سارا راد',
+        email: 'sara@minadental.ir',
+        phone: '09122222222',
+        role: 'doctor',
+        shareModel: 'net_half',
+        sharePercent: 50,
+        fixedSurgeryFee: 0,
+        permissions: [],
+        active: true,
+      },
+    ];
+
+    // Multi-tooth case (UR 6 + UR 5) with simultaneous extraction, ridge split, sinus lift, bone powder, membrane, and future crown
+    const implantCase: ImplantCase = {
+      id: 'imp-multi-1',
+      patientId: 'pat-m1',
+      patientName: 'رضا محمدی',
+      toothPalmer: 'UR 6، UR 5',
+      doctorName: 'دکتر سارا راد',
+      brand: 'Biotem',
+      implantSize: '4.0 × 10 mm',
+      stage: 'surgery',
+      surgeryDateKey: '1405-02-10',
+      healingDateKey: '1405-05-10',
+      impressionDateKey: '1405-06-10',
+      labOrderDateKey: '1405-06-15',
+      deliveryDateKey: '1405-08-10',
+      reminderDaysBefore: 3,
+      fixtureCost: 9_000_000, // 2 fixtures × 4.5M owner cost
+      labCost: 6_000_000,
+      totalCost: 61_500_000,
+      paidAmount: 10_000_000, // Patient still owes 51.5M to clinic — must NOT reduce doctor's performed share
+      notes: 'جراحی چنددندانه همزمان با ریج اسپلیت و سینوس لیفت',
+      surgeryItems: [
+        {
+          id: 'item-fix-1',
+          category: 'fixture_surgery',
+          title: 'کاشت فیکسچر ایمپلنت (UR 6 + UR 5)',
+          doctorName: 'دکتر سارا راد',
+          dateKey: '1405-02-10',
+          stageTag: 'surgery',
+          done: true,
+          patientFee: 26_000_000, // Manually edited price for 2 fixtures
+          materialOwnerCost: 9_000_000,
+          labCost: 0,
+          quantity: 2,
+        },
+        {
+          id: 'item-ext',
+          category: 'immediate_extraction',
+          title: 'کشیدن همزمان',
+          doctorName: 'دکتر سارا راد',
+          dateKey: '1405-02-10',
+          stageTag: 'surgery',
+          done: true,
+          patientFee: 3_000_000, // Manually edited from 2.8M
+          materialOwnerCost: 500_000, // Engine MUST zero out non-fixture owner cost
+          labCost: 0,
+        },
+        {
+          id: 'item-ridge',
+          category: 'ridge_split',
+          title: 'ریج اسپلیت (Ridge Split)',
+          doctorName: 'دکتر سارا راد',
+          dateKey: '1405-02-10',
+          stageTag: 'surgery',
+          done: true,
+          patientFee: 7_500_000,
+          materialOwnerCost: 0,
+          labCost: 0,
+        },
+        {
+          id: 'item-sinus',
+          category: 'sinus_lift',
+          title: 'سینوس‌لیفت باز',
+          doctorName: 'دکتر سارا راد',
+          dateKey: '1405-02-10',
+          stageTag: 'surgery',
+          done: true,
+          patientFee: 9_000_000,
+          materialOwnerCost: 0,
+          labCost: 0,
+        },
+        {
+          id: 'item-bone',
+          category: 'bone_graft',
+          title: 'پودر استخوان ۱ گرم',
+          doctorName: 'دکتر سارا راد',
+          dateKey: '1405-02-10',
+          stageTag: 'surgery',
+          done: true,
+          patientFee: 5_000_000,
+          materialOwnerCost: 0,
+          labCost: 0,
+        },
+        {
+          id: 'item-memb',
+          category: 'membrane',
+          title: 'ممبران',
+          doctorName: 'دکتر سارا راد',
+          dateKey: '1405-02-10',
+          stageTag: 'surgery',
+          done: true,
+          patientFee: 4_000_000,
+          materialOwnerCost: 0,
+          labCost: 0,
+        },
+        {
+          id: 'item-crown',
+          category: 'prosthetic_crown',
+          title: 'روکش ایمپلنت (مرحله آتی)',
+          doctorName: 'دکتر سارا راد',
+          dateKey: '1405-08-10',
+          stageTag: 'delivered',
+          done: false, // Pending future stage — MUST NOT enter performed doctor share yet
+          patientFee: 14_000_000,
+          materialOwnerCost: 0,
+          labCost: 6_000_000,
+        },
+      ],
+    };
+
+    const econ = computeImplantCaseEconomics(implantCase, staff);
+    // Performed sum: 26M + 3M + 7.5M + 9M + 5M + 4M = 54,500,000; Pending: 14,000,000; Total: 68,500,000
+    assert.equal(econ.performedPatientFee, 54_500_000);
+    assert.equal(econ.pendingPlannedPatientFee, 14_000_000);
+    assert.equal(econ.totalPatientFee, 68_500_000);
+    assert.equal(econ.totalOwnerFixtureCost, 9_000_000, 'Owner fixture cost must only apply to fixture rows');
+    assert.equal(econ.totalDoctorsShare, 27_250_000, 'Associate surgeon gets exact 50% of 54.5M performed work regardless of patient debt');
+    assert.equal(econ.totalOwnerNetShare, 18_250_000, 'Owner net = 54.5M - 27.25M doctor share - 9M fixture cost');
+    assert.equal(econ.remainingPatientBalance, 58_500_000, 'Clinic patient receivable = 68.5M - 10M paid');
+  });
+
+  await test('MD-TC-VISIT-01', 'Full-mouth pre-treatment visit plan keeps planned teeth at 0 debt & 0 doctor share until executed step by step', () => {
+    const doc: StaffMember = {
+      id: 'doc-visit',
+      name: 'دکتر ناهید کریمی',
+      email: 'karimi@minadental.ir',
+      phone: '09123333333',
+      role: 'doctor',
+      shareModel: 'net_half',
+      sharePercent: 50,
+      fixedSurgeryFee: 0,
+      permissions: [],
+      active: true,
+    };
+
+    const visitPlanTreatments: Treatment[] = [
+      {
+        id: 'visit-t1',
+        patientId: 'pat-v1',
+        patientName: 'مریم اکبری',
+        doctorId: doc.id,
+        doctorName: doc.name,
+        toothPalmer: 'UR 6',
+        serviceId: 'srv-endo',
+        title: 'عصب‌کشی تخصصی',
+        basePrice: 6_000_000,
+        discount: 0,
+        finalPrice: 6_000_000,
+        paidAmount: 0,
+        labCost: 0,
+        dateKey: '1405-02-12',
+        status: 'planned',
+        priceLocked: false,
+        notes: 'ثبت‌شده در ویزیت و طرح درمان کلی',
+      },
+      {
+        id: 'visit-t2',
+        patientId: 'pat-v1',
+        patientName: 'مریم اکبری',
+        doctorId: doc.id,
+        doctorName: doc.name,
+        toothPalmer: 'UL 4',
+        serviceId: 'srv-comp',
+        title: 'ترمیم کامپوزیت',
+        basePrice: 2_800_000,
+        discount: 0,
+        finalPrice: 2_800_000,
+        paidAmount: 0,
+        labCost: 0,
+        dateKey: '1405-02-12',
+        status: 'planned',
+        priceLocked: false,
+        notes: 'ثبت‌شده در ویزیت و طرح درمان کلی',
+      },
+      {
+        id: 'visit-t3',
+        patientId: 'pat-v1',
+        patientName: 'مریم اکبری',
+        doctorId: doc.id,
+        doctorName: doc.name,
+        toothPalmer: 'سرویس کلی دهان',
+        serviceId: 'srv-scaling',
+        title: 'جرم‌گیری و بروساژ دو فک',
+        basePrice: 2_200_000,
+        discount: 0,
+        finalPrice: 2_200_000,
+        paidAmount: 0,
+        labCost: 0,
+        dateKey: '1405-02-12',
+        status: 'planned',
+        priceLocked: false,
+        notes: 'سرویس کلی قبل درمان',
+      },
+    ];
+
+    // Step 1: Immediately after Full-Mouth Visit Exam (all items planned) -> 0 active debt, 0 doctor share, 11M planned estimate
+    const ledgerBefore = buildPatientRunningLedger({
+      treatments: visitPlanTreatments,
+      financials: [],
+      fallbackDateKey: '1405-02-12',
+    });
+    assert.equal(ledgerBefore.totalCharges, 0);
+    assert.equal(ledgerBefore.finalBalance, 0);
+    assert.equal(ledgerBefore.plannedCount, 3);
+    assert.equal(ledgerBefore.plannedEstimateTotal, 11_000_000);
+
+    const shareBefore = computeDoctorSharesReport({
+      staff: [doc],
+      treatments: visitPlanTreatments,
+      implants: [],
+      labOrders: [],
+      financials: [],
+      scope: 'all',
+      perfYear: 1405,
+      perfMonth: 2,
+    })[0];
+    assert.equal(shareBefore.doctorShare, 0, 'Planned visit items must NEVER generate doctor share before completion');
+
+    // Step 2: Doctor completes scaling (2.2M) and starts UR 6 endo (in_progress) while UL 4 stays planned
+    const progressedTreatments: Treatment[] = [
+      { ...visitPlanTreatments[0], status: 'in_progress' },
+      visitPlanTreatments[1],
+      { ...visitPlanTreatments[2], status: 'completed', priceLocked: true },
+    ];
+    const ledgerAfter = buildPatientRunningLedger({
+      treatments: progressedTreatments,
+      financials: [],
+      fallbackDateKey: '1405-02-12',
+    });
+    assert.equal(ledgerAfter.totalCharges, 8_200_000, 'Active charges include in_progress (6M) + completed (2.2M), excluding still-planned UL 4');
+    assert.equal(ledgerAfter.plannedCount, 1);
+    assert.equal(ledgerAfter.plannedEstimateTotal, 2_800_000);
+
+    const shareAfter = computeDoctorSharesReport({
+      staff: [doc],
+      treatments: progressedTreatments,
+      implants: [],
+      labOrders: [],
+      financials: [],
+      scope: 'all',
+      perfYear: 1405,
+      perfMonth: 2,
+    })[0];
+    assert.equal(shareAfter.doctorShare, 1_100_000, 'Doctor share equals exact 50% of completed scaling (2.2M) only');
+  });
 
   console.log(`\nAUDIT SUMMARY: ${passed} passed, ${failures.length} failed (including 500 property-based fuzz trials).`);
   await pool.end().catch(() => {});

@@ -1,7 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  ChevronLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
   Edit3,
+  Plus,
+  RotateCcw,
+  Save,
   ScanBarcode,
   Search,
   ShieldCheck,
@@ -15,7 +20,7 @@ import { JalaliDatePicker } from '../../components/JalaliDatePicker';
 import {
   formatPalmerUnicode,
   PalmerBadge,
-  PalmerToothPicker,
+  PalmerMultiToothPicker,
 } from '../../components/PalmerBadge';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
 import { VoiceDictationButton } from '../../components/VoiceDictationButton';
@@ -184,6 +189,9 @@ export interface ImplantOrderFormSheetProps {
   impExtraToothDraft: string;
   setImpExtraToothDraft: React.Dispatch<React.SetStateAction<string>>;
   impExtraUnits: ImplantExtraUnit[];
+  impCreateSeparateCases: boolean;
+  setImpCreateSeparateCases: React.Dispatch<React.SetStateAction<boolean>>;
+  impDraftRestored: boolean;
   impWarrantyStatus: 'active' | 'failed_warranty_claim' | 'reimplanted_warranty';
   setImpWarrantyStatus: React.Dispatch<
     React.SetStateAction<'active' | 'failed_warranty_claim' | 'reimplanted_warranty'>
@@ -195,7 +203,9 @@ export interface ImplantOrderFormSheetProps {
   impPreOpChecklist: ImplantPreOpChecklist;
   setImpPreOpChecklist: React.Dispatch<React.SetStateAction<ImplantPreOpChecklist>>;
 
-  onSave: (e: React.FormEvent) => void;
+  onSave: (e: React.FormEvent, options?: { allowPartial?: boolean }) => void;
+  onResetDraft: () => void;
+  onToggleImplantTooth: (palmerCode: string) => void;
   onSelectBrandPreset: (brand: string) => void;
   onSelectOsseoProtocol: (
     protoOrId: string | { id: string; months: number },
@@ -309,6 +319,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   impExtraToothDraft,
   setImpExtraToothDraft,
   impExtraUnits,
+  impCreateSeparateCases,
+  setImpCreateSeparateCases,
+  impDraftRestored,
   impWarrantyStatus,
   setImpWarrantyStatus,
   impFailureReason,
@@ -318,6 +331,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   impPreOpChecklist,
   setImpPreOpChecklist,
   onSave,
+  onResetDraft,
+  onToggleImplantTooth,
   onSelectBrandPreset,
   onSelectOsseoProtocol,
   onAddAdjunctSurgeryItem,
@@ -328,6 +343,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   onRemoveExtraUnit,
   onOpenBarcodeScanner,
 }) => {
+  const [customAdjunctFee, setCustomAdjunctFee] = useState<number>(3000000);
+  const [adjunctFilter, setAdjunctFilter] = useState('');
+
   const totalImpFee = impSurgeryItems.reduce((s, x) => s + (Number(x.patientFee) || 0), 0);
   const totalImpPaid =
     impSessionPayments.length > 0
@@ -340,9 +358,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   );
   const totalImpLabCost = impSurgeryItems.reduce((s, x) => s + (Number(x.labCost) || 0), 0);
   const preOpApprovedCount = Object.values(impPreOpChecklist).filter((v) => v !== false).length;
-  const activeEditSurgeryItem = editingSurgeryItemId
-    ? impSurgeryItems.find((it) => it.id === editingSurgeryItemId) ?? null
-    : null;
+
+  const totalSelectedTeethCount = (impTooth.trim() ? 1 : 0) + impExtraUnits.length;
+
   const canSaveImplant =
     Boolean(impPatientId) &&
     Boolean(impTooth.trim()) &&
@@ -350,12 +368,28 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
     Boolean(impDoctor.trim()) &&
     Boolean(surgeryDate);
 
+  const canSavePartial = Boolean(impPatientId) && Boolean(impTooth.trim());
+
+  const filteredAdjunctPresets = adjunctFilter.trim()
+    ? IMPLANT_ADJUNCT_PRESETS.filter(
+        (pr) =>
+          pr.shortTitle.toLowerCase().includes(adjunctFilter.trim().toLowerCase()) ||
+          pr.title.toLowerCase().includes(adjunctFilter.trim().toLowerCase()) ||
+          pr.categoryLabel.toLowerCase().includes(adjunctFilter.trim().toLowerCase())
+      )
+    : IMPLANT_ADJUNCT_PRESETS;
+
   return (
     <>
       <GlassBottomSheet
         open={open}
         onClose={onClose}
         title={editingImplantId ? 'ویرایش ایمپلنت' : 'ایمپلنت جدید'}
+        subtitle={
+          totalSelectedTeethCount > 1
+            ? `${toPersianDigits(totalSelectedTeethCount)} دندان انتخاب‌شده · ذخیره خودکار پیش‌نویس`
+            : 'ذخیره خودکار مراحل نیمه‌کاره فعال است'
+        }
         accentHex="#06B6D4"
         icon={
           editingImplantId ? (
@@ -368,21 +402,55 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           <div className="space-y-1.5 w-full">
             {!canSaveImplant && (
               <p className="text-[11px] font-bold text-slate-500 text-center">
-                برای ذخیره، بیمار، دندان، برند، پزشک و تاریخ جایگذاری را تکمیل کنید.
+                {canSavePartial
+                  ? 'می‌توانید مرحله نیمه‌کاره را ثبت کنید یا برند و پزشک را برای ثبت کامل تکمیل نمایید.'
+                  : 'برای شروع ثبت، حداقل بیمار و یک دندان پالمر را انتخاب کنید.'}
               </p>
             )}
-            <button
-              type="submit"
-              form="implant-main-form"
-              disabled={!canSaveImplant}
-              className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
-            >
-              ذخیره
-            </button>
+            <div className="flex items-center gap-2">
+              {canSavePartial && !canSaveImplant && (
+                <button
+                  type="button"
+                  onClick={(ev) => onSave(ev, { allowPartial: true })}
+                  className="flex-1 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-black shadow-md flex items-center justify-center gap-1.5 transition"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>ذخیره نیمه‌کاره</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                form="implant-main-form"
+                disabled={!canSaveImplant}
+                className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
+              >
+                {editingImplantId ? 'به‌روزرسانی پرونده' : 'ثبت نهایی ایمپلنت'}
+              </button>
+            </div>
           </div>
         }
       >
-        <form id="implant-main-form" onSubmit={onSave} className="space-y-2.5">
+        <form id="implant-main-form" onSubmit={(ev) => onSave(ev)} className="space-y-2.5">
+          {/* Auto-Saved Unfinished Draft Banner */}
+          {impDraftRestored && !editingImplantId && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span className="font-black text-amber-900">
+                مرحله نیمه‌کاره قبلی به‌طور خودکار بازیابی شد
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onResetDraft();
+                }}
+                className="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-amber-900 text-[11px] font-black flex items-center gap-1 shrink-0 hover:bg-amber-100 transition"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>شروع فرم تازه</span>
+              </button>
+            </div>
+          )}
+
           {/* Core Clinical Fields */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
             <div className="space-y-1.5">
@@ -395,7 +463,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   type="text"
                   value={impPatientSearch}
                   onChange={(e) => setImpPatientSearch(e.target.value)}
-                  placeholder="جستجو..."
+                  placeholder="جستجوی نام، موبایل یا شماره پرونده..."
                   className="w-full rounded-2xl border border-slate-200 bg-slate-50 pr-9 pl-3 py-2 text-xs font-bold"
                 />
               </div>
@@ -425,7 +493,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                                 t.patientName.trim() === rp.fullName.trim()
                             )
                             .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0];
-                          if (latest?.toothPalmer) setImpTooth(latest.toothPalmer);
+                          if (latest?.toothPalmer && !impTooth) setImpTooth(latest.toothPalmer);
                           if (latest?.doctorName && !impDoctor.trim()) {
                             setImpDoctor(latest.doctorName);
                           }
@@ -443,6 +511,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               )}
               <select
                 required
+                data-no-auto-advance="true"
                 value={impPatientId}
                 onChange={(e) => {
                   const id = e.target.value;
@@ -461,7 +530,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                         )
                         .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0]
                     : undefined;
-                  if (latest?.toothPalmer) setImpTooth(latest.toothPalmer);
+                  if (latest?.toothPalmer && !impTooth) setImpTooth(latest.toothPalmer);
                   if (latest?.doctorName && !impDoctor.trim()) {
                     setImpDoctor(latest.doctorName);
                   }
@@ -483,10 +552,18 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               </select>
             </div>
 
+            {/* Multi-Tooth Implant Palmer Selection */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-600">
-                شماره دندان <span className="text-rose-600">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-slate-600">
+                  شماره دندان(ها) برای ایمپلنت <span className="text-rose-600">*</span>
+                </label>
+                {totalSelectedTeethCount > 0 && (
+                  <span className="text-[11px] font-black text-cyan-700 tabular-nums">
+                    {toPersianDigits(totalSelectedTeethCount)} دندان انتخاب‌شده
+                  </span>
+                )}
+              </div>
               {impPatientId &&
                 (() => {
                   const impPatTrts = treatments
@@ -497,35 +574,68 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   return (
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                       <span className="text-[10px] font-black text-cyan-800 shrink-0">
-                        دندان‌های ثبت‌شده:
+                        دندان‌های پرونده/ویزیت:
                       </span>
-                      {impPatTrts.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => {
-                            setImpTooth(t.toothPalmer);
-                            if (t.doctorName) setImpDoctor(t.doctorName);
-                          }}
-                          className={`shrink-0 px-2 py-1 rounded-xl border text-[10px] font-black transition ${
-                            impTooth === t.toothPalmer
-                              ? 'bg-cyan-600 text-white border-cyan-600'
-                              : 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'
-                          }`}
-                        >
-                          {formatPalmerUnicode(t.toothPalmer)} · {t.title}
-                        </button>
-                      ))}
+                      {impPatTrts.map((t) => {
+                        const isPicked =
+                          impTooth === t.toothPalmer ||
+                          impExtraUnits.some((u) => u.toothPalmer === t.toothPalmer);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              onToggleImplantTooth(t.toothPalmer);
+                              if (t.doctorName && !impDoctor) setImpDoctor(t.doctorName);
+                            }}
+                            className={`shrink-0 px-2 py-1 rounded-xl border text-[10px] font-black transition ${
+                              isPicked
+                                ? 'bg-cyan-600 text-white border-cyan-600'
+                                : 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'
+                            }`}
+                          >
+                            {formatPalmerUnicode(t.toothPalmer)} · {t.title}
+                          </button>
+                        );
+                      })}
                     </div>
                   );
                 })()}
-              <PalmerToothPicker
-                value={impTooth}
-                onChange={setImpTooth}
-                required
-                label=""
+
+              <PalmerMultiToothPicker
+                primaryTooth={impTooth}
+                extraTeeth={impExtraUnits.map((u) => u.toothPalmer)}
+                onToggleTooth={onToggleImplantTooth}
                 accentHex="#06B6D4"
+                defaultOpen={!impTooth}
               />
+
+              {impExtraUnits.length > 0 && !editingImplantId && (
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-black">
+                  <button
+                    type="button"
+                    onClick={() => setImpCreateSeparateCases(false)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg transition ${
+                      !impCreateSeparateCases
+                        ? 'bg-white text-cyan-800 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    یک پرونده یکپارچه چندواحدی
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImpCreateSeparateCases(true)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg transition ${
+                      impCreateSeparateCases
+                        ? 'bg-white text-cyan-800 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    پرونده مجزا برای هر دندان
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -534,6 +644,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   برند <span className="text-rose-600">*</span>
                 </label>
                 <select
+                  data-no-auto-advance="true"
                   value={impBrandChoice}
                   onChange={(e) => onSelectBrandPreset(e.target.value)}
                   className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
@@ -567,7 +678,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 required
                 value={impCustomBrand}
                 onChange={(e) => setImpCustomBrand(e.target.value)}
-                placeholder="نام برند..."
+                placeholder="نام برند دلخواه..."
                 className="w-full rounded-2xl border border-cyan-300 bg-white px-3.5 py-2.5 text-xs font-bold"
               />
             )}
@@ -576,6 +687,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">مرحله</label>
                 <select
+                  data-no-auto-advance="true"
                   value={impStage}
                   onChange={(e) => setImpStage(e.target.value as ImplantStage)}
                   className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
@@ -612,6 +724,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 پروتکل جوش‌خوردن
               </label>
               <select
+                data-no-auto-advance="true"
                 value={impProtocolId}
                 onChange={(e) => {
                   const matched = OSSEOINTEGRATION_PROTOCOLS.find(
@@ -668,11 +781,11 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
           </div>
 
-          {/* Fixed-Position Vertical Colored Financial Summary + Quick Inputs */}
+          {/* Fixed-Position Vertical Colored Financial Summary + Manual Price Override */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
             <div className="space-y-1.5 rounded-xl bg-slate-50/90 border border-slate-100 px-3 py-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">هزینه کل</span>
+                <span className="font-bold text-slate-500">هزینه کل (قابل ویرایش دستی)</span>
                 <span className="font-black text-cyan-700 tabular-nums">
                   {formatToman(totalImpFee)}
                 </span>
@@ -698,11 +811,31 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  هزینه کل (تومان)
+                  مبلغ کل دستی (تومان)
                 </label>
                 <TomanAmountInput
                   value={totalImpFee}
                   onChange={(v) => {
+                    if (impSurgeryItems.length === 0) {
+                      const fallbackItem: ImplantSurgeryItem = {
+                        id: `srg-manual-${Date.now().toString(36)}`,
+                        category: 'fixture_surgery',
+                        title: `جراحی کاشت فیکسچر (${resolvedImpBrand || 'ایمپلنت'})`,
+                        quantity: 1,
+                        unit: 'واحد',
+                        patientFee: Math.max(0, v),
+                        materialOwnerCost: 0,
+                        labCost: 0,
+                        doctorName: impDoctor || doctors[0]?.name || '',
+                        dateKey: surgeryDate || today,
+                        stageTag: 'surgery',
+                        stage: 'surgery',
+                        done: impStage !== 'planned',
+                      };
+                      setImpSurgeryItems([fallbackItem]);
+                      onRecalcTotals([fallbackItem]);
+                      return;
+                    }
                     const firstFixture =
                       impSurgeryItems.find((x) => x.category === 'fixture_surgery') ||
                       impSurgeryItems[0];
@@ -751,7 +884,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           {/* iOS 27 Stacked Sub-Sheet Drill Rows */}
           <div className="space-y-2">
             <SheetDrillRow
-              label="جراحی مکمل"
+              label="جراحی‌های همزمان، بیومتریال و قیمت دستی"
               value={`${toPersianDigits(impSurgeryItems.length)} مورد · ${shortToman(totalImpFee)}`}
               valueTone="cyan"
               icon={<Stethoscope className="w-4 h-4" />}
@@ -797,14 +930,14 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               rows={2}
               value={impNotes}
               onChange={(e) => setImpNotes(e.target.value)}
-              placeholder="یادداشت..."
+              placeholder="یادداشت بالینی یا توافق مالی..."
               className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold"
             />
           </div>
         </form>
       </GlassBottomSheet>
 
-      {/* ==================== STACKED SUB-SHEET 1: SURGERIES & ADJUNCTS ==================== */}
+      {/* ==================== STACKED SUB-SHEET 1: SURGERIES, ADJUNCTS & INLINE MANUAL PRICING ==================== */}
       <GlassBottomSheet
         open={open && implantSubSheet === 'surgeries'}
         onClose={() => {
@@ -813,13 +946,14 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
         }}
         stackLevel={1}
         title="جراحی مکمل و بیومتریال"
-        subtitle={`${toPersianDigits(impSurgeryItems.length)} مورد ثبت‌شده`}
+        subtitle={`${toPersianDigits(impSurgeryItems.length)} مورد · جمع ${formatToman(totalImpFee)}`}
         accentHex="#06B6D4"
         footer={
           <button
             type="button"
             onClick={() => {
               triggerHaptic('success');
+              setEditingSurgeryItemId(null);
               setImplantSubSheet(null);
             }}
             className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
@@ -828,84 +962,122 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           </button>
         }
       >
+        {/* 1-Tap Quick-Add Catalog (Zero Native <select> Jump!) */}
         <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              افزودن جراحی مکمل
-            </label>
-            <select
-              value=""
-              onChange={(e) => {
-                const pr = IMPLANT_ADJUNCT_PRESETS.find((x) => x.id === e.target.value);
-                if (pr) {
-                  const newId = onAddAdjunctSurgeryItem(pr);
-                  setEditingSurgeryItemId(newId);
-                }
-              }}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="">انتخاب جراحی یا بیومتریال...</option>
-              {IMPLANT_ADJUNCT_PRESETS.map((pr) => (
-                <option key={pr.id} value={pr.id}>
-                  {pr.shortTitle} · {shortToman(pr.defaultPatientFee)}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-slate-800">
+              افزودن تک‌تک جراحی و بیومتریال
+            </span>
+            <span className="text-[10.5px] font-bold text-slate-500">
+              لمس کنید تا اضافه شود
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              value={impCustomAdjunctTitle}
-              onChange={(e) => setImpCustomAdjunctTitle(e.target.value)}
-              placeholder="مورد دلخواه..."
-              className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              value={adjunctFilter}
+              onChange={(e) => setAdjunctFilter(e.target.value)}
+              placeholder="فیلتر سریع (ریج اسپلیت، سینوس‌لیفت، ممبران، پودر استخوان...)"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 pr-8 pl-3 py-1.5 text-xs font-bold"
             />
-            <button
-              type="button"
-              disabled={!impCustomAdjunctTitle.trim()}
-              onClick={() => {
-                if (!impCustomAdjunctTitle.trim()) return;
-                const customId = `ims-${Date.now().toString(36)}`;
-                const next = [
-                  ...impSurgeryItems,
-                  {
-                    id: customId,
-                    category: 'custom' as const,
-                    title: impCustomAdjunctTitle.trim(),
-                    brandOrDetail: '',
-                    stage: impStage,
-                    stageTag: impStage,
-                    doctorName:
-                      impStageDoctors[impStage] || impDoctor || doctors[0]?.name || '',
-                    dateKey: surgeryDate || today,
-                    patientFee: 3000000,
-                    materialOwnerCost: 0,
-                    labCost: 0,
-                    done: true,
-                  },
-                ];
-                setImpSurgeryItems(next);
-                onRecalcTotals(next);
-                setImpCustomAdjunctTitle('');
-                setEditingSurgeryItemId(customId);
-              }}
-              className="px-3 py-2 rounded-xl bg-slate-800 disabled:bg-slate-300 text-white text-xs font-black"
-            >
-              + افزودن
-            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            {filteredAdjunctPresets.map((pr) => (
+              <button
+                key={pr.id}
+                type="button"
+                onClick={() => {
+                  const newId = onAddAdjunctSurgeryItem(pr);
+                  setEditingSurgeryItemId(newId);
+                }}
+                className="min-h-[46px] rounded-xl bg-slate-50 hover:bg-cyan-50 active:scale-[0.98] border border-slate-200/85 hover:border-cyan-300 px-2.5 py-2 text-right transition flex flex-col justify-between gap-0.5"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-black text-slate-900 truncate">
+                    {pr.shortTitle}
+                  </span>
+                  <Plus className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                </div>
+                <span className="text-[10px] font-bold text-cyan-700 tabular-nums">
+                  {shortToman(pr.defaultPatientFee)}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {/* Custom Adjunct Item with Manual Initial Price */}
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <span className="block text-[11px] font-bold text-slate-500">
+              افزودن مورد دلخواه با قیمت دستی
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+              <input
+                type="text"
+                value={impCustomAdjunctTitle}
+                onChange={(e) => setImpCustomAdjunctTitle(e.target.value)}
+                placeholder="عنوان جراحی یا متریال دلخواه..."
+                className="sm:col-span-6 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              />
+              <div className="sm:col-span-4">
+                <TomanAmountInput
+                  value={customAdjunctFee}
+                  onChange={setCustomAdjunctFee}
+                  inputClassName="rounded-xl py-2 text-xs bg-slate-50"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={!impCustomAdjunctTitle.trim()}
+                onClick={() => {
+                  if (!impCustomAdjunctTitle.trim()) return;
+                  triggerHaptic('selection');
+                  const customId = `ims-${Date.now().toString(36)}`;
+                  const next = [
+                    ...impSurgeryItems,
+                    {
+                      id: customId,
+                      category: 'custom' as const,
+                      title: impCustomAdjunctTitle.trim(),
+                      brandOrDetail: '',
+                      quantity: 1,
+                      unit: 'مورد',
+                      stage: impStage,
+                      stageTag: impStage,
+                      doctorName:
+                        impStageDoctors[impStage] || impDoctor || doctors[0]?.name || '',
+                      dateKey: surgeryDate || today,
+                      patientFee: Math.max(0, customAdjunctFee),
+                      materialOwnerCost: 0,
+                      labCost: 0,
+                      done: true,
+                    },
+                  ];
+                  setImpSurgeryItems(next);
+                  onRecalcTotals(next);
+                  setImpCustomAdjunctTitle('');
+                  setEditingSurgeryItemId(customId);
+                }}
+                className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-black transition"
+              >
+                + افزودن
+              </button>
+            </div>
           </div>
         </div>
 
+        {/* Live Financial Summary */}
         <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-500">جمع تعرفه جراحی‌ها</span>
+            <span className="font-bold text-slate-500">جمع تعرفه جراحی‌ها و بیومتریال</span>
             <span className="font-black text-cyan-700 tabular-nums">
               {formatToman(totalImpFee)}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-500">فیکسچر مطب</span>
+            <span className="font-bold text-slate-500">فیکسچر مطب (سهم مالک)</span>
             <span className="font-black text-amber-700 tabular-nums">
               {formatToman(totalImpFixtureCost)}
             </span>
@@ -918,198 +1090,238 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           </div>
         </div>
 
+        {/* Registered Items List with Smooth Inline Editor (Zero Level-2 Modal Stack!) */}
         <div className="space-y-2">
-          {impSurgeryItems.map((it) => {
-            const isFixtureItem = it.category === 'fixture_surgery';
-            const isDone = it.done !== false;
-            return (
-              <button
-                key={it.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setEditingSurgeryItemId(it.id);
-                }}
-                className="w-full text-right rounded-2xl bg-white border border-slate-200/85 hover:border-cyan-300 active:scale-[0.99] p-3 space-y-2 transition"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-black text-slate-900 truncate">{it.title}</p>
-                    <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
-                      {it.doctorName}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${
-                        isDone
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}
-                    >
-                      {isDone ? 'انجام شد' : 'در انتظار'}
-                    </span>
-                    <ChevronLeft className="w-4 h-4 text-slate-400" />
-                  </div>
-                </div>
+          {impSurgeryItems.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-4 text-center text-xs font-bold text-slate-500">
+              هنوز جراحی یا بیومتریالی ثبت نشده است. از دکمه‌های بالا هر مورد را تک‌تک اضافه کنید.
+            </div>
+          ) : (
+            impSurgeryItems.map((it) => {
+              const isFixtureItem = it.category === 'fixture_surgery';
+              const isDone = it.done !== false;
+              const isExpanded = editingSurgeryItemId === it.id;
 
-                <div className="space-y-1 pt-1.5 border-t border-slate-100 text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-400">تعرفه</span>
-                    <span className="font-black text-cyan-700 tabular-nums">
-                      {formatToman(it.patientFee)}
-                    </span>
-                  </div>
-                  {isFixtureItem && (
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-400">فیکسچر مطب</span>
-                      <span className="font-black text-amber-700 tabular-nums">
-                        {formatToman(it.materialOwnerCost || 0)}
-                      </span>
+              return (
+                <div
+                  key={it.id}
+                  className={`rounded-2xl bg-white border transition ${
+                    isExpanded
+                      ? 'border-cyan-400 ring-2 ring-cyan-100'
+                      : 'border-slate-200/85 hover:border-cyan-300'
+                  }`}
+                >
+                  {/* Item Summary Header */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setEditingSurgeryItemId(isExpanded ? null : it.id);
+                    }}
+                    className="w-full text-right p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-black text-slate-900 truncate">
+                          {it.title}
+                          {(it.quantity || 1) > 1
+                            ? ` × ${toPersianDigits(it.quantity || 1)}`
+                            : ''}
+                        </p>
+                        <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
+                          {it.doctorName || 'پزشک تعیین نشده'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${
+                            isDone
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {isDone ? 'انجام شد' : 'در انتظار'}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4 text-cyan-600" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
                     </div>
-                  )}
-                  {(it.labCost || 0) > 0 && (
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-400">لابراتوار</span>
-                      <span className="font-black text-pink-700 tabular-nums">
-                        {formatToman(it.labCost || 0)}
-                      </span>
+
+                    <div className="space-y-1 pt-1.5 border-t border-slate-100 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-400">تعرفه بیمار</span>
+                        <span className="font-black text-cyan-700 tabular-nums">
+                          {formatToman(it.patientFee)}
+                        </span>
+                      </div>
+                      {isFixtureItem && (
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-400">فیکسچر مطب</span>
+                          <span className="font-black text-amber-700 tabular-nums">
+                            {formatToman(it.materialOwnerCost || 0)}
+                          </span>
+                        </div>
+                      )}
+                      {(it.labCost || 0) > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-400">لابراتوار</span>
+                          <span className="font-black text-pink-700 tabular-nums">
+                            {formatToman(it.labCost || 0)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </button>
+
+                  {/* Smooth Inline Price & Clinical Editor (Replaces Buggy Level-2 Sheet!) */}
+                  {isExpanded && (
+                    <div className="px-3 pb-3 pt-2 border-t border-cyan-100 bg-slate-50/70 rounded-b-2xl space-y-2.5">
+                      <div className="grid grid-cols-12 gap-2">
+                        <div className="col-span-9">
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            عنوان جراحی / متریال
+                          </label>
+                          <input
+                            type="text"
+                            value={it.title}
+                            onChange={(e) =>
+                              onUpdateSurgeryItem(it.id, { title: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black"
+                          />
+                        </div>
+                        <div className="col-span-3">
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            تعداد
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={toPersianDigits(it.quantity || 1)}
+                            onChange={(e) => {
+                              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                              const nextQty = d ? Math.max(1, Math.min(20, Number(d))) : 1;
+                              onUpdateSurgeryItem(it.id, { quantity: nextQty });
+                            }}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-black text-center tabular-nums"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-bold text-cyan-800 mb-1">
+                            تعرفه بیمار — قیمت دستی (تومان)
+                          </label>
+                          <TomanAmountInput
+                            value={it.patientFee}
+                            onChange={(v) =>
+                              onUpdateSurgeryItem(it.id, { patientFee: v })
+                            }
+                            inputClassName="rounded-xl py-2 text-xs bg-white border-cyan-200"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            پزشک انجام‌دهنده
+                          </label>
+                          <select
+                            data-no-auto-advance="true"
+                            value={it.doctorName}
+                            onChange={(e) =>
+                              onUpdateSurgeryItem(it.id, { doctorName: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-black"
+                          >
+                            {doctors.map((d) => (
+                              <option key={d.id} value={d.name}>
+                                {d.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {isFixtureItem && (
+                          <div>
+                            <label className="block text-[11px] font-bold text-amber-800 mb-1">
+                              هزینه فیکسچر مطب (تومان)
+                            </label>
+                            <TomanAmountInput
+                              value={it.materialOwnerCost || 0}
+                              onChange={(v) =>
+                                onUpdateSurgeryItem(it.id, { materialOwnerCost: v })
+                              }
+                              inputClassName="rounded-xl py-2 text-xs bg-amber-50/50 border-amber-200"
+                            />
+                          </div>
+                        )}
+                        <div>
+                          <label className="block text-[11px] font-bold text-pink-800 mb-1">
+                            هزینه لابراتوار (تومان)
+                          </label>
+                          <TomanAmountInput
+                            value={it.labCost || 0}
+                            onChange={(v) => onUpdateSurgeryItem(it.id, { labCost: v })}
+                            inputClassName="rounded-xl py-2 text-xs bg-pink-50/50 border-pink-200"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            onUpdateSurgeryItem(it.id, { done: !isDone });
+                          }}
+                          className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 border transition ${
+                            isDone
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{isDone ? 'انجام شده (محاسبه سهم)' : 'در انتظار انجام'}</span>
+                        </button>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('warning');
+                              onRemoveSurgeryItem(it.id);
+                              setEditingSurgeryItemId(null);
+                            }}
+                            className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black flex items-center gap-1 transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setEditingSurgeryItemId(null);
+                            }}
+                            className="px-3 py-2 rounded-xl bg-cyan-600 text-white text-xs font-black"
+                          >
+                            بستن
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
-              </button>
-            );
-          })}
+              );
+            })
+          )}
         </div>
-      </GlassBottomSheet>
-
-      {/* ==================== STACKED LEVEL-2 SUB-SHEET: SURGERY ITEM EDITOR ==================== */}
-      <GlassBottomSheet
-        open={open && implantSubSheet === 'surgeries' && Boolean(activeEditSurgeryItem)}
-        onClose={() => setEditingSurgeryItemId(null)}
-        stackLevel={2}
-        title={activeEditSurgeryItem?.title || 'ویرایش مورد'}
-        accentHex="#0891B2"
-        footer={
-          activeEditSurgeryItem && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('warning');
-                  onRemoveSurgeryItem(activeEditSurgeryItem.id);
-                  setEditingSurgeryItemId(null);
-                }}
-                className="px-4 py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black flex items-center gap-1.5 transition"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>حذف</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('success');
-                  setEditingSurgeryItemId(null);
-                }}
-                className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
-              >
-                تأیید و بازگشت
-              </button>
-            </div>
-          )
-        }
-      >
-        {activeEditSurgeryItem && (
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
-              <input
-                type="text"
-                value={activeEditSurgeryItem.title}
-                onChange={(e) =>
-                  onUpdateSurgeryItem(activeEditSurgeryItem.id, { title: e.target.value })
-                }
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">پزشک</label>
-              <select
-                value={activeEditSurgeryItem.doctorName}
-                onChange={(e) =>
-                  onUpdateSurgeryItem(activeEditSurgeryItem.id, {
-                    doctorName: e.target.value,
-                  })
-                }
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
-              >
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <label className="flex items-center justify-between rounded-2xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2.5 text-xs font-black text-emerald-900 cursor-pointer">
-              <span>انجام شده</span>
-              <input
-                type="checkbox"
-                checked={activeEditSurgeryItem.done !== false}
-                onChange={(e) =>
-                  onUpdateSurgeryItem(activeEditSurgeryItem.id, {
-                    done: e.target.checked,
-                  })
-                }
-                className="rounded accent-emerald-600 w-4 h-4"
-              />
-            </label>
-
-            <div>
-              <label className="block text-xs font-bold text-cyan-700 mb-1">
-                تعرفه بیمار (تومان)
-              </label>
-              <TomanAmountInput
-                value={activeEditSurgeryItem.patientFee}
-                onChange={(v) =>
-                  onUpdateSurgeryItem(activeEditSurgeryItem.id, { patientFee: v })
-                }
-                inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
-              />
-            </div>
-
-            {activeEditSurgeryItem.category === 'fixture_surgery' && (
-              <div>
-                <label className="block text-xs font-bold text-amber-700 mb-1">
-                  هزینه فیکسچر مطب (تومان)
-                </label>
-                <TomanAmountInput
-                  value={activeEditSurgeryItem.materialOwnerCost || 0}
-                  onChange={(v) =>
-                    onUpdateSurgeryItem(activeEditSurgeryItem.id, {
-                      materialOwnerCost: v,
-                    })
-                  }
-                  inputClassName="rounded-2xl py-2.5 text-sm bg-amber-50/40 border-amber-200"
-                />
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-bold text-pink-700 mb-1">
-                هزینه لابراتوار (تومان)
-              </label>
-              <TomanAmountInput
-                value={activeEditSurgeryItem.labCost || 0}
-                onChange={(v) =>
-                  onUpdateSurgeryItem(activeEditSurgeryItem.id, { labCost: v })
-                }
-                inputClassName="rounded-2xl py-2.5 text-sm bg-pink-50/40 border-pink-200"
-              />
-            </div>
-          </div>
-        )}
       </GlassBottomSheet>
 
       {/* ==================== STACKED SUB-SHEET 2: MULTI-DOCTOR PER STAGE ==================== */}
@@ -1155,6 +1367,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   {st.title}
                 </label>
                 <select
+                  data-no-auto-advance="true"
                   disabled={!impAllowMultiDoctorStages}
                   value={impStageDoctors[st.id] || impDoctor}
                   onChange={(e) => {
@@ -1269,6 +1482,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">لابراتوار</label>
               <select
+                data-no-auto-advance="true"
                 value={impLabName}
                 onChange={(e) => setImpLabName(e.target.value)}
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
@@ -1290,6 +1504,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">اباتمنت</label>
               <select
+                data-no-auto-advance="true"
                 value={impAbutmentType}
                 onChange={(e) => setImpAbutmentType(e.target.value)}
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
@@ -1304,6 +1519,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">جنس روکش</label>
               <select
+                data-no-auto-advance="true"
                 value={impCrownMaterial}
                 onChange={(e) => setImpCrownMaterial(e.target.value)}
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
@@ -1318,6 +1534,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">قالب‌گیری</label>
               <select
+                data-no-auto-advance="true"
                 value={impImpressionTech}
                 onChange={(e) =>
                   setImpImpressionTech(
@@ -1342,6 +1559,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 اتصال روکش
               </label>
               <select
+                data-no-auto-advance="true"
                 value={impCrownRetention}
                 onChange={(e) =>
                   setImpCrownRetention(
@@ -1410,6 +1628,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 تراکم استخوان
               </label>
               <select
+                data-no-auto-advance="true"
                 value={impBoneDensity}
                 onChange={(e) => {
                   const nextD = e.target.value as 'D1' | 'D2' | 'D3' | 'D4';
@@ -1431,6 +1650,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 سایز هیلینگ
               </label>
               <select
+                data-no-auto-advance="true"
                 value={impHealingCuff}
                 onChange={(e) => setImpHealingCuff(e.target.value)}
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
@@ -1475,6 +1695,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 پروتکل کاشت
               </label>
               <select
+                data-no-auto-advance="true"
                 value={impLoadingProtocol}
                 onChange={(e) =>
                   setImpLoadingProtocol(
@@ -1551,6 +1772,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">گارانتی</label>
             <select
+              data-no-auto-advance="true"
               value={impWarrantyStatus}
               onChange={(e) =>
                 setImpWarrantyStatus(
@@ -1571,6 +1793,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           {impWarrantyStatus !== 'active' && (
             <div className="grid grid-cols-2 gap-2">
               <select
+                data-no-auto-advance="true"
                 value={impFailureReason || IMPLANT_FAILURE_REASONS[0]}
                 onChange={(e) => setImpFailureReason(e.target.value)}
                 className="rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs font-bold"
@@ -1591,41 +1814,48 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              تأییدیه قبل عمل
-            </label>
-            <select
-              value=""
-              onChange={(e) => {
-                const k = e.target.value as keyof ImplantPreOpChecklist;
-                if (!k) return;
-                setImpPreOpChecklist((prev) => ({
-                  ...prev,
-                  [k]: prev[k] === false ? true : false,
-                }));
-              }}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="">
-                تغییر وضعیت ({toPersianDigits(preOpApprovedCount)} از ۵ تأیید شده)
-              </option>
-              <option value="cbctBoneVerified">
-                {impPreOpChecklist.cbctBoneVerified !== false ? '✓ ' : '○ '}CBCT
-              </option>
-              <option value="nerveSinusClearance">
-                {impPreOpChecklist.nerveSinusClearance !== false ? '✓ ' : '○ '}عصب و سینوس
-              </option>
-              <option value="anticoagulantChecked">
-                {impPreOpChecklist.anticoagulantChecked !== false ? '✓ ' : '○ '}ضدانعقاد
-              </option>
-              <option value="diabetesHbA1cControlled">
-                {impPreOpChecklist.diabetesHbA1cControlled !== false ? '✓ ' : '○ '}قند و فشار
-              </option>
-              <option value="prophylacticAntibiotic">
-                {impPreOpChecklist.prophylacticAntibiotic !== false ? '✓ ' : '○ '}پروفیلاکسی
-              </option>
-            </select>
+          {/* Direct Tap Checkboxes (Replaces Clunky Native <select> Checklist!) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-600">تأییدیه قبل عمل</span>
+              <span className="text-[11px] font-black text-emerald-700 tabular-nums">
+                {toPersianDigits(preOpApprovedCount)} از ۵ تأیید شده
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  ['cbctBoneVerified', 'CBCT و بررسی استخوان'],
+                  ['nerveSinusClearance', 'فاصله ایمن عصب و سینوس'],
+                  ['anticoagulantChecked', 'بررسی ضدانعقاد'],
+                  ['diabetesHbA1cControlled', 'کنترل قند و فشار'],
+                  ['prophylacticAntibiotic', 'آنتی‌بیوتیک پروفیلاکسی'],
+                ] as const
+              ).map(([key, label]) => {
+                const checked = impPreOpChecklist[key] !== false;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setImpPreOpChecklist((prev) => ({
+                        ...prev,
+                        [key]: prev[key] === false ? true : false,
+                      }));
+                    }}
+                    className={`rounded-xl border px-2.5 py-2 text-right text-[11px] font-black flex items-center justify-between gap-1.5 transition ${
+                      checked
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <span className="truncate">{label}</span>
+                    <span>{checked ? '✓' : '○'}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </GlassBottomSheet>

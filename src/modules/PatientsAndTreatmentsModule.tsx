@@ -61,6 +61,7 @@ import { TomanAmountInput } from '../components/TomanAmountInput';
 import { ToothSurfaceEndoPanel } from '../components/ToothSurfaceEndoPanel';
 import { MinaCard } from '../components/UnifiedRecordCard';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
+import { FullMouthVisitPlannerSheet } from '../components/FullMouthVisitPlannerSheet';
 import { useClinic } from '../context/ClinicContext';
 import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -302,6 +303,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   // Treatment Form State (Frosted Sheet — starts unselected to prevent accidental submission)
   const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
   const isDoctorRole = activeStaff.role === 'doctor';
+  const [visitPlannerOpen, setVisitPlannerOpen] = useState(false);
+  const [visitPlannerPatient, setVisitPlannerPatient] = useState<Patient | null>(null);
   const [trtPatientId, setTrtPatientId] = useState('');
   const [trtDoctorId, setTrtDoctorId] = useState(isDoctorRole ? defaultDoctorIdForStaff : '');
   const [trtServiceId, setTrtServiceId] = useState('');
@@ -1750,8 +1753,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   doctorName={latestTrt?.doctorName || ''}
                   dateLabel="سن"
                   dateText={ageVal !== null ? `${toPersianDigits(ageVal)} سال` : 'ثبت نشده'}
-                  amountLabel="هزینه کل"
-                  amountText={shortToman(totalFee)}
+                  amountLabel="پرداختی"
+                  amountText={debtInfo.totalPaid > 0 ? shortToman(debtInfo.totalPaid) : '۰ تومان'}
+                  amountTone={debtInfo.totalPaid > 0 ? 'success' : 'neutral'}
                   balanceLabel={debtInfo.creditBalance > 0 ? 'بستانکاری' : 'مانده'}
                   balanceText={
                     balance > 0
@@ -2154,13 +2158,27 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
             </button>
             {canWriteTreatments && (
-              <button
-                type="button"
-                onClick={() => openNewTreatmentSheet(selectedPatientId)}
-                className="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-black shrink-0"
-              >
-                + درمان دندان
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activePat = patients.find((p) => p.id === selectedPatientId) || patients[0] || null;
+                    setVisitPlannerPatient(activePat);
+                    setVisitPlannerOpen(true);
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-black flex items-center gap-1 shrink-0"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span>ویزیت کلی</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewTreatmentSheet(selectedPatientId)}
+                  className="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-black shrink-0"
+                >
+                  + درمان دندان
+                </button>
+              </div>
             )}
           </div>
           {(() => {
@@ -2619,6 +2637,30 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
           </div>
 
+          {canWriteTreatments && (
+            <div className="rounded-[20px] bg-gradient-to-l from-sky-50 via-white to-violet-50/70 border border-sky-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-black text-slate-900 truncate">
+                  ویزیت و طرح درمان کلی (معاینه کل دهان پیش از درمان)
+                </p>
+                <p className="text-[10.5px] font-bold text-slate-500 truncate">
+                  انتخاب کار هر دندان در جلسه ویزیت · ذخیره خودکار نیمه‌کاره · پیشروی مرحله‌ای در درمان واقعی
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setVisitPlannerPatient(null);
+                  setVisitPlannerOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center gap-1.5 shrink-0 transition"
+              >
+                <ClipboardList className="w-3.5 h-3.5" />
+                <span>ویزیت کلی</span>
+              </button>
+            </div>
+          )}
+
           {/* Unified iOS 27 Treatment Status Filter Chips (Unique Color + Live Count per Chip) */}
           <IOS27ChipBar
             size="sm"
@@ -2706,8 +2748,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               </div>
             }
             renderItem={(t) => {
-              const remaining = Math.max(0, t.finalPrice - t.paidAmount);
-              const pct = t.finalPrice > 0 ? Math.min(100, Math.round((t.paidAmount / t.finalPrice) * 100)) : 100;
+              const insShare = Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0));
+              const patientDue = Math.max(0, t.finalPrice - insShare);
+              const remaining = Math.max(0, patientDue - t.paidAmount);
+              const pct = patientDue > 0 ? Math.min(100, Math.round((t.paidAmount / patientDue) * 100)) : 100;
               const isOpen = expandedCards[t.id] ?? false;
               const stMeta = TRT_STATUS_META[t.status] ?? TRT_STATUS_META.planned;
 
@@ -2731,8 +2775,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   doctorName={t.doctorName}
                   dateLabel="تاریخ"
                   dateText={formatJalaliDisplay(t.dateKey)}
-                  amountLabel="هزینه کل"
-                  amountText={shortToman(t.finalPrice)}
+                  amountLabel="پرداختی"
+                  amountText={t.paidAmount > 0 ? shortToman(t.paidAmount) : '۰ تومان'}
+                  amountTone={t.paidAmount > 0 ? 'success' : 'neutral'}
                   balanceLabel="مانده"
                   balanceText={remaining > 0 ? shortToman(remaining) : 'تسویه'}
                   balanceTone={remaining > 0 ? 'danger' : 'success'}
@@ -4442,6 +4487,32 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             ],
             'service'
           );
+        }}
+      />
+
+      <FullMouthVisitPlannerSheet
+        open={visitPlannerOpen}
+        onClose={() => setVisitPlannerOpen(false)}
+        initialPatient={visitPlannerPatient}
+        stackLevel={0}
+        onOpenImplantForTooth={(pat, tooth, doc) => {
+          try {
+            sessionStorage.setItem(
+              'minadental_focus_patient_module',
+              JSON.stringify({
+                patientId: pat.id,
+                patientName: pat.fullName,
+                targetModule: 'implant',
+                autoOpenNew: true,
+                toothPalmer: tooth,
+                doctorName: doc,
+              })
+            );
+          } catch {
+            // ignore storage errors
+          }
+          setVisitPlannerOpen(false);
+          onNavigate?.('implant');
         }}
       />
 

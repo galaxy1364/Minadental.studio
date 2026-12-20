@@ -254,7 +254,7 @@ export function computeSingleImplantItemShare(
       ? '(تعرفه پروتز − هزینه لابراتوار) ÷ ۲'
       : '۵۰٪ کارکرد جراحی انجام‌شده';
   } else if (staffMember.shareModel === 'percent') {
-    const pct = Math.min(100, Math.max(0, staffMember.sharePercent || 50));
+    const pct = Math.min(100, Math.max(0, staffMember.sharePercent ?? 50));
     rawShareWhenDone = Math.round((netAfterLab * pct) / 100);
     formulaLabel = `${pct}٪ خالص کار انجام‌شده${isFixtureRow ? ' (فیکسچر با مطب)' : ''}`;
   } else if (staffMember.shareModel === 'fixed') {
@@ -540,7 +540,7 @@ export function computePerDoctorLabLedger(
       };
     }
     if (member.shareModel === 'percent') {
-      const pct = Math.min(100, Math.max(0, member.sharePercent || 50));
+      const pct = Math.min(100, Math.max(0, member.sharePercent ?? 50));
       const docPart = Math.round((labCost * pct) / 100);
       return {
         model: 'percent' as ShareModel,

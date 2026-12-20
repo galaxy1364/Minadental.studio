@@ -7,6 +7,7 @@ import {
 } from '../utils/clinicalProcedures';
 import { triggerHaptic } from '../utils/haptics';
 import { buildTelHref } from '../utils/iranValidation';
+import { toPersianDigits } from '../utils/jalali';
 import { PalmerBadge } from './PalmerBadge';
 import { SmartSmsContextHint, SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 
@@ -197,33 +198,39 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   const safeDate = normalizeCell(dateText);
   const safeAmount = normalizeCell(amountText);
   const safeBalance = normalizeCell(balanceText);
+  const isSignedAmount =
+    safeAmount.startsWith('+') || safeAmount.startsWith('−') || safeAmount.startsWith('-');
+  const isSignedBalance =
+    safeBalance.startsWith('+') || safeBalance.startsWith('−') || safeBalance.startsWith('-');
 
   return (
     <>
       <article
         data-mina-card="true"
         data-mina-module={moduleId}
-        className="w-full rounded-[22px] bg-white/95 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_6px_20px_-8px_rgba(15,23,42,0.08)] overflow-hidden transition-shadow duration-150 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.12)]"
+        className="w-full rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/85 dark:border-slate-700/80 shadow-[0_6px_20px_-10px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_20px_-10px_rgba(0,0,0,0.45)] overflow-hidden transition-shadow duration-150 hover:shadow-[0_10px_26px_-10px_rgba(15,23,42,0.13)]"
       >
-        {/* FIXED 9-SLOT GEOMETRIC HEADER (Zero nested interactive elements, <=1px cross-module parity) */}
-        <div className="px-3 pt-2 pb-2 space-y-1.5">
-          {/* ROW 1: Slot 1 (Patient Name Button) | Slot 2 (Fixed 92px Action Controls) */}
+        {/* FIXED 9-SLOT GEOMETRIC HEADER (Exact locked height & zero overlap across all modules) */}
+        <div className="px-3 pt-2.5 pb-2 space-y-2">
+          {/* ROW 1: Slot 1 (Patient Name & File#) | Slot 2 (Fixed 92px Action Controls) */}
           <div className="grid grid-cols-[minmax(0,1fr)_92px] items-center gap-2 h-[44px]">
             <button
               type="button"
               data-mina-slot="1"
               onClick={handlePrimaryClick}
               title={safeName}
-              className="min-w-0 h-[44px] flex flex-col justify-center text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-xl"
+              className="min-w-0 h-[44px] flex flex-col justify-center gap-0.5 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-xl"
             >
               <h3 className="text-[13.5px] font-black text-slate-900 dark:text-slate-50 leading-[20px] h-[20px] truncate">
                 {safeName}
               </h3>
-              <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 leading-[14px] h-[14px] truncate tabular-nums">
+              <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[15px] h-[15px] truncate tabular-nums">
                 {resolvedFileNumber ? (
-                  <span className="dir-ltr inline-block">{resolvedFileNumber}</span>
+                  <bdi dir="ltr" className="inline-block">
+                    {toPersianDigits(resolvedFileNumber)}
+                  </bdi>
                 ) : balanceTone === 'danger' ? (
-                  'بدهکار'
+                  'دارای مانده حساب'
                 ) : (
                   'پرونده فعال'
                 )}
@@ -243,7 +250,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                   }}
                   title={`تماس با ${safeName}`}
                   aria-label={`تماس با ${safeName}`}
-                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-emerald-50/90 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition shrink-0"
                 >
                   <Phone className="w-4 h-4" />
                 </a>
@@ -253,7 +260,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                   onClick={handleOpenSms}
                   title={`پیامک هوشمند به ${safeName}`}
                   aria-label={`پیامک هوشمند به ${safeName}`}
-                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-violet-50/90 dark:bg-violet-950/60 border border-violet-200/60 dark:border-violet-800/60 text-violet-800 dark:text-violet-200 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition shrink-0"
                 >
                   <MessageSquareText className="w-4 h-4" />
                 </button>
@@ -264,7 +271,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                 onClick={isCollapsible ? handleToggle : handleOpenSms}
                 aria-label={isCollapsible ? `جزئیات ${safeName}` : `پیامک هوشمند به ${safeName}`}
                 aria-expanded={isCollapsible ? isExpanded : undefined}
-                className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 active:scale-95 flex items-center justify-center transition shrink-0"
+                className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-slate-100/90 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-slate-200/90 active:scale-95 flex items-center justify-center transition shrink-0"
               >
                 {isCollapsible ? (
                   isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />
@@ -275,12 +282,12 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             </div>
           </div>
 
-          {/* ROW 2: Slot 3 (Procedure/Work Title) | Slot 4 (Fixed 52px Tooth) | Slot 5 (Fixed 68px Status) */}
-          <div className="grid grid-cols-[minmax(0,1fr)_52px_68px] items-center gap-1.5 h-[24px]">
+          {/* ROW 2: Slot 3 (Procedure/Work Title) | Slot 4 (Fixed 56px Palmer Tooth) | Slot 5 (Fixed 76px Status) */}
+          <div className="grid grid-cols-[minmax(0,1fr)_56px_76px] items-center gap-1.5 h-[24px]">
             <p
               data-mina-slot="3"
               title={safeTitle}
-              className="min-w-0 h-[22px] leading-[22px] text-[11.5px] font-bold text-slate-700 dark:text-slate-200 truncate"
+              className="min-w-0 h-[24px] leading-[24px] text-[12px] font-bold text-slate-700 dark:text-slate-200 truncate"
             >
               {safeTitle}
             </p>
@@ -288,84 +295,96 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             <div
               data-mina-slot="4"
               title={safeTooth || undefined}
-              className="w-[52px] h-[22px] flex items-center justify-center overflow-hidden shrink-0"
+              className="w-[56px] h-[24px] flex items-center justify-center overflow-hidden shrink-0"
             >
               {safeTooth ? (
                 <PalmerBadge code={safeTooth} accentHex={accentHex} size="xs" />
               ) : (
-                <span aria-hidden="true" className="text-[10.5px] leading-none" />
+                <span aria-hidden="true" className="text-[10px] text-slate-300 dark:text-slate-600 leading-none select-none">
+                  —
+                </span>
               )}
             </div>
 
             <div
               data-mina-slot="5"
               title={safeStatus}
-              className={`w-[68px] h-[22px] px-1.5 rounded-md flex items-center justify-center text-[10px] font-extrabold leading-none truncate shrink-0 ${STATUS_BADGE_COLORS[statusTone]}`}
+              className={`w-[76px] h-[24px] px-1.5 rounded-lg flex items-center justify-center text-[10px] font-extrabold leading-none truncate shrink-0 ${STATUS_BADGE_COLORS[statusTone]}`}
             >
               <span className="truncate">{safeStatus}</span>
             </div>
           </div>
         </div>
 
-        {/* ROW 3: FIXED 4-SLOT METADATA STRIP — Slot 6 (Doctor) | Slot 7 (Date) | Slot 8 (Amount) | Slot 9 (Balance) */}
-        <div className="mx-3 mb-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/90 px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-y-2 gap-x-2">
-          <div data-mina-slot="6" className="min-w-0 h-[35px] flex flex-col justify-between">
-            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
+        {/* ROW 3: FIXED 4-SLOT METADATA STRIP — Slot 6 (Doctor) | Slot 7 (Date) | Slot 8 (Amount/Paid) | Slot 9 (Balance/Debt) */}
+        <div className="mx-3 mb-2.5 rounded-[14px] bg-slate-50/90 dark:bg-slate-800/85 border border-slate-200/60 dark:border-slate-700/60 px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-2">
+          <div data-mina-slot="6" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
+            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
               پزشک معالج
             </span>
             <p
               title={safeDoctor}
-              className="text-[11.5px] font-extrabold text-slate-900 dark:text-slate-50 leading-[17px] truncate"
+              className="text-[11.5px] font-extrabold text-slate-900 dark:text-slate-50 leading-[18px] h-[18px] truncate"
             >
               {safeDoctor}
             </p>
           </div>
 
-          <div data-mina-slot="7" className="min-w-0 h-[35px] flex flex-col justify-between">
-            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
+          <div data-mina-slot="7" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
+            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
               {dateLabel}
             </span>
             <p
               title={safeDate}
-              className="text-[11.5px] font-extrabold text-slate-900 dark:text-slate-50 tabular-nums leading-[17px] truncate"
+              className="text-[11.5px] font-extrabold text-slate-900 dark:text-slate-50 tabular-nums leading-[18px] h-[18px] truncate"
             >
               {safeDate}
             </p>
           </div>
 
-          <div data-mina-slot="8" className="min-w-0 h-[35px] flex flex-col justify-between">
-            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
+          <div data-mina-slot="8" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
+            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
               {amountLabel}
             </span>
             <p
               title={safeAmount}
-              className={`text-[11.5px] font-extrabold tabular-nums leading-[17px] truncate ${BALANCE_TEXT_COLORS[amountTone]}`}
+              className={`text-[11.5px] font-extrabold tabular-nums leading-[18px] h-[18px] truncate ${BALANCE_TEXT_COLORS[amountTone]}`}
             >
-              <span className={safeAmount.startsWith('+') || safeAmount.startsWith('−') || safeAmount.startsWith('-') ? 'dir-ltr inline-block' : ''}>
-                {safeAmount}
-              </span>
+              {isSignedAmount ? (
+                <bdi dir="ltr" className="inline-block">
+                  {safeAmount}
+                </bdi>
+              ) : (
+                safeAmount
+              )}
             </p>
           </div>
 
-          <div data-mina-slot="9" className="min-w-0 h-[35px] flex flex-col justify-between">
-            <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] truncate">
+          <div data-mina-slot="9" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
+            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
               {balanceLabel}
             </span>
             <p
               title={safeBalance}
-              className={`text-[11.5px] font-black tabular-nums leading-[17px] truncate ${BALANCE_TEXT_COLORS[balanceTone]}`}
+              className={`text-[11.5px] font-black tabular-nums leading-[18px] h-[18px] truncate ${BALANCE_TEXT_COLORS[balanceTone]}`}
             >
-              {safeBalance}
+              {isSignedBalance ? (
+                <bdi dir="ltr" className="inline-block">
+                  {safeBalance}
+                </bdi>
+              ) : (
+                safeBalance
+              )}
             </p>
           </div>
         </div>
 
         {/* EXPANDED DETAILS & ACTIONS DRAWER */}
         {isExpanded && (children || footerActions) && (
-          <div className="px-2.5 sm:px-3.5 pb-3 pt-1 space-y-2.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
+          <div className="px-3 pb-3 pt-2.5 space-y-2.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
             {children}
             {footerActions && (
-              <div className="rounded-2xl bg-slate-50/85 dark:bg-slate-800/80 px-2 sm:px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-[14px] bg-slate-50/90 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
                 {footerActions}
               </div>
             )}
