@@ -23,7 +23,7 @@ function getNextSyncedBuildCode(semverCode: number): number {
   if (process.env.SOURCE_DATE_EPOCH || process.env.DETERMINISTIC_BUILD === 'true') {
     return semverCode;
   }
-  const MONOTONIC_BUILD_FLOOR = 10552;
+  const MONOTONIC_BUILD_FLOOR = 10579;
   const twaPath = path.resolve(CONFIG_DIR, 'twa-manifest.json');
   const ipaPath = path.resolve(CONFIG_DIR, 'ios-ipa-manifest.json');
   const ghRun = parseInt(process.env.GITHUB_RUN_NUMBER || '0', 10) || 0;

@@ -1815,14 +1815,24 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (boot.services?.length) setServices(boot.services);
       if (boot.labs?.length) setLabs(boot.labs);
       if (boot.reminderPrefs) {
-        setReminderPrefs((prev) => ({
-          ...boot.reminderPrefs,
-          securityLock: {
-            ...boot.reminderPrefs.securityLock,
-            deletePasswordHash: prev.securityLock?.deletePasswordHash,
-            deletePasswordSalt: prev.securityLock?.deletePasswordSalt,
-          },
-        }));
+        setReminderPrefs((prev) => {
+          const mergedBrandsMap = new Map<string, NonNullable<typeof prev.customImplantBrands>[number]>();
+          for (const b of prev.customImplantBrands ?? []) {
+            if (b?.id) mergedBrandsMap.set(b.id, b);
+          }
+          for (const b of boot.reminderPrefs.customImplantBrands ?? []) {
+            if (b?.id) mergedBrandsMap.set(b.id, b);
+          }
+          return {
+            ...boot.reminderPrefs,
+            customImplantBrands: Array.from(mergedBrandsMap.values()),
+            securityLock: {
+              ...boot.reminderPrefs.securityLock,
+              deletePasswordHash: prev.securityLock?.deletePasswordHash,
+              deletePasswordSalt: prev.securityLock?.deletePasswordSalt,
+            },
+          };
+        });
       }
       if (boot.staff?.length) setStaff(boot.staff);
 
@@ -2990,7 +3000,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               payload: { ...data, id },
               createdAt: Date.now(),
             });
-            showSecurityAlert('ارتباط اینترنت قطع شد — تغییر در صف امن ذخیره و با اتصال مجدد ارسال می‌شود.');
+            if (latestSnapshotRef.current) {
+              void idbWriteSnapshot(latestSnapshotRef.current);
+            }
+            const isStaticPagesHost =
+              typeof window !== 'undefined' &&
+              window.location.hostname.endsWith('.github.io');
+            if (!isStaticPagesHost) {
+              showSecurityAlert('ارتباط سرور موقتاً برقرار نشد — تغییر در حافظه امن دستگاه و صف همگام‌سازی ذخیره شد.');
+            }
             void refreshOutboxCount();
             outcome = 'offline_queued';
           }
@@ -3181,6 +3199,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setPatients((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
+      void idbUpsertPatientsLocalCache([record]);
       if (isNew && typeof totalCloudPatients === 'number') {
         setTotalCloudPatients((c) => (typeof c === 'number' ? c + 1 : c));
       }

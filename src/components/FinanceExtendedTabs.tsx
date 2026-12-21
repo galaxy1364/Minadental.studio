@@ -2406,7 +2406,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
               <TomanAmountInput
@@ -2622,7 +2622,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ واریزی بیمه</label>
               <TomanAmountInput
@@ -2714,7 +2714,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
               <TomanAmountInput

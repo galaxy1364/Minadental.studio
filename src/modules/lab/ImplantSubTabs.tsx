@@ -196,8 +196,8 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                             key={sp.id}
                             className="rounded-xl bg-indigo-50/80 border border-indigo-200 p-2.5 space-y-2"
                           >
-                            <div className="grid grid-cols-2 gap-2">
-                              <TomanAmountInput value={spAmount} onChange={setSpAmount} label="مبلغ (تومان)" />
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <TomanAmountInput value={spAmount} onChange={setSpAmount} label="مبلغ (تومان)" showReadableHint />
                               <JalaliDatePicker modal compact value={spDate} onChange={setSpDate} label="تاریخ" />
                             </div>
                             <div className="grid grid-cols-2 gap-2">

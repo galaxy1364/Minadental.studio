@@ -4361,7 +4361,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         }
       >
         <div className="space-y-3">
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 grid grid-cols-2 gap-2.5">
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[10.5px] font-bold text-slate-500 mb-1">هزینه لابراتوار</label>
               <TomanAmountInput

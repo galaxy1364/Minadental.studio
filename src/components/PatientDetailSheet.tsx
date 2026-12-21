@@ -2421,13 +2421,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   </div>
                   <JalaliDatePicker modal value={trtDateKey} onChange={setTrtDateKey} label="تاریخ درمان" required />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <TomanAmountInput
                     disabled={Boolean(editingTrtId) && !canEditLockedPrices}
                     value={trtPrice}
                     onChange={setTrtPrice}
                     placeholder="مبلغ تعرفه"
                     label="مبلغ کل درمان"
+                    showReadableHint
                     required
                   />
                   <TomanAmountInput
@@ -2438,7 +2439,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     label="تخفیف (تومان)"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <TomanAmountInput
                     disabled={Boolean(editingTrtId) && !canEditLockedPrices}
                     value={trtLabCost}
@@ -2451,9 +2452,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     onChange={setTrtPaid}
                     placeholder="پرداختی همین جلسه"
                     label="پرداختی همین جلسه"
+                    showReadableHint
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <TomanAmountInput
                     value={trtInsuranceShare}
                     onChange={(v) => {
@@ -4381,9 +4383,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   placeholder="جنس / متریال (مثلاً زیرکونیا)"
                   className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <JalaliDatePicker modal value={labDue} onChange={setLabDue} label="موعد تحویل" required />
-                  <TomanAmountInput value={labCost} onChange={setLabCost} placeholder="هزینه" label="هزینه لابراتوار" />
+                  <TomanAmountInput value={labCost} onChange={setLabCost} placeholder="هزینه" label="هزینه لابراتوار" showReadableHint />
                 </div>
                 <div>
                   <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل از تحویل</span>

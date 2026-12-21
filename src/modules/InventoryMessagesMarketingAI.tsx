@@ -26,11 +26,13 @@ import {
   Share2,
   ShieldCheck,
   ShoppingCart,
+  Tag,
   Trash2,
   TrendingUp,
   Users,
 } from 'lucide-react';
 import { AIAgentWorkspace } from '../components/AIAgentWorkspace';
+import { CustomImplantBrandSheet } from '../components/CustomImplantBrandSheet';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import type { ScannedImplantBarcodeResult } from '../components/LiveBarcodeScannerModal';
@@ -59,13 +61,14 @@ import { MinaCard } from '../components/UnifiedRecordCard';
 import { AdminEditTarget, AdminRecordEditSheet } from '../components/AdminRecordEditSheet';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
-import { getAllImplantBrandPresets } from '../data/implantCatalog';
+import { getAllImplantBrandPresets, setCustomImplantBrandsCache } from '../data/implantCatalog';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   AutoclaveLogEntry,
   ClinicCampaignRecord,
   ClinicMessage,
   CrmSegmentId,
+  CustomImplantBrand,
   InventoryItem,
   InventoryLotBatch,
   InventoryMovement,
@@ -192,12 +195,76 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [invSizeSpec, setInvSizeSpec] = useState('');
   const [invPurchaseCost, setInvPurchaseCost] = useState<number>(0);
   const [invScannerMode, setInvScannerMode] = useState<'checkout' | 'restock' | 'form' | null>(null);
+  const [customBrandSheetOpen, setCustomBrandSheetOpen] = useState(false);
 
   // Unit sub-store, Kardex & Purchase Order state
-  const allImplantBrandPresets = useMemo(
-    () => getAllImplantBrandPresets(reminderPrefs.customImplantBrands),
+  const customImplantBrands = useMemo(
+    () => reminderPrefs.customImplantBrands ?? [],
     [reminderPrefs.customImplantBrands]
   );
+  const allImplantBrandPresets = useMemo(
+    () => getAllImplantBrandPresets(customImplantBrands),
+    [customImplantBrands]
+  );
+  const fixtureBalanceByBrand = useMemo(() => {
+    const fixtureItems = inventory.filter(
+      (it) =>
+        it.category === 'ایمپلنت' ||
+        Boolean(it.brand) ||
+        Boolean(it.barcode) ||
+        it.name.includes('فیکسچر') ||
+        it.name.includes('ایمپلنت')
+    );
+    const map = new Map<
+      string,
+      { brand: string; totalQty: number; sizes: Array<{ size: string; qty: number; low: boolean }> }
+    >();
+    for (const it of fixtureItems) {
+      const brandKey = (it.brand || it.name.split(' ')[0] || 'سایر').trim();
+      const sizeKey = (it.sizeSpec || 'سایز استاندارد').trim();
+      const entry = map.get(brandKey) ?? { brand: brandKey, totalQty: 0, sizes: [] };
+      const qty = Math.max(0, Number(it.quantity) || 0);
+      entry.totalQty += qty;
+      const existingSize = entry.sizes.find((s) => s.size === sizeKey);
+      if (existingSize) {
+        existingSize.qty += qty;
+        existingSize.low = existingSize.qty <= (it.minQuantity || 1);
+      } else {
+        entry.sizes.push({ size: sizeKey, qty, low: qty <= (it.minQuantity || 1) });
+      }
+      map.set(brandKey, entry);
+    }
+    return Array.from(map.values()).sort((a, b) => b.totalQty - a.totalQty);
+  }, [inventory]);
+
+  const handleSaveCustomImplantBrand = async (brand: CustomImplantBrand) => {
+    const next = [
+      ...customImplantBrands.filter(
+        (b) => b.id !== brand.id && b.brand.toLowerCase() !== brand.brand.toLowerCase()
+      ),
+      brand,
+    ];
+    setCustomImplantBrandsCache(next);
+    await updateClinicCatalogs({
+      reminderPrefs: {
+        ...reminderPrefs,
+        customImplantBrands: next,
+      },
+    });
+    setFeedback(`برند ${brand.brand} ذخیره شد و در اسکن زنده ایمپلنت فعال است.`);
+  };
+
+  const handleDeleteCustomImplantBrand = async (brandId: string) => {
+    const next = customImplantBrands.filter((b) => b.id !== brandId);
+    setCustomImplantBrandsCache(next);
+    await updateClinicCatalogs({
+      reminderPrefs: {
+        ...reminderPrefs,
+        customImplantBrands: next,
+      },
+    });
+    setFeedback('برند دلخواه از کاتالوگ حذف شد.');
+  };
   const clinicUnits = useMemo(
     () =>
       reminderPrefs.clinicUnits && reminderPrefs.clinicUnits.length > 0
@@ -1136,44 +1203,104 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </div>
 
             {canManageInventory && (
-              <div className="rounded-[22px] bg-gradient-to-l from-amber-50/90 via-white to-cyan-50/90 border border-amber-200/80 p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <QrCode className="w-5 h-5" />
+              <div className="space-y-2.5">
+                <div className="rounded-[22px] bg-gradient-to-l from-amber-50/90 via-white to-cyan-50/90 border border-amber-200/80 p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <QrCode className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-slate-900">
+                        اسکن زنده بارکد ایمپلنت‌ها
+                        {customImplantBrands.length > 0
+                          ? ` (${customImplantBrands.map((b) => b.brand).join(' / ')})`
+                          : ' (Biotem / Osstem / B&B / دلخواه)'}
+                      </p>
+                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">
+                        ورود و خروج لحظه‌ای فیکسچر با دوربین زنده و ثبت خودکار برند و سایز
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-slate-900">
-                      اسکن زنده بارکد فیکسچرهای ایمپلنت (Biotem / AnyOne / Osstem / SIC / B&B)
-                    </p>
-                    <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">
-                      ثبت خروجی پس از کاشت یا ورود سریع بارکددار به انبار با دوربین زنده یا کد دستی
-                    </p>
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setInvScannerMode('restock');
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
+                    >
+                      <Barcode className="w-3.5 h-3.5 shrink-0" />
+                      <span>ورود (+۱)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setInvScannerMode('checkout');
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
+                    >
+                      <Camera className="w-3.5 h-3.5 shrink-0" />
+                      <span>خروجی (-۱)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setCustomBrandSheetOpen(true);
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
+                    >
+                      <Tag className="w-3.5 h-3.5 shrink-0" />
+                      <span>برند جدید</span>
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setInvScannerMode('checkout');
-                    }}
-                    className="flex-1 sm:flex-initial px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-xs"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>ثبت خروجی بعد کاشت (-۱)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setInvScannerMode('restock');
-                    }}
-                    className="flex-1 sm:flex-initial px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-xs"
-                  >
-                    <Barcode className="w-3.5 h-3.5" />
-                    <span>ورود با بارکد (+۱)</span>
-                  </button>
-                </div>
+
+                {fixtureBalanceByBrand.length > 0 && (
+                  <div className="rounded-[20px] bg-white border border-cyan-200/80 p-3 space-y-2 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-cyan-900">
+                        موجودی لحظه‌ای ایمپلنت‌ها (برند و سایز)
+                      </span>
+                      <span className="text-[11px] font-black text-cyan-700 tabular-nums">
+                        کل: {toPersianDigits(fixtureBalanceByBrand.reduce((s, g) => s + g.totalQty, 0))} عدد
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {fixtureBalanceByBrand.slice(0, 8).map((grp) => (
+                        <div
+                          key={grp.brand}
+                          className="rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-2 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-indigo-900 truncate dir-ltr">
+                              {grp.brand}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-cyan-100 text-cyan-900 text-[10.5px] font-black tabular-nums shrink-0">
+                              مانده: {toPersianDigits(grp.totalQty)}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {grp.sizes.map((sz) => (
+                              <span
+                                key={sz.size}
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums border ${
+                                  sz.low
+                                    ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                    : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {sz.size}: {toPersianDigits(sz.qty)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -3868,6 +3995,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           />
         </Suspense>
       )}
+
+      <CustomImplantBrandSheet
+        open={customBrandSheetOpen}
+        onClose={() => setCustomBrandSheetOpen(false)}
+        customBrands={customImplantBrands}
+        onSaveBrand={handleSaveCustomImplantBrand}
+        onDeleteBrand={handleDeleteCustomImplantBrand}
+      />
 
       {/* ==================== NEW MESSAGE / CAMPAIGN MODAL SHEET ==================== */}
       <GlassBottomSheet

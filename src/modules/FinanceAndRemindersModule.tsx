@@ -5498,7 +5498,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 </div>
               ) : (
                 <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ کارتخوان</label>
                       <TomanAmountInput

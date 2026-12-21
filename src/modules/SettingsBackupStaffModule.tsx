@@ -2630,6 +2630,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <Download className="w-3.5 h-3.5" />
                 <span>پروفایل آیفون</span>
               </a>
+              <a
+                href={`https://github.com/${ghUser || 'galaxy1364'}/${ghRepo || 'Minadental.studio'}/releases/latest`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>بسته APK و IPA</span>
+              </a>
               <button
                 type="button"
                 onClick={async () => {

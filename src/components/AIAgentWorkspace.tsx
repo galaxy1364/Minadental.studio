@@ -1344,7 +1344,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 label="دندان پالمر"
                 accentHex="#7C3AED"
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <TomanAmountInput
                   label="تعرفه پایه"
                   value={p.basePrice}

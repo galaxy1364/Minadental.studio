@@ -532,18 +532,19 @@ export const AdminRecordEditSheet: React.FC<AdminRecordEditSheetProps> = ({
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <TomanAmountInput
                     value={finShiftCountedCash}
                     onChange={setFinShiftCountedCash}
                     label="نقدی شمارش‌شده (تومان)"
+                    showReadableHint
                   />
                   <JalaliDatePicker modal value={finDueDate} onChange={setFinDueDate} label="تاریخ تحویل" />
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
-                <TomanAmountInput value={finAmount} onChange={setFinAmount} label="مبلغ (تومان)" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <TomanAmountInput value={finAmount} onChange={setFinAmount} label="مبلغ (تومان)" showReadableHint />
                 <JalaliDatePicker modal value={finDueDate} onChange={setFinDueDate} label="تاریخ / سررسید" />
               </div>
             )}
@@ -852,9 +853,9 @@ export const AdminRecordEditSheet: React.FC<AdminRecordEditSheetProps> = ({
                 onChange={(val) => setLabStage(val as LabStage)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <TomanAmountInput value={labCost} onChange={setLabCost} label="هزینه ساخت لابراتوار" />
-              <TomanAmountInput value={labPatientCharge} onChange={setLabPatientCharge} label="تعرفه بیمار" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <TomanAmountInput value={labCost} onChange={setLabCost} label="هزینه ساخت لابراتوار" showReadableHint />
+              <TomanAmountInput value={labPatientCharge} onChange={setLabPatientCharge} label="تعرفه بیمار" showReadableHint />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <JalaliDatePicker modal value={labDueDate} onChange={setLabDueDate} label="موعد تحویل" />
@@ -962,15 +963,21 @@ export const AdminRecordEditSheet: React.FC<AdminRecordEditSheetProps> = ({
                 className="rounded-xl bg-slate-100 px-2.5 py-2 text-[11px] font-mono font-bold"
               />
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              <TomanAmountInput value={impTotalCost} onChange={setImpTotalCost} label="تعرفه کل بیمار" />
-              <TomanAmountInput value={impPaidAmount} onChange={setImpPaidAmount} label="پرداختی بیمار" />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <TomanAmountInput value={impTotalCost} onChange={setImpTotalCost} label="تعرفه کل بیمار" showReadableHint />
+              <TomanAmountInput value={impPaidAmount} onChange={setImpPaidAmount} label="پرداختی بیمار" showReadableHint />
               <TomanAmountInput value={impFixtureCost} onChange={setImpFixtureCost} label="خرید فیکسچر (مطب)" />
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              <JalaliDatePicker modal value={impSurgeryDate} onChange={setImpSurgeryDate} label="جراحی" />
-              <JalaliDatePicker modal value={impHealingDate} onChange={setImpHealingDate} label="هیلینگ" />
-              <JalaliDatePicker modal value={impDeliveryDate} onChange={setImpDeliveryDate} label="تحویل روکش" />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="rounded-xl bg-blue-50/80 border border-blue-200 p-2">
+                <JalaliDatePicker modal value={impSurgeryDate} onChange={setImpSurgeryDate} label="جراحی" />
+              </div>
+              <div className="rounded-xl bg-amber-50/80 border border-amber-200 p-2">
+                <JalaliDatePicker modal value={impHealingDate} onChange={setImpHealingDate} label="هیلینگ" />
+              </div>
+              <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-2">
+                <JalaliDatePicker modal value={impDeliveryDate} onChange={setImpDeliveryDate} label="تحویل روکش" />
+              </div>
             </div>
             <textarea
               rows={2}
