@@ -772,6 +772,7 @@ export interface ImplantExtraUnit {
   fixtureRefCode?: string;
   fixtureLotNumber?: string;
   fixtureOwnerCost: number;
+  surgeryFee?: number;
 }
 
 export interface ImplantCase {

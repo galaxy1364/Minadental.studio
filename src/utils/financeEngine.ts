@@ -417,13 +417,13 @@ export function computeClinicCashflowSummary(params: {
   }
   for (const f of financials) {
     const acc = touchPat(f.patientId, f.patientName);
-    if (
-      f.kind === 'payment' &&
-      f.status === 'paid' &&
-      f.subType !== 'credit_usage' &&
-      f.subType !== 'shift_close' &&
+    if (f.subType === 'adjustment_debit' && f.status === 'paid') {
+      acc.charges += Math.max(0, Math.round(f.amount || 0));
+    } else if (f.subType === 'adjustment_credit' && f.status === 'paid') {
+      acc.paid += Math.max(0, Math.round(f.amount || 0));
+    } else if (
+      isRealizedCashPayment(f) &&
       f.subType !== 'insurance_settlement' &&
-      f.subType !== 'refund' &&
       !linkedImplantFinIds.has(f.id)
     ) {
       acc.paid += Math.max(0, Math.round(f.amount || 0));
@@ -2141,8 +2141,8 @@ export function computeQuarterlyTaxReport(params: {
     const dk = f.spentDateKey || f.dueDateKey || f.issueDateKey;
     if (!inQuarter(dk)) return;
 
-    if (f.kind === 'payment' && f.status === 'paid') {
-      const amt = Math.max(0, f.amount || 0);
+    if (isRealizedCashPayment(f)) {
+      const amt = Math.max(0, Math.round(f.amount || 0));
       if (f.subType === 'insurance_settlement') insuranceCollected += amt;
       else if (f.paymentMethod === 'cash') cashCollected += amt;
       else if (f.paymentMethod === 'transfer') transferCollected += amt;
@@ -2158,8 +2158,8 @@ export function computeQuarterlyTaxReport(params: {
             : PAYMENT_METHOD_LABELS[f.paymentMethod || 'pos'],
         amount: amt,
       });
-    } else if (f.kind === 'check' && f.status === 'paid') {
-      const amt = Math.max(0, f.amount || 0);
+    } else if (isRealizedClearedCheck(f)) {
+      const amt = Math.max(0, Math.round(f.amount || 0));
       checkCollected += amt;
       transactions.push({
         dateKey: dk || '',

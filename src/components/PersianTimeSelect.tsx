@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { toPersianDigits } from '../utils/jalali';
+import { RadioSelectField } from './RadioListPickerModal';
 
 interface PersianTimeSelectProps {
   value: string;
@@ -13,11 +14,12 @@ interface PersianTimeSelectProps {
   emptyLabel?: string;
   className?: string;
   ariaLabel?: string;
+  stackLevel?: 0 | 1 | 2 | 3;
 }
 
 /**
- * 24-hour Persian RTL time slot selector that replaces native <input type="time">
- * so mobile browsers never show English AM/PM wheels in Iranian clinic workflows.
+ * 24-hour Persian RTL time slot selector powered by iOS 27 RadioSelectField
+ * so mobile browsers never show native English AM/PM or harsh Android popups.
  */
 export const PersianTimeSelect: React.FC<PersianTimeSelectProps> = ({
   value,
@@ -25,12 +27,12 @@ export const PersianTimeSelect: React.FC<PersianTimeSelectProps> = ({
   startHour = 7,
   endHour = 23,
   stepMinutes = 15,
-  required = false,
   disabled = false,
   allowEmpty = false,
   emptyLabel = '— انتخاب ساعت —',
   className = '',
-  ariaLabel,
+  ariaLabel = 'انتخاب ساعت',
+  stackLevel = 2,
 }) => {
   const slots = useMemo(() => {
     const step = Math.max(5, Math.min(60, stepMinutes));
@@ -63,21 +65,30 @@ export const PersianTimeSelect: React.FC<PersianTimeSelectProps> = ({
     return cleanVal;
   }, [value]);
 
+  const options = useMemo(
+    () => [
+      ...(allowEmpty ? [{ value: '', label: emptyLabel }] : []),
+      ...slots.map((slot) => ({ value: slot, label: toPersianDigits(slot) })),
+    ],
+    [allowEmpty, emptyLabel, slots]
+  );
+
   return (
-    <select
+    <RadioSelectField
+      title={ariaLabel}
       value={normalizedValue}
-      onChange={(e) => onChange(e.target.value)}
-      required={required}
+      onChange={onChange}
+      options={options}
+      placeholder={emptyLabel}
       disabled={disabled}
-      aria-label={ariaLabel}
-      className={className}
-    >
-      {allowEmpty && <option value="">{emptyLabel}</option>}
-      {slots.map((slot) => (
-        <option key={slot} value={slot}>
-          {toPersianDigits(slot)}
-        </option>
-      ))}
-    </select>
+      searchable={options.length >= 12}
+      searchPlaceholder="جستجوی ساعت..."
+      stackLevel={stackLevel}
+      className={
+        className ||
+        'w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums'
+      }
+    />
   );
 };
+

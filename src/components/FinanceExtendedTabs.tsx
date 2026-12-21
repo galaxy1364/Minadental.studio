@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Edit3,
   Plus,
   Printer,
   Receipt,
@@ -16,13 +17,31 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
+import { AdminEditTarget, AdminRecordEditSheet } from './AdminRecordEditSheet';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PaginatedCardList } from './PaginatedCardList';
 import { PalmerBadge } from './PalmerBadge';
 import { PersianTimeSelect } from './PersianTimeSelect';
 import { PrintSlipData } from './PrintSlipModal';
+import { RadioSelectField } from './RadioListPickerModal';
+import {
+  groupItemsByJalaliMonth,
+  MonthlyCompactRow,
+  MonthlyGroupHeader,
+  useSectionViewMode,
+  ViewModeToggle,
+} from './MonthlyViewPrimitives';
 import { TomanAmountInput } from './TomanAmountInput';
+import {
+  buildSmartPatientOptions,
+  getRecordColorTag,
+  isDuplicateSubmission,
+  RECORD_COLOR_TAGS,
+  RecordColorTagId,
+  recordSubmissionFingerprint,
+  setRecordColorTag,
+} from '../utils/smartWorkflowTracker';
 import { useClinic } from '../context/ClinicContext';
 import {
   ClinicExpenseCategory,
@@ -115,6 +134,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const today = getTodayJalaliKey();
   const todayJalali = useMemo(() => parseJalaliKey(today), [today]);
+  const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
 
   /* ==================== 1. CASH REGISTER & SHIFT STATE ==================== */
   const [regDateKey, setRegDateKey] = useState(today);
@@ -240,6 +260,10 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const [expStatus, setExpStatus] = useState<'paid' | 'pending'>('paid');
   const [expRecurring, setExpRecurring] = useState(false);
   const [expNotes, setExpNotes] = useState('');
+  const [expColorTag, setExpColorTag] = useState<RecordColorTagId>('none');
+  const [expViewMode, setExpViewMode] = useSectionViewMode('expenses', 'monthly');
+  const [collapsedExpMonths, setCollapsedExpMonths] = useState<Record<string, boolean>>({});
+  const [expandedExpId, setExpandedExpId] = useState<string | null>(null);
 
   const [payrollTarget, setPayrollTarget] = useState<StaffMember | null>(null);
   const [payAmount, setPayAmount] = useState(0);
@@ -408,7 +432,12 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageFinance || !expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod) return;
-    await upsertFinancial({
+    const expFpKey = `expense|${expCategory}|${expAmount}|${expDueDate}|${expTitle.trim()}`;
+    if (isDuplicateSubmission('expense', expFpKey, 90_000)) {
+      onFeedback('این هزینه همین لحظه ثبت شده است (جلوگیری از ثبت تکراری).');
+      return;
+    }
+    const savedExp = await upsertFinancial({
       patientId: '',
       patientName: EXPENSE_CATEGORY_LABELS[expCategory],
       doctorName: '',
@@ -429,12 +458,17 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       reminderDaysBefore: expRecurring ? 3 : 0,
       notes: expNotes.trim(),
     });
+    recordSubmissionFingerprint('expense', expFpKey);
+    if (expColorTag !== 'none') {
+      setRecordColorTag(savedExp.id, expColorTag);
+    }
     setExpModalOpen(false);
     setExpTitle('');
     setExpCategory('');
     setExpMethod('');
     setExpAmount(0);
     setExpNotes('');
+    setExpColorTag('none');
     triggerHaptic('success');
     onFeedback('هزینه مطب ثبت شد.');
   };
@@ -1077,13 +1111,24 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <span>چاپ Z-Report</span>
                       </button>
                       {isAdminUser && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteFinancial(sh.id)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setAdminEditTarget({ type: 'financial', record: sh })}
+                            className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                            aria-label="ویرایش کامل تحویل شیفت (مدیر)"
+                            title="ویرایش کامل تحویل شیفت (مدیر)"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteFinancial(sh.id)}
+                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1099,55 +1144,65 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         <div className="space-y-3">
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <RadioSelectField
+                title="بخش هزینه‌ها و حقوق"
+                stackLevel={1}
                 value={expSection}
-                onChange={(e) => setExpSection(e.target.value as 'expenses' | 'payroll')}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-              >
-                <option value="expenses">هزینه‌های مطب</option>
-                <option value="payroll">حقوق پرسنل</option>
-              </select>
+                onChange={(val) => setExpSection(val as 'expenses' | 'payroll')}
+                options={[
+                  { value: 'expenses', label: 'هزینه‌های مطب' },
+                  { value: 'payroll', label: 'حقوق پرسنل' },
+                ]}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+              />
 
               {expSection === 'expenses' ? (
-                <select
+                <RadioSelectField
+                  title="دسته‌بندی هزینه"
+                  stackLevel={1}
+                  searchable
                   value={expCategoryFilter}
-                  onChange={(e) => setExpCategoryFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-                >
-                  <option value="all">همه دسته‌ها</option>
-                  {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
-                    <option key={cat} value={cat}>
-                      {EXPENSE_CATEGORY_LABELS[cat]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setExpCategoryFilter}
+                  options={[
+                    { value: 'all', label: 'همه دسته‌ها' },
+                    ...(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => ({
+                      value: cat,
+                      label: EXPENSE_CATEGORY_LABELS[cat],
+                    })),
+                  ]}
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                />
               ) : (
-                <select
-                  value={payrollMonth}
-                  onChange={(e) => setPayrollMonth(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-                >
-                  {PERSIAN_MONTHS.map((m, idx) => (
-                    <option key={m} value={idx + 1}>
-                      {m} {toPersianDigits(payrollYear)}
-                    </option>
-                  ))}
-                </select>
+                <RadioSelectField
+                  title="انتخاب ماه حقوق"
+                  stackLevel={1}
+                  searchable
+                  value={String(payrollMonth)}
+                  onChange={(val) => setPayrollMonth(Number(val))}
+                  options={PERSIAN_MONTHS.map((m, idx) => ({
+                    value: String(idx + 1),
+                    label: `${m} ${toPersianDigits(payrollYear)}`,
+                  }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                />
               )}
             </div>
 
             {expSection === 'expenses' ? (
               <>
                 <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500">پرداخت‌شده</span>
-                    <strong className="font-black text-rose-600">
-                      {shortToman(
-                        clinicExpensesList
-                          .filter((f) => f.status === 'paid')
-                          .reduce((s, f) => s + f.amount, 0)
-                      )}
-                    </strong>
+                    <div className="flex items-center gap-2">
+                      <strong className="font-black text-rose-600">
+                        {shortToman(
+                          clinicExpensesList
+                            .filter((f) => f.status === 'paid')
+                            .reduce((s, f) => s + f.amount, 0)
+                        )}
+                      </strong>
+                      <ViewModeToggle mode={expViewMode} onChange={setExpViewMode} />
+                    </div>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">در انتظار پرداخت</span>
@@ -1196,6 +1251,88 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
 
           {expSection === 'expenses' ? (
+            expViewMode === 'monthly' && clinicExpensesList.length > 0 ? (
+              <div className="space-y-2">
+                {groupItemsByJalaliMonth(
+                  clinicExpensesList,
+                  (f) => f.dueDateKey || f.issueDateKey,
+                  (f) => f.amount
+                ).map((group) => {
+                  const collapsed = Boolean(collapsedExpMonths[group.ymKey]);
+                  return (
+                    <div key={group.ymKey} className="space-y-1.5">
+                      <MonthlyGroupHeader
+                        label={group.label}
+                        count={group.items.length}
+                        countUnit="فقره"
+                        totalAmount={group.totalAmount}
+                        showTotal
+                        totalTone="rose"
+                        collapsed={collapsed}
+                        onToggle={() =>
+                          setCollapsedExpMonths((prev) => ({
+                            ...prev,
+                            [group.ymKey]: !prev[group.ymKey],
+                          }))
+                        }
+                      />
+                      {!collapsed && (
+                        <div className="space-y-1.5">
+                          {group.items.map((f) => {
+                            const tid = getRecordColorTag(f.id);
+                            const hex = tid !== 'none' ? RECORD_COLOR_TAGS.find((t) => t.id === tid)?.hex : undefined;
+                            const isExp = expandedExpId === f.id;
+                            return (
+                              <MonthlyCompactRow
+                                key={f.id}
+                                tone={f.status === 'paid' ? 'emerald' : 'amber'}
+                                customDotHex={hex}
+                                title={f.title}
+                                subtitle={`${EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other']} · ${formatJalaliDisplay(f.dueDateKey)}${f.isRecurringExpense ? ' · ثابت' : ''}`}
+                                metric={shortToman(f.amount)}
+                                metricTone="rose"
+                                badgeText={f.status === 'paid' ? 'پرداخت‌شده' : 'در انتظار'}
+                                badgeTone={f.status === 'paid' ? 'emerald' : 'amber'}
+                                expanded={isExp}
+                                onClick={() => setExpandedExpId(isExp ? null : f.id)}
+                              >
+                                {canManageFinance && f.status === 'pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleMarkExpensePaid(f)}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black"
+                                  >
+                                    پرداخت شد
+                                  </button>
+                                )}
+                                {isAdminUser && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10.5px] font-black"
+                                    >
+                                      ویرایش
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void deleteFinancial(f.id)}
+                                      className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[10.5px] font-black"
+                                    >
+                                      حذف
+                                    </button>
+                                  </>
+                                )}
+                              </MonthlyCompactRow>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
             <PaginatedCardList
               items={clinicExpensesList}
               pageSize={25}
@@ -1206,10 +1343,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   </div>
                   <div className="space-y-1">
                     <p className="text-sm font-black text-slate-800">
-                      هنوز هزینه‌ای در این ماه ثبت نشده است
-                    </p>
-                    <p className="text-xs font-bold text-slate-500">
-                      اجاره، قبوض، خرید مواد و سایر هزینه‌های مطب را ثبت کنید تا سود خالص ماهانه دقیق محاسبه شود.
+                      هنوز هزینه‌ای ثبت نشده است
                     </p>
                   </div>
                   {canManageFinance && (
@@ -1233,7 +1367,19 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h4 className="text-xs font-black text-slate-900 truncate">{f.title}</h4>
+                      <h4 className="text-xs font-black text-slate-900 truncate flex items-center gap-1.5">
+                        {(() => {
+                          const tid = getRecordColorTag(f.id);
+                          const hex = RECORD_COLOR_TAGS.find((t) => t.id === tid)?.hex;
+                          return tid !== 'none' && hex ? (
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ) : null;
+                        })()}
+                        <span className="truncate">{f.title}</span>
+                      </h4>
                       <p className="text-[10.5px] font-bold text-slate-400 truncate mt-0.5 tabular-nums">
                         {EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other']} ·{' '}
                         {formatJalaliDisplay(f.dueDateKey)}
@@ -1265,33 +1411,45 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         </button>
                       )}
                       {isAdminUser && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteFinancial(f.id)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
+                            className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                            aria-label="ویرایش کامل هزینه (مدیر)"
+                            title="ویرایش کامل هزینه (مدیر)"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteFinancial(f.id)}
+                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
                 </div>
               )}
             />
+            )
           ) : (
             <div className="space-y-2.5">
               <div className="flex items-center justify-end px-1">
-                <select
-                  value={payrollYear}
-                  onChange={(e) => setPayrollYear(Number(e.target.value))}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-black tabular-nums"
-                >
-                  {[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => (
-                    <option key={y} value={y}>
-                      سال {toPersianDigits(y)}
-                    </option>
-                  ))}
-                </select>
+                <RadioSelectField
+                  title="سال حقوق"
+                  stackLevel={1}
+                  value={String(payrollYear)}
+                  onChange={(val) => setPayrollYear(Number(val))}
+                  options={[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => ({
+                    value: String(y),
+                    label: `سال ${toPersianDigits(y)}`,
+                  }))}
+                  className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
+                />
               </div>
               {salariedStaffRows.length === 0 ? (
                 <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
@@ -1358,6 +1516,51 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       </div>
                     </div>
 
+                    {row.payments.length > 0 && (
+                      <div className="space-y-1 pt-1.5 border-t border-slate-100">
+                        <span className="block text-[10px] font-black text-slate-500">
+                          فیش‌های پرداخت‌شده این ماه ({toPersianDigits(row.payments.length)})
+                        </span>
+                        {row.payments.map((pf) => (
+                          <div
+                            key={pf.id}
+                            className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-slate-700 truncate block">{pf.title}</span>
+                              <span className="text-[10px] font-bold text-slate-400">
+                                {formatJalaliDisplay(pf.dueDateKey)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <strong className="font-black text-emerald-700">{shortToman(pf.amount)}</strong>
+                              {isAdminUser && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdminEditTarget({ type: 'financial', record: pf })}
+                                    className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                                    aria-label="ویرایش فیش حقوق (مدیر)"
+                                    title="ویرایش فیش حقوق (مدیر)"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void deleteFinancial(pf.id)}
+                                    className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                                    aria-label="حذف فیش حقوق"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {canManageFinance && (
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -1415,15 +1618,18 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   </span>
                 </div>
               </div>
-              <select
+              <RadioSelectField
+                title="فیلتر طرف‌حساب‌ها"
+                stackLevel={1}
                 value={apFilterKind}
-                onChange={(e) => setApFilterKind(e.target.value as 'all' | 'lab' | 'supplier')}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-black"
-              >
-                <option value="all">همه طرف‌حساب‌ها</option>
-                <option value="lab">لابراتوارها</option>
-                <option value="supplier">تأمین‌کنندگان انبار</option>
-              </select>
+                onChange={(val) => setApFilterKind(val as 'all' | 'lab' | 'supplier')}
+                options={[
+                  { value: 'all', label: 'همه طرف‌حساب‌ها' },
+                  { value: 'lab', label: 'لابراتوارها' },
+                  { value: 'supplier', label: 'تأمین‌کنندگان انبار' },
+                ]}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100"
+              />
             </div>
           </div>
 
@@ -1499,29 +1705,32 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         <div className="space-y-3">
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <RadioSelectField
+                title="وضعیت مطالبه بیمه"
+                stackLevel={1}
                 value={insStatusFilter}
-                onChange={(e) => setInsStatusFilter(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              >
-                <option value="all">همه وضعیت‌ها</option>
-                <option value="pending">در انتظار ارسال</option>
-                <option value="submitted">ارسال‌شده</option>
-                <option value="settled">تسویه‌شده</option>
-                <option value="rejected">ردشده</option>
-              </select>
-              <select
+                onChange={setInsStatusFilter}
+                options={[
+                  { value: 'all', label: 'همه وضعیت‌ها' },
+                  { value: 'pending', label: 'در انتظار ارسال' },
+                  { value: 'submitted', label: 'ارسال‌شده' },
+                  { value: 'settled', label: 'تسویه‌شده' },
+                  { value: 'rejected', label: 'ردشده' },
+                ]}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
+              <RadioSelectField
+                title="انتخاب بیمه"
+                stackLevel={1}
+                searchable
                 value={insCompanyFilter}
-                onChange={(e) => setInsCompanyFilter(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              >
-                <option value="all">همه بیمه‌ها</option>
-                {insurerCompanies.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setInsCompanyFilter}
+                options={[
+                  { value: 'all', label: 'همه بیمه‌ها' },
+                  ...insurerCompanies.map((c) => ({ value: c, label: c })),
+                ]}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
 
             <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
@@ -1783,13 +1992,24 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       {shortToman(f.amount)}
                     </strong>
                     {isAdminUser && (
-                      <button
-                        type="button"
-                        onClick={() => void deleteFinancial(f.id)}
-                        className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
+                          className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                          aria-label="ویرایش کامل سند (مدیر)"
+                          title="ویرایش کامل سند (مدیر)"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteFinancial(f.id)}
+                          className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1804,50 +2024,54 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         <div className="space-y-3">
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
             <div className="grid grid-cols-3 gap-2">
-              <select
+              <RadioSelectField
+                title="دوره گزارش سود و زیان"
+                stackLevel={1}
                 value={pnlMode}
-                onChange={(e) => setPnlMode(e.target.value as 'month' | 'quarter' | 'year')}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black"
-              >
-                <option value="month">ماهانه</option>
-                <option value="quarter">فصلی</option>
-                <option value="year">سالانه</option>
-              </select>
-              <select
-                value={pnlYear}
-                onChange={(e) => setPnlYear(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black tabular-nums"
-              >
-                {[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => (
-                  <option key={y} value={y}>
-                    {toPersianDigits(y)}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setPnlMode(val as 'month' | 'quarter' | 'year')}
+                options={[
+                  { value: 'month', label: 'ماهانه' },
+                  { value: 'quarter', label: 'فصلی' },
+                  { value: 'year', label: 'سالانه' },
+                ]}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+              />
+              <RadioSelectField
+                title="سال گزارش"
+                stackLevel={1}
+                value={String(pnlYear)}
+                onChange={(val) => setPnlYear(Number(val))}
+                options={[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => ({
+                  value: String(y),
+                  label: toPersianDigits(y),
+                }))}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
+              />
               {pnlMode === 'month' ? (
-                <select
-                  value={pnlMonth}
-                  onChange={(e) => setPnlMonth(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                >
-                  {PERSIAN_MONTHS.map((m, idx) => (
-                    <option key={m} value={idx + 1}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                <RadioSelectField
+                  title="ماه گزارش"
+                  stackLevel={1}
+                  searchable
+                  value={String(pnlMonth)}
+                  onChange={(val) => setPnlMonth(Number(val))}
+                  options={PERSIAN_MONTHS.map((m, idx) => ({
+                    value: String(idx + 1),
+                    label: m,
+                  }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                />
               ) : pnlMode === 'quarter' ? (
-                <select
-                  value={pnlQuarter}
-                  onChange={(e) => setPnlQuarter(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                >
-                  {QUARTERS.map((q) => (
-                    <option key={q.id} value={q.id}>
-                      {q.label}
-                    </option>
-                  ))}
-                </select>
+                <RadioSelectField
+                  title="فصل گزارش"
+                  stackLevel={1}
+                  value={String(pnlQuarter)}
+                  onChange={(val) => setPnlQuarter(Number(val))}
+                  options={QUARTERS.map((q) => ({
+                    value: String(q.id),
+                    label: q.label,
+                  }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                />
               ) : (
                 <div className="rounded-xl bg-slate-100 px-2.5 py-2 text-xs font-bold text-slate-500 text-center">
                   ۱۲ ماه
@@ -1919,21 +2143,24 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           {/* Excel / Print Export Card */}
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
             <div className="flex items-center gap-2">
-              <select
+              <RadioSelectField
+                title="مجموعه خروجی اکسل"
+                stackLevel={1}
                 value={exportDataset}
-                onChange={(e) =>
+                onChange={(val) =>
                   setExportDataset(
-                    e.target.value as 'pnl' | 'transactions' | 'checks' | 'expenses' | 'insurance'
+                    val as 'pnl' | 'transactions' | 'checks' | 'expenses' | 'insurance'
                   )
                 }
-                className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="pnl">گزارش سود و زیان</option>
-                <option value="transactions">دفتر کل تراکنش‌ها</option>
-                <option value="checks">دفتر چک‌های صیادی</option>
-                <option value="expenses">هزینه‌ها و حقوق پرسنل</option>
-                <option value="insurance">دفتر مطالبات بیمه</option>
-              </select>
+                options={[
+                  { value: 'pnl', label: 'گزارش سود و زیان' },
+                  { value: 'transactions', label: 'دفتر کل تراکنش‌ها' },
+                  { value: 'checks', label: 'دفتر چک‌های صیادی' },
+                  { value: 'expenses', label: 'هزینه‌ها و حقوق پرسنل' },
+                  { value: 'insurance', label: 'دفتر مطالبات بیمه' },
+                ]}
+                className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
               <button
                 type="button"
                 onClick={handleExportExcel}
@@ -1977,15 +2204,18 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">شیفت</label>
-              <select
+              <RadioSelectField
+                title="انتخاب شیفت"
+                stackLevel={2}
                 value={shiftName}
-                onChange={(e) => setShiftName(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="شیفت صبح">شیفت صبح</option>
-                <option value="شیفت عصر">شیفت عصر</option>
-                <option value="شیفت کل روز">شیفت کل روز</option>
-              </select>
+                onChange={setShiftName}
+                options={[
+                  { value: 'شیفت صبح', label: 'شیفت صبح' },
+                  { value: 'شیفت عصر', label: 'شیفت عصر' },
+                  { value: 'شیفت کل روز', label: 'شیفت کل روز' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تحویل به</label>
@@ -2080,30 +2310,36 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
-              <select
-                required
+              <RadioSelectField
+                title="دسته‌بندی هزینه"
+                stackLevel={2}
+                searchable
+                placeholder="— انتخاب دسته‌بندی —"
                 value={expCategory}
-                onChange={(e) => setExpCategory(e.target.value as ClinicExpenseCategory | '')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">— انتخاب دسته‌بندی —</option>
-                {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
-                  <option key={cat} value={cat}>
-                    {EXPENSE_CATEGORY_LABELS[cat]}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setExpCategory(val as ClinicExpenseCategory | '')}
+                options={[
+                  { value: '', label: '— انتخاب دسته‌بندی —' },
+                  ...(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => ({
+                    value: cat,
+                    label: EXPENSE_CATEGORY_LABELS[cat],
+                  })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت</label>
-              <select
+              <RadioSelectField
+                title="وضعیت هزینه"
+                stackLevel={2}
                 value={expStatus}
-                onChange={(e) => setExpStatus(e.target.value as 'paid' | 'pending')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="paid">پرداخت‌شده</option>
-                <option value="pending">در انتظار پرداخت</option>
-              </select>
+                onChange={(val) => setExpStatus(val as 'paid' | 'pending')}
+                options={[
+                  { value: 'paid', label: 'پرداخت‌شده' },
+                  { value: 'pending', label: 'در انتظار پرداخت' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           </div>
 
@@ -2130,17 +2366,20 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
-              <select
-                required
+              <RadioSelectField
+                title="روش پرداخت هزینه"
+                stackLevel={2}
+                placeholder="— انتخاب روش —"
                 value={expMethod}
-                onChange={(e) => setExpMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">— انتخاب روش —</option>
-                <option value="transfer">کارت‌به‌کارت</option>
-                <option value="pos">کارتخوان</option>
-                <option value="cash">نقدی</option>
-              </select>
+                onChange={(val) => setExpMethod(val as 'pos' | 'transfer' | 'cash' | '')}
+                options={[
+                  { value: '', label: '— انتخاب روش —' },
+                  { value: 'transfer', label: 'کارت‌به‌کارت' },
+                  { value: 'pos', label: 'کارتخوان' },
+                  { value: 'cash', label: 'نقدی' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           </div>
 
@@ -2155,6 +2394,33 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             />
             <span>هزینه ثابت ماهانه (یادآوری خودکار)</span>
           </label>
+
+          {/* Iranian Visual Color Tag Dots */}
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50/90 border border-slate-200/80 px-3 py-2">
+            <span className="text-xs font-bold text-slate-600 shrink-0">تگ رنگی</span>
+            <div className="flex items-center gap-2">
+              {RECORD_COLOR_TAGS.map((tag) => {
+                const selected = expColorTag === tag.id;
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    aria-label={tag.label}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setExpColorTag(tag.id);
+                    }}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center transition ${
+                      tag.id === 'none' ? 'border-2 border-slate-300 bg-white' : ''
+                    } ${selected ? 'ring-2 ring-offset-2 ring-slate-700 scale-110' : ''}`}
+                    style={tag.id !== 'none' ? { backgroundColor: tag.hex } : undefined}
+                  >
+                    {tag.id === 'none' && <span className="text-[10px] font-black text-slate-400">×</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <input
             type="text"
@@ -2209,17 +2475,20 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
-            <select
-              required
+            <RadioSelectField
+              title="روش پرداخت حقوق"
+              stackLevel={2}
+              placeholder="— انتخاب روش پرداخت —"
               value={payMethod}
-              onChange={(e) => setPayMethod(e.target.value as 'transfer' | 'pos' | 'cash' | '')}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="">— انتخاب روش پرداخت —</option>
-              <option value="transfer">کارت‌به‌کارت / پایا</option>
-              <option value="pos">کارتخوان</option>
-              <option value="cash">نقدی</option>
-            </select>
+              onChange={(val) => setPayMethod(val as 'transfer' | 'pos' | 'cash' | '')}
+              options={[
+                { value: '', label: '— انتخاب روش پرداخت —' },
+                { value: 'transfer', label: 'کارت‌به‌کارت / پایا' },
+                { value: 'pos', label: 'کارتخوان' },
+                { value: 'cash', label: 'نقدی' },
+              ]}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+            />
           </div>
           <input
             type="text"
@@ -2272,20 +2541,23 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت مطالبه</label>
-              <select
+              <RadioSelectField
+                title="وضعیت مطالبه بیمه"
+                stackLevel={2}
                 value={claimNextStatus}
-                onChange={(e) =>
+                onChange={(val) =>
                   setClaimNextStatus(
-                    e.target.value as NonNullable<Treatment['insuranceClaimStatus']>
+                    val as NonNullable<Treatment['insuranceClaimStatus']>
                   )
                 }
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="pending">در انتظار ارسال</option>
-                <option value="submitted">ارسال‌شده</option>
-                <option value="settled">تسویه‌شده</option>
-                <option value="rejected">ردشده</option>
-              </select>
+                options={[
+                  { value: 'pending', label: 'در انتظار ارسال' },
+                  { value: 'submitted', label: 'ارسال‌شده' },
+                  { value: 'settled', label: 'تسویه‌شده' },
+                  { value: 'rejected', label: 'ردشده' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">کد لیست / سند</label>
@@ -2377,19 +2649,19 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         <form id="wallet-action-form" onSubmit={handleSaveWalletAction} className="space-y-3">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
-            <select
-              required
+            <RadioSelectField
+              title="انتخاب بیمار"
+              stackLevel={2}
+              searchable
+              searchPlaceholder="جستجوی نام بیمار..."
+              placeholder="— انتخاب بیمار —"
               value={walletPatientId}
-              onChange={(e) => setWalletPatientId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="">— انتخاب بیمار —</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName}
-                </option>
-              ))}
-            </select>
+              onChange={setWalletPatientId}
+              options={buildSmartPatientOptions(patients, {
+                emptyLabel: '— انتخاب بیمار —',
+              })}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+            />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
@@ -2402,17 +2674,20 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">روش</label>
-              <select
-                required
+              <RadioSelectField
+                title="روش پرداخت"
+                stackLevel={2}
+                placeholder="— انتخاب روش —"
                 value={walletMethod}
-                onChange={(e) => setWalletMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">— انتخاب روش —</option>
-                <option value="transfer">کارت‌به‌کارت</option>
-                <option value="pos">کارتخوان</option>
-                <option value="cash">نقدی</option>
-              </select>
+                onChange={(val) => setWalletMethod(val as 'pos' | 'transfer' | 'cash' | '')}
+                options={[
+                  { value: '', label: '— انتخاب روش —' },
+                  { value: 'transfer', label: 'کارت‌به‌کارت' },
+                  { value: 'pos', label: 'کارتخوان' },
+                  { value: 'cash', label: 'نقدی' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           </div>
           <input
@@ -2460,16 +2735,19 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1">وضعیت</label>
-                <select
+                <RadioSelectField
+                  title="وضعیت حضور"
+                  stackLevel={2}
                   value={attStatus}
-                  onChange={(e) => setAttStatus(e.target.value as StaffAttendanceLog['status'])}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black"
-                >
-                  <option value="present">حاضر</option>
-                  <option value="late">با تأخیر</option>
-                  <option value="leave">مرخصی</option>
-                  <option value="absent">غیبت</option>
-                </select>
+                  onChange={(val) => setAttStatus(val as StaffAttendanceLog['status'])}
+                  options={[
+                    { value: 'present', label: 'حاضر' },
+                    { value: 'late', label: 'با تأخیر' },
+                    { value: 'leave', label: 'مرخصی' },
+                    { value: 'absent', label: 'غیبت' },
+                  ]}
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 font-black text-slate-900 dark:text-slate-100"
+                />
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1">ساعت ورود</label>
@@ -2582,17 +2860,20 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
-              <select
-                required
+              <RadioSelectField
+                title="روش پرداخت تسویه"
+                stackLevel={2}
+                placeholder="— انتخاب روش پرداخت —"
                 value={apSettleMethod}
-                onChange={(e) => setApSettleMethod(e.target.value as 'transfer' | 'pos' | 'cash' | '')}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
-              >
-                <option value="">— انتخاب روش پرداخت —</option>
-                <option value="transfer">کارت‌به‌کارت / پایا</option>
-                <option value="pos">کارت‌خوان</option>
-                <option value="cash">نقدی</option>
-              </select>
+                onChange={(val) => setApSettleMethod(val as 'transfer' | 'pos' | 'cash' | '')}
+                options={[
+                  { value: '', label: '— انتخاب روش پرداخت —' },
+                  { value: 'transfer', label: 'کارت‌به‌کارت / پایا' },
+                  { value: 'pos', label: 'کارت‌خوان' },
+                  { value: 'cash', label: 'نقدی' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+              />
             </div>
             <input
               type="text"
@@ -2622,6 +2903,13 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </form>
         )}
       </GlassBottomSheet>
+
+      <AdminRecordEditSheet
+        target={adminEditTarget}
+        onClose={() => setAdminEditTarget(null)}
+        onSaved={(msg) => onFeedback(msg)}
+        stackLevel={1}
+      />
     </>
   );
 };

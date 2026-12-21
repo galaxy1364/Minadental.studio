@@ -95,6 +95,10 @@ import {
   verifyDeletePasscodeClient,
 } from '../utils/securityLock';
 import {
+  recordSmartWork,
+  recordSubmissionFingerprint,
+} from '../utils/smartWorkflowTracker';
+import {
   createConsentRequestSqlApi,
   deleteSqlEntity,
   fetchArchivedPatientsSql,
@@ -158,6 +162,8 @@ import {
   toPersianDigits,
 } from '../utils/jalali';
 import { syncAppIconBadge } from '../utils/iosCapabilities';
+import { isRealizedCashPayment, isRealizedClearedCheck } from '../utils/financeEngine';
+import { getInstallmentRemainingAmount } from '../utils/guaranteeValidation';
 import { formatPalmerUnicode } from '../components/PalmerBadge';
 import type {
   CommittedMutationNotice,
@@ -3157,6 +3163,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      recordSmartWork({
+        kind: 'patient',
+        patientId: record.id,
+        patientName: record.fullName,
+        title: isNew ? `پرونده جدید (${record.fileNumber})` : `ویرایش پرونده (${record.fileNumber})`,
+      });
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, patTitle, patSummary, isNew ? 'create' : 'update');
       }
@@ -3340,6 +3352,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      recordSmartWork({
+        kind: 'appointment',
+        patientId: record.patientId,
+        patientName: record.patientName,
+        title: record.reason || 'نوبت جدید',
+        dateKey: record.dateKey,
+      });
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, aptTitle, aptSummary, isNew ? 'create' : 'update');
       }
@@ -3517,6 +3536,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      recordSmartWork({
+        kind: 'treatment',
+        patientId: effectiveRecord.patientId,
+        patientName: effectiveRecord.patientName,
+        title: effectiveRecord.title,
+        toothPalmer: effectiveRecord.toothPalmer,
+        amount: effectiveRecord.finalPrice,
+        dateKey: effectiveRecord.dateKey,
+      });
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, trtTitle, trtSummary, isNew ? 'create' : 'update');
       }
@@ -3714,6 +3742,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      recordSmartWork({
+        kind: 'lab',
+        patientId: record.patientId,
+        patientName: record.patientName,
+        title: record.workType,
+        toothPalmer: record.toothPalmer,
+        amount: record.cost,
+        dateKey: record.sendDateKey,
+      });
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, labTitle, labSummary, isNew ? 'create' : 'update');
       }
@@ -3863,6 +3900,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      recordSmartWork({
+        kind: 'implant',
+        patientId: record.patientId,
+        patientName: record.patientName,
+        title: `ایمپلنت ${record.brand}`,
+        toothPalmer: record.toothPalmer,
+        amount: record.totalCost,
+        dateKey: record.surgeryDateKey,
+      });
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, impTitle, impSummary, isNew ? 'create' : 'update');
       }
@@ -3944,6 +3990,39 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (record.subType !== 'shift_close' && record.amount <= 0) {
         showSecurityAlert('مبلغ سند دریافتی / چک / قسط باید بزرگ‌تر از صفر تومان باشد.');
         throw new Error('INVALID_FINANCIAL_AMOUNT_ZERO');
+      }
+      if (isNew && (record.kind === 'check' || record.kind === 'guarantee_check')) {
+        const cleanSayadi = (record.sayadiId || '').replace(/\D/g, '');
+        if (cleanSayadi.length === 16) {
+          const dupSayadi = financials.find(
+            (f) =>
+              f.status !== 'returned' &&
+              (f.sayadiId || '').replace(/\D/g, '') === cleanSayadi
+          );
+          if (dupSayadi) {
+            showSecurityAlert(
+              `شناسه صیادی ${toPersianDigits(cleanSayadi)} قبلاً برای «${dupSayadi.patientName}» ثبت شده است. امکان ثبت تکراری وجود ندارد.`
+            );
+            throw new Error('DUPLICATE_SAYADI_ID');
+          }
+        }
+        const cleanChkNo = (record.checkNumber || '').trim();
+        const cleanBank = (record.bankName || '').trim().toLowerCase();
+        if (cleanChkNo && cleanBank) {
+          const dupChk = financials.find(
+            (f) =>
+              (f.kind === 'check' || f.kind === 'guarantee_check') &&
+              f.status !== 'returned' &&
+              (f.checkNumber || '').trim() === cleanChkNo &&
+              (f.bankName || '').trim().toLowerCase() === cleanBank
+          );
+          if (dupChk) {
+            showSecurityAlert(
+              `چک شماره ${toPersianDigits(cleanChkNo)} بانک ${record.bankName} قبلاً برای «${dupChk.patientName}» ثبت شده است.`
+            );
+            throw new Error('DUPLICATE_CHECK_NUMBER');
+          }
+        }
       }
       const isAlteringSettledReceipt = Boolean(
         existing &&
@@ -4038,6 +4117,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setFinancials((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
         throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+      }
+      if (isNew) {
+        recordSubmissionFingerprint(
+          'financial',
+          `${record.kind}|${record.patientId || record.patientName}|${record.amount}|${record.dueDateKey}|${record.title}`
+        );
+      }
+      if (record.kind !== 'expense') {
+        recordSmartWork({
+          kind: 'financial',
+          patientId: record.patientId,
+          patientName: record.patientName,
+          title: record.title,
+          toothPalmer: record.toothPalmer,
+          amount: record.amount,
+          dateKey: record.dueDateKey,
+        });
       }
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, finTitle, finSummary, isNew ? 'create' : 'update');
@@ -6101,35 +6197,43 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           (im.sessionPayments || []).map((sp) => sp.linkedFinancialId).filter(Boolean)
         )
       );
+      const debitAdjustments = patientFinancials
+        .filter((f) => f.subType === 'adjustment_debit' && f.status === 'paid')
+        .reduce((sum, f) => sum + Math.max(0, Math.round(f.amount || 0)), 0);
+      const creditAdjustments = patientFinancials
+        .filter((f) => f.subType === 'adjustment_credit' && f.status === 'paid')
+        .reduce((sum, f) => sum + Math.max(0, Math.round(f.amount || 0)), 0);
+      const effectiveTotalCost = totalCost + debitAdjustments;
       const paidFromReceipts = patientFinancials
         .filter(
           (f) =>
-            f.kind === 'payment' &&
-            f.status === 'paid' &&
-            f.subType !== 'credit_usage' &&
-            f.subType !== 'shift_close' &&
+            isRealizedCashPayment(f) &&
             f.subType !== 'insurance_settlement' &&
             !linkedImplantFinIds.has(f.id)
         )
-        .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+        .reduce((sum, f) => sum + Math.max(0, Math.round(f.amount || 0)), 0);
       const paidFromClearedChecks = patientFinancials
-        .filter((f) => f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
-        .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+        .filter((f) => isRealizedClearedCheck(f) && !linkedImplantFinIds.has(f.id))
+        .reduce((sum, f) => sum + Math.max(0, Math.round(f.amount || 0)), 0);
       const refundedToPatient = patientFinancials
         .filter((f) => f.subType === 'refund' && f.status === 'paid')
-        .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+        .reduce((sum, f) => sum + Math.max(0, Math.round(f.amount || 0)), 0);
       const totalPaid = Math.max(
         0,
-        paidFromTreatments + paidFromReceipts + paidFromClearedChecks - refundedToPatient
+        paidFromTreatments +
+          paidFromReceipts +
+          paidFromClearedChecks +
+          creditAdjustments -
+          refundedToPatient
       );
-      const creditBalance = Math.max(0, totalPaid - totalCost);
+      const creditBalance = Math.max(0, totalPaid - effectiveTotalCost);
 
       const unpaidTreatments = activeTreatments.filter((t) => {
         const gross = Math.max(0, t.finalPrice);
         const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
         return Math.max(0, gross - ins - t.paidAmount) > 0;
       });
-      const treatmentDebt = Math.max(0, totalCost - totalPaid);
+      const treatmentDebt = Math.max(0, effectiveTotalCost - totalPaid);
 
       const pendingFinancials = patientFinancials.filter(
         (f) =>
@@ -6141,22 +6245,29 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // Guarantee checks are collateral unless bounced — do not inflate active cash debt
       const guaranteeCheckTotal = pendingFinancials
         .filter((f) => f.kind === 'guarantee_check' && f.status !== 'bounced')
-        .reduce((sum, f) => sum + f.amount, 0);
+        .reduce((sum, f) => sum + Math.max(0, Math.round(f.amount || 0)), 0);
 
       const activePaymentInstruments = pendingFinancials.filter(
         (f) => f.kind !== 'guarantee_check' || f.status === 'bounced'
       );
-      const financialDebt = activePaymentInstruments.reduce((sum, f) => sum + f.amount, 0);
+      const instrumentRemaining = (f: FinancialItem) =>
+        f.kind === 'installment'
+          ? getInstallmentRemainingAmount(f)
+          : Math.max(0, Math.round(f.amount || 0));
+      const financialDebt = activePaymentInstruments.reduce(
+        (sum, f) => sum + instrumentRemaining(f),
+        0
+      );
       const overdueFinancialDebt = activePaymentInstruments
         .filter((f) => f.status === 'bounced' || diffJalaliDays(today, f.dueDateKey) <= 0)
-        .reduce((sum, f) => sum + f.amount, 0);
+        .reduce((sum, f) => sum + instrumentRemaining(f), 0);
 
       // Avoid double-counting when a pending check/installment covers the remaining treatment balance
       const totalDebt = Math.max(treatmentDebt, financialDebt);
 
       return {
         patient: matchedPatient,
-        totalCost,
+        totalCost: effectiveTotalCost,
         totalPaid,
         creditBalance,
         treatmentDebt,
@@ -6295,6 +6406,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setCustomReminders((prev) => prev.map((r) => (r.id === record.id ? prevTarget : r)));
         }
         throw new Error(writeResult === 'forbidden' ? 'FORBIDDEN_REMINDER_WRITE' : 'CONFLICT_REMINDER_WRITE');
+      }
+      if (record.patientId) {
+        recordSmartWork({
+          kind: 'reminder',
+          patientId: record.patientId,
+          patientName: record.patientName,
+          title: record.title,
+          dateKey: record.dueDateKey,
+        });
       }
       emitWriteNotice(writeResult, remActionTitle, remSummaryText, isNew ? 'create' : 'update');
       return record;

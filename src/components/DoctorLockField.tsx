@@ -3,6 +3,7 @@ import { ChevronDown, Lock, UserCheck } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import type { StaffMember } from '../types/clinic';
 import { triggerHaptic } from '../utils/haptics';
+import { RadioSelectField } from './RadioListPickerModal';
 
 interface DoctorLockFieldProps {
   /** 'id' stores StaffMember.id (e.g. Treatments/Implants); 'name' stores StaffMember.name (e.g. Appointments/Finance/Lab) */
@@ -116,21 +117,24 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
           <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
         </button>
       ) : (
-        <select
-          required={required}
+        <RadioSelectField
+          title={label || 'انتخاب پزشک'}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className={`w-full rounded-2xl border border-slate-200 bg-white ${
+          placeholder={placeholder}
+          accentHex="#4F46E5"
+          stackLevel={2}
+          className={`w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 ${
             compact ? 'px-2.5 py-2 text-xs' : 'px-3 py-2.5 text-xs sm:text-sm'
-          } font-bold text-slate-900`}
-        >
-          <option value="">{placeholder}</option>
-          {doctors.map((d) => (
-            <option key={d.id} value={mode === 'id' ? d.id : d.name}>
-              {d.name}
-            </option>
-          ))}
-        </select>
+          } font-bold text-slate-900 dark:text-slate-100`}
+          options={[
+            ...(required ? [] : [{ value: '', label: placeholder }]),
+            ...doctors.map((d) => ({
+              value: mode === 'id' ? d.id : d.name,
+              label: d.name,
+            })),
+          ]}
+          onChange={(nextVal) => onChange(nextVal)}
+        />
       )}
 
       {isDoctorLockedAccount && allowOverrideCheckbox && !defaultUnlocked && (

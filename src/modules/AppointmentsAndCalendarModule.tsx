@@ -53,10 +53,18 @@ export { buildUnifiedDentalUnits, CLINIC_DENTAL_UNITS, inferDefaultDentalUnit, r
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
+import {
+  groupItemsByJalaliMonth,
+  MonthlyCompactRow,
+  MonthlyGroupHeader,
+  useSectionViewMode,
+  ViewModeToggle,
+} from '../components/MonthlyViewPrimitives';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge, PalmerInline, PalmerToothPicker } from '../components/PalmerBadge';
 import { PersianTimeSelect } from '../components/PersianTimeSelect';
-import { RadioListPickerModal, RadioPickerOption } from '../components/RadioListPickerModal';
+import { RadioListPickerModal, RadioPickerOption, RadioSelectField } from '../components/RadioListPickerModal';
+import { buildSmartPatientOptions, getSmartPatientMeta } from '../utils/smartWorkflowTracker';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import {
   StepConfirmPopup,
@@ -466,6 +474,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedAptId, setExpandedAptId] = useState<string | null>(null);
+  const [aptListViewMode, setAptListViewMode] = useSectionViewMode('appointments', 'monthly');
+  const [collapsedAptMonths, setCollapsedAptMonths] = useState<Record<string, boolean>>({});
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
   const [cancelledSlotForWaitlist, setCancelledSlotForWaitlist] = useState<{
     dateKey: string;
@@ -480,6 +490,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [editingAptId, setEditingAptId] = useState<string | null>(null);
   const [editProcGroup, setEditProcGroup] = useState<ClinicalProcedureGroupId | ''>('');
   const [editDraft, setEditDraft] = useState<{
+    dateKey: string;
+    time: string;
     toothPalmer: string;
     reason: string;
     isOtherReason: boolean;
@@ -492,6 +504,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     estimatedCost: number;
     notes: string;
   }>({
+    dateKey: '',
+    time: '',
     toothPalmer: '',
     reason: '',
     isOtherReason: false,
@@ -1721,6 +1735,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     if (matchedPreset) {
       setEditProcGroup(matchedPreset.group);
       setEditDraft({
+        dateKey: a.dateKey,
+        time: a.time,
         toothPalmer: a.toothPalmer || '',
         reason: matchedPreset.shortLabel,
         isOtherReason: false,
@@ -1736,6 +1752,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     } else {
       setEditProcGroup(rawReason ? 'other' : '');
       setEditDraft({
+        dateKey: a.dateKey,
+        time: a.time,
         toothPalmer: a.toothPalmer || '',
         reason: rawReason ? 'سایر' : '',
         isOtherReason: Boolean(rawReason),
@@ -2317,19 +2335,22 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     [editingAptId, appointments]
   );
 
+  const editTargetDateKey = editDraft.dateKey || editingApt?.dateKey || '';
+  const editTargetTime = editDraft.time || editingApt?.time || '';
+
   const editDayAllApts = useMemo(
     () =>
       editingApt
         ? appointments.filter(
             (other) =>
               other.id !== editingApt.id &&
-              other.dateKey === editingApt.dateKey &&
+              other.dateKey === editTargetDateKey &&
               other.status !== 'cancelled' &&
               other.status !== 'no_show' &&
               other.status !== 'waitlist'
           )
         : [],
-    [editingApt, appointments]
+    [editingApt, editTargetDateKey, appointments]
   );
 
   const editResolvedReason = editDraft.isOtherReason
@@ -2338,6 +2359,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const editMissingFields: string[] = [];
   if (editingApt) {
+    if (!editTargetDateKey) editMissingFields.push('تاریخ');
+    if (!editTargetTime) editMissingFields.push('ساعت');
     if (!editResolvedReason) editMissingFields.push('کار جلسه');
     if (!editDraft.doctorName) editMissingFields.push('پزشک');
     if (!editDraft.unitName) editMissingFields.push('یونیت');
@@ -2347,6 +2370,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const editDocConflict =
     editingApt &&
+    editTargetTime &&
     editDraft.doctorName &&
     editDraft.durationMin > 0 &&
     editDraft.status !== 'cancelled' &&
@@ -2354,7 +2378,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     editDraft.status !== 'waitlist'
       ? editDayAllApts.find((other) => {
           if (other.doctorName !== editDraft.doctorName) return false;
-          const s1 = timeToMinutes(editingApt.time);
+          const s1 = timeToMinutes(editTargetTime);
           const e1 = s1 + editDraft.durationMin;
           const s2 = timeToMinutes(other.time);
           const e2 = s2 + (other.durationMin || 45);
@@ -2364,6 +2388,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const editUnitConflict =
     editingApt &&
+    editTargetTime &&
     editDraft.unitName &&
     editDraft.durationMin > 0 &&
     editDraft.status !== 'cancelled' &&
@@ -2371,7 +2396,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     editDraft.status !== 'waitlist'
       ? editDayAllApts.find((other) => {
           if (resolveAppointmentUnit(other, clinicUnitOptions) !== editDraft.unitName) return false;
-          const s1 = timeToMinutes(editingApt.time);
+          const s1 = timeToMinutes(editTargetTime);
           const e1 = s1 + editDraft.durationMin;
           const s2 = timeToMinutes(other.time);
           const e2 = s2 + (other.durationMin || 45);
@@ -2703,16 +2728,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       ? computeAppointmentEndTime24(aptTime, effectiveDurationMin)
       : '';
 
-  const patientRadioOptions: RadioPickerOption[] = patients.map((p) => {
-    const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
-    return {
-      value: p.id,
-      label: p.fullName,
-      subtitle: `${toPersianDigits(p.fileNumber)} · ${toPersianDigits(p.phone)}`,
-      badge: dInfo.totalDebt > 0 ? formatToman(dInfo.totalDebt) : undefined,
-      badgeTone: dInfo.totalDebt > 0 ? 'rose' : 'slate',
-    };
-  });
+  const patientRadioOptions: RadioPickerOption[] = patients
+    .map((p, idx) => {
+      const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+      const smart = getSmartPatientMeta(p.id);
+      const debtBadge = dInfo.totalDebt > 0 ? formatToman(dInfo.totalDebt) : undefined;
+      return {
+        rank: smart.rank,
+        idx,
+        opt: {
+          value: p.id,
+          label: p.fullName,
+          subtitle: `${toPersianDigits(p.fileNumber)} · ${toPersianDigits(p.phone)}${smart.badge ? ` · ${smart.badge}` : ''}`,
+          badge: smart.badge || debtBadge,
+          badgeTone: smart.badge ? smart.badgeTone : dInfo.totalDebt > 0 ? 'rose' : 'slate',
+        } as RadioPickerOption,
+      };
+    })
+    .sort((a, b) => (b.rank !== a.rank ? b.rank - a.rank : a.idx - b.idx))
+    .map((x) => x.opt);
 
   const typeRadioOptions: RadioPickerOption[] =
     bookingTypeTab === 'quick'
@@ -3524,29 +3558,33 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">تعداد جلسات</label>
-                      <select
-                        value={recurringCount}
-                        onChange={(e) => setRecurringCount(Number(e.target.value))}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold tabular-nums"
-                      >
-                        <option value={2}>۲ جلسه</option>
-                        <option value={3}>۳ جلسه</option>
-                        <option value={4}>۴ جلسه</option>
-                        <option value={6}>۶ جلسه</option>
-                      </select>
+                      <RadioSelectField
+                        title="تعداد جلسات"
+                        stackLevel={2}
+                        value={String(recurringCount)}
+                        onChange={(val) => setRecurringCount(Number(val))}
+                        options={[2, 3, 4, 6].map((n) => ({
+                          value: String(n),
+                          label: `${toPersianDigits(n)} جلسه`,
+                        }))}
+                        className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
+                      />
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">فاصله جلسات</label>
-                      <select
-                        value={recurringIntervalDays}
-                        onChange={(e) => setRecurringIntervalDays(Number(e.target.value))}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                      >
-                        <option value={7}>هر هفته</option>
-                        <option value={14}>هر ۲ هفته</option>
-                        <option value={21}>هر ۳ هفته</option>
-                        <option value={30}>ماهانه</option>
-                      </select>
+                      <RadioSelectField
+                        title="فاصله جلسات"
+                        stackLevel={2}
+                        value={String(recurringIntervalDays)}
+                        onChange={(val) => setRecurringIntervalDays(Number(val))}
+                        options={[
+                          { value: '7', label: 'هر هفته' },
+                          { value: '14', label: 'هر ۲ هفته' },
+                          { value: '21', label: 'هر ۳ هفته' },
+                          { value: '30', label: 'ماهانه' },
+                        ]}
+                        className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      />
                     </div>
                   </div>
                   {recurringPlanDates.length > 0 && (
@@ -3572,17 +3610,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">روش پرداخت</label>
-                    <select
+                    <RadioSelectField
+                      title="روش پرداخت بیعانه"
+                      stackLevel={2}
                       value={depositMethod}
-                      onChange={(e) =>
-                        setDepositMethod(e.target.value as 'pos' | 'transfer' | 'cash')
-                      }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                    >
-                      <option value="pos">کارتخوان</option>
-                      <option value="transfer">کارت به کارت</option>
-                      <option value="cash">نقد</option>
-                    </select>
+                      onChange={(val) => setDepositMethod(val as 'pos' | 'transfer' | 'cash')}
+                      options={[
+                        { value: 'pos', label: 'کارتخوان' },
+                        { value: 'transfer', label: 'کارت به کارت' },
+                        { value: 'cash', label: 'نقد' },
+                      ]}
+                      className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    />
                   </div>
                 </div>
               )}
@@ -3856,6 +3895,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 try {
                   await upsertAppointment({
                     ...editingApt,
+                    dateKey: editTargetDateKey || editingApt.dateKey,
+                    time: editTargetTime || editingApt.time,
                     toothPalmer: editDraft.toothPalmer || editingApt.toothPalmer,
                     reason: editResolvedReason,
                     sessionStep: editDraft.sessionStep.trim() || undefined,
@@ -3868,8 +3909,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   });
                   if (finalStatus === 'cancelled' || finalStatus === 'no_show') {
                     setCancelledSlotForWaitlist({
-                      dateKey: editingApt.dateKey,
-                      time: editingApt.time,
+                      dateKey: editTargetDateKey || editingApt.dateKey,
+                      time: editTargetTime || editingApt.time,
                       doctorName: editDraft.doctorName,
                       unitName: editDraft.unitName,
                       formerPatientName: editingApt.patientName,
@@ -3891,22 +3932,47 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       >
         {editingApt && (
           <div className="space-y-2.5">
-            <div className="rounded-2xl bg-white p-2.5 border border-slate-200/80 text-[11px] font-bold text-slate-600">
-              قبلی: {editingApt.reason} · {editingApt.doctorName} · {APT_STATUS_LABELS[editingApt.status]} ·{' '}
-              {toPersianDigits(editingApt.durationMin || 45)} دقیقه
+            <div className="rounded-2xl bg-white p-2.5 border border-slate-200/80 text-[11px] font-bold text-slate-600 tabular-nums">
+              قبلی: {formatJalaliDisplay(editingApt.dateKey)} · {toPersianDigits(editingApt.time)} ·{' '}
+              {editingApt.reason} · {editingApt.doctorName} · {APT_STATUS_LABELS[editingApt.status]}
             </div>
 
             <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    تاریخ نوبت <span className="text-rose-500">*</span>
+                  </label>
+                  <JalaliDatePicker
+                    value={editDraft.dateKey || editingApt.dateKey}
+                    onChange={(dk) => setEditDraft((prev) => ({ ...prev, dateKey: dk }))}
+                    compact
+                    modal
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    ساعت نوبت <span className="text-rose-500">*</span>
+                  </label>
+                  <PersianTimeSelect
+                    value={editDraft.time || editingApt.time}
+                    onChange={(tm) => setEditDraft((prev) => ({ ...prev, time: tm }))}
+                  />
+                </div>
+              </div>
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
                       گروه کار <span className="text-rose-500">*</span>
                     </label>
-                    <select
+                    <RadioSelectField
+                      title="گروه کار"
+                      stackLevel={2}
                       value={editProcGroup}
-                      onChange={(e) => {
-                        const grpId = e.target.value as typeof editProcGroup;
+                      placeholder="انتخاب گروه..."
+                      onChange={(val) => {
+                        const grpId = val as typeof editProcGroup;
                         setEditProcGroup(grpId);
                         if (grpId === 'other') {
                           setEditDraft((prev) => ({
@@ -3918,15 +3984,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           setEditDraft((prev) => ({ ...prev, isOtherReason: false }));
                         }
                       }}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                    >
-                      <option value="">انتخاب گروه...</option>
-                      {CLINICAL_PROCEDURE_GROUPS.map((grp) => (
-                        <option key={grp.id} value={grp.id}>
-                          {grp.label}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: 'انتخاب گروه...' },
+                        ...CLINICAL_PROCEDURE_GROUPS.map((grp) => ({
+                          value: grp.id,
+                          label: grp.label,
+                        })),
+                      ]}
+                      className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    />
                   </div>
 
                   {editProcGroup !== '' && editProcGroup !== 'other' && (
@@ -3934,7 +4000,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         کار جلسه <span className="text-rose-500">*</span>
                       </label>
-                      <select
+                      <RadioSelectField
+                        title="کار جلسه"
+                        stackLevel={2}
+                        searchable
+                        placeholder="انتخاب کار..."
                         value={
                           !editDraft.isOtherReason
                             ? CLINICAL_PROCEDURE_PRESETS.find(
@@ -3942,8 +4012,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                               )?.id || ''
                             : ''
                         }
-                        onChange={(e) => {
-                          const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.id === e.target.value);
+                        onChange={(val) => {
+                          const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.id === val);
                           if (!preset) return;
                           setEditDraft((prev) => ({
                             ...prev,
@@ -3954,17 +4024,17 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             estimatedCost: preset.defaultPrice,
                           }));
                         }}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                      >
-                        <option value="">انتخاب کار...</option>
-                        {CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === editProcGroup).map(
-                          (preset) => (
-                            <option key={preset.id} value={preset.id}>
-                              {preset.shortLabel}
-                            </option>
-                          )
-                        )}
-                      </select>
+                        options={[
+                          { value: '', label: 'انتخاب کار...' },
+                          ...CLINICAL_PROCEDURE_PRESETS.filter((p) => p.group === editProcGroup).map(
+                            (preset) => ({
+                              value: preset.id,
+                              label: preset.shortLabel,
+                            })
+                          ),
+                        ]}
+                        className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      />
                     </div>
                   )}
                 </div>
@@ -3998,87 +4068,93 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     پزشک <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <RadioSelectField
+                    title="انتخاب پزشک"
+                    stackLevel={2}
+                    placeholder="انتخاب پزشک..."
                     value={editDraft.doctorName}
-                    onChange={(e) => setEditDraft((prev) => ({ ...prev, doctorName: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                  >
-                    <option value="">انتخاب پزشک...</option>
-                    {doctors.map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setEditDraft((prev) => ({ ...prev, doctorName: val }))}
+                    options={[
+                      { value: '', label: 'انتخاب پزشک...' },
+                      ...doctors.map((d) => ({ value: d.name, label: d.name })),
+                    ]}
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     یونیت <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <RadioSelectField
+                    title="انتخاب یونیت"
+                    stackLevel={2}
+                    placeholder="انتخاب یونیت..."
                     value={editDraft.unitName}
-                    onChange={(e) => setEditDraft((prev) => ({ ...prev, unitName: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                  >
-                    <option value="">انتخاب یونیت...</option>
-                    {clinicUnitOptions.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setEditDraft((prev) => ({ ...prev, unitName: val }))}
+                    options={[
+                      { value: '', label: 'انتخاب یونیت...' },
+                      ...clinicUnitOptions.map((u) => ({ value: u, label: u })),
+                    ]}
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     وضعیت <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <RadioSelectField
+                    title="وضعیت نوبت"
+                    stackLevel={2}
+                    placeholder="انتخاب وضعیت..."
                     value={editDraft.status}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setEditDraft((prev) => ({
                         ...prev,
-                        status: e.target.value as Appointment['status'] | '',
+                        status: val as Appointment['status'] | '',
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                  >
-                    <option value="">انتخاب وضعیت...</option>
-                    {(
-                      [
-                        'scheduled',
-                        'confirmed',
-                        'arrived',
-                        'in_progress',
-                        'completed',
-                        'no_show',
-                        'cancelled',
-                        'waitlist',
-                      ] as Appointment['status'][]
-                    ).map((st) => (
-                      <option key={st} value={st}>
-                        {APT_STATUS_LABELS[st]}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: 'انتخاب وضعیت...' },
+                      ...(
+                        [
+                          'scheduled',
+                          'confirmed',
+                          'arrived',
+                          'in_progress',
+                          'completed',
+                          'no_show',
+                          'cancelled',
+                          'waitlist',
+                        ] as Appointment['status'][]
+                      ).map((st) => ({
+                        value: st,
+                        label: APT_STATUS_LABELS[st],
+                      })),
+                    ]}
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     مدت <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    value={editDraft.durationMin}
-                    onChange={(e) =>
-                      setEditDraft((prev) => ({ ...prev, durationMin: Number(e.target.value) }))
+                  <RadioSelectField
+                    title="مدت زمان نوبت"
+                    stackLevel={2}
+                    placeholder="انتخاب مدت..."
+                    value={String(editDraft.durationMin)}
+                    onChange={(val) =>
+                      setEditDraft((prev) => ({ ...prev, durationMin: Number(val) }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold tabular-nums"
-                  >
-                    <option value={0}>انتخاب مدت...</option>
-                    {DURATION_OPTIONS.map((m) => (
-                      <option key={m} value={m}>
-                        {toPersianDigits(m)} دقیقه
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '0', label: 'انتخاب مدت...' },
+                      ...DURATION_OPTIONS.map((m) => ({
+                        value: String(m),
+                        label: `${toPersianDigits(m)} دقیقه`,
+                      })),
+                    ]}
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-extrabold text-slate-900 dark:text-slate-100 tabular-nums"
+                  />
                 </div>
                 <div className="col-span-2">
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -4185,7 +4261,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           <div className="rounded-2xl bg-white p-3 border border-slate-200/80 space-y-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">انتخاب سریع تاریخ</label>
-              <select
+              <RadioSelectField
+                title="انتخاب سریع تاریخ"
+                stackLevel={2}
+                placeholder="تاریخ دلخواه..."
                 value={
                   [
                     todayKey,
@@ -4196,25 +4275,29 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     ? rescheduleDraft.dateKey
                     : ''
                 }
-                onChange={(e) => {
-                  if (e.target.value) {
-                    setRescheduleDraft((prev) => ({ ...prev, dateKey: e.target.value }));
+                onChange={(val) => {
+                  if (val) {
+                    setRescheduleDraft((prev) => ({ ...prev, dateKey: val }));
                   }
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              >
-                <option value="">تاریخ دلخواه...</option>
-                <option value={todayKey}>امروز ({formatJalaliDisplay(todayKey)})</option>
-                <option value={addJalaliDays(offsetBase, 1)}>
-                  فردا ({formatJalaliDisplay(addJalaliDays(offsetBase, 1))})
-                </option>
-                <option value={addJalaliDays(offsetBase, 3)}>
-                  +۳ روز ({formatJalaliDisplay(addJalaliDays(offsetBase, 3))})
-                </option>
-                <option value={addJalaliDays(offsetBase, 7)}>
-                  هفته بعد ({formatJalaliDisplay(addJalaliDays(offsetBase, 7))})
-                </option>
-              </select>
+                options={[
+                  { value: '', label: 'تاریخ دلخواه...' },
+                  { value: todayKey, label: `امروز (${formatJalaliDisplay(todayKey)})` },
+                  {
+                    value: addJalaliDays(offsetBase, 1),
+                    label: `فردا (${formatJalaliDisplay(addJalaliDays(offsetBase, 1))})`,
+                  },
+                  {
+                    value: addJalaliDays(offsetBase, 3),
+                    label: `+۳ روز (${formatJalaliDisplay(addJalaliDays(offsetBase, 3))})`,
+                  },
+                  {
+                    value: addJalaliDays(offsetBase, 7),
+                    label: `هفته بعد (${formatJalaliDisplay(addJalaliDays(offsetBase, 7))})`,
+                  },
+                ]}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -4244,35 +4327,29 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">پزشک</label>
-                <select
+                <RadioSelectField
+                  title="پزشک نوبت"
+                  stackLevel={2}
                   value={rescheduleDraft.doctorName}
-                  onChange={(e) =>
-                    setRescheduleDraft((prev) => ({ ...prev, doctorName: e.target.value }))
+                  onChange={(val) =>
+                    setRescheduleDraft((prev) => ({ ...prev, doctorName: val }))
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                >
-                  {doctors.map((d) => (
-                    <option key={d.id} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                  options={doctors.map((d) => ({ value: d.name, label: d.name }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">یونیت</label>
-                <select
+                <RadioSelectField
+                  title="یونیت نوبت"
+                  stackLevel={2}
                   value={rescheduleDraft.unitName}
-                  onChange={(e) =>
-                    setRescheduleDraft((prev) => ({ ...prev, unitName: e.target.value }))
+                  onChange={(val) =>
+                    setRescheduleDraft((prev) => ({ ...prev, unitName: val }))
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold"
-                >
-                  {clinicUnitOptions.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
+                  options={clinicUnitOptions.map((u) => ({ value: u, label: u }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                />
               </div>
             </div>
 
@@ -4321,37 +4398,43 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">ساعت‌های کلینیک</label>
-              <select
+              <RadioSelectField
+                title="ساعت‌های کلینیک"
+                stackLevel={2}
+                searchable
+                placeholder="انتخاب ساعت..."
                 value={STANDARD_CLINIC_SLOTS.includes(rescheduleDraft.time) ? rescheduleDraft.time : ''}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    setRescheduleDraft((prev) => ({ ...prev, time: e.target.value }));
+                onChange={(val) => {
+                  if (val) {
+                    setRescheduleDraft((prev) => ({ ...prev, time: val }));
                   }
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold tabular-nums"
-              >
-                <option value="">انتخاب ساعت...</option>
-                {STANDARD_CLINIC_SLOTS.map((slot) => {
-                  const sStart = timeToMinutes(slot);
-                  const sEnd = sStart + (reschedulingApt.durationMin || 45);
-                  const busy = rescheduleDayAllApts.some((other) => {
-                    if (
-                      other.doctorName !== rescheduleDraft.doctorName &&
-                      resolveAppointmentUnit(other, clinicUnitOptions) !== rescheduleDraft.unitName
-                    ) {
-                      return false;
-                    }
-                    const oStart = timeToMinutes(other.time);
-                    const oEnd = oStart + (other.durationMin || 45);
-                    return sStart < oEnd && sEnd > oStart;
-                  });
-                  return (
-                    <option key={slot} value={slot}>
-                      {toPersianDigits(slot)} · {busy ? 'پُر' : 'آزاد'}
-                    </option>
-                  );
-                })}
-              </select>
+                options={[
+                  { value: '', label: 'انتخاب ساعت...' },
+                  ...STANDARD_CLINIC_SLOTS.map((slot) => {
+                    const sStart = timeToMinutes(slot);
+                    const sEnd = sStart + (reschedulingApt.durationMin || 45);
+                    const busy = rescheduleDayAllApts.some((other) => {
+                      if (
+                        other.doctorName !== rescheduleDraft.doctorName &&
+                        resolveAppointmentUnit(other, clinicUnitOptions) !== rescheduleDraft.unitName
+                      ) {
+                        return false;
+                      }
+                      const oStart = timeToMinutes(other.time);
+                      const oEnd = oStart + (other.durationMin || 45);
+                      return sStart < oEnd && sEnd > oStart;
+                    });
+                    return {
+                      value: slot,
+                      label: toPersianDigits(slot),
+                      badge: busy ? 'پُر' : 'آزاد',
+                      badgeTone: (busy ? 'rose' : 'emerald') as 'rose' | 'emerald',
+                    };
+                  }),
+                ]}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-extrabold text-slate-900 dark:text-slate-100 tabular-nums"
+              />
             </div>
           </div>
           );
@@ -5057,42 +5140,45 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
               {filterPanelOpen && (
                 <div className="rounded-2xl bg-white p-2 border border-slate-200/80 grid grid-cols-3 sm:grid-cols-[1fr_1fr_1fr_auto] gap-1.5">
-                  <select
+                  <RadioSelectField
+                    title="فیلتر پزشک"
+                    stackLevel={1}
+                    placeholder="همه پزشکان"
                     value={filterDoctor}
-                    onChange={(e) => setFilterDoctor(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800"
-                  >
-                    <option value="">همه پزشکان</option>
-                    {doctors.map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
+                    onChange={setFilterDoctor}
+                    options={[
+                      { value: '', label: 'همه پزشکان' },
+                      ...doctors.map((d) => ({ value: d.name, label: d.name })),
+                    ]}
+                    className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2 py-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100"
+                  />
+                  <RadioSelectField
+                    title="فیلتر یونیت"
+                    stackLevel={1}
+                    placeholder="همه یونیت‌ها"
                     value={filterUnit}
-                    onChange={(e) => setFilterUnit(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800"
-                  >
-                    <option value="">همه یونیت‌ها</option>
-                    {clinicUnitOptions.map((u) => (
-                      <option key={u} value={u}>
-                        {u.split(' (')[0]}
-                      </option>
-                    ))}
-                  </select>
-                  <select
+                    onChange={setFilterUnit}
+                    options={[
+                      { value: '', label: 'همه یونیت‌ها' },
+                      ...clinicUnitOptions.map((u) => ({ value: u, label: u.split(' (')[0] })),
+                    ]}
+                    className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2 py-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100"
+                  />
+                  <RadioSelectField
+                    title="فیلتر وضعیت"
+                    stackLevel={1}
+                    placeholder="همه وضعیت‌ها"
                     value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value as Appointment['status'] | '')}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800"
-                  >
-                    <option value="">همه وضعیت‌ها</option>
-                    {(Object.keys(APT_STATUS_LABELS) as Appointment['status'][]).map((st) => (
-                      <option key={st} value={st}>
-                        {APT_STATUS_LABELS[st]}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFilterStatus(val as Appointment['status'] | '')}
+                    options={[
+                      { value: '', label: 'همه وضعیت‌ها' },
+                      ...(Object.keys(APT_STATUS_LABELS) as Appointment['status'][]).map((st) => ({
+                        value: st,
+                        label: APT_STATUS_LABELS[st],
+                      })),
+                    ]}
+                    className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2 py-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100"
+                  />
                   {activeFilterCount > 0 && (
                     <button
                       type="button"
@@ -5199,21 +5285,73 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           {/* 4. CROSS-DAY SEARCH RESULTS OR VERTICAL TIMELINE OR 4-UNIT SPLIT VIEW */}
           {activeChip === 'today' && searchQuery.trim().length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between px-1 text-[11px] font-black text-slate-600">
-                <span>
-                  نتایج جستجو در همه روزها ({toPersianDigits(filteredAppointments.length)})
+              <div className="flex items-center justify-between gap-2 px-1 text-[11px] font-black text-slate-600">
+                <span className="truncate">
+                  نتایج جستجو ({toPersianDigits(filteredAppointments.length)})
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="text-[#0066FF] hover:underline"
-                >
-                  نمایش تایم‌لاین روز
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <ViewModeToggle mode={aptListViewMode} onChange={setAptListViewMode} />
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="text-[#0066FF] hover:underline whitespace-nowrap"
+                  >
+                    تایم‌لاین
+                  </button>
+                </div>
               </div>
               {filteredAppointments.length === 0 ? (
                 <div className="rounded-[22px] bg-white p-6 text-center border border-slate-200/80 text-xs font-bold text-slate-500">
                   نوبتی با این عبارت پیدا نشد.
+                </div>
+              ) : aptListViewMode === 'monthly' ? (
+                <div className="space-y-2">
+                  {groupItemsByJalaliMonth(filteredAppointments, (a) => a.dateKey).map((group) => {
+                    const collapsed = Boolean(collapsedAptMonths[group.ymKey]);
+                    return (
+                      <div key={group.ymKey} className="space-y-1.5">
+                        <MonthlyGroupHeader
+                          label={group.label}
+                          count={group.items.length}
+                          countUnit="نوبت"
+                          collapsed={collapsed}
+                          onToggle={() =>
+                            setCollapsedAptMonths((prev) => ({
+                              ...prev,
+                              [group.ymKey]: !prev[group.ymKey],
+                            }))
+                          }
+                        />
+                        {!collapsed && (
+                          <div className="space-y-1.5">
+                            {group.items.map((apt) => {
+                              const tone =
+                                apt.status === 'completed'
+                                  ? 'emerald'
+                                  : apt.status === 'cancelled' || apt.status === 'no_show'
+                                  ? 'rose'
+                                  : apt.status === 'arrived' || apt.status === 'in_progress'
+                                  ? 'cyan'
+                                  : 'indigo';
+                              return (
+                                <MonthlyCompactRow
+                                  key={apt.id}
+                                  tone={tone}
+                                  title={apt.patientName}
+                                  subtitle={`${apt.doctorName} · ${apt.unitName || 'یونیت ۱'} · ${apt.reason || 'ویزیت'}`}
+                                  metric={`${formatJalaliDisplay(apt.dateKey)}`}
+                                  metricTone={tone}
+                                  badgeText={toPersianDigits(apt.time)}
+                                  badgeTone={tone}
+                                  onClick={() => openEditSheet(apt)}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -5470,19 +5608,16 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-black text-slate-900">{doc.name}</span>
-                        <select
+                        <RadioSelectField
+                          title={`یونیت پیش‌فرض ${doc.name}`}
+                          stackLevel={1}
                           value={existingShift.preferredUnit}
-                          onChange={(e) =>
-                            saveDoctorShift({ ...existingShift, preferredUnit: e.target.value })
+                          onChange={(val) =>
+                            saveDoctorShift({ ...existingShift, preferredUnit: val })
                           }
-                          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold"
-                        >
-                          {clinicUnitOptions.map((u) => (
-                            <option key={u} value={u}>
-                              {u}
-                            </option>
-                          ))}
-                        </select>
+                          options={clinicUnitOptions.map((u) => ({ value: u, label: u }))}
+                          className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                        />
                       </div>
                       <div className="flex flex-wrap gap-1">
                         {PERSIAN_WEEKDAYS.map((wd, idx) => {
@@ -5614,18 +5749,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                  <select
+                  <RadioSelectField
+                    title="پزشک بازه مسدود"
+                    stackLevel={1}
+                    placeholder="همه پزشکان / کل مطب"
                     value={blockDoctor}
-                    onChange={(e) => setBlockDoctor(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold"
-                  >
-                    <option value="">همه پزشکان / کل مطب</option>
-                    {doctors.map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setBlockDoctor}
+                    options={[
+                      { value: '', label: 'همه پزشکان / کل مطب' },
+                      ...doctors.map((d) => ({ value: d.name, label: d.name })),
+                    ]}
+                    className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  />
                   <JalaliDatePicker value={blockDateKey} onChange={setBlockDateKey} />
                 </div>
 
@@ -6147,24 +6282,21 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
               بیمار <span className="text-rose-500 font-black">*</span>
             </label>
-            <select
-              required
+            <RadioSelectField
+              title="انتخاب بیمار"
+              stackLevel={2}
+              searchable
+              searchPlaceholder="نام یا شماره پرونده..."
+              placeholder="— انتخاب بیمار —"
               value={aptPatientId}
-              onChange={(e) => {
-                selectPatientForBooking(e.target.value);
-                if (e.target.value) advanceToNextEmptyControl(e.target, 90);
-              }}
-              className={`w-full rounded-xl border px-3 py-2 text-xs font-bold bg-slate-50 ${
-                quickTouched && !aptPatientId ? 'border-rose-400' : 'border-slate-200'
+              onChange={(val) => selectPatientForBooking(val)}
+              options={buildSmartPatientOptions(patients, {
+                emptyLabel: '— انتخاب بیمار —',
+              })}
+              className={`w-full rounded-xl border px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${
+                quickTouched && !aptPatientId ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
               }`}
-            >
-              <option value="">— انتخاب بیمار —</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} ({p.fileNumber})
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <PalmerToothPicker value={quickTooth} onChange={setQuickTooth} accentHex={theme.primaryHex} />
@@ -6212,38 +6344,33 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                     یونیت <span className="text-rose-500 font-black">*</span>
                   </label>
-                  <select
-                    required
+                  <RadioSelectField
+                    title="انتخاب یونیت"
+                    stackLevel={2}
+                    placeholder="— انتخاب یونیت —"
                     value={aptUnit}
-                    onChange={(e) => {
-                      setAptUnit(e.target.value);
-                      if (e.target.value) advanceToNextEmptyControl(e.target, 90);
-                    }}
-                    className={`w-full rounded-xl border px-2 py-2 text-xs font-bold bg-slate-50 ${
-                      quickTouched && !aptUnit ? 'border-rose-400' : 'border-slate-200'
+                    onChange={setAptUnit}
+                    options={[
+                      { value: '', label: '— انتخاب یونیت —' },
+                      ...clinicUnitOptions.map((u) => ({ value: u, label: u })),
+                    ]}
+                    className={`w-full rounded-xl border px-2 py-2 text-xs font-bold bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${
+                      quickTouched && !aptUnit ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                     }`}
-                  >
-                    <option value="">— انتخاب یونیت —</option>
-                    {clinicUnitOptions.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                     ساعت (۲۴ ساعته) <span className="text-rose-500 font-black">*</span>
                   </label>
-                  <select
-                    required
+                  <RadioSelectField
+                    title="انتخاب ساعت"
+                    stackLevel={2}
+                    searchable
+                    placeholder="انتخاب ساعت..."
                     value={aptTime}
-                    onChange={(e) => setAptTime(e.target.value)}
-                    className={`w-full rounded-xl border px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50 ${
-                      quickTouched && !aptTime ? 'border-rose-400' : 'border-slate-200'
-                    }`}
-                  >
-                    {(() => {
+                    onChange={setAptTime}
+                    options={(() => {
                       const slots: string[] = [];
                       for (let h = 8; h <= 21; h += 1) {
                         for (const m of [0, 15, 30, 45]) {
@@ -6253,13 +6380,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       if (aptTime && !slots.includes(aptTime)) {
                         slots.unshift(aptTime);
                       }
-                      return slots.map((slot) => (
-                        <option key={slot} value={slot}>
-                          {toPersianDigits(slot)}
-                        </option>
-                      ));
+                      return slots.map((slot) => ({
+                        value: slot,
+                        label: toPersianDigits(slot),
+                      }));
                     })()}
-                  </select>
+                    className={`w-full rounded-xl border px-2 py-2 text-xs font-extrabold tabular-nums bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 ${
+                      quickTouched && !aptTime ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
+                    }`}
+                  />
                 </div>
               </div>
             </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Clock, Edit3, FlaskConical, Phone, Power, Trash2, Truck } from 'lucide-react';
+import { RadioSelectField } from '../../components/RadioListPickerModal';
 import type { LabCatalogItem } from '../../types/clinic';
 import { buildTelHref } from '../../utils/iranValidation';
 import { toEnglishDigits, toPersianDigits } from '../../utils/jalali';
@@ -82,14 +83,18 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
               placeholder={editingLabCatId ? 'نام جدید لابراتوار...' : 'نام لابراتوار جدید...'}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
             />
-            <select
+            <RadioSelectField
+              title="نوع لابراتوار"
               value={newLabType}
-              onChange={(e) => setNewLabType(e.target.value as 'fixed' | 'mobile')}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-            >
-              <option value="fixed">لابراتوار ثابت</option>
-              <option value="mobile">لابراتوار متحرک</option>
-            </select>
+              accentHex="#EC4899"
+              stackLevel={1}
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+              options={[
+                { value: 'fixed', label: 'لابراتوار ثابت' },
+                { value: 'mobile', label: 'لابراتوار متحرک' },
+              ]}
+              onChange={(val) => setNewLabType(val as 'fixed' | 'mobile')}
+            />
             <input
               type="tel"
               value={newLabPhone}

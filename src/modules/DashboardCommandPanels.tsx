@@ -17,7 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { PalmerInline, PalmerToothPicker } from '../components/PalmerBadge';
+import { RadioSelectField } from '../components/RadioListPickerModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { buildSmartPatientOptions } from '../utils/smartWorkflowTracker';
 import { useClinic } from '../context/ClinicContext';
 import {
   Appointment,
@@ -690,45 +692,46 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
 
               {aptPatientMode === 'existing' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                  <select
+                  <RadioSelectField
+                    title="انتخاب بیمار"
+                    stackLevel={2}
+                    searchable
+                    searchPlaceholder="نام یا شماره موبایل..."
+                    placeholder="— انتخاب بیمار —"
                     value={aptPatientId}
-                    onChange={(e) => setAptPatientId(e.target.value)}
-                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
-                  >
-                    <option value="">— انتخاب بیمار —</option>
-                    {patients.slice(0, 150).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.fullName} — {toPersianDigits(p.phone)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setAptPatientId}
+                    options={buildSmartPatientOptions(patients.slice(0, 150), {
+                      emptyLabel: '— انتخاب بیمار —',
+                    })}
+                    className="w-full rounded-xl border border-sky-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                  />
 
-                  <select
+                  <RadioSelectField
+                    title="انتخاب پزشک"
+                    stackLevel={2}
+                    placeholder="— انتخاب پزشک —"
                     value={isDoctorLockedAccount ? defaultDoctorNameForStaff : aptDoctorName}
                     disabled={isDoctorLockedAccount}
-                    onChange={(e) => setAptDoctorName(e.target.value)}
-                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 disabled:bg-slate-100"
-                  >
-                    <option value="">— انتخاب پزشک —</option>
-                    {doctorStaffList.map((doc) => (
-                      <option key={doc.id} value={doc.name}>
-                        {doc.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setAptDoctorName}
+                    options={[
+                      { value: '', label: '— انتخاب پزشک —' },
+                      ...doctorStaffList.map((doc) => ({ value: doc.name, label: doc.name })),
+                    ]}
+                    className="w-full rounded-xl border border-sky-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-extrabold text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
+                  />
 
-                  <select
+                  <RadioSelectField
+                    title="انتخاب یونیت"
+                    stackLevel={2}
+                    placeholder="— انتخاب یونیت —"
                     value={aptUnitName}
-                    onChange={(e) => setAptUnitName(e.target.value)}
-                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
-                  >
-                    <option value="">— انتخاب یونیت —</option>
-                    {clinicUnits.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setAptUnitName}
+                    options={[
+                      { value: '', label: '— انتخاب یونیت —' },
+                      ...clinicUnits.map((u) => ({ value: u, label: u })),
+                    ]}
+                    className="w-full rounded-xl border border-sky-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                  />
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-1.5">
@@ -747,57 +750,62 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     placeholder="۰۹۱۲..."
                     className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 text-right"
                   />
-                  <select
+                  <RadioSelectField
+                    title="انتخاب پزشک"
+                    stackLevel={2}
+                    placeholder="— انتخاب پزشک —"
                     value={isDoctorLockedAccount ? defaultDoctorNameForStaff : aptDoctorName}
                     disabled={isDoctorLockedAccount}
-                    onChange={(e) => setAptDoctorName(e.target.value)}
-                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900 disabled:bg-slate-100"
-                  >
-                    <option value="">— انتخاب پزشک —</option>
-                    {doctorStaffList.map((doc) => (
-                      <option key={doc.id} value={doc.name}>
-                        {doc.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
+                    onChange={setAptDoctorName}
+                    options={[
+                      { value: '', label: '— انتخاب پزشک —' },
+                      ...doctorStaffList.map((doc) => ({ value: doc.name, label: doc.name })),
+                    ]}
+                    className="w-full rounded-xl border border-sky-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-extrabold text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
+                  />
+                  <RadioSelectField
+                    title="انتخاب یونیت"
+                    stackLevel={2}
+                    placeholder="— انتخاب یونیت —"
                     value={aptUnitName}
-                    onChange={(e) => setAptUnitName(e.target.value)}
-                    className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
-                  >
-                    <option value="">— انتخاب یونیت —</option>
-                    {clinicUnits.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setAptUnitName}
+                    options={[
+                      { value: '', label: '— انتخاب یونیت —' },
+                      ...clinicUnits.map((u) => ({ value: u, label: u })),
+                    ]}
+                    className="w-full rounded-xl border border-sky-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                  />
                 </div>
               )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 items-center">
-                <select
+                <RadioSelectField
+                  title="ساعت نوبت"
+                  stackLevel={2}
+                  searchable
+                  placeholder="— ساعت نوبت —"
                   value={aptTime}
-                  onChange={(e) => setAptTime(e.target.value)}
-                  className="w-full min-w-[110px] rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 tabular-nums"
-                >
-                  <option value="">— ساعت نوبت —</option>
-                  {QUICK_TIME_SLOTS.map((slot) => (
-                    <option key={slot} value={slot}>
-                      {toPersianDigits(slot)}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={aptDuration}
-                  onChange={(e) => setAptDuration(Number(e.target.value))}
-                  className="w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
-                >
-                  <option value={15}>۱۵ دقیقه</option>
-                  <option value={30}>۳۰ دقیقه</option>
-                  <option value={45}>۴۵ دقیقه</option>
-                  <option value={60}>۶۰ دقیقه</option>
-                </select>
+                  onChange={setAptTime}
+                  options={[
+                    { value: '', label: '— ساعت نوبت —' },
+                    ...QUICK_TIME_SLOTS.map((slot) => ({
+                      value: slot,
+                      label: toPersianDigits(slot),
+                    })),
+                  ]}
+                  className="w-full min-w-[110px] rounded-xl border border-sky-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
+                />
+                <RadioSelectField
+                  title="مدت زمان نوبت"
+                  stackLevel={2}
+                  value={String(aptDuration)}
+                  onChange={(val) => setAptDuration(Number(val))}
+                  options={[15, 30, 45, 60].map((m) => ({
+                    value: String(m),
+                    label: `${toPersianDigits(m)} دقیقه`,
+                  }))}
+                  className="w-full rounded-xl border border-sky-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                />
                 <input
                   type="text"
                   value={aptReason}
@@ -936,50 +944,56 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-            <select
+            <RadioSelectField
+              title="انتخاب بیمار"
+              stackLevel={2}
+              searchable
+              searchPlaceholder="نام یا شماره پرونده..."
+              placeholder="— انتخاب بیمار —"
               value={effectiveTrtPatientId}
-              onChange={(e) => setTrtPatientId(e.target.value)}
-              className="w-full rounded-xl border border-violet-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900"
-            >
-              <option value="">— انتخاب بیمار —</option>
-              {patients.slice(0, 150).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} · پرونده {toPersianDigits(p.fileNumber)}
-                </option>
-              ))}
-            </select>
+              onChange={setTrtPatientId}
+              options={buildSmartPatientOptions(patients.slice(0, 150), {
+                emptyLabel: '— انتخاب بیمار —',
+              })}
+              className="w-full rounded-xl border border-violet-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100"
+            />
 
-            <select
+            <RadioSelectField
+              title="انتخاب پزشک"
+              stackLevel={2}
+              placeholder="— انتخاب پزشک —"
               value={isDoctorLockedAccount ? defaultDoctorIdForStaff : trtDoctorId}
               disabled={isDoctorLockedAccount}
-              onChange={(e) => setTrtDoctorId(e.target.value)}
-              className="w-full rounded-xl border border-violet-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 disabled:bg-slate-100"
-            >
-              <option value="">— انتخاب پزشک —</option>
-              {doctorStaffList.map((doc) => (
-                <option key={doc.id} value={doc.id}>
-                  {doc.name}
-                </option>
-              ))}
-            </select>
+              onChange={setTrtDoctorId}
+              options={[
+                { value: '', label: '— انتخاب پزشک —' },
+                ...doctorStaffList.map((doc) => ({ value: doc.id, label: doc.name })),
+              ]}
+              className="w-full rounded-xl border border-violet-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
+            />
 
-            <select
+            <RadioSelectField
+              title="انتخاب خدمت درمانی"
+              stackLevel={2}
+              searchable
+              searchPlaceholder="جستجوی خدمت..."
+              placeholder="— انتخاب خدمت درمانی —"
               value={effectiveTrtServiceId}
-              onChange={(e) => {
-                const sid = e.target.value;
+              onChange={(sid) => {
                 setTrtServiceId(sid);
                 const found = services.find((s) => s.id === sid);
                 setTrtPrice(found ? found.price : 0);
               }}
-              className="w-full rounded-xl border border-violet-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900"
-            >
-              <option value="">— انتخاب خدمت درمانی —</option>
-              {services.map((srv) => (
-                <option key={srv.id} value={srv.id}>
-                  {srv.title} — {formatToman(srv.price)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '— انتخاب خدمت درمانی —' },
+                ...services.map((srv) => ({
+                  value: srv.id,
+                  label: srv.title,
+                  subtitle: formatToman(srv.price),
+                })),
+              ]}
+              className="w-full rounded-xl border border-violet-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-end">
@@ -1095,10 +1109,14 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-end">
-                <select
+                <RadioSelectField
+                  title="انتخاب بیمار"
+                  stackLevel={2}
+                  searchable
+                  searchPlaceholder="نام یا شماره پرونده..."
+                  placeholder="— انتخاب بیمار —"
                   value={effectiveFinPatientId}
-                  onChange={(e) => {
-                    const pid = e.target.value;
+                  onChange={(pid) => {
                     setFinPatientId(pid);
                     const pat = patients.find((p) => p.id === pid);
                     if (pat) {
@@ -1108,15 +1126,11 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                       setFinAmount(0);
                     }
                   }}
-                  className="w-full rounded-xl border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900"
-                >
-                  <option value="">— انتخاب بیمار —</option>
-                  {patients.slice(0, 150).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName} · پرونده {toPersianDigits(p.fileNumber)}
-                    </option>
-                  ))}
-                </select>
+                  options={buildSmartPatientOptions(patients.slice(0, 150), {
+                    emptyLabel: '— انتخاب بیمار —',
+                  })}
+                  className="w-full rounded-xl border border-emerald-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                />
 
                 <TomanAmountInput
                   label="مبلغ دریافتی"
@@ -1125,33 +1139,41 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                 />
 
                 <div className="grid grid-cols-2 gap-1">
-                  <select
+                  <RadioSelectField
+                    title="روش پرداخت"
+                    stackLevel={2}
+                    placeholder="— روش پرداخت —"
                     value={finMethod}
-                    onChange={(e) =>
-                      setFinMethod(e.target.value as 'pos' | 'cash' | 'transfer' | '')
+                    onChange={(val) =>
+                      setFinMethod(val as 'pos' | 'cash' | 'transfer' | '')
                     }
-                    className="w-full rounded-xl border border-emerald-200 bg-white px-2 py-1.5 text-[11px] font-black text-slate-900"
-                  >
-                    <option value="">— روش پرداخت —</option>
-                    <option value="pos">کارت‌خوان</option>
-                    <option value="transfer">کارت‌به‌کارت</option>
-                    <option value="cash">نقدی</option>
-                  </select>
+                    options={[
+                      { value: '', label: '— روش پرداخت —' },
+                      { value: 'pos', label: 'کارت‌خوان' },
+                      { value: 'transfer', label: 'کارت‌به‌کارت' },
+                      { value: 'cash', label: 'نقدی' },
+                    ]}
+                    className="w-full rounded-xl border border-emerald-200 dark:border-white/10 bg-white dark:bg-white/5 px-2 py-1.5 text-[11px] font-black text-slate-900 dark:text-slate-100"
+                  />
 
-                  <select
+                  <RadioSelectField
+                    title="انتخاب حساب / پوز"
+                    stackLevel={2}
+                    placeholder={posAccounts.length > 0 ? '— انتخاب حساب / پوز —' : 'پوز اصلی مطب'}
                     value={finBankId}
-                    onChange={(e) => setFinBankId(e.target.value)}
-                    className="w-full rounded-xl border border-emerald-200 bg-white px-2 py-1.5 text-[11px] font-black text-slate-900"
-                  >
-                    <option value="">
-                      {posAccounts.length > 0 ? '— انتخاب حساب / پوز —' : 'پوز اصلی مطب'}
-                    </option>
-                    {posAccounts.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.label || b.bankName}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setFinBankId}
+                    options={[
+                      {
+                        value: '',
+                        label: posAccounts.length > 0 ? '— انتخاب حساب / پوز —' : 'پوز اصلی مطب',
+                      },
+                      ...posAccounts.map((b) => ({
+                        value: b.id,
+                        label: b.label || b.bankName,
+                      })),
+                    ]}
+                    className="w-full rounded-xl border border-emerald-200 dark:border-white/10 bg-white dark:bg-white/5 px-2 py-1.5 text-[11px] font-black text-slate-900 dark:text-slate-100"
+                  />
                 </div>
               </div>
 
@@ -1436,43 +1458,44 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
 
                         {aptPatientMode === 'existing' ? (
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <select
+                            <RadioSelectField
+                              title="انتخاب بیمار"
+                              stackLevel={2}
+                              searchable
+                              searchPlaceholder="نام یا شماره موبایل..."
+                              placeholder="— انتخاب بیمار * —"
                               value={aptPatientId}
-                              onChange={(e) => setAptPatientId(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
-                            >
-                              <option value="">— انتخاب بیمار * —</option>
-                              {patients.slice(0, 150).map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.fullName} — {toPersianDigits(p.phone)}
-                                </option>
-                              ))}
-                            </select>
-                            <select
+                              onChange={setAptPatientId}
+                              options={buildSmartPatientOptions(patients.slice(0, 150), {
+                                emptyLabel: '— انتخاب بیمار * —',
+                              })}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                            />
+                            <RadioSelectField
+                              title="انتخاب پزشک"
+                              stackLevel={2}
+                              placeholder="— انتخاب پزشک * —"
                               value={isDoctorLockedAccount ? defaultDoctorNameForStaff : aptDoctorName}
                               disabled={isDoctorLockedAccount}
-                              onChange={(e) => setAptDoctorName(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold disabled:bg-slate-100"
-                            >
-                              <option value="">— انتخاب پزشک * —</option>
-                              {doctorStaffList.map((doc) => (
-                                <option key={doc.id} value={doc.name}>
-                                  {doc.name}
-                                </option>
-                              ))}
-                            </select>
-                            <select
+                              onChange={setAptDoctorName}
+                              options={[
+                                { value: '', label: '— انتخاب پزشک * —' },
+                                ...doctorStaffList.map((doc) => ({ value: doc.name, label: doc.name })),
+                              ]}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-extrabold text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
+                            />
+                            <RadioSelectField
+                              title="انتخاب یونیت"
+                              stackLevel={2}
+                              placeholder="— انتخاب یونیت * —"
                               value={aptUnitName}
-                              onChange={(e) => setAptUnitName(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
-                            >
-                              <option value="">— انتخاب یونیت * —</option>
-                              {clinicUnits.map((u) => (
-                                <option key={u} value={u}>
-                                  {u}
-                                </option>
-                              ))}
-                            </select>
+                              onChange={setAptUnitName}
+                              options={[
+                                { value: '', label: '— انتخاب یونیت * —' },
+                                ...clinicUnits.map((u) => ({ value: u, label: u })),
+                              ]}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                            />
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -1491,31 +1514,31 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                               placeholder="۰۹۱۲..."
                               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold text-right"
                             />
-                            <select
+                            <RadioSelectField
+                              title="انتخاب پزشک"
+                              stackLevel={2}
+                              placeholder="— انتخاب پزشک * —"
                               value={isDoctorLockedAccount ? defaultDoctorNameForStaff : aptDoctorName}
                               disabled={isDoctorLockedAccount}
-                              onChange={(e) => setAptDoctorName(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
-                            >
-                              <option value="">— انتخاب پزشک * —</option>
-                              {doctorStaffList.map((doc) => (
-                                <option key={doc.id} value={doc.name}>
-                                  {doc.name}
-                                </option>
-                              ))}
-                            </select>
-                            <select
+                              onChange={setAptDoctorName}
+                              options={[
+                                { value: '', label: '— انتخاب پزشک * —' },
+                                ...doctorStaffList.map((doc) => ({ value: doc.name, label: doc.name })),
+                              ]}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                            />
+                            <RadioSelectField
+                              title="انتخاب یونیت"
+                              stackLevel={2}
+                              placeholder="— انتخاب یونیت * —"
                               value={aptUnitName}
-                              onChange={(e) => setAptUnitName(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
-                            >
-                              <option value="">— انتخاب یونیت * —</option>
-                              {clinicUnits.map((u) => (
-                                <option key={u} value={u}>
-                                  {u}
-                                </option>
-                              ))}
-                            </select>
+                              onChange={setAptUnitName}
+                              options={[
+                                { value: '', label: '— انتخاب یونیت * —' },
+                                ...clinicUnits.map((u) => ({ value: u, label: u })),
+                              ]}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                            />
                           </div>
                         )}
 
@@ -1527,28 +1550,33 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         )}
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-center">
-                          <select
+                          <RadioSelectField
+                            title="ساعت نوبت"
+                            stackLevel={2}
+                            searchable
+                            placeholder="— ساعت نوبت * —"
                             value={aptTime}
-                            onChange={(e) => setAptTime(e.target.value)}
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
-                          >
-                            <option value="">— ساعت نوبت * —</option>
-                            {QUICK_TIME_SLOTS.map((slot) => (
-                              <option key={slot} value={slot}>
-                                {toPersianDigits(slot)}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={aptDuration}
-                            onChange={(e) => setAptDuration(Number(e.target.value))}
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-extrabold"
-                          >
-                            <option value={15}>۱۵ دقیقه</option>
-                            <option value={30}>۳۰ دقیقه</option>
-                            <option value={45}>۴۵ دقیقه</option>
-                            <option value={60}>۶۰ دقیقه</option>
-                          </select>
+                            onChange={setAptTime}
+                            options={[
+                              { value: '', label: '— ساعت نوبت * —' },
+                              ...QUICK_TIME_SLOTS.map((slot) => ({
+                                value: slot,
+                                label: toPersianDigits(slot),
+                              })),
+                            ]}
+                            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
+                          />
+                          <RadioSelectField
+                            title="مدت زمان نوبت"
+                            stackLevel={2}
+                            value={String(aptDuration)}
+                            onChange={(val) => setAptDuration(Number(val))}
+                            options={[15, 30, 45, 60].map((m) => ({
+                              value: String(m),
+                              label: `${toPersianDigits(m)} دقیقه`,
+                            }))}
+                            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-extrabold text-slate-900 dark:text-slate-100"
+                          />
                           <input
                             type="text"
                             value={aptReason}
@@ -1626,50 +1654,56 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                       )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <select
+                        <RadioSelectField
+                          title="انتخاب بیمار"
+                          stackLevel={2}
+                          searchable
+                          searchPlaceholder="نام یا شماره پرونده..."
+                          placeholder="— انتخاب بیمار * —"
                           value={effectiveTrtPatientId}
-                          onChange={(e) => setTrtPatientId(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
-                        >
-                          <option value="">— انتخاب بیمار * —</option>
-                          {patients.slice(0, 150).map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.fullName} · پرونده {toPersianDigits(p.fileNumber)}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setTrtPatientId}
+                          options={buildSmartPatientOptions(patients.slice(0, 150), {
+                            emptyLabel: '— انتخاب بیمار * —',
+                          })}
+                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                        />
 
-                        <select
+                        <RadioSelectField
+                          title="انتخاب پزشک"
+                          stackLevel={2}
+                          placeholder="— انتخاب پزشک * —"
                           value={isDoctorLockedAccount ? defaultDoctorIdForStaff : trtDoctorId}
                           disabled={isDoctorLockedAccount}
-                          onChange={(e) => setTrtDoctorId(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black disabled:bg-slate-100"
-                        >
-                          <option value="">— انتخاب پزشک * —</option>
-                          {doctorStaffList.map((doc) => (
-                            <option key={doc.id} value={doc.id}>
-                              {doc.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setTrtDoctorId}
+                          options={[
+                            { value: '', label: '— انتخاب پزشک * —' },
+                            ...doctorStaffList.map((doc) => ({ value: doc.id, label: doc.name })),
+                          ]}
+                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
+                        />
 
-                        <select
+                        <RadioSelectField
+                          title="انتخاب خدمت درمانی"
+                          stackLevel={2}
+                          searchable
+                          searchPlaceholder="جستجوی خدمت..."
+                          placeholder="— انتخاب خدمت درمانی * —"
                           value={effectiveTrtServiceId}
-                          onChange={(e) => {
-                            const sid = e.target.value;
+                          onChange={(sid) => {
                             setTrtServiceId(sid);
                             const found = services.find((s) => s.id === sid);
                             setTrtPrice(found ? found.price : 0);
                           }}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
-                        >
-                          <option value="">— انتخاب خدمت درمانی * —</option>
-                          {services.map((srv) => (
-                            <option key={srv.id} value={srv.id}>
-                              {srv.title} — {formatToman(srv.price)}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: '', label: '— انتخاب خدمت درمانی * —' },
+                            ...services.map((srv) => ({
+                              value: srv.id,
+                              label: srv.title,
+                              subtitle: formatToman(srv.price),
+                            })),
+                          ]}
+                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                        />
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
@@ -1860,10 +1894,14 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
-                          <select
+                          <RadioSelectField
+                            title="انتخاب بیمار"
+                            stackLevel={2}
+                            searchable
+                            searchPlaceholder="نام یا شماره پرونده..."
+                            placeholder="— انتخاب بیمار * —"
                             value={effectiveFinPatientId}
-                            onChange={(e) => {
-                              const pid = e.target.value;
+                            onChange={(pid) => {
                               setFinPatientId(pid);
                               const pat = patients.find((p) => p.id === pid);
                               if (pat) {
@@ -1873,15 +1911,11 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                                 setFinAmount(0);
                               }
                             }}
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
-                          >
-                            <option value="">— انتخاب بیمار * —</option>
-                            {patients.slice(0, 150).map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.fullName} · پرونده {toPersianDigits(p.fileNumber)}
-                              </option>
-                            ))}
-                          </select>
+                            options={buildSmartPatientOptions(patients.slice(0, 150), {
+                              emptyLabel: '— انتخاب بیمار * —',
+                            })}
+                            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                          />
 
                           <TomanAmountInput
                             label="مبلغ دریافتی *"
@@ -1890,32 +1924,40 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           />
 
                           <div className="grid grid-cols-2 gap-1.5">
-                            <select
+                            <RadioSelectField
+                              title="روش پرداخت"
+                              stackLevel={2}
+                              placeholder="— روش * —"
                               value={finMethod}
-                              onChange={(e) =>
-                                setFinMethod(e.target.value as 'pos' | 'cash' | 'transfer' | '')
+                              onChange={(val) =>
+                                setFinMethod(val as 'pos' | 'cash' | 'transfer' | '')
                               }
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-xs font-black"
-                            >
-                              <option value="">— روش * —</option>
-                              <option value="pos">کارت‌خوان</option>
-                              <option value="transfer">کارت‌به‌کارت</option>
-                              <option value="cash">نقدی</option>
-                            </select>
-                            <select
+                              options={[
+                                { value: '', label: '— روش * —' },
+                                { value: 'pos', label: 'کارت‌خوان' },
+                                { value: 'transfer', label: 'کارت‌به‌کارت' },
+                                { value: 'cash', label: 'نقدی' },
+                              ]}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                            />
+                            <RadioSelectField
+                              title="انتخاب حساب / پوز"
+                              stackLevel={2}
+                              placeholder={posAccounts.length > 0 ? '— حساب / پوز —' : 'پوز اصلی مطب'}
                               value={finBankId}
-                              onChange={(e) => setFinBankId(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-xs font-black"
-                            >
-                              <option value="">
-                                {posAccounts.length > 0 ? '— حساب / پوز —' : 'پوز اصلی مطب'}
-                              </option>
-                              {posAccounts.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                  {b.label || b.bankName}
-                                </option>
-                              ))}
-                            </select>
+                              onChange={setFinBankId}
+                              options={[
+                                {
+                                  value: '',
+                                  label: posAccounts.length > 0 ? '— حساب / پوز —' : 'پوز اصلی مطب',
+                                },
+                                ...posAccounts.map((b) => ({
+                                  value: b.id,
+                                  label: b.label || b.bankName,
+                                })),
+                              ]}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                            />
                           </div>
                         </div>
 

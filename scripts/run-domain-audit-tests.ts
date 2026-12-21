@@ -61,8 +61,10 @@ import {
   computeClinicPnLReport,
   computeDailyCashRegister,
   computeDoctorSharesReport,
+  computeQuarterlyTaxReport,
   computeRealMonthlyWeeklyStats,
 } from '../src/utils/financeEngine.ts';
+import { parseRealMedicalBarcode } from '../src/utils/medicalBarcodeParser.ts';
 import {
   evaluatePatientGuaranteeCoverage,
   formatGuaranteeReturnBlockers,
@@ -2294,6 +2296,129 @@ async function main() {
       perfMonth: 2,
     })[0];
     assert.equal(shareAfter.doctorShare, 1_100_000, 'Doctor share equals exact 50% of completed scaling (2.2M) only');
+  });
+
+  await test('MD-TC-BARCODE-01', 'Real medical/implant barcode parser decodes GS1 DataMatrix (FNC1), GS1-128, HIBC, and EAN-13 with Jalali expiry and brand/size extraction', async () => {
+    // 1. Raw GS1 DataMatrix with AIM symbology prefix ]d2 and ASCII GS (\x1d) FNC1 separator
+    const dmRaw = ']d201076118192141101729123110LOTST99\x1d21SER42';
+    const dm = parseRealMedicalBarcode(dmRaw, 'data_matrix');
+    assert.equal(dm.standard, 'GS1-DataMatrix');
+    assert.equal(dm.gtin, '07611819214110');
+    assert.equal(dm.lotNumber, 'LOTST99');
+    assert.equal(dm.serialNumber, 'SER42');
+    assert.equal(dm.brand, 'Straumann');
+    assert.equal(dm.manufacturerCountry, 'سوئیس');
+    assert.ok(dm.expiryJalaliKey && /^\d{4}-\d{2}-\d{2}$/.test(dm.expiryJalaliKey), 'Must convert GS1 AI(17) Gregorian expiry to valid Jalali key');
+
+    // 2. Parenthesized GS1-128 implant package label
+    const gs128 = parseRealMedicalBarcode('(01)08809412014010(17)280930(10)BT2609(240)BT-AR4010', 'code_128');
+    assert.equal(gs128.standard, 'GS1-128');
+    assert.equal(gs128.gtin, '08809412014010');
+    assert.equal(gs128.lotNumber, 'BT2609');
+    assert.equal(gs128.refCode, 'BT-AR4010');
+    assert.equal(gs128.brand, 'Biotem');
+    assert.ok((gs128.manufacturerCountry || '').includes('کره'), 'South Korea GS1/catalog country');
+    assert.equal(gs128.size, '4.0 × 10 mm');
+    assert.ok(gs128.expiryJalaliKey && gs128.expiryJalaliKey.startsWith('1407-'), '2028-09-30 converts to 1407 Jalali');
+
+    // 3. HIBC medical device UDI barcode (+LIC+Product/$$3YYMMDD+LOT+CheckChar)
+    const hibc = parseRealMedicalBarcode('+H123TLXP42101/$$3281015LOTBH7X', 'code_128');
+    assert.equal(hibc.standard, 'HIBC');
+    assert.ok((hibc.refCode || '').includes('TLXP4210'), 'HIBC product/REF code must be extracted');
+    assert.equal(hibc.lotNumber, 'LOTBH7', 'Trailing HIBC check character X is stripped cleanly');
+    assert.equal(hibc.size, '4.2 × 10 mm');
+    assert.ok(hibc.expiryJalaliKey && hibc.expiryJalaliKey.startsWith('1407-'), 'HIBC YYMMDD expiry converts to 1407 Jalali');
+
+    // 4. Plain retail/medical EAN-13 barcode
+    const ean = parseRealMedicalBarcode('8809158234010', 'ean_13');
+    assert.equal(ean.standard, 'EAN-13');
+    assert.equal(ean.gtin, '8809158234010');
+    assert.ok((ean.manufacturerCountry || '').includes('کره'), 'Korea GS1 prefix 880');
+    assert.equal(ean.brand, 'Osstem TS III');
+  });
+
+  await test('MD-TC-FIN-08', 'Quarterly Tax Report strictly enforces realized cash/check guards and cashflow patient debt respects adjustment_debit vs adjustment_credit', async () => {
+    const finBase = {
+      patientId: 'p-tax',
+      patientName: 'بیمار مالیاتی',
+      doctorName: 'دکتر مهدی امیری',
+      toothPalmer: '',
+      bankName: 'ملی',
+      checkNumber: '',
+      checkHolderName: '',
+      reminderDaysBefore: 2,
+      notes: '',
+    };
+    const finItems: FinancialItem[] = [
+      {
+        ...finBase,
+        id: 'q-real-pos',
+        kind: 'payment',
+        status: 'paid',
+        paymentMethod: 'pos',
+        title: 'دریافتی واقعی کارتخوان',
+        amount: 4_000_000,
+        dueDateKey: '1405-02-10',
+        issueDateKey: '1405-02-10',
+      },
+      {
+        ...finBase,
+        id: 'q-adj-credit',
+        kind: 'payment',
+        subType: 'adjustment_credit',
+        status: 'paid',
+        title: 'تعدیل بستانکار غیرنقدی',
+        amount: 1_500_000,
+        dueDateKey: '1405-02-11',
+        issueDateKey: '1405-02-11',
+      },
+      {
+        ...finBase,
+        id: 'q-adj-debit',
+        kind: 'payment',
+        subType: 'adjustment_debit',
+        status: 'paid',
+        title: 'تعدیل بدهکار دفتر کل',
+        amount: 7_000_000,
+        dueDateKey: '1405-02-09',
+        issueDateKey: '1405-02-09',
+      },
+      {
+        ...finBase,
+        id: 'q-bounced-chk',
+        kind: 'check',
+        status: 'paid',
+        sayadiStatus: 'bounced',
+        title: 'چک برگشتی متناقض',
+        amount: 3_000_000,
+        dueDateKey: '1405-02-12',
+        issueDateKey: '1405-02-01',
+      },
+    ];
+
+    const tax = computeQuarterlyTaxReport({
+      treatments: [],
+      implants: [],
+      labOrders: [],
+      financials: finItems,
+      staff: [],
+      jy: 1405,
+      quarter: 1,
+    });
+    assert.equal(tax.posCollected, 4_000_000, 'Quarterly tax POS must exclude adjustment_credit and adjustment_debit');
+    assert.equal(tax.checkCollected, 0, 'Quarterly tax checkCollected must exclude bounced Sayadi check');
+
+    const cf = computeClinicCashflowSummary({
+      treatments: [],
+      implants: [],
+      labOrders: [],
+      financials: finItems,
+      staff: [],
+      todayKey: '1405-02-12',
+    });
+    assert.equal(cf.totalCollected, 4_000_000, 'Realized cash strictly equals 4M');
+    // Patient debt = 7M (adjustment_debit) - 4M (cash paid) - 1.5M (adjustment_credit) = 1.5M
+    assert.equal(cf.totalPatientDebt, 1_500_000, 'Patient debt adds adjustment_debit and subtracts realized cash + adjustment_credit');
   });
 
   console.log(`\nAUDIT SUMMARY: ${passed} passed, ${failures.length} failed (including 500 property-based fuzz trials).`);

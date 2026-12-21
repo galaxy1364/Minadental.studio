@@ -53,6 +53,7 @@ import { IMPLANT_ADJUNCT_PRESETS, IMPLANT_BRAND_PRESETS } from '../data/implantC
 import { DoctorLockField } from './DoctorLockField';
 import {
   Appointment,
+  ImplantExtraUnit,
   ImplantStage,
   ImplantSurgeryItem,
   LabStage,
@@ -109,12 +110,19 @@ import { ClockTimePickerModal, formatPersianTime12 } from './ClockTimePickerModa
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { IOSWheelPickerModal } from './IOSWheelPickerModal';
 import { JalaliDatePicker } from './JalaliDatePicker';
+import { RadioSelectField } from './RadioListPickerModal';
 import type { ScannedImplantBarcodeResult } from './LiveBarcodeScannerModal';
 
 const LiveBarcodeScannerModal = lazy(() =>
   import('./LiveBarcodeScannerModal').then((m) => ({ default: m.LiveBarcodeScannerModal }))
 );
-import { formatPalmerUnicode, PalmerBadge, PalmerInline, PalmerToothPicker } from './PalmerBadge';
+import {
+  formatPalmerUnicode,
+  PalmerBadge,
+  PalmerInline,
+  PalmerMultiToothPicker,
+  PalmerToothPicker,
+} from './PalmerBadge';
 import {
   inferToothClinicalCategory,
   PalmerChart,
@@ -129,6 +137,8 @@ import { SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
 import { TomanAmountInput } from './TomanAmountInput';
 import { ToothSurfaceEndoPanel } from './ToothSurfaceEndoPanel';
 import { PatientFinancialHistoryDetail } from './PatientFinancialHistoryPanel';
+import { MinaCard } from './UnifiedRecordCard';
+import { AdminEditTarget, AdminRecordEditSheet } from './AdminRecordEditSheet';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import { FullMouthVisitPlannerSheet } from './FullMouthVisitPlannerSheet';
 import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
@@ -343,6 +353,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     Array<{ inventoryItemId: string; itemName: string; quantityPieces: number; unitName?: string }>
   >([]);
   const [visitPlannerOpen, setVisitPlannerOpen] = useState(false);
+  const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
 
   useEffect(() => {
     setIntakeUrl('');
@@ -403,6 +414,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [labReminderDays, setLabReminderDays] = useState(1);
 
   const [impTooth, setImpTooth] = useState('');
+  const [impExtraUnits, setImpExtraUnits] = useState<ImplantExtraUnit[]>([]);
+  const [impMultiMode, setImpMultiMode] = useState<'unified' | 'separate'>('unified');
   const [impDoctorId, setImpDoctorId] = useState(isDoctorRole ? defaultDoctorIdForStaff : '');
   const [impBrand, setImpBrand] = useState('');
   const [impSize, setImpSize] = useState('');
@@ -2102,33 +2115,40 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             ) : (
               pAppointments.map((a) => {
                 const st = APT_STATUS_LABELS[a.status] || APT_STATUS_LABELS.scheduled;
+                const statusTone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' =
+                  a.status === 'completed'
+                    ? 'success'
+                    : a.status === 'cancelled' || a.status === 'no_show'
+                    ? 'danger'
+                    : a.status === 'arrived' || a.status === 'in_progress'
+                    ? 'info'
+                    : 'warning';
                 return (
-                  <div key={a.id} className="rounded-[22px] bg-white p-3.5 space-y-2 shadow-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          {a.toothPalmer && (
-                            <PalmerBadge code={a.toothPalmer} accentHex="#0284C7" size="xs" />
-                          )}
-                          <p className="text-sm font-black text-slate-900">{a.reason}</p>
-                        </div>
-                        <p className="text-[11px] font-bold text-slate-500 mt-0.5">
-                          {a.doctorName}
-                          {a.unitName ? ` · ${a.unitName}` : ''}
-                        </p>
-                      </div>
-                      <span className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black ${st.cls}`}>
-                        {st.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px] font-bold text-slate-500 tabular-nums">
-                      <span>{formatJalaliDisplay(a.dateKey, true)}</span>
-                      <span>
-                        {formatPersianTime12(a.time)} ({toPersianDigits(a.durationMin)} دقیقه)
-                      </span>
-                    </div>
-                    {a.notes && <p className="text-[11px] text-slate-600">{a.notes}</p>}
-                  </div>
+                  <MinaCard
+                    key={a.id}
+                    moduleId="dossier_appointments"
+                    patientId={patient.id}
+                    patientName={patient.fullName}
+                    patientPhone={patient.phone}
+                    fileNumber={patient.fileNumber}
+                    recordTitle={a.reason}
+                    toothPalmer={a.toothPalmer}
+                    statusLabel={st.label}
+                    statusTone={statusTone}
+                    doctorName={a.doctorName}
+                    dateLabel="تاریخ نوبت"
+                    dateText={formatJalaliDisplay(a.dateKey)}
+                    amountLabel="ساعت و مدت"
+                    amountText={`${formatPersianTime12(a.time)} · ${toPersianDigits(a.durationMin)} د`}
+                    amountTone="neutral"
+                    balanceLabel="یونیت"
+                    balanceText={a.unitName || 'یونیت ۱'}
+                    balanceTone="info"
+                    accentHex="#0284C7"
+                    collapsible={Boolean(a.notes)}
+                  >
+                    {a.notes && <p className="text-[11px] font-bold text-slate-600">{a.notes}</p>}
+                  </MinaCard>
                 );
               })
             )}
@@ -2385,15 +2405,19 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <span className="block text-[10.5px] font-bold text-slate-500 mb-1">وضعیت</span>
-                    <select
+                    <RadioSelectField
+                      title="وضعیت درمان"
                       value={trtStatus}
-                      onChange={(e) => setTrtStatus(e.target.value as Treatment['status'])}
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="planned">برنامه‌ریزی</option>
-                      <option value="in_progress">در حال انجام</option>
-                      <option value="completed">تکمیل‌شده</option>
-                    </select>
+                      accentHex="#7C3AED"
+                      stackLevel={2}
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: 'planned', label: 'برنامه‌ریزی' },
+                        { value: 'in_progress', label: 'در حال انجام' },
+                        { value: 'completed', label: 'تکمیل‌شده' },
+                      ]}
+                      onChange={(val) => setTrtStatus(val as Treatment['status'])}
+                    />
                   </div>
                   <JalaliDatePicker modal value={trtDateKey} onChange={setTrtDateKey} label="تاریخ درمان" required />
                 </div>
@@ -2447,20 +2471,24 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
                       وضعیت مطالبه از بیمه
                     </label>
-                    <select
+                    <RadioSelectField
+                      title="وضعیت مطالبه از بیمه"
                       value={trtInsuranceClaimStatus}
-                      onChange={(e) =>
+                      accentHex="#0D9488"
+                      stackLevel={2}
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: 'none', label: 'بدون سهم بیمه (آزاد)' },
+                        { value: 'pending', label: 'در انتظار ارسال به بیمه' },
+                        { value: 'submitted', label: 'ارسال‌شده به بیمه' },
+                        { value: 'settled', label: 'تسویه‌شده توسط بیمه' },
+                      ]}
+                      onChange={(val) =>
                         setTrtInsuranceClaimStatus(
-                          e.target.value as NonNullable<Treatment['insuranceClaimStatus']>
+                          val as NonNullable<Treatment['insuranceClaimStatus']>
                         )
                       }
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="none">بدون سهم بیمه (آزاد)</option>
-                      <option value="pending">در انتظار ارسال به بیمه</option>
-                      <option value="submitted">ارسال‌شده به بیمه</option>
-                      <option value="settled">تسویه‌شده توسط بیمه</option>
-                    </select>
+                    />
                   </div>
                 </div>
                 {patient.insuranceDetail?.franchisePercent !== undefined &&
@@ -2532,11 +2560,24 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </button>
                     {trtShowConsumables && (
                       <div className="space-y-1.5 pt-1">
-                        <select
-                          defaultValue=""
-                          onChange={(e) => {
-                            const inv = inventory.find((x) => x.id === e.target.value);
-                            e.target.value = '';
+                        <RadioSelectField
+                          title="افزودن متریال مصرفی از انبار"
+                          value=""
+                          placeholder="+ افزودن متریال مصرف‌شده..."
+                          searchable
+                          searchPlaceholder="جستجوی نام متریال..."
+                          accentHex="#06B6D4"
+                          stackLevel={2}
+                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                          options={inventory
+                            .filter((i) => i.quantity > 0)
+                            .map((i) => ({
+                              value: i.id,
+                              label: i.name,
+                              subtitle: `موجودی: ${toPersianDigits(i.quantity)} ${i.baseUnitName || i.unit}`,
+                            }))}
+                          onChange={(invId) => {
+                            const inv = inventory.find((x) => x.id === invId);
                             if (!inv) return;
                             setTrtConsumables((prev) => {
                               const existingIdx = prev.findIndex((c) => c.inventoryItemId === inv.id);
@@ -2558,17 +2599,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                               ];
                             });
                           }}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold"
-                        >
-                          <option value="">+ افزودن متریال مصرف‌شده...</option>
-                          {inventory
-                            .filter((i) => i.quantity > 0)
-                            .map((i) => (
-                              <option key={i.id} value={i.id}>
-                                {i.name} (موجودی: {toPersianDigits(i.quantity)} {i.baseUnitName || i.unit})
-                              </option>
-                            ))}
-                        </select>
+                        />
                         {trtConsumables.map((c, idx) => (
                           <div
                             key={c.inventoryItemId}
@@ -2874,122 +2905,115 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 const patientPayable = Math.max(0, t.finalPrice - insShare);
                 const trtRemaining = Math.max(0, patientPayable - t.paidAmount);
                 return (
-                  <div key={t.id} className="rounded-[22px] bg-white p-3.5 space-y-2 shadow-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                  <MinaCard
+                    key={t.id}
+                    moduleId="dossier_treatments"
+                    patientId={patient.id}
+                    patientName={patient.fullName}
+                    patientPhone={patient.phone}
+                    fileNumber={patient.fileNumber}
+                    recordTitle={t.title}
+                    toothPalmer={t.toothPalmer}
+                    statusLabel={t.status === 'completed' ? 'تکمیل‌شده' : 'در حال انجام'}
+                    statusTone={t.status === 'completed' ? 'success' : 'info'}
+                    doctorName={t.doctorName}
+                    dateLabel="تاریخ درمان"
+                    dateText={formatJalaliDisplay(t.dateKey)}
+                    amountLabel="سهم بیمار / پرداختی"
+                    amountText={
+                      t.paidAmount > 0
+                        ? `${formatToman(t.paidAmount)} / ${formatToman(patientPayable)}`
+                        : formatToman(patientPayable)
+                    }
+                    amountTone="neutral"
+                    balanceLabel="مانده درمان"
+                    balanceText={trtRemaining > 0 ? formatToman(trtRemaining) : 'تسویه'}
+                    balanceTone={trtRemaining > 0 ? 'danger' : 'success'}
+                    accentHex="#8B5CF6"
+                    collapsible
+                    footerActions={
+                      <div className="w-full flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {t.toothPalmer && (
-                            <PalmerBadge code={t.toothPalmer} accentHex="#8B5CF6" size="xs" />
-                          )}
-                          <p className="text-sm font-black text-slate-900">{t.title}</p>
-                        </div>
-                        <p className="text-[11px] font-bold text-slate-500 mt-1">
-                          پزشک: {t.doctorName}
-                          {t.labCost > 0 ? ` · لابراتوار: ${formatToman(t.labCost)}` : ''}
-                        </p>
-                        {t.notes && (
-                          <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">{t.notes}</p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`px-2.5 py-1 rounded-xl text-[10.5px] font-extrabold ${
-                            t.status === 'completed'
-                              ? 'bg-violet-100 text-violet-700'
-                              : 'bg-sky-100 text-sky-700'
-                          }`}
-                        >
-                          {t.status === 'completed' ? 'تکمیل‌شده' : 'در حال انجام'}
-                        </span>
-                        {canEditExistingRecords && (
                           <button
                             type="button"
-                            onClick={() => openInlineEditTrt(t)}
-                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 hover:text-violet-600 flex items-center justify-center"
-                            title="ویرایش درمان"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {isAdminUser && (
-                          <button
-                            type="button"
-                            onClick={() => void deleteTreatment(t.id)}
-                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                            title="حذف (قفل رمز مدیر)"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-xs pt-1.5 border-t border-slate-100">
-                      <div className="flex items-center flex-wrap gap-x-2 gap-y-1 tabular-nums">
-                        <span className="font-black text-violet-600">{formatToman(patientPayable)}</span>
-                        {insShare > 0 && (
-                          <button
-                            type="button"
-                            disabled={!canEditExistingRecords}
                             onClick={() => {
-                              const nextClaim: Treatment['insuranceClaimStatus'] =
-                                t.insuranceClaimStatus === 'pending'
-                                  ? 'submitted'
-                                  : t.insuranceClaimStatus === 'submitted'
-                                  ? 'settled'
-                                  : 'pending';
-                              void upsertTreatment({ ...t, insuranceClaimStatus: nextClaim });
+                              triggerHaptic('selection');
+                              setPostOpSavedMsg('');
+                              setPostOpModal({
+                                treatment: t,
+                                protocolId: detectPostOpProtocol(t.title).id,
+                              });
                             }}
-                            className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${
-                              t.insuranceClaimStatus === 'settled'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : t.insuranceClaimStatus === 'submitted'
-                                ? 'bg-sky-100 text-sky-800'
-                                : 'bg-teal-100 text-teal-800'
-                            }`}
+                            className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-700 text-[10.5px] font-black flex items-center gap-1 transition"
                           >
-                            بیمه: {formatToman(insShare)} (
-                            {t.insuranceClaimStatus === 'settled'
-                              ? 'تسویه'
-                              : t.insuranceClaimStatus === 'submitted'
-                              ? 'ارسال‌شده'
-                              : 'در انتظار'}
-                            )
+                            <HeartPulse className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                            <span>مراقبت پس از درمان</span>
                           </button>
-                        )}
-                        {t.paidAmount > 0 && (
-                          <span className="text-[10.5px] font-bold text-emerald-600">
-                            پرداختی: {formatToman(t.paidAmount)}
-                          </span>
-                        )}
-                        {trtRemaining > 0 && (
-                          <span className="text-[10.5px] font-bold text-rose-600">
-                            مانده: {formatToman(trtRemaining)}
-                          </span>
-                        )}
+                          {insShare > 0 && (
+                            <button
+                              type="button"
+                              disabled={!canEditExistingRecords}
+                              onClick={() => {
+                                const nextClaim: Treatment['insuranceClaimStatus'] =
+                                  t.insuranceClaimStatus === 'pending'
+                                    ? 'submitted'
+                                    : t.insuranceClaimStatus === 'submitted'
+                                    ? 'settled'
+                                    : 'pending';
+                                void upsertTreatment({ ...t, insuranceClaimStatus: nextClaim });
+                              }}
+                              className={`px-2 py-1 rounded-xl text-[10px] font-black ${
+                                t.insuranceClaimStatus === 'settled'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : t.insuranceClaimStatus === 'submitted'
+                                  ? 'bg-sky-100 text-sky-800'
+                                  : 'bg-teal-100 text-teal-800'
+                              }`}
+                            >
+                              بیمه: {formatToman(insShare)} (
+                              {t.insuranceClaimStatus === 'settled'
+                                ? 'تسویه'
+                                : t.insuranceClaimStatus === 'submitted'
+                                ? 'ارسال‌شده'
+                                : 'در انتظار'}
+                              )
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {canEditExistingRecords && (
+                            <button
+                              type="button"
+                              onClick={() => openInlineEditTrt(t)}
+                              className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-violet-700 text-[10.5px] font-black flex items-center gap-1"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>ویرایش</span>
+                            </button>
+                          )}
+                          {isAdminUser && (
+                            <button
+                              type="button"
+                              onClick={() => void deleteTreatment(t.id)}
+                              className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                              title="حذف (قفل رمز مدیر)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('selection');
-                            setPostOpSavedMsg('');
-                            setPostOpModal({
-                              treatment: t,
-                              protocolId: detectPostOpProtocol(t.title).id,
-                            });
-                          }}
-                          className="px-2 py-1 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-700 text-[10.5px] font-black flex items-center gap-1 transition"
-                          title="پروتکل مراقبت پس از درمان و پیگیری ۲۴ ساعته"
-                        >
-                          <HeartPulse className="w-3 h-3 text-teal-600 shrink-0" />
-                          <span>مراقبت پس از درمان</span>
-                        </button>
-                        <span className="text-[11px] font-bold text-slate-400 tabular-nums">
-                          {formatJalaliDisplay(t.dateKey)}
-                        </span>
+                    }
+                  >
+                    {(t.labCost > 0 || t.notes) && (
+                      <div className="space-y-1 text-[11px] font-bold text-slate-600">
+                        {t.labCost > 0 && (
+                          <p className="tabular-nums">هزینه لابراتوار: {formatToman(t.labCost)}</p>
+                        )}
+                        {t.notes && <p>{t.notes}</p>}
                       </div>
-                    </div>
-                  </div>
+                    )}
+                  </MinaCard>
                 );
               })
             )}
@@ -3133,24 +3157,39 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
                       روش پرداخت <span className="text-rose-500 font-black">*</span>
                     </span>
-                    <select
-                      required
+                    <RadioSelectField
+                      title="روش پرداخت"
                       value={payMethod}
-                      onChange={(e) => setPayMethod(e.target.value as 'card' | 'cash' | 'transfer' | '')}
-                      className="w-full rounded-2xl bg-slate-100 border border-transparent px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="">— انتخاب روش پرداخت —</option>
-                      <option value="card">کارتخوان</option>
-                      <option value="cash">نقدی</option>
-                      <option value="transfer">انتقال بانکی / کارت‌به‌کارت</option>
-                    </select>
+                      placeholder="— انتخاب روش پرداخت —"
+                      accentHex="#10B981"
+                      stackLevel={2}
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: 'card', label: 'کارتخوان' },
+                        { value: 'cash', label: 'نقدی' },
+                        { value: 'transfer', label: 'انتقال بانکی / کارت‌به‌کارت' },
+                      ]}
+                      onChange={(val) => setPayMethod(val as 'card' | 'cash' | 'transfer' | '')}
+                    />
                   </div>
                   <div>
                     <span className="block text-[10.5px] font-bold text-slate-500 mb-1">درمان مرتبط</span>
-                    <select
+                    <RadioSelectField
+                      title="درمان مرتبط با پرداخت"
                       value={payTreatmentId}
-                      onChange={(e) => {
-                        const tid = e.target.value;
+                      placeholder="علی‌الحساب / بدون درمان"
+                      searchable
+                      accentHex="#10B981"
+                      stackLevel={2}
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: '', label: 'علی‌الحساب / بدون درمان' },
+                        ...pTreatments.map((tr) => ({
+                          value: tr.id,
+                          label: `${tr.title}${tr.toothPalmer ? ` (${formatPalmerUnicode(tr.toothPalmer)})` : ''}`,
+                        })),
+                      ]}
+                      onChange={(tid) => {
                         setPayTreatmentId(tid);
                         const linked = pTreatments.find((tr) => tr.id === tid);
                         if (linked) {
@@ -3165,33 +3204,29 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           }
                         }
                       }}
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="">علی‌الحساب / بدون درمان</option>
-                      {pTreatments.map((tr) => (
-                        <option key={tr.id} value={tr.id}>
-                          {tr.title}
-                          {tr.toothPalmer ? ` (${formatPalmerUnicode(tr.toothPalmer)})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                 </div>
                 {clinicBankAccounts.length > 0 && (
                   <div>
                     <span className="block text-[10.5px] font-bold text-slate-500 mb-1">حساب / کارتخوان</span>
-                    <select
+                    <RadioSelectField
+                      title="حساب بانکی / کارتخوان"
                       value={payBankAccountId}
-                      onChange={(e) => setPayBankAccountId(e.target.value)}
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="">انتخاب حساب / کارتخوان...</option>
-                      {clinicBankAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.label} ({acc.bankName})
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="انتخاب حساب / کارتخوان..."
+                      accentHex="#10B981"
+                      stackLevel={2}
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: '', label: 'بدون انتخاب حساب' },
+                        ...clinicBankAccounts.map((acc) => ({
+                          value: acc.id,
+                          label: acc.label,
+                          subtitle: acc.bankName,
+                        })),
+                      ]}
+                      onChange={(val) => setPayBankAccountId(val)}
+                    />
                   </div>
                 )}
                 <JalaliDatePicker modal value={payDate} onChange={setPayDate} label="تاریخ دریافت" required />
@@ -3265,54 +3300,65 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             {pPayments.length === 0 ? (
               <p className="text-center text-xs font-bold text-slate-500 py-8">پرداختی ثبت نشده است</p>
             ) : (
-              pPayments.map((pay) => (
-                <div
-                  key={pay.id}
-                  className="rounded-[22px] bg-white p-3.5 flex items-center justify-between gap-2 shadow-xs"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                      <ArrowUpCircle className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="text-sm font-black text-slate-900 tabular-nums">
-                          {formatToman(pay.amount)}
-                        </p>
-                        {pay.toothPalmer && (
-                          <PalmerBadge code={pay.toothPalmer} accentHex="#16A34A" size="xs" />
-                        )}
-                      </div>
-                      <p className="text-[11px] font-bold text-slate-500">
-                        {formatJalaliDisplay(pay.dueDateKey)} ·{' '}
-                        {pay.paymentMethod === 'cash'
-                          ? 'نقدی'
-                          : pay.paymentMethod === 'transfer'
-                          ? 'انتقال بانکی'
-                          : 'کارتخوان'}
-                      </p>
-                      {pay.title && (
-                        <p className="text-[11px] text-slate-600 mt-0.5 truncate">{pay.title}</p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 text-[10.5px] font-extrabold">
-                      پرداخت‌شده
-                    </span>
-                    {isAdminUser && (
-                      <button
-                        type="button"
-                        onClick={() => void deleteFinancial(pay.id)}
-                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                        title="حذف (قفل رمز مدیر)"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))
+              pPayments.map((pay) => {
+                const methodLabel =
+                  pay.paymentMethod === 'cash'
+                    ? 'نقدی'
+                    : pay.paymentMethod === 'transfer'
+                    ? 'انتقال بانکی'
+                    : 'کارتخوان';
+                return (
+                  <MinaCard
+                    key={pay.id}
+                    moduleId="dossier_payments"
+                    patientId={patient.id}
+                    patientName={patient.fullName}
+                    patientPhone={patient.phone}
+                    fileNumber={patient.fileNumber}
+                    recordTitle={pay.title || 'دریافت واقعی بیمار'}
+                    toothPalmer={pay.toothPalmer}
+                    statusLabel="پرداخت‌شده"
+                    statusTone="success"
+                    doctorName={pay.doctorName || 'صندوق مطب'}
+                    dateLabel="تاریخ دریافت"
+                    dateText={formatJalaliDisplay(pay.dueDateKey)}
+                    amountLabel="مبلغ دریافتی"
+                    amountText={formatToman(pay.amount)}
+                    amountTone="success"
+                    balanceLabel="روش پرداخت"
+                    balanceText={methodLabel}
+                    balanceTone="neutral"
+                    accentHex="#16A34A"
+                    collapsible={isAdminUser || Boolean(pay.notes)}
+                    footerActions={
+                      isAdminUser ? (
+                        <div className="w-full flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setAdminEditTarget({ type: 'financial', record: pay })}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-black flex items-center gap-1"
+                            title="ویرایش کامل مدیر"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>ویرایش</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteFinancial(pay.id)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-black flex items-center gap-1"
+                            title="حذف (قفل رمز مدیر)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف رسید</span>
+                          </button>
+                        </div>
+                      ) : undefined
+                    }
+                  >
+                    {pay.notes && <p className="text-[11px] font-bold text-slate-600">{pay.notes}</p>}
+                  </MinaCard>
+                );
+              })
             )}
           </div>
         )}
@@ -3426,17 +3472,18 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   />
                   <div>
                     <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
-                    <select
-                      value={instReminderDays}
-                      onChange={(e) => setInstReminderDays(Number(e.target.value))}
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value={1}>۱ روز قبل</option>
-                      <option value={2}>۲ روز قبل</option>
-                      <option value={3}>۳ روز قبل</option>
-                      <option value={5}>۵ روز قبل</option>
-                      <option value={7}>۷ روز قبل</option>
-                    </select>
+                    <RadioSelectField
+                      title="یادآوری قبل سررسید قسط"
+                      value={String(instReminderDays)}
+                      accentHex="#4F46E5"
+                      stackLevel={2}
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[1, 2, 3, 5, 7].map((d) => ({
+                        value: String(d),
+                        label: `${toPersianDigits(d)} روز قبل`,
+                      }))}
+                      onChange={(val) => setInstReminderDays(Number(val))}
+                    />
                   </div>
                 </div>
                 <input
@@ -3816,31 +3863,33 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 <div>
                   <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
-                  <select
-                    value={chkReminderDays}
-                    onChange={(e) => setChkReminderDays(Number(e.target.value))}
-                    className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value={1}>۱ روز قبل</option>
-                    <option value={2}>۲ روز قبل</option>
-                    <option value={3}>۳ روز قبل</option>
-                    <option value={5}>۵ روز قبل</option>
-                    <option value={7}>۷ روز قبل</option>
-                  </select>
+                  <RadioSelectField
+                    title="یادآوری قبل سررسید چک"
+                    value={String(chkReminderDays)}
+                    accentHex="#F59E0B"
+                    stackLevel={2}
+                    className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={[1, 2, 3, 5, 7].map((d) => ({
+                      value: String(d),
+                      label: `${toPersianDigits(d)} روز قبل`,
+                    }))}
+                    onChange={(val) => setChkReminderDays(Number(val))}
+                  />
                 </div>
                 {chkKind === 'check' && pInstallments.length > 0 && (
-                  <select
+                  <RadioSelectField
+                    title="پلن اقساطی مرتبط"
                     value={chkPlanId}
-                    onChange={(e) => setChkPlanId(e.target.value)}
-                    className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="">بدون پلن اقساطی مرتبط</option>
-                    {pInstallments.map((pl) => (
-                      <option key={pl.id} value={pl.id}>
-                        {pl.title}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="بدون پلن اقساطی مرتبط"
+                    accentHex="#F59E0B"
+                    stackLevel={2}
+                    className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={[
+                      { value: '', label: 'بدون پلن اقساطی مرتبط' },
+                      ...pInstallments.map((pl) => ({ value: pl.id, label: pl.title })),
+                    ]}
+                    onChange={(val) => setChkPlanId(val)}
+                  />
                 )}
                 <input
                   type="text"
@@ -3904,154 +3953,181 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             {pChecks.length === 0 ? (
               <p className="text-center text-xs font-bold text-slate-500 py-8">چکی ثبت نشده است</p>
             ) : (
-              pChecks.map((c) => (
-                <div key={c.id} className="rounded-[22px] bg-white p-3.5 space-y-2 shadow-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-black text-slate-900">
-                        {c.kind === 'guarantee_check' ? 'چک ضمانت' : 'چک پاس‌شدنی'}{' '}
-                        {c.checkNumber ? toPersianDigits(c.checkNumber) : c.title}
-                      </p>
-                      <p className="text-xs font-black text-amber-600 tabular-nums mt-0.5">
-                        {formatToman(c.amount)}
-                        {c.kind === 'guarantee_check' && (
-                          <span className="text-[10.5px] font-bold text-indigo-600 mr-1.5">
-                            (سقف کار مجاز: {formatToman(maxWorkCeilingForGuarantee(c.amount))})
-                          </span>
+              pChecks.map((c) => {
+                const statusLabel =
+                  c.status === 'paid'
+                    ? c.endorsedTo
+                      ? 'خرج‌شده'
+                      : 'وصول‌شده'
+                    : c.status === 'returned'
+                    ? 'عودت‌شده'
+                    : c.status === 'bounced'
+                    ? 'برگشتی'
+                    : c.kind === 'guarantee_check'
+                    ? 'نزد مطب'
+                    : 'در جریان';
+                const statusTone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' =
+                  c.status === 'paid'
+                    ? 'success'
+                    : c.status === 'returned'
+                    ? 'info'
+                    : c.status === 'bounced'
+                    ? 'danger'
+                    : 'warning';
+                return (
+                  <MinaCard
+                    key={c.id}
+                    moduleId="dossier_checks"
+                    patientId={patient.id}
+                    patientName={patient.fullName}
+                    patientPhone={patient.phone}
+                    fileNumber={patient.fileNumber}
+                    recordTitle={`${c.kind === 'guarantee_check' ? 'چک ضمانت' : 'چک پاس‌شدنی'} ${
+                      c.checkNumber ? toPersianDigits(c.checkNumber) : c.title
+                    }`}
+                    toothPalmer={c.toothPalmer}
+                    statusLabel={statusLabel}
+                    statusTone={statusTone}
+                    doctorName={c.doctorName || 'حسابداری مطب'}
+                    dateLabel="سررسید چک"
+                    dateText={formatJalaliDisplay(c.dueDateKey)}
+                    amountLabel="مبلغ چک"
+                    amountText={formatToman(c.amount)}
+                    amountTone={c.status === 'paid' ? 'success' : 'warning'}
+                    balanceLabel={c.kind === 'guarantee_check' ? 'سقف کار مجاز' : 'بانک'}
+                    balanceText={
+                      c.kind === 'guarantee_check'
+                        ? formatToman(maxWorkCeilingForGuarantee(c.amount))
+                        : c.bankName || '—'
+                    }
+                    balanceTone={c.kind === 'guarantee_check' ? 'info' : 'neutral'}
+                    accentHex={c.kind === 'guarantee_check' ? '#4F46E5' : '#D97706'}
+                    collapsible
+                    footerActions={
+                      <div className="w-full space-y-2">
+                        {c.status === 'pending' && c.kind !== 'guarantee_check' && (
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await upsertFinancial({ ...c, status: 'paid', sayadiStatus: 'cleared' });
+                                await syncClearedFinancialToImplant(c, c.amount, c.id);
+                              }}
+                              className="py-2 rounded-xl bg-emerald-600 text-white text-[11px] font-black"
+                            >
+                              وصول شد
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEndorsingCheckId((prev) => (prev === c.id ? null : c.id))
+                              }
+                              className="py-2 rounded-xl bg-indigo-50 text-indigo-700 text-[11px] font-black"
+                            >
+                              خرج چک
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void upsertFinancial({
+                                  ...c,
+                                  status: 'bounced',
+                                  sayadiStatus: 'bounced',
+                                })
+                              }
+                              className="py-2 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-black"
+                            >
+                              برگشت خورد
+                            </button>
+                          </div>
                         )}
-                      </p>
-                      <p className="text-[11px] font-bold text-slate-500 mt-0.5">
-                        بانک: {c.bankName || '—'}
-                        {c.issueDateKey ? ` · صدور: ${formatJalaliDisplay(c.issueDateKey)}` : ''} · سررسید:{' '}
-                        {formatJalaliDisplay(c.dueDateKey)}
-                        {c.endorsedTo ? ` · خرج‌شده به: ${c.endorsedTo}` : ''}
-                      </p>
-                      {c.notes && <p className="text-[11px] text-slate-600 mt-0.5">{c.notes}</p>}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-2.5 py-1 rounded-xl text-[10.5px] font-extrabold ${
-                          c.status === 'paid'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : c.status === 'returned'
-                            ? 'bg-sky-100 text-sky-700'
-                            : c.status === 'bounced'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {c.status === 'paid'
-                          ? c.endorsedTo
-                            ? 'خرج‌شده'
-                            : 'وصول‌شده'
-                          : c.status === 'returned'
-                          ? 'عودت‌شده'
-                          : c.status === 'bounced'
-                          ? 'برگشتی'
-                          : c.kind === 'guarantee_check'
-                          ? 'نزد مطب'
-                          : 'در جریان'}
-                      </span>
-                      {isAdminUser && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteFinancial(c.id)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                          title="حذف (قفل رمز مدیر)"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {c.status === 'pending' && c.kind !== 'guarantee_check' && (
-                    <>
-                      <div className="grid grid-cols-3 gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await upsertFinancial({ ...c, status: 'paid', sayadiStatus: 'cleared' });
-                            await syncClearedFinancialToImplant(c, c.amount, c.id);
-                          }}
-                          className="py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-black"
-                        >
-                          وصول شد
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEndorsingCheckId((prev) => (prev === c.id ? null : c.id))
-                          }
-                          className="py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-black"
-                        >
-                          خرج چک
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void upsertFinancial({ ...c, status: 'bounced', sayadiStatus: 'bounced' })
-                          }
-                          className="py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black"
-                        >
-                          برگشت خورد
-                        </button>
-                      </div>
-                      {endorsingCheckId === c.id && (
-                        <div className="flex items-center gap-1.5 pt-1">
-                          <input
-                            type="text"
-                            value={endorseRecipient}
-                            onChange={(e) => setEndorseRecipient(e.target.value)}
-                            placeholder="نام گیرنده (لابراتوار / تجهیزاتی)..."
-                            className="flex-1 min-w-0 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold"
-                          />
+                        {endorsingCheckId === c.id && (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={endorseRecipient}
+                              onChange={(e) => setEndorseRecipient(e.target.value)}
+                              placeholder="نام گیرنده (لابراتوار / تجهیزاتی)..."
+                              className="flex-1 min-w-0 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-bold"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const targetRec = endorseRecipient.trim();
+                                if (!targetRec) return;
+                                await upsertFinancial({
+                                  ...c,
+                                  status: 'paid',
+                                  endorsedTo: targetRec,
+                                  spentDateKey: today,
+                                  notes: c.notes
+                                    ? `${c.notes} · خرج‌شده به ${targetRec}`
+                                    : `خرج‌شده به ${targetRec}`,
+                                });
+                                await syncClearedFinancialToImplant(c, c.amount, c.id);
+                                setEndorseRecipient('');
+                                setEndorsingCheckId(null);
+                              }}
+                              className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black shrink-0"
+                            >
+                              ثبت خرج
+                            </button>
+                          </div>
+                        )}
+                        {c.status === 'pending' && c.kind === 'guarantee_check' && (
                           <button
                             type="button"
-                            onClick={async () => {
-                              const targetRec = endorseRecipient.trim();
-                              if (!targetRec) return;
-                              await upsertFinancial({
-                                ...c,
-                                status: 'paid',
-                                endorsedTo: targetRec,
-                                spentDateKey: today,
-                                notes: c.notes
-                                  ? `${c.notes} · خرج‌شده به ${targetRec}`
-                                  : `خرج‌شده به ${targetRec}`,
-                              });
-                              await syncClearedFinancialToImplant(c, c.amount, c.id);
-                              setEndorseRecipient('');
-                              setEndorsingCheckId(null);
+                            onClick={() => {
+                              setChkError('');
+                              if (!patientCoverage.canReturnGuarantee) {
+                                setChkError(
+                                  `امکان عودت چک ضمانت نیست: ${formatGuaranteeReturnBlockers(patientCoverage)} هنوز تسویه نشده است.`
+                                );
+                                return;
+                              }
+                              void upsertFinancial({ ...c, status: 'returned' });
                             }}
-                            className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black"
+                            className="w-full py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-black flex items-center justify-center gap-1"
                           >
-                            ثبت خرج
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>عودت چک ضمانت پس از تسویه</span>
                           </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                  {c.status === 'pending' && c.kind === 'guarantee_check' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChkError('');
-                        if (!patientCoverage.canReturnGuarantee) {
-                          setChkError(
-                            `امکان عودت چک ضمانت نیست: ${formatGuaranteeReturnBlockers(patientCoverage)} هنوز تسویه نشده است.`
-                          );
-                          return;
-                        }
-                        void upsertFinancial({ ...c, status: 'returned' });
-                      }}
-                      className="w-full py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-black flex items-center justify-center gap-1"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      عودت چک ضمانت پس از تسویه
-                    </button>
-                  )}
-                </div>
-              ))
+                        )}
+                        {isAdminUser && (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setAdminEditTarget({ type: 'financial', record: c })}
+                              className="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1"
+                              title="ویرایش کامل مدیر"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>ویرایش چک</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteFinancial(c.id)}
+                              className="px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-rose-600 text-[10.5px] font-black flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>حذف چک</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    }
+                  >
+                    <div className="text-[11px] font-bold text-slate-600 space-y-1">
+                      <p>
+                        بانک: {c.bankName || '—'}
+                        {c.issueDateKey ? ` · صدور: ${formatJalaliDisplay(c.issueDateKey)}` : ''}
+                        {c.endorsedTo ? ` · خرج‌شده به: ${c.endorsedTo}` : ''}
+                      </p>
+                      {c.notes && <p>{c.notes}</p>}
+                    </div>
+                  </MinaCard>
+                );
+              })
             )}
           </div>
         )}
@@ -4149,63 +4225,77 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <p className="text-center text-xs font-bold text-slate-500 py-8">سفته‌ای ثبت نشده است</p>
             ) : (
               pPromissory.map((pr) => (
-                <div key={pr.id} className="rounded-[22px] bg-white p-3.5 space-y-2 shadow-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-black text-slate-900">
-                        سفته {pr.checkNumber ? `#${toPersianDigits(pr.checkNumber)}` : ''}
-                      </p>
-                      <p className="text-xs font-black text-indigo-600 tabular-nums mt-0.5">
-                        {formatToman(pr.amount)}
-                      </p>
-                      <p className="text-[11px] font-bold text-slate-500 mt-0.5">
-                        سررسید: {formatJalaliDisplay(pr.dueDateKey)}
-                        {pr.guarantorName ? ` · ضامن: ${pr.guarantorName}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-2.5 py-1 rounded-xl text-[10.5px] font-extrabold ${
-                          pr.status === 'paid'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : pr.status === 'bounced'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {pr.status === 'paid' ? 'تسویه' : pr.status === 'bounced' ? 'برگشتی' : 'در جریان'}
-                      </span>
+                <MinaCard
+                  key={pr.id}
+                  moduleId="dossier_promissory"
+                  patientId={patient.id}
+                  patientName={patient.fullName}
+                  patientPhone={patient.phone}
+                  fileNumber={patient.fileNumber}
+                  recordTitle={`سفته ${pr.checkNumber ? `#${toPersianDigits(pr.checkNumber)}` : ''}`}
+                  statusLabel={
+                    pr.status === 'paid' ? 'تسویه' : pr.status === 'bounced' ? 'برگشتی' : 'در جریان'
+                  }
+                  statusTone={
+                    pr.status === 'paid' ? 'success' : pr.status === 'bounced' ? 'danger' : 'warning'
+                  }
+                  doctorName={pr.guarantorName ? `ضامن: ${pr.guarantorName}` : 'حسابداری مطب'}
+                  dateLabel="سررسید"
+                  dateText={formatJalaliDisplay(pr.dueDateKey)}
+                  amountLabel="مبلغ سفته"
+                  amountText={formatToman(pr.amount)}
+                  amountTone="neutral"
+                  balanceLabel="وضعیت"
+                  balanceText={pr.status === 'paid' ? 'تسویه شد' : formatToman(pr.amount)}
+                  balanceTone={pr.status === 'paid' ? 'success' : 'warning'}
+                  accentHex="#4F46E5"
+                  collapsible
+                  footerActions={
+                    <div className="w-full flex flex-wrap items-center justify-between gap-2">
+                      {pr.status === 'pending' && (
+                        <div className="flex items-center gap-1.5 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => void upsertFinancial({ ...pr, status: 'paid' })}
+                            className="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black"
+                          >
+                            تسویه
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void upsertFinancial({ ...pr, status: 'bounced' })}
+                            className="flex-1 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs font-black"
+                          >
+                            برگشت
+                          </button>
+                        </div>
+                      )}
                       {isAdminUser && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteFinancial(pr.id)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                          title="حذف (قفل رمز مدیر)"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setAdminEditTarget({ type: 'financial', record: pr })}
+                            className="px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1"
+                            title="ویرایش کامل مدیر"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>ویرایش</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteFinancial(pr.id)}
+                            className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-rose-600 text-[10.5px] font-black flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف</span>
+                          </button>
+                        </div>
                       )}
                     </div>
-                  </div>
-                  {pr.status === 'pending' && (
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => void upsertFinancial({ ...pr, status: 'paid' })}
-                        className="py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-black"
-                      >
-                        تسویه
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void upsertFinancial({ ...pr, status: 'bounced' })}
-                        className="py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black"
-                      >
-                        برگشت
-                      </button>
-                    </div>
-                  )}
-                </div>
+                  }
+                >
+                  {pr.notes && <p className="text-[11px] font-bold text-slate-600">{pr.notes}</p>}
+                </MinaCard>
               ))
             )}
           </div>
@@ -4297,16 +4387,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 <div>
                   <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل از تحویل</span>
-                  <select
-                    value={labReminderDays}
-                    onChange={(e) => setLabReminderDays(Number(e.target.value))}
-                    className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value={0}>روز موعد</option>
-                    <option value={1}>۱ روز قبل</option>
-                    <option value={2}>۲ روز قبل</option>
-                    <option value={3}>۳ روز قبل</option>
-                  </select>
+                  <RadioSelectField
+                    title="یادآوری قبل از تحویل"
+                    value={String(labReminderDays)}
+                    accentHex="#EC4899"
+                    stackLevel={2}
+                    className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={[
+                      { value: '0', label: 'روز موعد' },
+                      { value: '1', label: '۱ روز قبل' },
+                      { value: '2', label: '۲ روز قبل' },
+                      { value: '3', label: '۳ روز قبل' },
+                    ]}
+                    onChange={(val) => setLabReminderDays(Number(val))}
+                  />
                 </div>
                 <DoctorLockField
                   mode="name"
@@ -4380,80 +4474,98 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 const stageIdx = Math.max(0, labStagesOrder.indexOf(l.stage));
                 const nextStage = labStagesOrder[stageIdx + 1];
                 return (
-                  <div key={l.id} className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {l.toothPalmer && (
-                            <PalmerBadge code={l.toothPalmer} accentHex="#EC4899" size="xs" />
-                          )}
-                          <p className="text-sm font-black text-slate-900">
-                            {l.workType} — {l.labName}
-                          </p>
-                        </div>
-                        <p className="text-[11px] font-bold text-slate-500 mt-1">
-                          پزشک: {l.doctorName} · رنگ {l.shade}
-                          {l.material ? ` · ${l.material}` : ''}
-                        </p>
-                        <p className="text-[11px] font-bold text-slate-500 tabular-nums">
-                          ارسال: {formatJalaliDisplay(l.sendDateKey)} · موعد تحویل:{' '}
-                          {formatJalaliDisplay(l.dueDateKey)}
-                          {l.cost > 0 ? ` · ${formatToman(l.cost)}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-700 text-[10.5px] font-extrabold">
-                          {LAB_STAGE_LABELS[l.stage]}
-                        </span>
-                        {isAdminUser && (
+                  <MinaCard
+                    key={l.id}
+                    moduleId="dossier_lab"
+                    patientId={patient.id}
+                    patientName={patient.fullName}
+                    patientPhone={patient.phone}
+                    fileNumber={patient.fileNumber}
+                    recordTitle={`${l.workType} · ${l.labName}`}
+                    toothPalmer={l.toothPalmer}
+                    statusLabel={LAB_STAGE_LABELS[l.stage]}
+                    statusTone={l.stage === 'delivered' ? 'success' : l.stage === 'received' ? 'info' : 'warning'}
+                    doctorName={l.doctorName}
+                    dateLabel="موعد تحویل"
+                    dateText={formatJalaliDisplay(l.dueDateKey)}
+                    amountLabel="هزینه لابراتوار"
+                    amountText={l.cost > 0 ? formatToman(l.cost) : '—'}
+                    amountTone="neutral"
+                    balanceLabel="رنگ / متریال"
+                    balanceText={[l.shade, l.material].filter(Boolean).join(' · ') || '—'}
+                    balanceTone="info"
+                    accentHex="#EC4899"
+                    collapsible
+                    footerActions={
+                      <div className="w-full flex items-center justify-between gap-2">
+                        {nextStage ? (
                           <button
                             type="button"
-                            onClick={() => void deleteLabOrder(l.id)}
-                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                            title="حذف (قفل رمز مدیر)"
+                            onClick={() =>
+                              void upsertLabOrder({
+                                ...l,
+                                stage: nextStage,
+                                receivedDateKey:
+                                  nextStage === 'received' || nextStage === 'delivered'
+                                    ? l.receivedDateKey || today
+                                    : l.receivedDateKey,
+                              })
+                            }
+                            className="flex-1 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black transition"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            مرحله بعد: {LAB_STAGE_LABELS[nextStage]}
                           </button>
+                        ) : (
+                          <span className="text-[11px] font-black text-emerald-700">تحویل به بیمار تکمیل شد</span>
+                        )}
+                        {isAdminUser && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setAdminEditTarget({ type: 'labOrder', record: l })}
+                              className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center shrink-0"
+                              title="ویرایش کامل مدیر"
+                              aria-label="ویرایش مدیر"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteLabOrder(l.id)}
+                              className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-rose-600 flex items-center justify-center shrink-0"
+                              title="حذف (قفل رمز مدیر)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         )}
                       </div>
+                    }
+                  >
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold text-slate-500 tabular-nums">
+                        تاریخ ارسال: {formatJalaliDisplay(l.sendDateKey)}
+                      </p>
+                      <div className="grid grid-cols-5 gap-1">
+                        {labStagesOrder.map((st, sIdx) => (
+                          <div key={st} className="space-y-1 text-center">
+                            <div
+                              className={`h-1.5 rounded-full ${
+                                sIdx <= stageIdx ? 'bg-pink-500' : 'bg-slate-200'
+                              }`}
+                            />
+                            <span
+                              className={`block text-[10px] font-bold truncate ${
+                                sIdx === stageIdx ? 'text-pink-700 font-black' : 'text-slate-400'
+                              }`}
+                            >
+                              {LAB_STAGE_LABELS[st]}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-5 gap-1">
-                      {labStagesOrder.map((st, sIdx) => (
-                        <div key={st} className="space-y-1 text-center">
-                          <div
-                            className={`h-1.5 rounded-full ${
-                              sIdx <= stageIdx ? 'bg-pink-500' : 'bg-slate-200'
-                            }`}
-                          />
-                          <span
-                            className={`block text-[10px] font-bold truncate ${
-                              sIdx === stageIdx ? 'text-pink-700 font-black' : 'text-slate-400'
-                            }`}
-                          >
-                            {LAB_STAGE_LABELS[st]}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                    {nextStage && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void upsertLabOrder({
-                            ...l,
-                            stage: nextStage,
-                            receivedDateKey:
-                              nextStage === 'received' || nextStage === 'delivered'
-                                ? l.receivedDateKey || today
-                                : l.receivedDateKey,
-                          })
-                        }
-                        className="w-full py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 text-xs font-black transition"
-                      >
-                        مرحله بعد: {LAB_STAGE_LABELS[nextStage]}
-                      </button>
-                    )}
-                  </div>
+                  </MinaCard>
                 );
               })
             )}
@@ -4518,13 +4630,166 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <PalmerToothPicker
-                    value={impTooth}
-                    onChange={setImpTooth}
-                    label="شماره دندان"
-                    required
+                  <label className="text-[11px] font-black text-slate-600 block">
+                    انتخاب یک یا چند دندان برای کاشت همزمان ایمپلنت *
+                  </label>
+                  <PalmerMultiToothPicker
+                    primaryTooth={impTooth}
+                    extraTeeth={impExtraUnits.map((u) => u.toothPalmer)}
+                    onToggleTooth={(code) => {
+                      if (!impTooth) {
+                        setImpTooth(code);
+                        return;
+                      }
+                      if (impTooth === code) {
+                        if (impExtraUnits.length > 0) {
+                          const [nextPrimary, ...rest] = impExtraUnits;
+                          setImpTooth(nextPrimary.toothPalmer);
+                          setImpExtraUnits(rest);
+                        } else {
+                          setImpTooth('');
+                        }
+                        return;
+                      }
+                      const exists = impExtraUnits.find((u) => u.toothPalmer === code);
+                      if (exists) {
+                        setImpExtraUnits((prev) => prev.filter((u) => u.toothPalmer !== code));
+                      } else {
+                        setImpExtraUnits((prev) => [
+                          ...prev,
+                          {
+                            id: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            toothPalmer: code,
+                            brand: impBrand.trim() || 'ایمپلنت',
+                            implantSize: impSize.trim(),
+                            fixtureOwnerCost: impFixtureOwnerCost || 0,
+                            surgeryFee: impCost || 0,
+                          },
+                        ]);
+                      }
+                    }}
                     accentHex="#06B6D4"
                   />
+                  {impExtraUnits.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-cyan-50/80 border border-cyan-200/80">
+                        <button
+                          type="button"
+                          onClick={() => setImpMultiMode('unified')}
+                          className={`py-1.5 px-2 rounded-xl text-[10.5px] font-black transition ${
+                            impMultiMode === 'unified'
+                              ? 'bg-cyan-600 text-white shadow-xs'
+                              : 'text-cyan-900'
+                          }`}
+                        >
+                          یک پرونده چندواحدی ({toPersianDigits(impExtraUnits.length + 1)} دندان)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImpMultiMode('separate')}
+                          className={`py-1.5 px-2 rounded-xl text-[10.5px] font-black transition ${
+                            impMultiMode === 'separate'
+                              ? 'bg-cyan-600 text-white shadow-xs'
+                              : 'text-cyan-900'
+                          }`}
+                        >
+                          پرونده مجزا برای هر دندان
+                        </button>
+                      </div>
+
+                      <div className="rounded-2xl bg-cyan-50/50 border border-cyan-200/70 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-cyan-950">
+                            تنظیم اختصاصی هر ایمپلنت همزمان ({toPersianDigits(impExtraUnits.length)} دندان اضافه)
+                          </span>
+                          <span className="text-[10px] font-bold text-cyan-700">
+                            برند، سایز، قیمت دستی و بارکد جداگانه
+                          </span>
+                        </div>
+                        <div className="space-y-2">
+                          {impExtraUnits.map((unit) => (
+                            <div
+                              key={unit.id}
+                              className="rounded-xl bg-white border border-cyan-200/80 p-2.5 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <PalmerBadge code={unit.toothPalmer} accentHex="#06B6D4" size="xs" />
+                                  {unit.fixtureBarcode && (
+                                    <span
+                                      dir="ltr"
+                                      className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md truncate max-w-[130px]"
+                                    >
+                                      {unit.fixtureBarcode}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setImpScannerTarget(`extra:${unit.id}`)}
+                                    className="px-2 py-1 rounded-lg bg-cyan-600 text-white text-[10px] font-black flex items-center gap-1"
+                                  >
+                                    <Camera className="w-3 h-3" />
+                                    <span>اسکن بارکد</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setImpExtraUnits((prev) => prev.filter((x) => x.id !== unit.id))
+                                    }
+                                    className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center"
+                                    aria-label="حذف دندان"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <input
+                                  type="text"
+                                  value={unit.brand}
+                                  onChange={(e) =>
+                                    setImpExtraUnits((prev) =>
+                                      prev.map((x) =>
+                                        x.id === unit.id ? { ...x, brand: e.target.value } : x
+                                      )
+                                    )
+                                  }
+                                  placeholder="برند ایمپلنت"
+                                  className="rounded-xl bg-slate-100 px-2.5 py-2 text-[11px] font-bold"
+                                />
+                                <input
+                                  type="text"
+                                  value={unit.implantSize || ''}
+                                  onChange={(e) =>
+                                    setImpExtraUnits((prev) =>
+                                      prev.map((x) =>
+                                        x.id === unit.id ? { ...x, implantSize: e.target.value } : x
+                                      )
+                                    )
+                                  }
+                                  placeholder="سایز (4.0×10mm)"
+                                  className="rounded-xl bg-slate-100 px-2.5 py-2 text-[11px] font-bold"
+                                />
+                              </div>
+                              <TomanAmountInput
+                                value={unit.surgeryFee ?? impCost}
+                                onChange={(val) =>
+                                  setImpExtraUnits((prev) =>
+                                    prev.map((x) =>
+                                      x.id === unit.id ? { ...x, surgeryFee: val } : x
+                                    )
+                                  )
+                                }
+                                label={`تعرفه دستی دندان ${unit.toothPalmer}`}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <DoctorLockField
                     mode="id"
                     value={impDoctorId}
@@ -4676,25 +4941,26 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 <span className="block text-[10px] font-bold text-slate-500 mb-1">
                                   پزشک انجام‌دهنده این مرحله
                                 </span>
-                                <select
+                                <RadioSelectField
+                                  title="پزشک انجام‌دهنده این مرحله"
                                   value={activeItem.doctorName}
-                                  onChange={(e) =>
+                                  accentHex="#06B6D4"
+                                  stackLevel={2}
+                                  className="w-full rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                                  options={doctors.map((d) => ({
+                                    value: d.name,
+                                    label: d.name,
+                                  }))}
+                                  onChange={(val) =>
                                     setImpAdjunctItems((prev) =>
                                       prev.map((it) =>
                                         it.id === activeItem.id
-                                          ? { ...it, doctorName: e.target.value }
+                                          ? { ...it, doctorName: val }
                                           : it
                                       )
                                     )
                                   }
-                                  className="w-full rounded-xl bg-white border border-slate-200 px-2.5 py-2 text-xs font-bold"
-                                >
-                                  {doctors.map((d) => (
-                                    <option key={d.id} value={d.name}>
-                                      {d.name}
-                                    </option>
-                                  ))}
-                                </select>
+                                />
                               </div>
                             </div>
                           )}
@@ -4725,16 +4991,18 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   <JalaliDatePicker modal value={impDeliveryDate} onChange={setImpDeliveryDate} label="موعد تحویل روکش" />
                   <div>
                     <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری مراحل</span>
-                    <select
-                      value={impReminderDays}
-                      onChange={(e) => setImpReminderDays(Number(e.target.value))}
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value={1}>۱ روز قبل</option>
-                      <option value={3}>۳ روز قبل</option>
-                      <option value={5}>۵ روز قبل</option>
-                      <option value={7}>۷ روز قبل</option>
-                    </select>
+                    <RadioSelectField
+                      title="یادآوری مراحل ایمپلنت"
+                      value={String(impReminderDays)}
+                      accentHex="#06B6D4"
+                      stackLevel={2}
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[1, 3, 5, 7].map((d) => ({
+                        value: String(d),
+                        label: `${toPersianDigits(d)} روز قبل`,
+                      }))}
+                      onChange={(val) => setImpReminderDays(Number(val))}
+                    />
                   </div>
                 </div>
                 <input
@@ -4763,18 +5031,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     const surgeon = doctors.find((d) => d.id === impDoctorId);
                     if (!impTooth.trim() || !impBrand.trim() || !surgeon) return;
                     const surgeonName = surgeon.name;
-                    const fixtureRow: ImplantSurgeryItem = {
-                      id: `fix-${Date.now()}`,
-                      category: 'fixture_surgery',
-                      title: `جراحی کاشت فیکسچر ${impBrand.trim()}${impSize.trim() ? ` (${impSize.trim()})` : ''}`,
-                      doctorName: surgeonName,
-                      patientFee: impCost,
-                      materialOwnerCost: impFixtureOwnerCost,
-                      dateKey: impSurgeryDate,
-                      done: true,
-                    };
-                    const allItems = [fixtureRow, ...impAdjunctItems];
-                    const combinedTotalCost = allItems.reduce((s, r) => s + (r.patientFee || 0), 0);
+                    const unitCount = 1 + impExtraUnits.length;
                     const hasBarcode = Boolean(impBarcode.trim());
                     const matchedInv = hasBarcode
                       ? inventory.find(
@@ -4791,41 +5048,138 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     const matchedInvId =
                       matchedInv && matchedInv.quantity > 0 ? matchedInv.id : undefined;
 
-                    await upsertImplant({
-                      patientId: patient.id,
-                      patientName: patient.fullName,
-                      toothPalmer: impTooth,
-                      doctorName: surgeonName,
-                      brand: impBrand.trim(),
-                      implantSize: impSize.trim(),
-                      fixtureBarcode: impBarcode.trim() || undefined,
-                      fixtureRefCode: impRefCode.trim() || undefined,
-                      fixtureLotNumber: impLotNumber.trim() || undefined,
-                      barcodeCheckedOut: hasBarcode,
-                      barcodeCheckedOutAt: hasBarcode ? today : undefined,
-                      barcodeCheckedOutBy: hasBarcode ? activeStaff.name : undefined,
-                      linkedInventoryId: matchedInvId,
-                      fixtureCost: impFixtureOwnerCost,
-                      surgeryItems: allItems,
-                      surgeryDateKey: impSurgeryDate,
-                      sutureRemovalDateKey: addDaysToJalaliKey(impSurgeryDate, 8),
-                      healingDateKey: impHealingDate,
-                      impressionDateKey: impImpressionDate,
-                      labOrderDateKey: impLabOrderDate,
-                      deliveryDateKey: impDeliveryDate,
-                      totalCost: combinedTotalCost,
-                      paidAmount: 0,
-                      stage: 'surgery',
-                      reminderDaysBefore: impReminderDays,
-                      notes: impNotes.trim(),
-                    });
-                    // Deduct fixture from inventory strictly AFTER 2-step confirmation succeeds
+                    const allUnitsSpec: Array<{
+                      toothPalmer: string;
+                      brand: string;
+                      implantSize: string;
+                      fixtureBarcode?: string;
+                      fixtureRefCode?: string;
+                      fixtureLotNumber?: string;
+                      fixtureCost: number;
+                      surgeryFee: number;
+                    }> = [
+                      {
+                        toothPalmer: impTooth.trim(),
+                        brand: impBrand.trim(),
+                        implantSize: impSize.trim(),
+                        fixtureBarcode: impBarcode.trim() || undefined,
+                        fixtureRefCode: impRefCode.trim() || undefined,
+                        fixtureLotNumber: impLotNumber.trim() || undefined,
+                        fixtureCost: impFixtureOwnerCost,
+                        surgeryFee: impCost,
+                      },
+                      ...impExtraUnits.map((u) => ({
+                        toothPalmer: u.toothPalmer,
+                        brand: (u.brand || impBrand).trim(),
+                        implantSize: (u.implantSize ?? impSize).trim(),
+                        fixtureBarcode: u.fixtureBarcode || undefined,
+                        fixtureRefCode: u.fixtureRefCode || undefined,
+                        fixtureLotNumber: u.fixtureLotNumber || undefined,
+                        fixtureCost: u.fixtureOwnerCost ?? impFixtureOwnerCost,
+                        surgeryFee: u.surgeryFee ?? impCost,
+                      })),
+                    ];
+
+                    if (impMultiMode === 'separate' && unitCount > 1) {
+                      for (let i = 0; i < allUnitsSpec.length; i += 1) {
+                        const spec = allUnitsSpec[i];
+                        const unitHasBarcode = Boolean(spec.fixtureBarcode);
+                        const fixtureRow: ImplantSurgeryItem = {
+                          id: `fix-${Date.now()}-${i}`,
+                          category: 'fixture_surgery',
+                          title: `جراحی کاشت فیکسچر ${spec.brand}${spec.implantSize ? ` (${spec.implantSize})` : ''}`,
+                          doctorName: surgeonName,
+                          patientFee: spec.surgeryFee,
+                          materialOwnerCost: spec.fixtureCost,
+                          dateKey: impSurgeryDate,
+                          done: true,
+                        };
+                        // Attach shared adjuncts strictly to the first tooth to prevent double billing
+                        const unitItems = i === 0 ? [fixtureRow, ...impAdjunctItems] : [fixtureRow];
+                        const unitTotal = unitItems.reduce((s, r) => s + (r.patientFee || 0), 0);
+                        await upsertImplant(
+                          {
+                            patientId: patient.id,
+                            patientName: patient.fullName,
+                            toothPalmer: spec.toothPalmer,
+                            doctorName: surgeonName,
+                            brand: spec.brand,
+                            implantSize: spec.implantSize,
+                            fixtureBarcode: spec.fixtureBarcode,
+                            fixtureRefCode: spec.fixtureRefCode,
+                            fixtureLotNumber: spec.fixtureLotNumber,
+                            barcodeCheckedOut: unitHasBarcode,
+                            barcodeCheckedOutAt: unitHasBarcode ? today : undefined,
+                            barcodeCheckedOutBy: unitHasBarcode ? activeStaff.name : undefined,
+                            linkedInventoryId: i === 0 ? matchedInvId : undefined,
+                            fixtureCost: spec.fixtureCost,
+                            surgeryItems: unitItems,
+                            surgeryDateKey: impSurgeryDate,
+                            sutureRemovalDateKey: addDaysToJalaliKey(impSurgeryDate, 8),
+                            healingDateKey: impHealingDate,
+                            impressionDateKey: impImpressionDate,
+                            labOrderDateKey: impLabOrderDate,
+                            deliveryDateKey: impDeliveryDate,
+                            totalCost: unitTotal,
+                            paidAmount: 0,
+                            stage: 'surgery',
+                            reminderDaysBefore: impReminderDays,
+                            notes: impNotes.trim(),
+                          },
+                          { skipConfirmation: i > 0 }
+                        );
+                      }
+                    } else {
+                      const fixtureRows: ImplantSurgeryItem[] = allUnitsSpec.map((spec, idx) => ({
+                        id: `fix-${Date.now()}-${idx}`,
+                        category: 'fixture_surgery',
+                        title: `کاشت فیکسچر ${spec.brand} (${spec.toothPalmer})${spec.implantSize ? ` · ${spec.implantSize}` : ''}`,
+                        doctorName: surgeonName,
+                        patientFee: spec.surgeryFee,
+                        materialOwnerCost: spec.fixtureCost,
+                        dateKey: impSurgeryDate,
+                        done: true,
+                      }));
+                      const allItems = [...fixtureRows, ...impAdjunctItems];
+                      const combinedTotalCost = allItems.reduce((s, r) => s + (r.patientFee || 0), 0);
+                      const combinedFixtureCost = allUnitsSpec.reduce((s, u) => s + (u.fixtureCost || 0), 0);
+                      await upsertImplant({
+                        patientId: patient.id,
+                        patientName: patient.fullName,
+                        toothPalmer: impTooth.trim(),
+                        extraUnits: impExtraUnits.length > 0 ? impExtraUnits : undefined,
+                        doctorName: surgeonName,
+                        brand: impBrand.trim(),
+                        implantSize: impSize.trim(),
+                        fixtureBarcode: impBarcode.trim() || undefined,
+                        fixtureRefCode: impRefCode.trim() || undefined,
+                        fixtureLotNumber: impLotNumber.trim() || undefined,
+                        barcodeCheckedOut: hasBarcode,
+                        barcodeCheckedOutAt: hasBarcode ? today : undefined,
+                        barcodeCheckedOutBy: hasBarcode ? activeStaff.name : undefined,
+                        linkedInventoryId: matchedInvId,
+                        fixtureCost: combinedFixtureCost,
+                        surgeryItems: allItems,
+                        surgeryDateKey: impSurgeryDate,
+                        sutureRemovalDateKey: addDaysToJalaliKey(impSurgeryDate, 8),
+                        healingDateKey: impHealingDate,
+                        impressionDateKey: impImpressionDate,
+                        labOrderDateKey: impLabOrderDate,
+                        deliveryDateKey: impDeliveryDate,
+                        totalCost: combinedTotalCost,
+                        paidAmount: 0,
+                        stage: 'surgery',
+                        reminderDaysBefore: impReminderDays,
+                        notes: impNotes.trim(),
+                      });
+                    }
+                    // Deduct fixtures from inventory strictly AFTER save succeeds
                     if (matchedInv && matchedInv.quantity > 0) {
                       try {
                         await upsertInventory(
                           {
                             ...matchedInv,
-                            quantity: Math.max(0, matchedInv.quantity - 1),
+                            quantity: Math.max(0, matchedInv.quantity - unitCount),
                             barcode: matchedInv.barcode || impBarcode.trim(),
                             refCode: matchedInv.refCode || impRefCode.trim(),
                             lotNumber: matchedInv.lotNumber || impLotNumber.trim(),
@@ -4838,6 +5192,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     }
                     setShowAddImp(false);
                     setImpTooth('');
+                    setImpExtraUnits([]);
                     setImpBrand('');
                     setImpSize('');
                     setImpBarcode('');
@@ -4850,7 +5205,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   }}
                   className="w-full py-2.5 rounded-2xl bg-cyan-500 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black"
                 >
-                  ثبت ایمپلنت و یادآور مراحل
+                  {impExtraUnits.length > 0
+                    ? `ثبت همزمان ${toPersianDigits(impExtraUnits.length + 1)} ایمپلنت و یادآور مراحل`
+                    : 'ثبت ایمپلنت و یادآور مراحل'}
                 </button>
               </div>
             )}
@@ -4864,144 +5221,211 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   IMPLANT_7_STAGES.findIndex((s) => s.id === im.stage)
                 );
                 const nextStage = IMPLANT_7_STAGES[idx + 1];
+                const itemsSum = (im.surgeryItems || []).reduce(
+                  (s, r) => s + Math.max(0, Number(r.patientFee || 0)),
+                  0
+                );
+                const totalFee = Math.max(im.totalCost || 0, itemsSum);
+                const paidAmt = Math.max(0, Number(im.paidAmount || 0));
+                const remainAmt = Math.max(0, totalFee - paidAmt);
+                const allImplantTeeth = [
+                  im.toothPalmer,
+                  ...(im.extraUnits || []).map((u) => u.toothPalmer),
+                ]
+                  .filter(Boolean)
+                  .join('، ');
+                const unitCount = 1 + (im.extraUnits?.length || 0);
                 return (
-                  <div key={im.id} className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                  <MinaCard
+                    key={im.id}
+                    moduleId="dossier_implant"
+                    patientId={patient.id}
+                    patientName={patient.fullName}
+                    patientPhone={patient.phone}
+                    fileNumber={patient.fileNumber}
+                    recordTitle={
+                      unitCount > 1
+                        ? `${im.brand} (${toPersianDigits(unitCount)} واحد همزمان)`
+                        : `${im.brand}${im.implantSize ? ` (${im.implantSize})` : ''}`
+                    }
+                    toothPalmer={allImplantTeeth}
+                    statusLabel={IMPLANT_7_STAGES[idx]?.label || 'ایمپلنت'}
+                    statusTone={im.stage === 'delivered' ? 'success' : im.stage === 'planned' ? 'warning' : 'info'}
+                    doctorName={im.doctorName}
+                    dateLabel="تاریخ جراحی"
+                    dateText={formatJalaliDisplay(im.surgeryDateKey)}
+                    amountLabel="مبلغ / پرداختی"
+                    amountText={
+                      paidAmt > 0 ? `${formatToman(paidAmt)} / ${formatToman(totalFee)}` : formatToman(totalFee)
+                    }
+                    amountTone="neutral"
+                    balanceLabel="مانده پرونده"
+                    balanceText={remainAmt > 0 ? formatToman(remainAmt) : 'تسویه'}
+                    balanceTone={remainAmt > 0 ? 'danger' : 'success'}
+                    accentHex="#06B6D4"
+                    collapsible
+                    footerActions={
+                      <div className="w-full flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {im.toothPalmer && (
-                            <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
-                          )}
-                          <p className="text-sm font-black text-slate-900">
-                            {im.brand} {im.implantSize ? `(${im.implantSize})` : ''}
-                          </p>
-                          {im.fixtureBarcode && (
-                            <span
-                              dir="ltr"
-                              className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-mono font-bold flex items-center gap-1"
+                          <button
+                            type="button"
+                            onClick={() => setImpScannerTarget(im.id)}
+                            className="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-[10.5px] font-black flex items-center gap-1"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            <span>{im.barcodeCheckedOut ? 'بارکد مجدد' : 'اسکن بارکد خروجی'}</span>
+                          </button>
+                          {nextStage && (
+                            <button
+                              type="button"
+                              onClick={() => void upsertImplant({ ...im, stage: nextStage.id })}
+                              className="px-3 py-1.5 rounded-xl bg-cyan-600 text-white text-[10.5px] font-black"
                             >
-                              <Barcode className="w-3 h-3 text-cyan-400" />
-                              {im.fixtureBarcode}
-                            </span>
+                              مرحله بعد: {nextStage.label}
+                            </button>
                           )}
+                        </div>
+                        {isAdminUser && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setAdminEditTarget({ type: 'implant', record: im })}
+                              className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center shrink-0"
+                              title="ویرایش کامل مدیر"
+                              aria-label="ویرایش مدیر"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteImplant(im.id)}
+                              className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-rose-600 flex items-center justify-center shrink-0"
+                              title="حذف (قفل رمز مدیر)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    }
+                  >
+                    <div className="space-y-2.5">
+                      {im.fixtureBarcode && (
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span
+                            dir="ltr"
+                            className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-mono font-bold inline-flex items-center gap-1"
+                          >
+                            <Barcode className="w-3 h-3 text-cyan-400" />
+                            {im.fixtureBarcode}
+                          </span>
                           {im.barcodeCheckedOut && (
-                            <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                            <span className="text-[10.5px] font-black text-emerald-700">
                               خروجی انبار ثبت شد ✓
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] font-bold text-slate-500 mt-1">
-                          جراح: {im.doctorName} · مرحله: {IMPLANT_7_STAGES[idx]?.label}
-                          {im.totalCost ? ` · ${formatToman(im.totalCost)}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setImpScannerTarget(im.id)}
-                          className="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-[10.5px] font-black flex items-center gap-1"
-                          title="اسکن بارکد و ثبت خروجی بعد کاشت"
-                        >
-                          <QrCode className="w-3.5 h-3.5" />
-                          <span>{im.barcodeCheckedOut ? 'بارکد مجدد' : 'اسکن خروجی'}</span>
-                        </button>
-                        {isAdminUser && (
-                          <button
-                            type="button"
-                            onClick={() => void deleteImplant(im.id)}
-                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center shrink-0"
-                            title="حذف (قفل رمز مدیر)"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {im.surgeryItems && im.surgeryItems.length > 0 && (
-                      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2 space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-black text-slate-500">
-                          <span>ریز مراحل و پزشک انجام‌دهنده (کارکرد از روی کار انجام‌شده)</span>
-                          <span className="text-cyan-700">فقط فیکسچر با مطب</span>
-                        </div>
-                        {im.surgeryItems.map((sItem) => {
-                          const isDone = sItem.done !== false;
-                          return (
+                      )}
+                      {im.extraUnits && im.extraUnits.length > 0 && (
+                        <div className="rounded-xl bg-cyan-50/70 border border-cyan-200/80 p-2 space-y-1">
+                          <span className="text-[10px] font-black text-cyan-900 block">
+                            فیکسچرهای همزمان در این پرونده:
+                          </span>
+                          {im.extraUnits.map((ex) => (
                             <div
-                              key={sItem.id}
-                              className="flex items-center justify-between gap-2 text-[11px] font-bold bg-white rounded-lg px-2 py-1 border border-slate-100"
+                              key={ex.id}
+                              className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-slate-800"
                             >
-                              <div className="min-w-0 truncate">
-                                <span className="font-black text-slate-800">{sItem.title}</span>
-                                <span className="text-slate-500"> · {sItem.doctorName}</span>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="tabular-nums font-black text-slate-700">
-                                  {formatToman(sItem.patientFee)}
+                              <span className="truncate">
+                                {ex.toothPalmer} · {ex.brand}
+                                {ex.implantSize ? ` (${ex.implantSize})` : ''}
+                              </span>
+                              {ex.fixtureBarcode && (
+                                <span dir="ltr" className="font-mono text-[10px] text-cyan-900 shrink-0">
+                                  {ex.fixtureBarcode}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const nextItems = (im.surgeryItems || []).map((it) =>
-                                      it.id === sItem.id ? { ...it, done: !(it.done !== false) } : it
-                                    );
-                                    void upsertImplant({ ...im, surgeryItems: nextItems });
-                                  }}
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                                    isDone
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-amber-100 text-amber-800'
-                                  }`}
-                                >
-                                  {isDone ? 'انجام شد ✓' : 'در انتظار'}
-                                </button>
-                              </div>
+                              )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] tabular-nums">
-                      <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                        <span className="block text-slate-400 font-bold">جراحی</span>
-                        <span className="font-black text-slate-800">{formatJalaliDisplay(im.surgeryDateKey)}</span>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                        <span className="block text-slate-400 font-bold">هیلینگ</span>
-                        <span className="font-black text-slate-800">{formatJalaliDisplay(im.healingDateKey)}</span>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                        <span className="block text-slate-400 font-bold">قالب‌گیری</span>
-                        <span className="font-black text-slate-800">{formatJalaliDisplay(im.impressionDateKey)}</span>
-                      </div>
-                      <div className="rounded-xl bg-cyan-50 px-2 py-1.5">
-                        <span className="block text-cyan-700 font-bold">تحویل</span>
-                        <span className="font-black text-cyan-900">{formatJalaliDisplay(im.deliveryDateKey)}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {IMPLANT_7_STAGES.map((st, sIdx) => (
-                        <div key={st.id} className="flex-1 flex flex-col items-center gap-1">
-                          <div
-                            className={`h-2 w-full rounded-full ${
-                              sIdx <= idx ? 'bg-cyan-500' : 'bg-slate-200'
-                            }`}
-                          />
+                          ))}
                         </div>
-                      ))}
+                      )}
+
+                      {im.surgeryItems && im.surgeryItems.length > 0 && (
+                        <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2 space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-black text-slate-500">
+                            <span>ریز مراحل (کارکرد پزشک فقط از کار انجام‌شده)</span>
+                            <span className="text-cyan-700">فقط فیکسچر با مطب</span>
+                          </div>
+                          {im.surgeryItems.map((sItem) => {
+                            const isDone = sItem.done !== false;
+                            return (
+                              <div
+                                key={sItem.id}
+                                className="flex items-center justify-between gap-2 text-[11px] font-bold bg-white rounded-lg px-2 py-1 border border-slate-100"
+                              >
+                                <div className="min-w-0 truncate">
+                                  <span className="font-black text-slate-800">{sItem.title}</span>
+                                  <span className="text-slate-500"> · {sItem.doctorName}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="tabular-nums font-black text-slate-700">
+                                    {formatToman(sItem.patientFee)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextItems = (im.surgeryItems || []).map((it) =>
+                                        it.id === sItem.id ? { ...it, done: !(it.done !== false) } : it
+                                      );
+                                      void upsertImplant({ ...im, surgeryItems: nextItems });
+                                    }}
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                      isDone
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-amber-100 text-amber-800'
+                                    }`}
+                                  >
+                                    {isDone ? 'انجام شد ✓' : 'در انتظار'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] tabular-nums">
+                        <div className="rounded-xl bg-slate-50 px-2 py-1.5">
+                          <span className="block text-slate-400 font-bold">جراحی</span>
+                          <span className="font-black text-slate-800">{formatJalaliDisplay(im.surgeryDateKey)}</span>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 px-2 py-1.5">
+                          <span className="block text-slate-400 font-bold">هیلینگ</span>
+                          <span className="font-black text-slate-800">{formatJalaliDisplay(im.healingDateKey)}</span>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 px-2 py-1.5">
+                          <span className="block text-slate-400 font-bold">قالب‌گیری</span>
+                          <span className="font-black text-slate-800">{formatJalaliDisplay(im.impressionDateKey)}</span>
+                        </div>
+                        <div className="rounded-xl bg-cyan-50 px-2 py-1.5">
+                          <span className="block text-cyan-700 font-bold">تحویل</span>
+                          <span className="font-black text-cyan-900">{formatJalaliDisplay(im.deliveryDateKey)}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {IMPLANT_7_STAGES.map((st, sIdx) => (
+                          <div key={st.id} className="flex-1 flex flex-col items-center gap-1">
+                            <div
+                              className={`h-2 w-full rounded-full ${
+                                sIdx <= idx ? 'bg-cyan-500' : 'bg-slate-200'
+                              }`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      {im.notes && <p className="text-[11px] text-slate-600">{im.notes}</p>}
                     </div>
-                    {im.notes && <p className="text-[11px] text-slate-600">{im.notes}</p>}
-                    {nextStage && (
-                      <button
-                        type="button"
-                        onClick={() => void upsertImplant({ ...im, stage: nextStage.id })}
-                        className="w-full py-2 rounded-xl bg-cyan-50 text-cyan-700 text-xs font-black"
-                      >
-                        مرحله بعد: {nextStage.label}
-                      </button>
-                    )}
-                  </div>
+                  </MinaCard>
                 );
               })
             )}
@@ -5039,23 +5463,50 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </p>
             ) : (
               pMessages.map((m) => (
-                <div key={m.id} className="rounded-[22px] bg-white p-3.5 space-y-1.5 shadow-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-slate-900">{m.title}</span>
-                    <span className="px-2 py-0.5 rounded-xl bg-orange-50 text-orange-700 text-[10px] font-black">
-                      {m.status === 'sent'
-                        ? 'ارسال‌شده'
-                        : m.status === 'scheduled'
-                        ? 'زمان‌بندی'
-                        : 'پیش‌نویس'}
-                    </span>
-                  </div>
+                <MinaCard
+                  key={m.id}
+                  moduleId="dossier_messages"
+                  patientId={patient.id}
+                  patientName={patient.fullName}
+                  patientPhone={patient.phone}
+                  fileNumber={patient.fileNumber}
+                  recordTitle={m.title}
+                  statusLabel={
+                    m.status === 'sent'
+                      ? 'ارسال‌شده'
+                      : m.status === 'scheduled'
+                      ? 'زمان‌بندی'
+                      : 'پیش‌نویس'
+                  }
+                  statusTone={m.status === 'sent' ? 'success' : m.status === 'scheduled' ? 'warning' : 'neutral'}
+                  doctorName={activeStaff.name}
+                  dateLabel="تاریخ ارسال"
+                  dateText={`${formatJalaliDisplay(m.sentDateKey)}${m.sentTime ? ` · ${toPersianDigits(m.sentTime)}` : ''}`}
+                  amountLabel="کانال"
+                  amountText="پیامک کلینیک"
+                  amountTone="neutral"
+                  balanceLabel="وضعیت"
+                  balanceText={m.status === 'sent' ? 'تحویل‌شده' : 'صف ارسال'}
+                  balanceTone={m.status === 'sent' ? 'success' : 'warning'}
+                  accentHex="#F97316"
+                  collapsible
+                  footerActions={
+                    isAdminUser ? (
+                      <div className="w-full flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setAdminEditTarget({ type: 'message', record: m })}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>ویرایش مدیر</span>
+                        </button>
+                      </div>
+                    ) : undefined
+                  }
+                >
                   <p className="text-xs text-slate-700 leading-relaxed">{m.body}</p>
-                  <p className="text-[10.5px] font-bold text-slate-400 tabular-nums">
-                    {formatJalaliDisplay(m.sentDateKey)}
-                    {m.sentTime ? ` · ${toPersianDigits(m.sentTime)}` : ''}
-                  </p>
-                </div>
+                </MinaCard>
               ))
             )}
           </div>
@@ -5129,15 +5580,19 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </button>
                   </div>
                 </div>
-                <select
+                <RadioSelectField
+                  title="اولویت یادآوری"
                   value={remPriority}
-                  onChange={(e) => setRemPriority(e.target.value as 'high' | 'medium' | 'low')}
-                  className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold"
-                >
-                  <option value="high">فوری</option>
-                  <option value="medium">متوسط</option>
-                  <option value="low">عادی</option>
-                </select>
+                  accentHex="#E11D48"
+                  stackLevel={2}
+                  className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  options={[
+                    { value: 'high', label: 'فوری' },
+                    { value: 'medium', label: 'متوسط' },
+                    { value: 'low', label: 'عادی' },
+                  ]}
+                  onChange={(val) => setRemPriority(val as 'high' | 'medium' | 'low')}
+                />
                 <input
                   type="text"
                   value={remNotes}
@@ -5172,84 +5627,96 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             )}
 
             {pCustomRems.map((cr) => {
-              const priMeta =
-                cr.priority === 'high'
-                  ? { label: 'فوری', cls: 'bg-rose-100 text-rose-700' }
-                  : cr.priority === 'low'
-                  ? { label: 'عادی', cls: 'bg-slate-100 text-slate-600' }
-                  : { label: 'متوسط', cls: 'bg-amber-100 text-amber-800' };
+              const priLabel =
+                cr.priority === 'high' ? 'فوری' : cr.priority === 'low' ? 'عادی' : 'متوسط';
               return (
-                <div
+                <MinaCard
                   key={cr.id}
-                  className="rounded-[22px] bg-white p-3.5 space-y-2 shadow-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className={`text-xs font-black ${cr.done ? 'line-through text-slate-400' : 'text-slate-900'}`}>
-                          {cr.title}
-                        </p>
-                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${priMeta.cls}`}>
-                          {priMeta.label}
-                        </span>
-                      </div>
-                      {cr.notes && (
-                        <p className="text-[11px] text-slate-600 mt-1">{cr.notes}</p>
-                      )}
-                      <p className="text-[11px] font-bold text-slate-500 mt-1 tabular-nums">
-                        {formatJalaliDisplay(cr.dueDateKey)} {cr.time ? `· ${formatPersianTime12(cr.time)}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  moduleId="dossier_reminders"
+                  patientId={patient.id}
+                  patientName={patient.fullName}
+                  patientPhone={patient.phone}
+                  fileNumber={patient.fileNumber}
+                  recordTitle={cr.title}
+                  statusLabel={cr.done ? 'انجام شد' : priLabel}
+                  statusTone={cr.done ? 'success' : cr.priority === 'high' ? 'danger' : 'warning'}
+                  doctorName={activeStaff.name}
+                  dateLabel="موعد یادآوری"
+                  dateText={`${formatJalaliDisplay(cr.dueDateKey)}${cr.time ? ` · ${formatPersianTime12(cr.time)}` : ''}`}
+                  amountLabel="اولویت"
+                  amountText={priLabel}
+                  amountTone="neutral"
+                  balanceLabel="وضعیت"
+                  balanceText={cr.done ? 'تکمیل‌شده' : 'در انتظار'}
+                  balanceTone={cr.done ? 'success' : 'warning'}
+                  accentHex="#E11D48"
+                  collapsible
+                  footerActions={
+                    <div className="w-full flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => void toggleCustomReminderDone(cr.id)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black ${
-                          cr.done ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-50 text-emerald-700'
-                        }`}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black"
                       >
-                        {cr.done ? 'انجام شد' : 'تکمیل'}
+                        {cr.done ? 'انجام شد ✓' : 'علامت انجام'}
                       </button>
                       {isAdminUser && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteCustomReminder(cr.id)}
-                          className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
-                          title="حذف (قفل رمز مدیر)"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setAdminEditTarget({ type: 'reminder', record: cr })}
+                            className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                            title="ویرایش کامل مدیر"
+                            aria-label="ویرایش مدیر"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteCustomReminder(cr.id)}
+                            className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                            title="حذف (قفل رمز مدیر)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       )}
                     </div>
-                  </div>
-                </div>
+                  }
+                >
+                  {cr.notes && <p className="text-xs text-slate-700 leading-relaxed">{cr.notes}</p>}
+                </MinaCard>
               );
             })}
 
             {pAutoRems.map((n) => (
-              <div key={n.id} className="rounded-[22px] bg-white p-3.5 flex items-start justify-between gap-2 shadow-xs">
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-slate-900">{n.title}</p>
-                  <p className="text-[11px] font-bold text-slate-500 mt-0.5">
-                    {n.subtitle} · {formatJalaliDisplay(n.dueDateKey)}
-                  </p>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-lg text-[10px] font-black shrink-0 tabular-nums ${
-                    n.urgency === 'urgent'
-                      ? 'bg-rose-100 text-rose-700'
-                      : n.urgency === 'soon'
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-sky-100 text-sky-700'
-                  }`}
-                >
-                  {n.daysLeft < 0
+              <MinaCard
+                key={n.id}
+                moduleId="dossier_reminders"
+                patientId={patient.id}
+                patientName={patient.fullName}
+                patientPhone={patient.phone}
+                fileNumber={patient.fileNumber}
+                recordTitle={n.title}
+                statusLabel={
+                  n.daysLeft < 0
                     ? `${toPersianDigits(Math.abs(n.daysLeft))} روز گذشته`
                     : n.daysLeft === 0
                     ? 'امروز'
-                    : `${toPersianDigits(n.daysLeft)} روز مانده`}
-                </span>
-              </div>
+                    : `${toPersianDigits(n.daysLeft)} روز مانده`
+                }
+                statusTone={n.urgency === 'urgent' ? 'danger' : n.urgency === 'soon' ? 'warning' : 'info'}
+                doctorName={activeStaff.name}
+                dateLabel="سررسید خودکار"
+                dateText={formatJalaliDisplay(n.dueDateKey)}
+                amountLabel="بخش"
+                amountText={n.subtitle || 'یادآور هوشمند'}
+                amountTone="neutral"
+                balanceLabel="فوریت"
+                balanceText={n.urgency === 'urgent' ? 'فوری' : n.urgency === 'soon' ? 'نزدیک' : 'عادی'}
+                balanceTone={n.urgency === 'urgent' ? 'danger' : n.urgency === 'soon' ? 'warning' : 'info'}
+                accentHex="#E11D48"
+              />
             ))}
 
             {pCustomRems.length === 0 && pAutoRems.length === 0 && (
@@ -5524,6 +5991,28 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 }
                 return;
               }
+              if (target.startsWith('extra:')) {
+                const unitId = target.slice('extra:'.length);
+                setImpExtraUnits((prev) =>
+                  prev.map((u) =>
+                    u.id === unitId
+                      ? {
+                          ...u,
+                          fixtureBarcode: res.barcode,
+                          fixtureRefCode: res.refCode || u.fixtureRefCode,
+                          fixtureLotNumber: res.lotNumber || u.fixtureLotNumber,
+                          brand: res.brand || u.brand,
+                          implantSize: res.size || u.implantSize,
+                          fixtureOwnerCost:
+                            res.matchedPreset?.defaultFixtureOwnerCost ?? u.fixtureOwnerCost,
+                          surgeryFee:
+                            res.matchedPreset?.defaultSurgeryPatientFee ?? u.surgeryFee,
+                        }
+                      : u
+                  )
+                );
+                return;
+              }
               const targetImp = pImplants.find((x) => x.id === target);
               if (targetImp) {
                 const matchedInv =
@@ -5576,7 +6065,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         onClose={() => setVisitPlannerOpen(false)}
         initialPatient={patient}
         stackLevel={1}
-        onOpenImplantForTooth={(pat, tooth, doc) => {
+        onOpenImplantForTooth={(pat, tooth, doc, extraTeeth) => {
           try {
             sessionStorage.setItem(
               'minadental_focus_patient_module',
@@ -5586,6 +6075,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 targetModule: 'implant',
                 autoOpenNew: true,
                 toothPalmer: tooth,
+                extraTeeth: extraTeeth && extraTeeth.length > 0 ? extraTeeth : undefined,
                 doctorName: doc,
               })
             );
@@ -5600,6 +6090,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
+      <AdminRecordEditSheet
+        target={adminEditTarget}
+        onClose={() => setAdminEditTarget(null)}
+        stackLevel={2}
+      />
     </>
   );
 };

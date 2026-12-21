@@ -1,19 +1,32 @@
-import React from 'react';
-import { Plus, ScanBarcode, ShieldCheck } from 'lucide-react';
-import { PalmerBadge } from '../../components/PalmerBadge';
+import React, { useState } from 'react';
+import { Check, Edit3, Plus, ScanBarcode, ShieldCheck, Trash2, X } from 'lucide-react';
+import { JalaliDatePicker } from '../../components/JalaliDatePicker';
+import { RadioSelectField } from '../../components/RadioListPickerModal';
+import { TomanAmountInput } from '../../components/TomanAmountInput';
+import { MinaCard } from '../../components/UnifiedRecordCard';
 import { IMPLANT_BRAND_PRESETS } from '../../data/implantCatalog';
-import type { ImplantCase, InventoryItem, StaffMember } from '../../types/clinic';
+import type { ImplantCase, ImplantSessionPayment, InventoryItem, StaffMember } from '../../types/clinic';
 import { triggerHaptic } from '../../utils/haptics';
 import { computeImplantCaseEconomics } from '../../utils/implantShareCalc';
 import { formatJalaliDisplay, toPersianDigits } from '../../utils/jalali';
 import { IMPLANT_STEPS, PAYMENT_METHOD_LABELS, PaymentMethod, shortToman } from './constants';
+
+function buildImplantTeethDisplay(im: ImplantCase): string {
+  return [im.toothPalmer, ...(im.extraUnits || []).map((u) => u.toothPalmer)]
+    .filter(Boolean)
+    .join('، ');
+}
 
 interface ImplantPaymentsTabProps {
   implants: ImplantCase[];
   filteredImplants: ImplantCase[];
   doctorShareRules: StaffMember[];
   canManageImplant: boolean;
+  isAdminUser?: boolean;
   onOpenSessionPaymentModal: (im: ImplantCase) => void;
+  onEditImplant?: (im: ImplantCase) => void;
+  onUpdateSessionPayment?: (im: ImplantCase, updated: ImplantSessionPayment) => Promise<void>;
+  onDeleteSessionPayment?: (im: ImplantCase, paymentId: string) => Promise<void>;
 }
 
 export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
@@ -21,33 +34,63 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
   filteredImplants,
   doctorShareRules,
   canManageImplant,
+  isAdminUser = false,
   onOpenSessionPaymentModal,
+  onEditImplant,
+  onUpdateSessionPayment,
+  onDeleteSessionPayment,
 }) => {
+  const [editingSp, setEditingSp] = useState<{
+    implantId: string;
+    payment: ImplantSessionPayment;
+  } | null>(null);
+  const [spAmount, setSpAmount] = useState(0);
+  const [spDate, setSpDate] = useState('');
+  const [spMethod, setSpMethod] = useState<PaymentMethod>('pos');
+  const [spStage, setSpStage] = useState<string>('surgery');
+  const [spNotes, setSpNotes] = useState('');
+
+  const startEditSp = (im: ImplantCase, sp: ImplantSessionPayment) => {
+    setEditingSp({ implantId: im.id, payment: sp });
+    setSpAmount(Math.round(sp.amount || 0));
+    setSpDate(sp.dateKey || im.surgeryDateKey);
+    setSpMethod((sp.paymentMethod || sp.method || 'pos') as PaymentMethod);
+    setSpStage(sp.stageTag || sp.stage || 'surgery');
+    setSpNotes(sp.note || '');
+  };
+
   return (
     <div className="space-y-3">
       <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2 text-xs tabular-nums">
         <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500">هزینه کل</span>
+          <span className="font-bold text-slate-500">هزینه کل ایمپلنت‌ها</span>
           <span className="font-black text-cyan-600">
             {shortToman(
-              implants.reduce((s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPatientFee, 0)
+              implants.reduce(
+                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPatientFee,
+                0
+              )
             )}
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500">دریافتی</span>
+          <span className="font-bold text-slate-500">دریافتی واقعی مطب</span>
           <span className="font-black text-emerald-600">
             {shortToman(
-              implants.reduce((s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPaidByPatient, 0)
+              implants.reduce(
+                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPaidByPatient,
+                0
+              )
             )}
           </span>
         </div>
         <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
-          <span className="font-bold text-slate-500">مانده</span>
+          <span className="font-bold text-slate-500">مانده بدهی بیماران به مطب</span>
           <span className="font-black text-rose-600">
             {shortToman(
               implants.reduce(
-                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).remainingPatientBalance,
+                (s, im) =>
+                  s + computeImplantCaseEconomics(im, doctorShareRules).remainingPatientBalance,
                 0
               )
             )}
@@ -59,72 +102,209 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
         {filteredImplants.map((im) => {
           const econ = computeImplantCaseEconomics(im, doctorShareRules);
           const curStep = IMPLANT_STEPS.find((s) => s.id === im.stage) ?? IMPLANT_STEPS[0];
+          const unitCount = 1 + (im.extraUnits?.length || 0);
           return (
-            <div
+            <MinaCard
               key={im.id}
-              className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.035)]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[13.5px] font-black text-slate-900 truncate">{im.patientName}</span>
-                  <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${curStep.badgeCls}`}>
-                    {curStep.shortLabel}
-                  </span>
-                  {canManageImplant && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenSessionPaymentModal(im)}
-                      className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[10.5px] font-black flex items-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>دریافتی</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-100 space-y-1 text-xs tabular-nums">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">هزینه کل</span>
-                  <span className="font-black text-cyan-600">{shortToman(econ.totalPatientFee)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">دریافتی</span>
-                  <span className="font-black text-emerald-600">{shortToman(econ.totalPaidByPatient)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">مانده</span>
-                  <span className={`font-black ${econ.remainingPatientBalance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                    {econ.remainingPatientBalance > 0 ? shortToman(econ.remainingPatientBalance) : 'تسویه ✓'}
-                  </span>
-                </div>
-              </div>
-
-              {im.sessionPayments && im.sessionPayments.length > 0 && (
-                <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                  {im.sessionPayments.map((sp) => {
-                    const stageKey = sp.stageTag || sp.stage || 'surgery';
-                    const methodKey = (sp.paymentMethod || sp.method || 'pos') as PaymentMethod;
-                    return (
-                      <div
-                        key={sp.id}
-                        className="rounded-xl bg-slate-50 px-2.5 py-1.5 flex items-center justify-between text-[11px] tabular-nums"
+              moduleId="implant_payments"
+              patientId={im.patientId}
+              patientName={im.patientName}
+              recordTitle={
+                unitCount > 1
+                  ? `${im.brand} (${toPersianDigits(unitCount)} واحد)`
+                  : im.brand
+              }
+              toothPalmer={buildImplantTeethDisplay(im)}
+              statusLabel={curStep.shortLabel}
+              statusTone={
+                im.stage === 'delivered'
+                  ? 'success'
+                  : econ.remainingPatientBalance > 0
+                  ? 'warning'
+                  : 'info'
+              }
+              doctorName={im.doctorName}
+              dateLabel="جایگذاری"
+              dateText={formatJalaliDisplay(im.surgeryDateKey)}
+              amountLabel="پرداختی"
+              amountText={
+                econ.totalPaidByPatient > 0 ? shortToman(econ.totalPaidByPatient) : '۰ تومان'
+              }
+              amountTone={econ.totalPaidByPatient > 0 ? 'success' : 'neutral'}
+              balanceLabel="مانده"
+              balanceText={
+                econ.remainingPatientBalance > 0
+                  ? shortToman(econ.remainingPatientBalance)
+                  : 'تسویه ✓'
+              }
+              balanceTone={econ.remainingPatientBalance > 0 ? 'danger' : 'success'}
+              accentHex="#06B6D4"
+              smsContextHint="debt"
+              collapsible
+              footerActions={
+                canManageImplant || (isAdminUser && onEditImplant) ? (
+                  <div className="w-full flex items-center gap-1.5">
+                    {canManageImplant && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSessionPaymentModal(im)}
+                        className="flex-1 h-9 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center justify-center gap-1.5"
                       >
-                        <span className="font-bold text-slate-600 truncate">
-                          {IMPLANT_STEPS.find((s) => s.id === stageKey)?.shortLabel || stageKey} · {formatJalaliDisplay(sp.dateKey)}
-                        </span>
-                        <span className="font-black text-emerald-600 shrink-0">
-                          {shortToman(sp.amount)} · {PAYMENT_METHOD_LABELS[methodKey]}
-                        </span>
-                      </div>
-                    );
-                  })}
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>ثبت دریافتی / چک / قسط</span>
+                      </button>
+                    )}
+                    {isAdminUser && onEditImplant && (
+                      <button
+                        type="button"
+                        onClick={() => onEditImplant(im)}
+                        className="h-9 px-3 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-black flex items-center justify-center gap-1 shrink-0"
+                        aria-label="ویرایش کامل ایمپلنت (مدیر)"
+                        title="ویرایش کامل ایمپلنت (مدیر)"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>ویرایش</span>
+                      </button>
+                    )}
+                  </div>
+                ) : undefined
+              }
+            >
+              <div className="space-y-2 text-xs tabular-nums">
+                <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 flex items-center justify-between">
+                  <span className="font-bold text-slate-500">جمع کل تعرفه پرونده</span>
+                  <span className="font-black text-cyan-700">{shortToman(econ.totalPatientFee)}</span>
                 </div>
-              )}
-            </div>
+                {im.sessionPayments && im.sessionPayments.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {im.sessionPayments.map((sp) => {
+                      const stageKey = sp.stageTag || sp.stage || 'surgery';
+                      const methodKey = (sp.paymentMethod || sp.method || 'pos') as PaymentMethod;
+                      const isEditingThis =
+                        editingSp?.implantId === im.id && editingSp.payment.id === sp.id;
+                      if (isEditingThis && isAdminUser && onUpdateSessionPayment) {
+                        return (
+                          <div
+                            key={sp.id}
+                            className="rounded-xl bg-indigo-50/80 border border-indigo-200 p-2.5 space-y-2"
+                          >
+                            <div className="grid grid-cols-2 gap-2">
+                              <TomanAmountInput value={spAmount} onChange={setSpAmount} label="مبلغ (تومان)" />
+                              <JalaliDatePicker modal compact value={spDate} onChange={setSpDate} label="تاریخ" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <RadioSelectField
+                                title="روش پرداخت"
+                                value={spMethod}
+                                accentHex="#4F46E5"
+                                stackLevel={2}
+                                className="w-full rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                                options={(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((mk) => ({
+                                  value: mk,
+                                  label: PAYMENT_METHOD_LABELS[mk],
+                                }))}
+                                onChange={(val) => setSpMethod(val as PaymentMethod)}
+                              />
+                              <RadioSelectField
+                                title="مرحله پرداخت"
+                                value={spStage}
+                                accentHex="#4F46E5"
+                                stackLevel={2}
+                                className="w-full rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                                options={IMPLANT_STEPS.map((st) => ({
+                                  value: st.id,
+                                  label: st.shortLabel,
+                                }))}
+                                onChange={(val) => setSpStage(val)}
+                              />
+                            </div>
+                            <input
+                              type="text"
+                              value={spNotes}
+                              onChange={(e) => setSpNotes(e.target.value)}
+                              placeholder="یادداشت پرداخت..."
+                              className="w-full rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (spAmount <= 0) return;
+                                  await onUpdateSessionPayment(im, {
+                                    ...sp,
+                                    amount: Math.round(spAmount),
+                                    dateKey: spDate || sp.dateKey,
+                                    paymentMethod: spMethod,
+                                    method: spMethod,
+                                    stageTag: spStage as ImplantSessionPayment['stageTag'],
+                                    stage: spStage as ImplantSessionPayment['stage'],
+                                    note: spNotes.trim() || undefined,
+                                  });
+                                  setEditingSp(null);
+                                }}
+                                className="flex-1 h-8 rounded-xl bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center gap-1"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>ذخیره تغییر</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingSp(null)}
+                                className="h-8 px-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-[11px] font-black flex items-center justify-center"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          key={sp.id}
+                          className="rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                        >
+                          <span className="font-bold text-slate-700 truncate">
+                            {IMPLANT_STEPS.find((s) => s.id === stageKey)?.shortLabel || stageKey} ·{' '}
+                            {formatJalaliDisplay(sp.dateKey)}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="font-black text-emerald-700">
+                              {shortToman(sp.amount)} · {PAYMENT_METHOD_LABELS[methodKey]}
+                            </span>
+                            {isAdminUser && onUpdateSessionPayment && (
+                              <button
+                                type="button"
+                                onClick={() => startEditSp(im, sp)}
+                                className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                                aria-label="ویرایش پرداخت مرحله‌ای (مدیر)"
+                                title="ویرایش پرداخت مرحله‌ای (مدیر)"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                            )}
+                            {isAdminUser && onDeleteSessionPayment && (
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteSessionPayment(im, sp.id)}
+                                className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center"
+                                aria-label="حذف پرداخت مرحله‌ای (مدیر)"
+                                title="حذف پرداخت مرحله‌ای (مدیر)"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] font-bold text-slate-400 text-center py-1">
+                    هنوز پرداخت مرحله‌ای ثبت نشده است
+                  </p>
+                )}
+              </div>
+            </MinaCard>
           );
         })}
       </div>
@@ -137,10 +317,12 @@ interface ImplantBarcodesTabProps {
   filteredImplants: ImplantCase[];
   inventory: InventoryItem[];
   canManageImplant: boolean;
+  isAdminUser?: boolean;
   onScanTargetCase: (im: ImplantCase) => void;
   onOpenImplantPassportSlip: (im: ImplantCase) => void;
   onReturnFixtureToInventory: (im: ImplantCase) => Promise<void>;
   onQuickCreatePreset: (brand: string) => void;
+  onEditImplant?: (im: ImplantCase) => void;
 }
 
 export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
@@ -148,10 +330,12 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
   filteredImplants,
   inventory,
   canManageImplant,
+  isAdminUser = false,
   onScanTargetCase,
   onOpenImplantPassportSlip,
   onReturnFixtureToInventory,
   onQuickCreatePreset,
+  onEditImplant,
 }) => {
   return (
     <div className="space-y-3">
@@ -166,75 +350,113 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
           className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm"
         >
           <ScanBarcode className="w-4 h-4" />
-          <span>اسکن بارکد فیکسچر</span>
+          <span>اسکن زنده بارکد فیکسچر</span>
         </button>
       )}
 
       <div className="space-y-2">
-        {filteredImplants.map((im) => (
-          <div
-            key={im.id}
-            className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2 text-xs"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-black text-slate-900 truncate">{im.patientName}</span>
-                <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
+        {filteredImplants.map((im) => {
+          const unitCount = 1 + (im.extraUnits?.length || 0);
+          return (
+            <MinaCard
+              key={im.id}
+              moduleId="implant_barcodes"
+              patientId={im.patientId}
+              patientName={im.patientName}
+              recordTitle={
+                unitCount > 1
+                  ? `${im.brand} (${toPersianDigits(unitCount)} واحد)`
+                  : im.brand
+              }
+              toothPalmer={buildImplantTeethDisplay(im)}
+              statusLabel={im.barcodeCheckedOut ? 'ثبت شد ✓' : 'ثبت نشده'}
+              statusTone={im.barcodeCheckedOut ? 'success' : 'warning'}
+              doctorName={im.doctorName}
+              dateLabel="جراحی"
+              dateText={formatJalaliDisplay(im.surgeryDateKey)}
+              amountLabel="بارکد فیکسچر"
+              amountText={im.fixtureBarcode || '—'}
+              amountTone={im.fixtureBarcode ? 'success' : 'neutral'}
+              balanceLabel="LOT / سایز"
+              balanceText={im.fixtureLotNumber || im.implantSize || '—'}
+              balanceTone="info"
+              accentHex="#06B6D4"
+              collapsible
+              footerActions={
+                <div className="w-full flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onScanTargetCase(im);
+                    }}
+                    className="flex-1 h-9 rounded-xl bg-cyan-600 text-white text-[11px] font-black flex items-center justify-center gap-1"
+                  >
+                    <ScanBarcode className="w-3.5 h-3.5" />
+                    <span>اسکن زنده</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenImplantPassportSlip(im)}
+                    className="h-9 px-3 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black flex items-center gap-1"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>پاسپورت</span>
+                  </button>
+                  {im.barcodeCheckedOut && canManageImplant && (
+                    <button
+                      type="button"
+                      onClick={() => void onReturnFixtureToInventory(im)}
+                      className="h-9 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-black"
+                    >
+                      برگشت
+                    </button>
+                  )}
+                  {isAdminUser && onEditImplant && (
+                    <button
+                      type="button"
+                      onClick={() => onEditImplant(im)}
+                      className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 flex items-center justify-center shrink-0"
+                      aria-label="ویرایش کامل ایمپلنت (مدیر)"
+                      title="ویرایش کامل ایمپلنت (مدیر)"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              }
+            >
+              <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 space-y-1 text-[11px] tabular-nums">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-500">کد REF</span>
+                  <span className="font-black text-slate-800 dir-ltr">{im.fixtureRefCode || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-500">سایز ایمپلنت</span>
+                  <span className="font-black text-slate-800 dir-ltr">{im.implantSize || '—'}</span>
+                </div>
+                {im.extraUnits && im.extraUnits.length > 0 && (
+                  <div className="pt-1 border-t border-slate-200/70 space-y-1">
+                    {im.extraUnits.map((ex) => (
+                      <div key={ex.id} className="flex items-center justify-between text-[10.5px]">
+                        <span className="font-bold text-cyan-800">
+                          پایه همزمان {ex.toothPalmer} ({ex.brand || im.brand})
+                        </span>
+                        <span className="font-bold text-slate-600 dir-ltr">
+                          {ex.fixtureBarcode || ex.implantSize}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
-                  im.barcodeCheckedOut
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                {im.barcodeCheckedOut ? 'ثبت شد ✓' : 'ثبت نشده'}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 tabular-nums">
-              <span className="truncate">{im.brand}</span>
-              <span className="dir-ltr text-slate-700 shrink-0">
-                {im.fixtureBarcode || '—'}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onScanTargetCase(im);
-                }}
-                className="flex-1 h-9 rounded-xl bg-cyan-600 text-white text-[11px] font-black flex items-center justify-center gap-1"
-              >
-                <ScanBarcode className="w-3.5 h-3.5" />
-                <span>اسکن</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenImplantPassportSlip(im)}
-                className="h-9 px-3 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black flex items-center gap-1"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>پاسپورت</span>
-              </button>
-              {im.barcodeCheckedOut && canManageImplant && (
-                <button
-                  type="button"
-                  onClick={() => void onReturnFixtureToInventory(im)}
-                  className="h-9 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-black"
-                >
-                  برگشت
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
+            </MinaCard>
+          );
+        })}
       </div>
 
       <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
-        <span className="block text-xs font-black text-slate-800">فیکسچرها</span>
+        <span className="block text-xs font-black text-slate-800">کاتالوگ فیکسچرها</span>
         <div className="space-y-2">
           {IMPLANT_BRAND_PRESETS.map((b) => {
             const invMatch = inventory.find(
@@ -278,12 +500,16 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     <span className="font-bold text-slate-600 dir-ltr">{b.defaultBarcode}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-400">فیکسچر</span>
-                    <span className="font-black text-amber-600">{shortToman(b.defaultFixtureOwnerCost)}</span>
+                    <span className="font-bold text-slate-400">هزینه فیکسچر (با مطب)</span>
+                    <span className="font-black text-amber-600">
+                      {shortToman(b.defaultFixtureOwnerCost)}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-400">تعرفه جراحی</span>
-                    <span className="font-black text-cyan-600">{shortToman(b.defaultSurgeryPatientFee)}</span>
+                    <span className="font-black text-cyan-600">
+                      {shortToman(b.defaultSurgeryPatientFee)}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -299,19 +525,25 @@ interface ImplantSharesTabProps {
   implants: ImplantCase[];
   filteredImplants: ImplantCase[];
   doctorShareRules: StaffMember[];
+  isAdminUser?: boolean;
+  onEditImplant?: (im: ImplantCase) => void;
 }
 
 export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
   implants,
   filteredImplants,
   doctorShareRules,
+  isAdminUser = false,
+  onEditImplant,
 }) => {
   return (
     <div className="space-y-3">
       <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-2 text-xs tabular-nums">
-        <span className="block font-black text-slate-800 pb-1">کارکرد ایمپلنت</span>
+        <span className="block font-black text-slate-800 pb-1">
+          کارکرد انجام‌شده و سهم پزشکان (مستقل از بدهی بیمار)
+        </span>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-cyan-700">کارکرد</span>
+          <span className="font-bold text-cyan-700">کارکرد انجام‌شده</span>
           <span className="font-black text-cyan-700">
             {shortToman(
               implants.reduce(
@@ -322,18 +554,19 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-amber-600">فیکسچر</span>
+          <span className="font-bold text-amber-600">هزینه فیکسچر (مختص مطب)</span>
           <span className="font-black text-amber-600">
             {shortToman(
               implants.reduce(
-                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalFixtureOwnerCost,
+                (s, im) =>
+                  s + computeImplantCaseEconomics(im, doctorShareRules).totalFixtureOwnerCost,
                 0
               )
             )}
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-emerald-600">سهم پزشکان</span>
+          <span className="font-bold text-emerald-600">سهم قطعی پزشکان</span>
           <span className="font-black text-emerald-600">
             {shortToman(
               implants.reduce(
@@ -360,64 +593,100 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
         {filteredImplants.map((im) => {
           const econ = computeImplantCaseEconomics(im, doctorShareRules);
           const perDocList = Object.values(econ.perDoctor);
+          const unitCount = 1 + (im.extraUnits?.length || 0);
           return (
-            <div
+            <MinaCard
               key={im.id}
-              className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.035)]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[13.5px] font-black text-slate-900 truncate">{im.patientName}</span>
-                  <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
-                </div>
-                <span className="text-[11px] font-bold text-slate-400 shrink-0">{im.brand}</span>
-              </div>
-
-              <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs tabular-nums">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">کارکرد</span>
-                  <span className="font-black text-cyan-600">{shortToman(econ.performedPatientFee)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">فیکسچر</span>
-                  <span className="font-black text-amber-600">{shortToman(econ.totalFixtureOwnerCost)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">خالص مطب</span>
-                  <span className="font-black text-indigo-600">{shortToman(econ.totalOwnerNetShare)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">مانده بیمار</span>
-                  <span className={`font-black ${econ.remainingPatientBalance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                    {econ.remainingPatientBalance > 0 ? shortToman(econ.remainingPatientBalance) : 'تسویه ✓'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                {perDocList.map((d) => (
-                  <div
-                    key={d.doctorName}
-                    className="rounded-xl bg-slate-50 px-3 py-2 space-y-1 text-[11px] tabular-nums"
+              moduleId="implant_shares"
+              patientId={im.patientId}
+              patientName={im.patientName}
+              recordTitle={
+                unitCount > 1
+                  ? `${im.brand} (${toPersianDigits(unitCount)} واحد)`
+                  : im.brand
+              }
+              toothPalmer={buildImplantTeethDisplay(im)}
+              statusLabel={`${toPersianDigits(econ.performedItemsCount)} مرحله انجام‌شده`}
+              statusTone={econ.performedItemsCount > 0 ? 'success' : 'neutral'}
+              doctorName={im.doctorName}
+              dateLabel="جراحی"
+              dateText={formatJalaliDisplay(im.surgeryDateKey)}
+              amountLabel="کارکرد انجام‌شده"
+              amountText={shortToman(econ.performedPatientFee)}
+              amountTone="neutral"
+              balanceLabel="سهم قطعی پزشک"
+              balanceText={shortToman(econ.totalDoctorsShare)}
+              balanceTone="success"
+              accentHex="#06B6D4"
+              collapsible
+              footerActions={
+                isAdminUser && onEditImplant ? (
+                  <button
+                    type="button"
+                    onClick={() => onEditImplant(im)}
+                    className="w-full h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-black flex items-center justify-center gap-1.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-black text-slate-900">{d.doctorName}</span>
-                      <span className="font-black text-emerald-600">{shortToman(d.doctorShare)}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500">
-                      <span>کارکرد</span>
-                      <span>{shortToman(d.grossRevenue)}</span>
-                    </div>
-                    {d.labDeduction > 0 && (
-                      <div className="flex items-center justify-between text-[10.5px] font-bold text-pink-600">
-                        <span>لابراتوار</span>
-                        <span>{shortToman(d.labDeduction)}</span>
-                      </div>
-                    )}
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>ویرایش کامل پرونده ایمپلنت (مدیر)</span>
+                  </button>
+                ) : undefined
+              }
+            >
+              <div className="space-y-2 text-xs tabular-nums">
+                <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-500">هزینه فیکسچر (با مطب)</span>
+                    <span className="font-black text-amber-600">
+                      {shortToman(econ.totalFixtureOwnerCost)}
+                    </span>
                   </div>
-                ))}
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-500">سهم خالص مطب</span>
+                    <span className="font-black text-indigo-600">
+                      {shortToman(econ.totalOwnerNetShare)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
+                    <span className="font-bold text-slate-500">مانده بدهی بیمار به مطب</span>
+                    <span
+                      className={`font-black ${
+                        econ.remainingPatientBalance > 0 ? 'text-rose-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {econ.remainingPatientBalance > 0
+                        ? shortToman(econ.remainingPatientBalance)
+                        : 'تسویه ✓'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {perDocList.map((d) => (
+                    <div
+                      key={d.doctorName}
+                      className="rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-3 py-2 space-y-1 text-[11px] tabular-nums"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-slate-900">{d.doctorName}</span>
+                        <span className="font-black text-emerald-700">
+                          سهم: {shortToman(d.doctorShare)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500">
+                        <span>کارکرد انجام‌شده</span>
+                        <span>{shortToman(d.grossRevenue)}</span>
+                      </div>
+                      {d.labDeduction > 0 && (
+                        <div className="flex items-center justify-between text-[10.5px] font-bold text-pink-600">
+                          <span>کسر لابراتوار</span>
+                          <span>{shortToman(d.labDeduction)}</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            </MinaCard>
           );
         })}
       </div>

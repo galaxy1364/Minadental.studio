@@ -16,7 +16,9 @@ import { GlassBottomSheet, SheetDrillRow } from '../../components/GlassBottomShe
 import { JalaliDatePicker } from '../../components/JalaliDatePicker';
 import { formatPalmerUnicode, PalmerBadge } from '../../components/PalmerBadge';
 import { PalmerToothPicker } from '../../components/PalmerBadge';
+import { RadioSelectField } from '../../components/RadioListPickerModal';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
+import { buildSmartPatientOptions, getRecentSmartWorks } from '../../utils/smartWorkflowTracker';
 import { VoiceDictationButton } from '../../components/VoiceDictationButton';
 import {
   CUSTOM_OTHER_VALUE,
@@ -316,6 +318,28 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
         {labFormStep === 1 ? (
           <form id="lab-order-main-form" onSubmit={onNextStep} className="space-y-2.5">
             <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+              {/* Smart Latest-Case / Work One-Tap Suggestion */}
+              {!labPatientId && (() => {
+                const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
+                if (!latest?.patientId) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLabPatientId(latest.patientId!);
+                      const matchedPat = patients.find((p) => p.id === latest.patientId);
+                      if (matchedPat) setLabPatientSnapshot(matchedPat);
+                      if (latest.toothPalmer) setLabTooth(latest.toothPalmer);
+                    }}
+                    className="w-full rounded-2xl bg-pink-50/90 border border-pink-200/80 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
+                  >
+                    <span className="text-[11px] font-black text-pink-900 truncate">
+                      پیشنهاد هوشمند: {latest.patientName} · {latest.title}
+                    </span>
+                    <span className="text-[10.5px] font-black text-pink-700 shrink-0">انتخاب سریع</span>
+                  </button>
+                );
+              })()}
               {/* Patient Search & Select */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-600">
@@ -374,10 +398,31 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     )}
                   </div>
                 )}
-                <select
+                <RadioSelectField
+                  title="انتخاب بیمار"
                   value={labPatientId}
-                  onChange={(e) => {
-                    const id = e.target.value;
+                  placeholder="— انتخاب بیمار —"
+                  searchable
+                  searchPlaceholder="جستجوی نام یا شماره پرونده..."
+                  accentHex="#EC4899"
+                  stackLevel={1}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
+                  options={buildSmartPatientOptions(patients, {
+                    extraPrefixOptions:
+                      labPatientSnapshot &&
+                      !patients.some((p) => p.id === labPatientSnapshot.id)
+                        ? [
+                            {
+                              value: labPatientSnapshot.id,
+                              label: labPatientSnapshot.fullName,
+                              subtitle: `پرونده ${toPersianDigits(labPatientSnapshot.fileNumber)}`,
+                              badge: 'انتخاب‌شده',
+                              badgeTone: 'blue',
+                            },
+                          ]
+                        : undefined,
+                  })}
+                  onChange={(id) => {
                     setLabPatientId(id);
                     const snap =
                       patients.find((p) => p.id === id) ??
@@ -403,46 +448,55 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                       setLabLinkedTreatmentId('');
                     }
                   }}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
-                >
-                  <option value="">— انتخاب بیمار —</option>
-                  {labPatientSnapshot &&
-                    !patients.some((p) => p.id === labPatientSnapshot.id) && (
-                      <option value={labPatientSnapshot.id}>
-                        {labPatientSnapshot.fullName} ({labPatientSnapshot.fileNumber})
-                      </option>
-                    )}
-                  {patients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName} ({p.fileNumber})
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               {/* Category + Lab Partner */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">دسته</label>
-                  <select
+                  <RadioSelectField
+                    title="دسته پروتز"
                     value={labType}
-                    onChange={(e) =>
-                      onSwitchLabCategory(e.target.value as 'fixed' | 'mobile')
-                    }
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="fixed">پروتز ثابت</option>
-                    <option value="mobile">پروتز متحرک</option>
-                  </select>
+                    accentHex="#EC4899"
+                    stackLevel={1}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={[
+                      { value: 'fixed', label: 'پروتز ثابت' },
+                      { value: 'mobile', label: 'پروتز متحرک' },
+                    ]}
+                    onChange={(val) => onSwitchLabCategory(val as 'fixed' | 'mobile')}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
                     لابراتوار <span className="text-rose-600">*</span>
                   </label>
-                  <select
+                  <RadioSelectField
+                    title="انتخاب لابراتوار"
                     value={selectedLabName}
-                    onChange={(e) => {
-                      const chosenName = e.target.value;
+                    placeholder="— انتخاب لابراتوار —"
+                    searchable
+                    accentHex="#EC4899"
+                    stackLevel={1}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={labs
+                      .filter((lb) => lb.active !== false || lb.name === selectedLabName)
+                      .sort(
+                        (a, b) =>
+                          (a.type === labType ? -1 : 1) - (b.type === labType ? -1 : 1)
+                      )
+                      .map((lb) => ({
+                        value: lb.name,
+                        label: lb.name,
+                        subtitle:
+                          lb.type === 'fixed'
+                            ? 'پروتز ثابت'
+                            : lb.type === 'mobile'
+                            ? 'پروتز متحرک'
+                            : undefined,
+                      }))}
+                    onChange={(chosenName) => {
                       setSelectedLabName(chosenName);
                       const found = labs.find((x) => x.name === chosenName);
                       if (found) {
@@ -459,21 +513,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                         }
                       }
                     }}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="">— انتخاب لابراتوار —</option>
-                    {labs
-                      .filter((lb) => lb.active !== false || lb.name === selectedLabName)
-                      .sort(
-                        (a, b) =>
-                          (a.type === labType ? -1 : 1) - (b.type === labType ? -1 : 1)
-                      )
-                      .map((lb) => (
-                        <option key={lb.id} value={lb.name}>
-                          {lb.name}
-                        </option>
-                      ))}
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -483,19 +523,23 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   <label className="block text-xs font-bold text-slate-600 mb-1">
                     نوع کار <span className="text-rose-600">*</span>
                   </label>
-                  <select
+                  <RadioSelectField
+                    title="نوع کار لابراتوار"
                     value={workTypeChoice}
-                    onChange={(e) => onSelectWorkOption(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="">— انتخاب نوع کار —</option>
-                    {currentWorkOptions.map((opt) => (
-                      <option key={opt.id} value={opt.label}>
-                        {opt.label}
-                      </option>
-                    ))}
-                    <option value={CUSTOM_OTHER_VALUE}>سایر...</option>
-                  </select>
+                    placeholder="— انتخاب نوع کار —"
+                    searchable
+                    accentHex="#EC4899"
+                    stackLevel={1}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={[
+                      ...currentWorkOptions.map((opt) => ({
+                        value: opt.label,
+                        label: opt.label,
+                      })),
+                      { value: CUSTOM_OTHER_VALUE, label: 'سایر (عنوان دلخواه)...' },
+                    ]}
+                    onChange={(val) => onSelectWorkOption(val)}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">واحد</label>
@@ -542,19 +586,23 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   <label className="block text-xs font-bold text-slate-600 mb-1">
                     جنس / متریال <span className="text-rose-600">*</span>
                   </label>
-                  <select
+                  <RadioSelectField
+                    title="جنس / متریال"
                     value={materialChoice}
-                    onChange={(e) => setMaterialChoice(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="">— انتخاب متریال —</option>
-                    {currentMaterialOptions.map((m) => (
-                      <option key={m.id} value={m.label}>
-                        {m.label}
-                      </option>
-                    ))}
-                    <option value={CUSTOM_OTHER_VALUE}>سایر...</option>
-                  </select>
+                    placeholder="— انتخاب متریال —"
+                    searchable
+                    accentHex="#EC4899"
+                    stackLevel={1}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={[
+                      ...currentMaterialOptions.map((m) => ({
+                        value: m.label,
+                        label: m.label,
+                      })),
+                      { value: CUSTOM_OTHER_VALUE, label: 'سایر (دلخواه)...' },
+                    ]}
+                    onChange={(val) => setMaterialChoice(val)}
+                  />
                 </div>
                 <DoctorLockField
                   mode="name"
@@ -915,19 +963,23 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
           {patTreatmentsForLab.length > 0 && (
             <div className="space-y-2 pt-2 border-t border-slate-100">
               <label className="block text-xs font-bold text-slate-600">اتصال به درمان</label>
-              <select
+              <RadioSelectField
+                title="اتصال به درمان پرونده"
                 value={labLinkedTreatmentId}
-                onChange={(e) => setLabLinkedTreatmentId(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">بدون اتصال</option>
-                {patTreatmentsForLab.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title} ({formatPalmerUnicode(t.toothPalmer)}) ·{' '}
-                    {formatJalaliDisplay(t.dateKey)}
-                  </option>
-                ))}
-              </select>
+                placeholder="بدون اتصال"
+                accentHex="#EC4899"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={[
+                  { value: '', label: 'بدون اتصال' },
+                  ...patTreatmentsForLab.map((t) => ({
+                    value: t.id,
+                    label: `${t.title} (${formatPalmerUnicode(t.toothPalmer)})`,
+                    subtitle: formatJalaliDisplay(t.dateKey),
+                  })),
+                ]}
+                onChange={(val) => setLabLinkedTreatmentId(val)}
+              />
               {labLinkedTreatmentId && (
                 <label className="flex items-center justify-between rounded-xl bg-pink-50/70 border border-pink-200 px-3 py-2 text-xs font-bold text-pink-800 cursor-pointer">
                   <span>ثبت خودکار هزینه لابراتوار روی درمان</span>
@@ -968,17 +1020,18 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">مرحله شروع</label>
-              <select
+              <RadioSelectField
+                title="مرحله شروع لابراتوار"
                 value={labInitialStage}
-                onChange={(e) => setLabInitialStage(e.target.value as LabStage)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {LAB_STEPS.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.label}
-                  </option>
-                ))}
-              </select>
+                accentHex="#7C3AED"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={LAB_STEPS.map((st) => ({
+                  value: st.id,
+                  label: st.label,
+                }))}
+                onChange={(val) => setLabInitialStage(val as LabStage)}
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">

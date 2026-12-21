@@ -22,6 +22,8 @@ import {
   PalmerBadge,
   PalmerMultiToothPicker,
 } from '../../components/PalmerBadge';
+import { RadioSelectField } from '../../components/RadioListPickerModal';
+import { buildSmartPatientOptions, getRecentSmartWorks } from '../../utils/smartWorkflowTracker';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
 import { VoiceDictationButton } from '../../components/VoiceDictationButton';
 import {
@@ -216,8 +218,10 @@ export interface ImplantOrderFormSheetProps {
   onRemoveSurgeryItem: (id: string) => void;
   onRecalcTotals: (items: ImplantSurgeryItem[]) => void;
   onAddExtraUnit: () => void;
+  onUpdateExtraUnit: (unitId: string, patch: Partial<ImplantExtraUnit>) => void;
   onRemoveExtraUnit: (unitId: string) => void;
   onOpenBarcodeScanner: () => void;
+  onOpenExtraUnitBarcodeScanner: (unitId: string) => void;
 }
 
 export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
@@ -340,8 +344,10 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   onRemoveSurgeryItem,
   onRecalcTotals,
   onAddExtraUnit,
+  onUpdateExtraUnit,
   onRemoveExtraUnit,
   onOpenBarcodeScanner,
+  onOpenExtraUnitBarcodeScanner,
 }) => {
   const [customAdjunctFee, setCustomAdjunctFee] = useState<number>(3000000);
   const [adjunctFilter, setAdjunctFilter] = useState('');
@@ -453,6 +459,27 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
 
           {/* Core Clinical Fields */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            {!impPatientId && (() => {
+              const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
+              if (!latest?.patientId) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImpPatientId(latest.patientId!);
+                    const matchedPat = patients.find((p) => p.id === latest.patientId);
+                    if (matchedPat) setImpPatientSnapshot(matchedPat);
+                    if (latest.toothPalmer && !impTooth) setImpTooth(latest.toothPalmer);
+                  }}
+                  className="w-full rounded-2xl bg-cyan-50/90 border border-cyan-200/80 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
+                >
+                  <span className="text-[11px] font-black text-cyan-900 truncate">
+                    پیشنهاد هوشمند: {latest.patientName} · {latest.title}
+                  </span>
+                  <span className="text-[10.5px] font-black text-cyan-700 shrink-0">انتخاب سریع</span>
+                </button>
+              );
+            })()}
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-slate-600">
                 بیمار <span className="text-rose-600">*</span>
@@ -509,12 +536,31 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   )}
                 </div>
               )}
-              <select
-                required
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="انتخاب بیمار"
                 value={impPatientId}
-                onChange={(e) => {
-                  const id = e.target.value;
+                placeholder="— انتخاب بیمار —"
+                searchable
+                searchPlaceholder="جستجوی نام یا شماره پرونده..."
+                accentHex="#06B6D4"
+                stackLevel={1}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
+                options={buildSmartPatientOptions(patients, {
+                  extraPrefixOptions:
+                    impPatientSnapshot &&
+                    !patients.some((p) => p.id === impPatientSnapshot.id)
+                      ? [
+                          {
+                            value: impPatientSnapshot.id,
+                            label: impPatientSnapshot.fullName,
+                            subtitle: `پرونده ${toPersianDigits(impPatientSnapshot.fileNumber)}`,
+                            badge: 'انتخاب‌شده',
+                            badgeTone: 'blue',
+                          },
+                        ]
+                      : undefined,
+                })}
+                onChange={(id) => {
                   setImpPatientId(id);
                   const snap =
                     patients.find((p) => p.id === id) ??
@@ -535,21 +581,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     setImpDoctor(latest.doctorName);
                   }
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold"
-              >
-                <option value="">— انتخاب بیمار —</option>
-                {impPatientSnapshot &&
-                  !patients.some((p) => p.id === impPatientSnapshot.id) && (
-                    <option value={impPatientSnapshot.id}>
-                      {impPatientSnapshot.fullName} ({impPatientSnapshot.fileNumber})
-                    </option>
-                  )}
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.fullName} ({p.fileNumber})
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             {/* Multi-Tooth Implant Palmer Selection */}
@@ -611,29 +643,143 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
 
               {impExtraUnits.length > 0 && !editingImplantId && (
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-black">
-                  <button
-                    type="button"
-                    onClick={() => setImpCreateSeparateCases(false)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg transition ${
-                      !impCreateSeparateCases
-                        ? 'bg-white text-cyan-800 shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    یک پرونده یکپارچه چندواحدی
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImpCreateSeparateCases(true)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg transition ${
-                      impCreateSeparateCases
-                        ? 'bg-white text-cyan-800 shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    پرونده مجزا برای هر دندان
-                  </button>
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-black">
+                    <button
+                      type="button"
+                      onClick={() => setImpCreateSeparateCases(false)}
+                      className={`flex-1 py-1.5 px-2 rounded-lg transition ${
+                        !impCreateSeparateCases
+                          ? 'bg-white text-cyan-800 shadow-xs'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      یک پرونده یکپارچه ({toPersianDigits(1 + impExtraUnits.length)} دندان)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImpCreateSeparateCases(true)}
+                      className={`flex-1 py-1.5 px-2 rounded-lg transition ${
+                        impCreateSeparateCases
+                          ? 'bg-white text-cyan-800 shadow-xs'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      پرونده مجزا برای هر دندان
+                    </button>
+                  </div>
+
+                  {/* Per-Tooth Simultaneous Multi-Implant Customizer (Brand, Size, Fee, Dedicated Barcode Scan) */}
+                  <div className="rounded-2xl bg-cyan-50/60 border border-cyan-200/80 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="text-[11px] font-black text-cyan-900">
+                        تنظیمات اختصاصی ایمپلنت‌های همزمان ({toPersianDigits(impExtraUnits.length)} پایه اضافه)
+                      </span>
+                      <span className="text-[10px] font-bold text-cyan-700">
+                        برند، سایز، قیمت و بارکد هر دندان جداگانه
+                      </span>
+                    </div>
+
+                    {impExtraUnits.map((exu) => {
+                      const exBrand = exu.brand || resolvedImpBrand;
+                      return (
+                        <div
+                          key={exu.id}
+                          className="rounded-xl bg-white border border-slate-200/90 p-2.5 space-y-2 shadow-[0_1px_4px_rgba(15,23,42,0.03)]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <PalmerBadge code={exu.toothPalmer} accentHex="#06B6D4" size="xs" />
+                              <span className="text-[11px] font-black text-slate-800 truncate">
+                                پایه همزمان {formatPalmerUnicode(exu.toothPalmer)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => onOpenExtraUnitBarcodeScanner(exu.id)}
+                                className="h-7 px-2 rounded-lg bg-cyan-600 text-white text-[10px] font-black flex items-center gap-1"
+                              >
+                                <ScanBarcode className="w-3 h-3" />
+                                <span>{exu.fixtureBarcode ? 'تغییر بارکد' : 'اسکن بارکد'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveExtraUnit(exu.id)}
+                                aria-label={`حذف دندان ${exu.toothPalmer}`}
+                                className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 text-xs font-black flex items-center justify-center"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <RadioSelectField
+                              title={`برند ایمپلنت دندان ${formatPalmerUnicode(exu.toothPalmer)}`}
+                              value={exBrand}
+                              placeholder="برند ایمپلنت"
+                              accentHex="#06B6D4"
+                              stackLevel={1}
+                              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                              options={IMPLANT_BRAND_PRESETS.map((b) => ({
+                                value: b.brand,
+                                label: b.brand,
+                                subtitle: `${b.defaultSize} · ${shortToman(b.defaultSurgeryPatientFee)}`,
+                              }))}
+                              onChange={(nextB) => {
+                                const preset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === nextB);
+                                onUpdateExtraUnit(exu.id, {
+                                  brand: nextB,
+                                  ...(preset
+                                    ? {
+                                        implantSize: exu.implantSize || preset.defaultSize,
+                                        fixtureOwnerCost: preset.defaultFixtureOwnerCost,
+                                        surgeryFee: preset.defaultSurgeryPatientFee,
+                                      }
+                                    : {}),
+                                });
+                              }}
+                            />
+
+                            <input
+                              type="text"
+                              value={exu.implantSize}
+                              onChange={(e) =>
+                                onUpdateExtraUnit(exu.id, { implantSize: e.target.value })
+                              }
+                              placeholder="4.0 × 10 mm"
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold dir-ltr text-center"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 items-center">
+                            <div>
+                              <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                                تعرفه جراحی این دندان (تومان)
+                              </span>
+                              <TomanAmountInput
+                                value={exu.surgeryFee ?? 0}
+                                onChange={(val) =>
+                                  onUpdateExtraUnit(exu.id, { surgeryFee: val })
+                                }
+                                placeholder="تعرفه دستی..."
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-black text-center tabular-nums"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                                بارکد / LOT ثبت‌شده
+                              </span>
+                              <div className="h-[34px] rounded-xl bg-slate-50 border border-slate-200/80 px-2 flex items-center justify-center text-[10px] font-bold text-slate-600 dir-ltr truncate tabular-nums">
+                                {exu.fixtureBarcode || 'اسکن نشده'}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -643,20 +789,23 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 <label className="block text-xs font-bold text-slate-600 mb-1">
                   برند <span className="text-rose-600">*</span>
                 </label>
-                <select
-                  data-no-auto-advance="true"
+                <RadioSelectField
+                  title="انتخاب برند ایمپلنت"
                   value={impBrandChoice}
-                  onChange={(e) => onSelectBrandPreset(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                >
-                  <option value="">— انتخاب برند ایمپلنت —</option>
-                  {IMPLANT_BRAND_PRESETS.map((b) => (
-                    <option key={b.id} value={b.brand}>
-                      {b.brand}
-                    </option>
-                  ))}
-                  <option value={CUSTOM_OTHER_VALUE}>سایر...</option>
-                </select>
+                  placeholder="— انتخاب برند ایمپلنت —"
+                  accentHex="#06B6D4"
+                  stackLevel={1}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  options={[
+                    ...IMPLANT_BRAND_PRESETS.map((b) => ({
+                      value: b.brand,
+                      label: b.brand,
+                      subtitle: `${b.defaultSize} · ${shortToman(b.defaultSurgeryPatientFee)}`,
+                    })),
+                    { value: CUSTOM_OTHER_VALUE, label: 'سایر (نام دلخواه)...' },
+                  ]}
+                  onChange={(val) => onSelectBrandPreset(val)}
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -686,18 +835,18 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">مرحله</label>
-                <select
-                  data-no-auto-advance="true"
+                <RadioSelectField
+                  title="انتخاب مرحله ایمپلنت"
                   value={impStage}
-                  onChange={(e) => setImpStage(e.target.value as ImplantStage)}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                >
-                  {IMPLANT_STEPS.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.label}
-                    </option>
-                  ))}
-                </select>
+                  accentHex="#06B6D4"
+                  stackLevel={1}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  options={IMPLANT_STEPS.map((st) => ({
+                    value: st.id,
+                    label: st.label,
+                  }))}
+                  onChange={(val) => setImpStage(val as ImplantStage)}
+                />
               </div>
               <DoctorLockField
                 mode="name"
@@ -723,23 +872,22 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 پروتکل جوش‌خوردن
               </label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="پروتکل جوش‌خوردن"
                 value={impProtocolId}
-                onChange={(e) => {
-                  const matched = OSSEOINTEGRATION_PROTOCOLS.find(
-                    (p) => p.id === e.target.value
-                  );
+                accentHex="#06B6D4"
+                stackLevel={1}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={OSSEOINTEGRATION_PROTOCOLS.map((pr) => ({
+                  value: pr.id,
+                  label: pr.label,
+                  subtitle: pr.subtitle,
+                }))}
+                onChange={(val) => {
+                  const matched = OSSEOINTEGRATION_PROTOCOLS.find((p) => p.id === val);
                   if (matched) onSelectOsseoProtocol(matched);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {OSSEOINTEGRATION_PROTOCOLS.map((pr) => (
-                  <option key={pr.id} value={pr.id}>
-                    {pr.label} · {pr.subtitle}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -1229,20 +1377,21 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                           <label className="block text-[11px] font-bold text-slate-600 mb-1">
                             پزشک انجام‌دهنده
                           </label>
-                          <select
-                            data-no-auto-advance="true"
+                          <RadioSelectField
+                            title="پزشک انجام‌دهنده"
                             value={it.doctorName}
-                            onChange={(e) =>
-                              onUpdateSurgeryItem(it.id, { doctorName: e.target.value })
+                            placeholder="— انتخاب پزشک —"
+                            accentHex="#06B6D4"
+                            stackLevel={2}
+                            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+                            options={doctors.map((d) => ({
+                              value: d.name,
+                              label: d.name,
+                            }))}
+                            onChange={(val) =>
+                              onUpdateSurgeryItem(it.id, { doctorName: val })
                             }
-                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-black"
-                          >
-                            {doctors.map((d) => (
-                              <option key={d.id} value={d.name}>
-                                {d.name}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </div>
                       </div>
 
@@ -1366,12 +1515,18 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 <label className="block text-xs font-bold text-slate-600 mb-1">
                   {st.title}
                 </label>
-                <select
-                  data-no-auto-advance="true"
+                <RadioSelectField
+                  title={st.title}
                   disabled={!impAllowMultiDoctorStages}
                   value={impStageDoctors[st.id] || impDoctor}
-                  onChange={(e) => {
-                    const chosen = e.target.value;
+                  accentHex="#7C3AED"
+                  stackLevel={2}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                  options={doctors.map((d) => ({
+                    value: d.name,
+                    label: d.name,
+                  }))}
+                  onChange={(chosen) => {
                     setImpStageDoctors((prev) => ({ ...prev, [st.id]: chosen }));
                     setImpSurgeryItems((prev) =>
                       prev.map((it) =>
@@ -1381,14 +1536,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                       )
                     );
                   }}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 disabled:opacity-50 px-3 py-2.5 text-xs font-black"
-                >
-                  {doctors.map((d) => (
-                    <option key={d.id} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
             ))}
           </div>
@@ -1481,19 +1629,20 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">لابراتوار</label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="انتخاب لابراتوار"
                 value={impLabName}
-                onChange={(e) => setImpLabName(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">— انتخاب لابراتوار —</option>
-                {labs.map((lb) => (
-                  <option key={lb.id} value={lb.name}>
-                    {lb.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="— انتخاب لابراتوار —"
+                searchable
+                accentHex="#F59E0B"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={[
+                  { value: '', label: 'بدون لابراتوار' },
+                  ...labs.map((lb) => ({ value: lb.name, label: lb.name })),
+                ]}
+                onChange={(val) => setImpLabName(val)}
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -1503,74 +1652,69 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">اباتمنت</label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="نوع اباتمنت"
                 value={impAbutmentType}
-                onChange={(e) => setImpAbutmentType(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {IMPLANT_ABUTMENT_OPTIONS.map((ab) => (
-                  <option key={ab} value={ab}>
-                    {ab}
-                  </option>
-                ))}
-              </select>
+                accentHex="#F59E0B"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_ABUTMENT_OPTIONS.map((ab) => ({ value: ab, label: ab }))}
+                onChange={(val) => setImpAbutmentType(val)}
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">جنس روکش</label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="جنس روکش"
                 value={impCrownMaterial}
-                onChange={(e) => setImpCrownMaterial(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {IMPLANT_CROWN_MATERIALS.map((cm) => (
-                  <option key={cm} value={cm}>
-                    {cm}
-                  </option>
-                ))}
-              </select>
+                accentHex="#F59E0B"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_CROWN_MATERIALS.map((cm) => ({ value: cm, label: cm }))}
+                onChange={(val) => setImpCrownMaterial(val)}
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">قالب‌گیری</label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="روش قالب‌گیری"
                 value={impImpressionTech}
-                onChange={(e) =>
+                accentHex="#F59E0B"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_IMPRESSION_TECHNIQUES.map((it) => ({
+                  value: it.id,
+                  label: it.shortLabel,
+                }))}
+                onChange={(val) =>
                   setImpImpressionTech(
-                    e.target.value as
+                    val as
                       | 'open_tray'
                       | 'closed_tray'
                       | 'digital_scan'
                       | 'digital_scan_body'
                   )
                 }
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {IMPLANT_IMPRESSION_TECHNIQUES.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {it.shortLabel}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 اتصال روکش
               </label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="نوع اتصال روکش"
                 value={impCrownRetention}
-                onChange={(e) =>
-                  setImpCrownRetention(
-                    e.target.value as 'screw_retained' | 'cement_retained'
-                  )
+                accentHex="#F59E0B"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={[
+                  { value: 'screw_retained', label: 'پیچ‌شونده' },
+                  { value: 'cement_retained', label: 'سمان‌شونده' },
+                ]}
+                onChange={(val) =>
+                  setImpCrownRetention(val as 'screw_retained' | 'cement_retained')
                 }
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="screw_retained">پیچ‌شونده</option>
-                <option value="cement_retained">سمان‌شونده</option>
-              </select>
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">رنگ روکش</label>
@@ -1627,40 +1771,40 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 تراکم استخوان
               </label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="تراکم استخوان"
                 value={impBoneDensity}
-                onChange={(e) => {
-                  const nextD = e.target.value as 'D1' | 'D2' | 'D3' | 'D4';
+                accentHex="#10B981"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_BONE_DENSITY_OPTIONS.map((bd) => ({
+                  value: bd.id,
+                  label: bd.label,
+                }))}
+                onChange={(val) => {
+                  const nextD = val as 'D1' | 'D2' | 'D3' | 'D4';
                   setImpBoneDensity(nextD);
                   const opt = IMPLANT_BONE_DENSITY_OPTIONS.find((x) => x.id === nextD);
                   if (opt) onSelectOsseoProtocol(opt.suggestedProtocolId, surgeryDate);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {IMPLANT_BONE_DENSITY_OPTIONS.map((bd) => (
-                  <option key={bd.id} value={bd.id}>
-                    {bd.label}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 سایز هیلینگ
               </label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="سایز هیلینگ"
                 value={impHealingCuff}
-                onChange={(e) => setImpHealingCuff(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {IMPLANT_HEALING_CUFF_OPTIONS.map((hc) => (
-                  <option key={hc} value={hc}>
-                    {hc}
-                  </option>
-                ))}
-              </select>
+                accentHex="#10B981"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_HEALING_CUFF_OPTIONS.map((hc) => ({
+                  value: hc,
+                  label: hc,
+                }))}
+                onChange={(val) => setImpHealingCuff(val)}
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -1694,12 +1838,19 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 پروتکل کاشت
               </label>
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="پروتکل کاشت"
                 value={impLoadingProtocol}
-                onChange={(e) =>
+                accentHex="#10B981"
+                stackLevel={2}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_LOADING_PROTOCOLS.map((lp) => ({
+                  value: lp.id,
+                  label: lp.label,
+                }))}
+                onChange={(val) =>
                   setImpLoadingProtocol(
-                    e.target.value as
+                    val as
                       | 'two_stage'
                       | 'one_stage'
                       | 'one_stage_healing'
@@ -1707,14 +1858,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                       | 'immediate_loading'
                   )
                 }
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {IMPLANT_LOADING_PROTOCOLS.map((lp) => (
-                  <option key={lp.id} value={lp.id}>
-                    {lp.label}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ بخیه</label>
@@ -1771,39 +1915,42 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">گارانتی</label>
-            <select
-              data-no-auto-advance="true"
+            <RadioSelectField
+              title="وضعیت گارانتی"
               value={impWarrantyStatus}
-              onChange={(e) =>
+              accentHex="#10B981"
+              stackLevel={2}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              options={[
+                { value: 'active', label: 'گارانتی فعال' },
+                { value: 'failed_warranty_claim', label: 'مرجوعی گارانتی' },
+                { value: 'reimplanted_warranty', label: 'کاشت مجدد گارانتی' },
+              ]}
+              onChange={(val) =>
                 setImpWarrantyStatus(
-                  e.target.value as
+                  val as
                     | 'active'
                     | 'failed_warranty_claim'
                     | 'reimplanted_warranty'
                 )
               }
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="active">گارانتی فعال</option>
-              <option value="failed_warranty_claim">مرجوعی گارانتی</option>
-              <option value="reimplanted_warranty">کاشت مجدد گارانتی</option>
-            </select>
+            />
           </div>
 
           {impWarrantyStatus !== 'active' && (
             <div className="grid grid-cols-2 gap-2">
-              <select
-                data-no-auto-advance="true"
+              <RadioSelectField
+                title="علت مرجوعی گارانتی"
                 value={impFailureReason || IMPLANT_FAILURE_REASONS[0]}
-                onChange={(e) => setImpFailureReason(e.target.value)}
-                className="rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs font-bold"
-              >
-                {IMPLANT_FAILURE_REASONS.map((fr) => (
-                  <option key={fr} value={fr}>
-                    {fr}
-                  </option>
-                ))}
-              </select>
+                accentHex="#E11D48"
+                stackLevel={2}
+                className="w-full rounded-xl border border-rose-200 dark:border-rose-400/30 bg-white dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_FAILURE_REASONS.map((fr) => ({
+                  value: fr,
+                  label: fr,
+                }))}
+                onChange={(val) => setImpFailureReason(val)}
+              />
               <input
                 type="text"
                 value={impReplacedBarcode}

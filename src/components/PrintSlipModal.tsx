@@ -12,6 +12,7 @@ import {
 } from '../utils/jalali';
 import { getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
 import { PalmerInline, parsePalmerCode } from './PalmerBadge';
+import { RadioSelectField } from './RadioListPickerModal';
 
 export interface PrintSlipRow {
   label: string;
@@ -243,15 +244,18 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
           <span className="text-xs font-black text-slate-800">{slip.title} — پیش‌نمایش چاپ روی سربرگ</span>
           <div className="flex items-center gap-1.5">
             {slip.kind === 'official_invoice' && (
-              <select
+              <RadioSelectField
+                title="نسخه فاکتور"
+                stackLevel={3}
                 value={invoiceCopy}
-                onChange={(e) => setInvoiceCopy(e.target.value as 'patient' | 'insurance' | 'tax')}
+                onChange={(v) => setInvoiceCopy(v as 'patient' | 'insurance' | 'tax')}
+                options={[
+                  { value: 'patient', label: 'نسخه بیمار' },
+                  { value: 'insurance', label: 'نسخه بیمه تکمیلی' },
+                  { value: 'tax', label: 'نسخه مالیاتی / مطب' },
+                ]}
                 className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-black text-slate-700"
-              >
-                <option value="patient">نسخه بیمار</option>
-                <option value="insurance">نسخه بیمه تکمیلی</option>
-                <option value="tax">نسخه مالیاتی / مطب</option>
-              </select>
+              />
             )}
             <button
               type="button"

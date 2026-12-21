@@ -43,9 +43,13 @@ const LiveBarcodeScannerModal = lazy(() =>
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge } from '../components/PalmerBadge';
+import { RadioSelectField } from '../components/RadioListPickerModal';
+import { buildSmartPatientOptions } from '../utils/smartWorkflowTracker';
 import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { MinaCard } from '../components/UnifiedRecordCard';
+import { AdminEditTarget, AdminRecordEditSheet } from '../components/AdminRecordEditSheet';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
 import { IMPLANT_BRAND_PRESETS } from '../data/implantCatalog';
@@ -67,6 +71,7 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, shareClinicContent } from '../utils/iosCapabilities';
 import { buildTelHref, getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
+import { isRealizedCashPayment } from '../utils/financeEngine';
 import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   DEFAULT_CLINIC_UNITS,
@@ -147,6 +152,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
   const [msgFilter, setMsgFilter] = useState<'all' | 'unread'>('all');
   const [invModalOpen, setInvModalOpen] = useState(false);
   const [editingInvId, setEditingInvId] = useState<string | undefined>(undefined);
@@ -790,11 +796,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       if (res.lotNumber) setInvLotNumber(res.lotNumber);
       if (res.brand) setInvBrand(res.brand);
       if (res.size) setInvSizeSpec(res.size);
+      if (res.expiryDateKey) setInvExp(res.expiryDateKey);
       setInvCat('جراحی و ایمپلنت');
       if (!invName.trim() && res.brand) {
         setInvName(`فیکسچر ایمپلنت ${res.brand} سایز ${res.size || '4.0×10mm'}`);
       }
-      setFeedback(`بارکد ${res.barcode} روی فرم کالای انبار ثبت شد.`);
+      setFeedback(
+        `بارکد ${res.barcode}${res.expiryDateKey ? ` (انقضا ${toPersianDigits(res.expiryDateKey)})` : ''} روی فرم کالای انبار ثبت شد.`
+      );
       return;
     }
 
@@ -815,6 +824,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             barcode: existing.barcode || res.barcode,
             refCode: existing.refCode || res.refCode,
             lotNumber: existing.lotNumber || res.lotNumber,
+            expiryKey: res.expiryDateKey || existing.expiryKey,
           });
           setFeedback(
             `خروجی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
@@ -829,7 +839,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             quantity: 9,
             minQuantity: 3,
             unit: 'عدد',
-            expiryKey: '1408-06-01',
+            expiryKey: res.expiryDateKey || '1408-06-01',
             supplier: `نمایندگی رسمی ${res.brand || res.matchedPreset?.brand}`,
             barcode: res.barcode,
             refCode: res.refCode || res.matchedPreset?.defaultRefCode,
@@ -855,6 +865,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             barcode: existing.barcode || res.barcode,
             refCode: existing.refCode || res.refCode,
             lotNumber: existing.lotNumber || res.lotNumber,
+            expiryKey: res.expiryDateKey || existing.expiryKey,
           });
           setFeedback(
             `ورودی فیکسچر با بارکد ${res.barcode} (${existing.name}) ثبت شد — موجودی جدید: ${toPersianDigits(nextQty)} ${existing.unit}`
@@ -869,7 +880,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             quantity: 5,
             minQuantity: 2,
             unit: 'عدد',
-            expiryKey: '1408-06-01',
+            expiryKey: res.expiryDateKey || '1408-06-01',
             supplier: res.brand ? `نمایندگی رسمی ${res.brand}` : 'تأمین‌کننده ایمپلنت',
             barcode: res.barcode,
             refCode: res.refCode,
@@ -1422,54 +1433,76 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 </span>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {implants
                   .filter((im) => im.barcodeCheckedOut || Boolean(im.fixtureBarcode))
                   .map((im) => {
                     const unitsCount = 1 + (im.extraUnits?.length || 0);
+                    const allTeeth = [
+                      im.toothPalmer,
+                      ...(im.extraUnits || []).map((u) => u.toothPalmer),
+                    ]
+                      .filter(Boolean)
+                      .join('، ');
                     return (
-                      <div
+                      <MinaCard
                         key={im.id}
-                        className="rounded-xl bg-slate-50/90 border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums"
+                        moduleId="inventory_fixture_log"
+                        patientId={im.patientId}
+                        patientName={im.patientName}
+                        recordTitle={
+                          unitsCount > 1
+                            ? `${im.brand} (${toPersianDigits(unitsCount)} واحد همزمان)`
+                            : `${im.brand}${im.implantSize ? ` (${im.implantSize})` : ''}`
+                        }
+                        toothPalmer={allTeeth}
+                        statusLabel={
+                          im.barcodeCheckedOut
+                            ? `کسر انبار (-${toPersianDigits(unitsCount)})`
+                            : 'در انتظار اسکن خروجی'
+                        }
+                        statusTone={im.barcodeCheckedOut ? 'success' : 'warning'}
+                        doctorName={im.doctorName}
+                        dateLabel="تاریخ کاشت"
+                        dateText={formatJalaliDisplay(im.barcodeCheckedOutAt || im.surgeryDateKey)}
+                        amountLabel="کد بارکد"
+                        amountText={im.fixtureBarcode || 'ثبت نشده'}
+                        amountTone="neutral"
+                        balanceLabel="تعداد فیکسچر"
+                        balanceText={`${toPersianDigits(unitsCount)} واحد`}
+                        balanceTone="info"
+                        accentHex="#06B6D4"
+                        collapsible
                       >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-black text-slate-900">{im.patientName}</span>
-                          <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
-                          <span className="font-black text-cyan-800">
-                            {im.brand} {im.implantSize ? `(${im.implantSize})` : ''}
-                          </span>
-                          {unitsCount > 1 && (
-                            <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-900 text-[10px] font-black">
-                              {toPersianDigits(unitsCount)} واحد همزمان
-                            </span>
-                          )}
-                          <span className="text-[10.5px] font-bold text-slate-400">
-                            جراح: {im.doctorName} · تاریخ کاشت:{' '}
-                            {formatJalaliDisplay(im.barcodeCheckedOutAt || im.surgeryDateKey)}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
+                        <div className="space-y-1.5 text-[11px]">
+                          <div
                             dir="ltr"
-                            className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-800 text-[10.5px] font-mono font-black"
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-cyan-200 font-mono text-[10.5px] font-bold flex flex-wrap items-center gap-2"
                           >
-                            EAN: {im.fixtureBarcode || '—'}
-                            {im.fixtureRefCode ? ` | REF: ${im.fixtureRefCode}` : ''}
-                            {im.fixtureLotNumber ? ` | LOT: ${im.fixtureLotNumber}` : ''}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                              im.barcodeCheckedOut
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {im.barcodeCheckedOut
-                              ? `کسر از انبار (-${toPersianDigits(unitsCount)}) ✓`
-                              : 'در انتظار اسکن خروجی'}
-                          </span>
+                            <span>EAN: {im.fixtureBarcode || '—'}</span>
+                            {im.fixtureRefCode && <span>| REF: {im.fixtureRefCode}</span>}
+                            {im.fixtureLotNumber && <span>| LOT: {im.fixtureLotNumber}</span>}
+                          </div>
+                          {im.extraUnits && im.extraUnits.length > 0 && (
+                            <div className="rounded-xl bg-cyan-50/70 border border-cyan-200/80 p-2 space-y-1">
+                              {im.extraUnits.map((ex) => (
+                                <div
+                                  key={ex.id}
+                                  className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-slate-800"
+                                >
+                                  <span className="truncate">
+                                    {ex.toothPalmer} · {ex.brand}
+                                    {ex.implantSize ? ` (${ex.implantSize})` : ''}
+                                  </span>
+                                  <span dir="ltr" className="font-mono text-[10px] text-cyan-900 shrink-0">
+                                    {ex.fixtureBarcode || '—'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      </div>
+                      </MinaCard>
                     );
                   })}
               </div>
@@ -2226,15 +2259,26 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       )}
                     </div>
                     {isAdminUser && (
-                      <button
-                        type="button"
-                        onClick={() => void deleteMessage(m.id)}
-                        className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
-                        aria-label="حذف پیام"
-                        title="حذف (قفل رمز مدیر)"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAdminEditTarget({ type: 'message', record: m })}
+                          className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center shrink-0"
+                          aria-label="ویرایش مدیر"
+                          title="ویرایش کامل مدیر"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteMessage(m.id)}
+                          className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
+                          aria-label="حذف پیام"
+                          title="حذف (قفل رمز مدیر)"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2383,15 +2427,26 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       اشتراک‌گذاری
                     </button>
                     {isAdminUser && (
-                      <button
-                        type="button"
-                        onClick={() => void deleteMessage(m.id)}
-                        className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
-                        aria-label="حذف کمپین"
-                        title="حذف (قفل رمز مدیر)"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAdminEditTarget({ type: 'message', record: m })}
+                          className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center shrink-0"
+                          aria-label="ویرایش کامل کمپین (مدیر)"
+                          title="ویرایش کامل کمپین (مدیر)"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteMessage(m.id)}
+                          className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
+                          aria-label="حذف کمپین"
+                          title="حذف (قفل رمز مدیر)"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2596,10 +2651,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 const finPaidByPatient = new Map<string, number>();
                 financials.forEach((f) => {
                   if (
-                    f.kind === 'payment' &&
-                    f.status === 'paid' &&
-                    f.subType !== 'refund' &&
-                    f.subType !== 'credit_usage' &&
+                    isRealizedCashPayment(f) &&
                     f.patientId &&
                     targetSet.has(f.patientId) &&
                     (f.issueDateKey || f.dueDateKey) >= camp.dateKey
@@ -2607,7 +2659,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     returnedSet.add(f.patientId);
                     finPaidByPatient.set(
                       f.patientId,
-                      (finPaidByPatient.get(f.patientId) || 0) + f.amount
+                      (finPaidByPatient.get(f.patientId) || 0) + Math.max(0, Math.round(f.amount || 0))
                     );
                   }
                 });
@@ -2892,29 +2944,37 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       >
         <form id="inv-item-form" onSubmit={handleSaveInventory} className="space-y-3">
           <div className="flex items-center gap-2">
-            <select
-              value={IMPLANT_BRAND_PRESETS.some((p) => p.brand === invBrand) ? invBrand : ''}
-              onChange={(e) => {
-                const preset = IMPLANT_BRAND_PRESETS.find((p) => p.brand === e.target.value);
-                if (!preset) return;
-                setInvBrand(preset.brand);
-                setInvSizeSpec(preset.defaultSize);
-                setInvBarcode(preset.defaultBarcode);
-                setInvRefCode(preset.defaultRefCode);
-                setInvLotNumber(preset.defaultLotNumber);
-                setInvCat('جراحی و ایمپلنت');
-                setInvName(`فیکسچر ایمپلنت ${preset.brand} (${preset.country}) سایز ${preset.defaultSize}`);
-                setInvSupplier(`نمایندگی رسمی ${preset.brand}`);
-              }}
-              className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="">انتخاب سریع برند ایمپلنت...</option>
-              {IMPLANT_BRAND_PRESETS.map((preset) => (
-                <option key={preset.brand} value={preset.brand}>
-                  {preset.brand} · {preset.country}
-                </option>
-              ))}
-            </select>
+            <div className="flex-1 min-w-0">
+              <RadioSelectField
+                title="انتخاب سریع برند ایمپلنت"
+                stackLevel={2}
+                searchable
+                searchPlaceholder="جستجوی برند..."
+                placeholder="انتخاب سریع برند ایمپلنت..."
+                value={IMPLANT_BRAND_PRESETS.some((p) => p.brand === invBrand) ? invBrand : ''}
+                onChange={(val) => {
+                  const preset = IMPLANT_BRAND_PRESETS.find((p) => p.brand === val);
+                  if (!preset) return;
+                  setInvBrand(preset.brand);
+                  setInvSizeSpec(preset.defaultSize);
+                  setInvBarcode(preset.defaultBarcode);
+                  setInvRefCode(preset.defaultRefCode);
+                  setInvLotNumber(preset.defaultLotNumber);
+                  setInvCat('جراحی و ایمپلنت');
+                  setInvName(`فیکسچر ایمپلنت ${preset.brand} (${preset.country}) سایز ${preset.defaultSize}`);
+                  setInvSupplier(`نمایندگی رسمی ${preset.brand}`);
+                }}
+                options={[
+                  { value: '', label: 'انتخاب سریع برند ایمپلنت...' },
+                  ...IMPLANT_BRAND_PRESETS.map((preset) => ({
+                    value: preset.brand,
+                    label: preset.brand,
+                    subtitle: preset.country,
+                  })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-900"
+              />
+            </div>
             <button
               type="button"
               onClick={() => setInvScannerMode('form')}
@@ -3032,19 +3092,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 انبار / یونیت <span className="text-rose-500 font-black">*</span>
               </label>
-              <select
-                required
+              <RadioSelectField
+                title="انبار / یونیت"
+                stackLevel={2}
+                placeholder="— انتخاب انبار / یونیت —"
                 value={invLocation}
-                onChange={(e) => setInvLocation(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">— انتخاب انبار / یونیت —</option>
-                {clinicUnits.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </select>
+                onChange={setInvLocation}
+                options={[
+                  { value: '', label: '— انتخاب انبار / یونیت —' },
+                  ...clinicUnits.map((u) => ({ value: u, label: u })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تعداد جزء در هر بسته</label>
@@ -3211,58 +3270,61 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <label className="block text-xs font-bold text-slate-600 mb-1">
               کالا <span className="text-rose-500 font-black">*</span>
             </label>
-            <select
-              required
+            <RadioSelectField
+              title="انتخاب کالا"
+              stackLevel={2}
+              searchable
+              searchPlaceholder="جستجوی کالا..."
+              placeholder="— انتخاب کالا —"
               value={txItemId}
-              onChange={(e) => setTxItemId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
-            >
-              <option value="">— انتخاب کالا —</option>
-              {inventory.map((it) => (
-                <option key={it.id} value={it.id}>
-                  {it.name} (کل: {toPersianDigits(it.quantity)} {it.unit})
-                </option>
-              ))}
-            </select>
+              onChange={setTxItemId}
+              options={[
+                { value: '', label: '— انتخاب کالا —' },
+                ...inventory.map((it) => ({
+                  value: it.id,
+                  label: it.name,
+                  subtitle: `کل: ${toPersianDigits(it.quantity)} ${it.unit}`,
+                })),
+              ]}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-900"
+            />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 از مبدا <span className="text-rose-500 font-black">*</span>
               </label>
-              <select
-                required
+              <RadioSelectField
+                title="انتخاب مبدا"
+                stackLevel={2}
+                placeholder="— انتخاب مبدا —"
                 value={txFromUnit}
-                onChange={(e) => setTxFromUnit(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">— انتخاب مبدا —</option>
-                {clinicUnits.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </select>
+                onChange={setTxFromUnit}
+                options={[
+                  { value: '', label: '— انتخاب مبدا —' },
+                  ...clinicUnits.map((u) => ({ value: u, label: u })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 به مقصد <span className="text-rose-500 font-black">*</span>
               </label>
-              <select
-                required
+              <RadioSelectField
+                title="انتخاب مقصد"
+                stackLevel={2}
+                placeholder="— انتخاب مقصد —"
                 value={txToUnit}
-                onChange={(e) => setTxToUnit(e.target.value)}
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold ${
+                onChange={setTxToUnit}
+                options={[
+                  { value: '', label: '— انتخاب مقصد —' },
+                  ...clinicUnits.map((u) => ({ value: u, label: u })),
+                ]}
+                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-bold text-slate-900 ${
                   txFromUnit && txToUnit && txFromUnit === txToUnit ? 'border-rose-400' : 'border-slate-200'
                 }`}
-              >
-                <option value="">— انتخاب مقصد —</option>
-                {clinicUnits.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -3369,34 +3431,42 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             {poLines.map((ln, idx) => (
               <div key={ln.id} className="rounded-xl bg-white border border-slate-200 p-2 space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <select
-                    value={ln.itemId || ''}
-                    onChange={(e) => {
-                      const picked = inventory.find((x) => x.id === e.target.value);
-                      setPoLines((prev) =>
-                        prev.map((row, rIdx) =>
-                          rIdx === idx
-                            ? {
-                                ...row,
-                                itemId: picked?.id,
-                                inventoryItemId: picked?.id,
-                                itemName: picked ? picked.name : row.itemName,
-                                unit: picked?.unit || row.unit,
-                                unitCost: picked?.unitCost || row.unitCost,
-                              }
-                            : row
-                        )
-                      );
-                    }}
-                    className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold"
-                  >
-                    <option value="">کالای آزاد / تایپ نام...</option>
-                    {inventory.map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex-1 min-w-0">
+                    <RadioSelectField
+                      title="انتخاب کالا"
+                      stackLevel={2}
+                      searchable
+                      searchPlaceholder="جستجوی کالا..."
+                      placeholder="کالای آزاد / تایپ نام..."
+                      value={ln.itemId || ''}
+                      onChange={(val) => {
+                        const picked = inventory.find((x) => x.id === val);
+                        setPoLines((prev) =>
+                          prev.map((row, rIdx) =>
+                            rIdx === idx
+                              ? {
+                                  ...row,
+                                  itemId: picked?.id,
+                                  inventoryItemId: picked?.id,
+                                  itemName: picked ? picked.name : row.itemName,
+                                  unit: picked?.unit || row.unit,
+                                  unitCost: picked?.unitCost || row.unitCost,
+                                }
+                              : row
+                          )
+                        );
+                      }}
+                      options={[
+                        { value: '', label: 'کالای آزاد / تایپ نام...' },
+                        ...inventory.map((it) => ({
+                          value: it.id,
+                          label: it.name,
+                          subtitle: `موجودی: ${toPersianDigits(it.quantity)} ${it.unit}`,
+                        })),
+                      ]}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                    />
+                  </div>
                   {poLines.length > 1 && (
                     <button
                       type="button"
@@ -3544,21 +3614,25 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تست بووی‌دیک</label>
-              <select
+              <RadioSelectField
+                title="تست بووی‌دیک"
+                stackLevel={2}
                 value={autoBowieDick ? 'pass' : 'fail'}
-                onChange={(e) => setAutoBowieDick(e.target.value === 'pass')}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="pass">تأیید (مثبت)</option>
-                <option value="fail">رد شده</option>
-              </select>
+                onChange={(v) => setAutoBowieDick(v === 'pass')}
+                options={[
+                  { value: 'pass', label: 'تأیید (مثبت)' },
+                  { value: 'fail', label: 'رد شده' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تست اسپور هفتگی</label>
-              <select
+              <RadioSelectField
+                title="تست اسپور هفتگی"
+                stackLevel={2}
                 value={!autoSporeDone ? 'none' : autoSporeResult}
-                onChange={(e) => {
-                  const v = e.target.value;
+                onChange={(v) => {
                   if (v === 'none') {
                     setAutoSporeDone(false);
                   } else {
@@ -3566,13 +3640,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     setAutoSporeResult(v as 'negative_ok' | 'pending' | 'positive_fail');
                   }
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="none">انجام نشده</option>
-                <option value="negative_ok">منفی (تأیید)</option>
-                <option value="pending">در انتظار جواب</option>
-                <option value="positive_fail">مثبت (خطا)</option>
-              </select>
+                options={[
+                  { value: 'none', label: 'انجام نشده' },
+                  { value: 'negative_ok', label: 'منفی (تأیید)' },
+                  { value: 'pending', label: 'در انتظار جواب' },
+                  { value: 'positive_fail', label: 'مثبت (خطا)' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+              />
             </div>
           </div>
 
@@ -3681,33 +3756,35 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <label className="block text-xs font-bold text-slate-600 mb-1">
               گیرنده <span className="text-rose-500 font-black">*</span>
             </label>
-            <select
-              required
+            <RadioSelectField
+              title="انتخاب گیرنده"
+              stackLevel={2}
+              searchable
+              searchPlaceholder="جستجوی نام بیمار..."
+              placeholder="— انتخاب گیرنده —"
               value={
                 patients.find((x) => x.fullName === msgTargetName)?.id ||
                 msgTargetName
               }
-              onChange={(e) => {
-                const p = patients.find((x) => x.id === e.target.value);
+              onChange={(val) => {
+                const p = patients.find((x) => x.id === val);
                 if (p) {
                   setMsgTargetName(p.fullName);
                   setMsgTargetPhone(p.phone);
                 } else {
-                  setMsgTargetName(e.target.value);
+                  setMsgTargetName(val);
                   setMsgTargetPhone('');
                 }
               }}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
-            >
-              <option value="">— انتخاب گیرنده —</option>
-              <option value="همه پرسنل مطب">همه پرسنل مطب</option>
-              <option value="همه بیماران">همه بیماران</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} — {p.phone}
-                </option>
-              ))}
-            </select>
+              options={buildSmartPatientOptions(patients, {
+                emptyLabel: '— انتخاب گیرنده —',
+                extraPrefixOptions: [
+                  { value: 'همه پرسنل مطب', label: 'همه پرسنل مطب' },
+                  { value: 'همه بیماران', label: 'همه بیماران' },
+                ],
+              })}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900"
+            />
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2">
@@ -3725,17 +3802,20 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">اولویت</label>
-              <select
+              <RadioSelectField
+                title="اولویت"
+                stackLevel={2}
                 value={msgPriority}
-                onChange={(e) =>
-                  setMsgPriority(e.target.value as NonNullable<ClinicMessage['priority']>)
+                onChange={(v) =>
+                  setMsgPriority(v as NonNullable<ClinicMessage['priority']>)
                 }
-                className="w-full rounded-2xl border border-slate-200 bg-white px-2.5 py-2.5 text-sm font-bold"
-              >
-                <option value="normal">عادی</option>
-                <option value="important">مهم</option>
-                <option value="urgent">فوری</option>
-              </select>
+                options={[
+                  { value: 'normal', label: 'عادی' },
+                  { value: 'important', label: 'مهم' },
+                  { value: 'urgent', label: 'فوری' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-2.5 py-2.5 text-sm font-bold text-slate-900"
+              />
             </div>
           </div>
           <div>
@@ -3791,6 +3871,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
         </form>
       </GlassBottomSheet>
+      <AdminRecordEditSheet
+        target={adminEditTarget}
+        onClose={() => setAdminEditTarget(null)}
+        onSaved={(msg) => setFeedback(msg)}
+        stackLevel={1}
+      />
     </ModulePageShell>
   );
 };

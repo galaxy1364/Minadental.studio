@@ -208,10 +208,10 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
       <article
         data-mina-card="true"
         data-mina-module={moduleId}
-        className="w-full rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/85 dark:border-slate-700/80 shadow-[0_6px_20px_-10px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_20px_-10px_rgba(0,0,0,0.45)] overflow-hidden transition-shadow duration-150 hover:shadow-[0_10px_26px_-10px_rgba(15,23,42,0.13)]"
+        className="w-full rounded-[24px] bg-white/96 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/75 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.10),0_1px_2px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.96)] dark:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-[box-shadow,border-color] duration-200 hover:border-slate-300/90 hover:shadow-[0_12px_30px_-12px_rgba(15,23,42,0.14)]"
       >
         {/* FIXED 9-SLOT GEOMETRIC HEADER (Exact locked height & zero overlap across all modules) */}
-        <div className="px-3 pt-2.5 pb-2 space-y-2">
+        <div className="px-3.5 pt-2.5 pb-2 space-y-2">
           {/* ROW 1: Slot 1 (Patient Name & File#) | Slot 2 (Fixed 92px Action Controls) */}
           <div className="grid grid-cols-[minmax(0,1fr)_92px] items-center gap-2 h-[44px]">
             <button
@@ -282,8 +282,8 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             </div>
           </div>
 
-          {/* ROW 2: Slot 3 (Procedure/Work Title) | Slot 4 (Fixed 56px Palmer Tooth) | Slot 5 (Fixed 76px Status) */}
-          <div className="grid grid-cols-[minmax(0,1fr)_56px_76px] items-center gap-1.5 h-[24px]">
+          {/* ROW 2: Slot 3 (Procedure/Work Title) | Slot 4 (Fixed 64px Palmer Tooth) | Slot 5 (Fixed 80px Status) */}
+          <div className="grid grid-cols-[minmax(0,1fr)_64px_80px] items-center gap-1.5 h-[24px]">
             <p
               data-mina-slot="3"
               title={safeTitle}
@@ -295,7 +295,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             <div
               data-mina-slot="4"
               title={safeTooth || undefined}
-              className="w-[56px] h-[24px] flex items-center justify-center overflow-hidden shrink-0"
+              className="w-[64px] h-[24px] flex items-center justify-center overflow-hidden shrink-0"
             >
               {safeTooth ? (
                 <PalmerBadge code={safeTooth} accentHex={accentHex} size="xs" />
@@ -309,7 +309,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             <div
               data-mina-slot="5"
               title={safeStatus}
-              className={`w-[76px] h-[24px] px-1.5 rounded-lg flex items-center justify-center text-[10px] font-extrabold leading-none truncate shrink-0 ${STATUS_BADGE_COLORS[statusTone]}`}
+              className={`w-[80px] h-[24px] px-1.5 rounded-lg flex items-center justify-center text-[10px] font-extrabold leading-none truncate shrink-0 ${STATUS_BADGE_COLORS[statusTone]}`}
             >
               <span className="truncate">{safeStatus}</span>
             </div>
@@ -317,7 +317,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
         </div>
 
         {/* ROW 3: FIXED 4-SLOT METADATA STRIP — Slot 6 (Doctor) | Slot 7 (Date) | Slot 8 (Amount/Paid) | Slot 9 (Balance/Debt) */}
-        <div className="mx-3 mb-2.5 rounded-[14px] bg-slate-50/90 dark:bg-slate-800/85 border border-slate-200/60 dark:border-slate-700/60 px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-2">
+        <div className="mx-3 mb-2.5 rounded-[14px] bg-slate-50/90 dark:bg-slate-800/85 border border-slate-200/70 dark:border-slate-700/60 px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-2">
           <div data-mina-slot="6" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
             <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
               پزشک معالج

@@ -23,6 +23,7 @@ import {
   PublicIntakeView,
   submitPublicIntakeByToken,
 } from '../utils/sqlSyncClient';
+import { RadioSelectField } from './RadioListPickerModal';
 
 interface Props {
   token: string;
@@ -473,17 +474,14 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-extrabold text-slate-700 mb-1">بیمه پایه</label>
-              <select
+              <RadioSelectField
+                title="انتخاب بیمه پایه"
+                stackLevel={2}
                 value={baseInsurer}
-                onChange={(e) => setBaseInsurer(e.target.value)}
-                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
-              >
-                {BASE_INSURERS.map((ins) => (
-                  <option key={ins} value={ins}>
-                    {ins}
-                  </option>
-                ))}
-              </select>
+                onChange={setBaseInsurer}
+                options={BASE_INSURERS.map((ins) => ({ value: ins, label: ins }))}
+                className="w-full rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900"
+              />
             </div>
             <div>
               <label className="block text-[11px] font-extrabold text-slate-700 mb-1">

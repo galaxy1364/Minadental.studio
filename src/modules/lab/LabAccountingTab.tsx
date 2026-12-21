@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, ChevronUp, Phone, Wallet } from 'lucide-react';
+import { ChevronDown, ChevronUp, Edit3, Phone, Wallet } from 'lucide-react';
 import type { LabCatalogItem, LabOrder } from '../../types/clinic';
 import { buildTelHref } from '../../utils/iranValidation';
 import { formatJalaliDisplay, formatToman, toPersianDigits } from '../../utils/jalali';
@@ -32,8 +32,10 @@ interface LabAccountingTabProps {
   setExpandedLabLedger: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   canManageLab: boolean;
   canEditExistingRecords: boolean;
+  isAdminUser?: boolean;
   onSettleAllForLabPartner: (labName: string, unpaidOrders: LabOrder[]) => Promise<void>;
   onSettleLabOrder: (order: LabOrder) => Promise<void>;
+  onEditLabOrder?: (order: LabOrder) => void;
 }
 
 export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
@@ -42,8 +44,10 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
   setExpandedLabLedger,
   canManageLab,
   canEditExistingRecords,
+  isAdminUser = false,
   onSettleAllForLabPartner,
   onSettleLabOrder,
+  onEditLabOrder,
 }) => {
   return (
     <div className="space-y-3">
@@ -204,6 +208,17 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                               <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-black">
                                 پرداخت شد
                               </span>
+                            )}
+                            {isAdminUser && onEditLabOrder && (
+                              <button
+                                type="button"
+                                onClick={() => onEditLabOrder(o)}
+                                className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                                aria-label="ویرایش کامل سفارش لابراتوار (مدیر)"
+                                title="ویرایش کامل سفارش لابراتوار (مدیر)"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
                             )}
                           </div>
                         </div>

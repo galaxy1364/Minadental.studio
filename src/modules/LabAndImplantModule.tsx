@@ -36,6 +36,7 @@ import QRCode from 'qrcode';
 import { ImplantStage3DIcon } from '../components/Clinical3DIcons';
 import { CallerBookPrefill } from '../components/IncomingCallModal';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
+import { RadioSelectField } from '../components/RadioListPickerModal';
 import type { ScannedImplantBarcodeResult } from '../components/LiveBarcodeScannerModal';
 
 const LiveBarcodeScannerModal = lazy(() =>
@@ -44,6 +45,13 @@ const LiveBarcodeScannerModal = lazy(() =>
   }))
 );
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
+import {
+  groupItemsByJalaliMonth,
+  MonthlyCompactRow,
+  MonthlyGroupHeader,
+  useSectionViewMode,
+  ViewModeToggle,
+} from '../components/MonthlyViewPrimitives';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { formatPalmerUnicode, PalmerBadge } from '../components/PalmerBadge';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
@@ -206,6 +214,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [listViewMode, setListViewMode] = useSectionViewMode(mode, 'monthly');
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [implantCardTab, setImplantCardTab] = useState<
     Record<string, 'stages' | 'surgeries' | 'finance' | 'specs'>
   >({});
@@ -396,6 +406,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const [barcodeCheckoutTargetCase, setBarcodeCheckoutTargetCase] = useState<ImplantCase | null>(
     null
   );
+  const [barcodeScannerExtraUnitId, setBarcodeScannerExtraUnitId] = useState<string | null>(null);
 
   // 6 Clinical & Operational Implant Upgrades State (Bone Density, Torque/ISQ, Suture, Healing Cuff/Impression, Multi-Unit/Bridge, Warranty, Pre-Op CBCT)
   const [impBoneDensity, setImpBoneDensity] = useState<'D1' | 'D2' | 'D3' | 'D4'>('D2');
@@ -446,6 +457,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         targetModule?: string;
         autoOpenNew?: boolean;
         toothPalmer?: string;
+        extraTeeth?: string[];
         doctorName?: string;
         treatmentTitle?: string;
         labCost?: number;
@@ -505,6 +517,35 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 planned: resolvedDoctor,
                 surgery: resolvedDoctor,
               }));
+            }
+            const cleanExtras = Array.isArray(payload.extraTeeth)
+              ? payload.extraTeeth.filter((t) => Boolean(t?.trim()) && t.trim() !== resolvedTooth)
+              : [];
+            if (cleanExtras.length > 0) {
+              const nowTs = Date.now();
+              const prefilledUnits = cleanExtras.map((toothCode, idx) => ({
+                id: `ex-${nowTs}-${idx}`,
+                toothPalmer: toothCode.trim(),
+                brand: 'Biotem',
+                implantSize: '4.0×10mm',
+                fixtureOwnerCost: 2_600_000,
+                surgeryFee: 11_000_000,
+              }));
+              setImpExtraUnits(prefilledUnits);
+              setImpSurgeryItems((prev) => [
+                ...prev.filter((it) => !it.id.startsWith('srg-ex-')),
+                ...prefilledUnits.map((u) => ({
+                  id: `srg-${u.id}`,
+                  category: 'fixture_surgery' as const,
+                  title: `کاشت فیکسچر دندان ${u.toothPalmer} (${u.brand})`,
+                  brandOrSpec: u.implantSize,
+                  doctorName: resolvedDoctor || activeStaff.name,
+                  patientFee: u.surgeryFee || 11_000_000,
+                  materialOwnerCost: u.fixtureOwnerCost || 2_600_000,
+                  dateKey: today,
+                  done: false,
+                })),
+              ]);
             }
             setImplantSheetOpen(true);
           }
@@ -2459,6 +2500,37 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     recalcImplantFormTotals(nextItems);
   };
 
+  const handleUpdateExtraImplantUnit = (unitId: string, patch: Partial<ImplantExtraUnit>) => {
+    setImpExtraUnits((prev) =>
+      prev.map((u) => {
+        if (u.id !== unitId) return u;
+        const merged: ImplantExtraUnit = { ...u, ...patch };
+        return merged;
+      })
+    );
+    const targetUnit = impExtraUnits.find((u) => u.id === unitId);
+    if (!targetUnit) return;
+    const mergedUnit: ImplantExtraUnit = { ...targetUnit, ...patch };
+    const unitBrand = mergedUnit.brand || resolvedImpBrand || 'ایمپلنت';
+    const nextItems = impSurgeryItems.map((it) => {
+      if (it.id !== `srg-${unitId}`) return it;
+      return {
+        ...it,
+        title: `جراحی کاشت فیکسچر دندان ${formatPalmerUnicode(mergedUnit.toothPalmer)} (${unitBrand})`,
+        brandOrSpec: `${mergedUnit.implantSize || 'استاندارد'} — فقط فیکسچر با مطب`,
+        brandOrDetail: `${mergedUnit.implantSize || 'استاندارد'} — فقط فیکسچر با مطب`,
+        patientFee:
+          typeof mergedUnit.surgeryFee === 'number' ? mergedUnit.surgeryFee : it.patientFee,
+        materialOwnerCost:
+          typeof mergedUnit.fixtureOwnerCost === 'number'
+            ? mergedUnit.fixtureOwnerCost
+            : it.materialOwnerCost,
+      };
+    });
+    setImpSurgeryItems(nextItems);
+    recalcImplantFormTotals(nextItems);
+  };
+
   const handleToggleImplantTooth = (palmerCode: string) => {
     const clean = palmerCode.trim().toUpperCase();
     if (!clean) return;
@@ -2502,11 +2574,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     const newUnit: ImplantExtraUnit = {
       id: unitId,
       toothPalmer: clean,
+      brand: resolvedImpBrand || matchedPreset?.brand || '',
       implantSize: impSize || matchedPreset?.defaultSize || '4.0 × 10 mm',
       fixtureBarcode: matchedPreset?.defaultBarcode || impFixtureBarcode,
       fixtureRefCode: matchedPreset?.defaultRefCode || impFixtureRef,
       fixtureLotNumber: matchedPreset?.defaultLotNumber || impFixtureLot,
       fixtureOwnerCost: unitFixtureCost,
+      surgeryFee: unitSurgeryFee,
     };
     setImpExtraUnits((prev) => [...prev, newUnit]);
 
@@ -2962,19 +3036,24 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
     // If user chose to create separate implant cases for each extra simultaneous tooth unit
     if (!editingImplantId && impCreateSeparateCases && impExtraUnits.length > 0) {
-      const matchedPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === resolvedImpBrand);
       for (const exUnit of impExtraUnits) {
+        const unitBrand = (exUnit.brand || resolvedImpBrand).trim();
+        const unitPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === unitBrand);
+        const unitSurgeryFee =
+          typeof exUnit.surgeryFee === 'number' && exUnit.surgeryFee > 0
+            ? exUnit.surgeryFee
+            : unitPreset?.defaultSurgeryPatientFee ?? 11000000;
         const unitItems = buildDefaultSurgeryItemsForBrand(
-          resolvedImpBrand.trim(),
+          unitBrand,
           exUnit.implantSize,
           impDoctor,
           surgeryDate,
           healingDate,
           impressionDate,
           exUnit.fixtureOwnerCost,
-          matchedPreset?.defaultSurgeryPatientFee ?? 11000000,
-          matchedPreset?.defaultCrownPatientFee ?? 8500000,
-          matchedPreset?.defaultLabCost ?? 3000000
+          unitSurgeryFee,
+          unitPreset?.defaultCrownPatientFee ?? 8500000,
+          unitPreset?.defaultLabCost ?? 3000000
         );
         await upsertImplant(
           {
@@ -2982,7 +3061,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             patientName: p.fullName,
             toothPalmer: exUnit.toothPalmer,
             doctorName: impDoctor,
-            brand: resolvedImpBrand.trim(),
+            brand: unitBrand,
             implantSize: exUnit.implantSize,
             fixtureBarcode: exUnit.fixtureBarcode,
             fixtureRefCode: exUnit.fixtureRefCode,
@@ -2997,7 +3076,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             osseoMonths: impOsseoMonths,
             protocolId: impProtocolId,
             fixtureCost: exUnit.fixtureOwnerCost,
-            labCost: matchedPreset?.defaultLabCost ?? 3000000,
+            labCost: unitPreset?.defaultLabCost ?? 3000000,
             totalCost: unitItems.reduce((s, x) => s + x.patientFee, 0),
             paidAmount: 0,
             stageDoctors: Object.keys(impStageDoctors).length > 0 ? impStageDoctors : undefined,
@@ -3061,21 +3140,31 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       }
       onBack={onBack}
       headerAction={
-        canManageCurrent ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              if (mode === 'lab') openNewLabOrderSheet();
-              else openNewImplantSheet();
-            }}
-            className="w-10 h-10 rounded-full text-white flex items-center justify-center shadow-sm active:scale-95 transition"
-            style={{ backgroundColor: theme.primaryHex }}
-            aria-label={mode === 'lab' ? 'کار لابراتوار جدید' : 'ایمپلنت جدید'}
-          >
-            <Plus className="w-5 h-5" />
-          </button>
-        ) : undefined
+        <div className="flex items-center gap-1.5 shrink-0">
+          {((mode === 'lab' &&
+            activeChip !== 'doctor_lab' &&
+            activeChip !== 'accounting' &&
+            activeChip !== 'labs_dir' &&
+            activeChip !== 'settings') ||
+            (mode === 'implant' && (activeChip === 'cases' || activeChip === 'schedule'))) && (
+            <ViewModeToggle mode={listViewMode} onChange={setListViewMode} />
+          )}
+          {canManageCurrent && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                if (mode === 'lab') openNewLabOrderSheet();
+                else openNewImplantSheet();
+              }}
+              className="w-9 h-9 rounded-full text-white flex items-center justify-center shadow-sm active:scale-95 transition"
+              style={{ backgroundColor: theme.primaryHex }}
+              aria-label={mode === 'lab' ? 'کار لابراتوار جدید' : 'ایمپلنت جدید'}
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          )}
+        </div>
       }
     >
       {feedback && (
@@ -3159,6 +3248,60 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         activeChip !== 'accounting' &&
         activeChip !== 'labs_dir' &&
         activeChip !== 'settings' && (
+          listViewMode === 'monthly' && filteredLabs.length > 0 ? (
+            <div className="space-y-2">
+              {groupItemsByJalaliMonth(
+                filteredLabs,
+                (l) => l.dueDateKey || l.sendDateKey,
+                (l) => l.cost || 0
+              ).map((group) => {
+                const gKey = `lab-${group.ymKey}`;
+                const collapsed = Boolean(collapsedMonths[gKey]);
+                return (
+                  <div key={gKey} className="space-y-1.5">
+                    <MonthlyGroupHeader
+                      label={group.label}
+                      count={group.items.length}
+                      countUnit="سفارش"
+                      totalAmount={group.totalAmount}
+                      showTotal={group.totalAmount > 0}
+                      totalTone="rose"
+                      collapsed={collapsed}
+                      onToggle={() =>
+                        setCollapsedMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                      }
+                    />
+                    {!collapsed && (
+                      <div className="space-y-1.5">
+                        {group.items.map((l) => {
+                          const isOver = isLabOrderOverdue(l);
+                          const stMeta = LAB_STEPS.find((s) => s.id === l.stage) ?? LAB_STEPS[1];
+                          const tone = isOver
+                            ? 'rose'
+                            : l.stage === 'delivered'
+                            ? 'emerald'
+                            : 'violet';
+                          return (
+                            <MonthlyCompactRow
+                              key={l.id}
+                              tone={tone}
+                              title={`${l.patientName} · ${l.workType}`}
+                              subtitle={`${l.labName} · ${l.toothPalmer || '—'} · تحویل ${formatJalaliDisplay(l.dueDateKey)}`}
+                              metric={l.cost ? shortToman(l.cost) : '—'}
+                              metricTone={l.paymentStatus === 'paid' ? 'emerald' : 'rose'}
+                              badgeText={isOver ? 'تأخیردار' : stMeta.label}
+                              badgeTone={tone}
+                              onClick={() => openEditLabOrderSheet(l)}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <PaginatedCardList
             items={filteredLabs}
             pageSize={30}
@@ -3625,6 +3768,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               );
             }}
           />
+          )
         )}
 
       {/* ==================== PER-DOCTOR LAB COST LEDGER & SHARE IMPACT (هزینه لب پزشکان و اثر روی سهم مالک) ==================== */}
@@ -3646,8 +3790,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           setExpandedLabLedger={setExpandedLabLedger}
           canManageLab={canManageLab}
           canEditExistingRecords={canEditExistingRecords}
+          isAdminUser={isAdminUser}
           onSettleAllForLabPartner={handleSettleAllForLabPartner}
           onSettleLabOrder={handleSettleLabOrder}
+          onEditLabOrder={openEditLabOrderSheet}
         />
       )}
 
@@ -3741,6 +3887,71 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         </div>
       )}
       {mode === 'implant' && (activeChip === 'cases' || activeChip === 'schedule') && (
+        listViewMode === 'monthly' && filteredImplants.length > 0 ? (
+          <div className="space-y-2">
+            {groupItemsByJalaliMonth(
+              filteredImplants,
+              (im) => im.surgeryDateKey || im.deliveryDateKey,
+              (im) => im.totalCost || 0
+            ).map((group) => {
+              const gKey = `imp-${group.ymKey}`;
+              const collapsed = Boolean(collapsedMonths[gKey]);
+              return (
+                <div key={gKey} className="space-y-1.5">
+                  <MonthlyGroupHeader
+                    label={group.label}
+                    count={group.items.length}
+                    countUnit="پرونده"
+                    totalAmount={group.totalAmount}
+                    showTotal={group.totalAmount > 0}
+                    totalTone="cyan"
+                    collapsed={collapsed}
+                    onToggle={() =>
+                      setCollapsedMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                    }
+                  />
+                  {!collapsed && (
+                    <div className="space-y-1.5">
+                      {group.items.map((im) => {
+                        const tone =
+                          im.stage === 'delivered'
+                            ? 'emerald'
+                            : im.stage === 'planned'
+                            ? 'amber'
+                            : 'cyan';
+                        const stageLabel =
+                          im.stage === 'delivered'
+                            ? 'تحویل‌شده'
+                            : im.stage === 'planned'
+                            ? 'طرح جراحی'
+                            : im.stage === 'healing'
+                            ? 'هیلینگ'
+                            : im.stage === 'impression'
+                            ? 'قالب‌گیری'
+                            : im.stage === 'lab'
+                            ? 'لابراتوار'
+                            : 'جراحی‌شده';
+                        return (
+                          <MonthlyCompactRow
+                            key={im.id}
+                            tone={tone}
+                            title={`${im.patientName} · ${im.brand}`}
+                            subtitle={`${im.toothPalmer || '—'} · ${im.doctorName || '—'} · ${formatJalaliDisplay(im.surgeryDateKey)}`}
+                            metric={im.totalCost ? shortToman(im.totalCost) : '—'}
+                            metricTone={tone}
+                            badgeText={stageLabel}
+                            badgeTone={tone}
+                            onClick={() => openEditImplantSheet(im)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
         <PaginatedCardList
           items={filteredImplants}
           pageSize={30}
@@ -3886,14 +4097,25 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               }
             };
 
+            const allCaseTeeth = [
+              im.toothPalmer,
+              ...(im.extraUnits || []).map((u) => u.toothPalmer),
+            ]
+              .filter(Boolean)
+              .join('، ');
+
             return (
               <MinaCard
                 key={im.id}
                 moduleId="implant"
                 patientId={im.patientId}
                 patientName={im.patientName}
-                recordTitle={im.brand}
-                toothPalmer={im.toothPalmer}
+                recordTitle={
+                  im.extraUnits && im.extraUnits.length > 0
+                    ? `${im.brand} (${toPersianDigits(1 + im.extraUnits.length)} واحد)`
+                    : im.brand
+                }
+                toothPalmer={allCaseTeeth}
                 statusLabel={curStep.label}
                 statusTone={im.stage === 'delivered' ? 'success' : 'info'}
                 doctorName={im.doctorName}
@@ -4005,24 +4227,25 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 {/* ROW 5: Clean Stage Selector Dropdown + Edit / Delete (Matching Reference Card) */}
                 <div className="flex items-center gap-2 pt-0.5">
                   {canManageImplant && canEditExistingRecords ? (
-                    <select
+                    <RadioSelectField
+                      title="تغییر مرحله ایمپلنت"
                       value={im.stage}
-                      onChange={(e) => {
-                        const nextSt = e.target.value as ImplantStage;
+                      accentHex="#06B6D4"
+                      stackLevel={2}
+                      className="flex-1 min-w-0 h-10 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3 text-xs font-black text-slate-800 dark:text-slate-100"
+                      options={IMPLANT_STEPS.map((st) => ({
+                        value: st.id,
+                        label: st.label,
+                      }))}
+                      onChange={(val) => {
+                        const nextSt = val as ImplantStage;
                         const label = IMPLANT_STEPS.find((s) => s.id === nextSt)?.label || nextSt;
                         triggerHaptic('selection');
                         void upsertImplant({ ...im, stage: nextSt });
                         setImplantFocusedStage((p) => ({ ...p, [im.id]: nextSt }));
                         setFeedback(`${im.patientName}: مرحله به «${label}» تغییر یافت.`);
                       }}
-                      className="flex-1 min-w-0 h-10 rounded-2xl bg-slate-50 border border-slate-200/80 px-3 text-xs font-black text-slate-800"
-                    >
-                      {IMPLANT_STEPS.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   ) : (
                     <div className="flex-1 h-10 rounded-2xl bg-slate-50 border border-slate-200/80 px-3 flex items-center text-xs font-black text-slate-700">
                       {curStep.label}
@@ -4347,10 +4570,17 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                 پزشک این مرحله:
                               </span>
                               {canManageImplant && canEditExistingRecords ? (
-                                <select
+                                <RadioSelectField
+                                  title={`پزشک مرحله ${focusedRow.shortLabel}`}
                                   value={focusedRow.doctorName}
-                                  onChange={(e) => {
-                                    const newDoc = e.target.value;
+                                  accentHex="#06B6D4"
+                                  stackLevel={2}
+                                  className="min-w-0 flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1 text-[10.5px] font-black text-slate-800 dark:text-slate-100"
+                                  options={doctors.map((d) => ({
+                                    value: d.name,
+                                    label: d.name,
+                                  }))}
+                                  onChange={(newDoc) => {
                                     const nextStageDocs = {
                                       ...(im.stageDoctors || {}),
                                       [focusedRow.id]: newDoc,
@@ -4369,14 +4599,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                       `پزشک مرحله «${focusedRow.shortLabel}» به ${newDoc} تغییر یافت.`
                                     );
                                   }}
-                                  className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-black text-slate-800"
-                                >
-                                  {doctors.map((d) => (
-                                    <option key={d.id} value={d.name}>
-                                      {d.name}
-                                    </option>
-                                  ))}
-                                </select>
+                                />
                               ) : (
                                 <span className="text-[10.5px] font-black text-slate-800 truncate">
                                   {focusedRow.doctorName}
@@ -4710,6 +4933,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             );
           }}
         />
+        )
       )}
 
       {/* ==================== IMPLANT SESSION PAYMENTS TAB ==================== */}
@@ -4719,7 +4943,35 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           filteredImplants={filteredImplants}
           doctorShareRules={doctorShareRules}
           canManageImplant={canManageImplant}
+          isAdminUser={isAdminUser}
           onOpenSessionPaymentModal={openSessionPaymentModal}
+          onEditImplant={openEditImplantSheet}
+          onUpdateSessionPayment={async (im, updatedSp) => {
+            if (!isAdminUser) return;
+            const nextPayments = (im.sessionPayments || []).map((sp) =>
+              sp.id === updatedSp.id ? updatedSp : sp
+            );
+            const nextPaid = nextPayments.reduce((s, sp) => s + Math.max(0, sp.amount || 0), 0);
+            await upsertImplant({
+              ...im,
+              sessionPayments: nextPayments,
+              paidAmount: nextPaid,
+            });
+            triggerHaptic('success');
+            setFeedback('پرداخت مرحله‌ای ایمپلنت توسط مدیر ویرایش شد.');
+          }}
+          onDeleteSessionPayment={async (im, paymentId) => {
+            if (!isAdminUser) return;
+            const nextPayments = (im.sessionPayments || []).filter((sp) => sp.id !== paymentId);
+            const nextPaid = nextPayments.reduce((s, sp) => s + Math.max(0, sp.amount || 0), 0);
+            await upsertImplant({
+              ...im,
+              sessionPayments: nextPayments,
+              paidAmount: nextPaid,
+            });
+            triggerHaptic('light');
+            setFeedback('پرداخت مرحله‌ای ایمپلنت توسط مدیر حذف شد.');
+          }}
         />
       )}
 
@@ -4730,6 +4982,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           filteredImplants={filteredImplants}
           inventory={inventory}
           canManageImplant={canManageImplant}
+          isAdminUser={isAdminUser}
+          onEditImplant={openEditImplantSheet}
           onScanTargetCase={(im) => {
             setBarcodeCheckoutTargetCase(im);
             setBarcodeScannerOpen(true);
@@ -4773,6 +5027,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           implants={implants}
           filteredImplants={filteredImplants}
           doctorShareRules={doctorShareRules}
+          isAdminUser={isAdminUser}
+          onEditImplant={openEditImplantSheet}
         />
       )}
 
@@ -5055,10 +5311,18 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         onRemoveSurgeryItem={handleRemoveSurgeryItem}
         onRecalcTotals={recalcImplantFormTotals}
         onAddExtraUnit={handleAddExtraImplantUnit}
+        onUpdateExtraUnit={handleUpdateExtraImplantUnit}
         onRemoveExtraUnit={handleRemoveExtraImplantUnit}
         onOpenBarcodeScanner={() => {
           triggerHaptic('selection');
           setBarcodeCheckoutTargetCase(null);
+          setBarcodeScannerExtraUnitId(null);
+          setBarcodeScannerOpen(true);
+        }}
+        onOpenExtraUnitBarcodeScanner={(unitId: string) => {
+          triggerHaptic('selection');
+          setBarcodeCheckoutTargetCase(null);
+          setBarcodeScannerExtraUnitId(unitId);
           setBarcodeScannerOpen(true);
         }}
       />
@@ -5106,25 +5370,51 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             onClose={() => {
               setBarcodeScannerOpen(false);
               setBarcodeCheckoutTargetCase(null);
+              setBarcodeScannerExtraUnitId(null);
             }}
             title={
               barcodeCheckoutTargetCase
                 ? `اسکن بارکد خروجی فیکسچر — ${barcodeCheckoutTargetCase.patientName}`
-                : 'اسکن زنده بارکد فیکسچر ایمپلنت (یا ورود دستی)'
+                : barcodeScannerExtraUnitId
+                ? `اسکن زنده بارکد دندان ${formatPalmerUnicode(
+                    impExtraUnits.find((u) => u.id === barcodeScannerExtraUnitId)?.toothPalmer || ''
+                  )}`
+                : 'اسکن زنده بارکد فیکسچر ایمپلنت'
             }
             subtitle={
               barcodeCheckoutTargetCase
                 ? `دندان ${formatPalmerUnicode(barcodeCheckoutTargetCase.toothPalmer)} · برند ${barcodeCheckoutTargetCase.brand} · کسر خودکار از انبار پس از کاشت`
-                : 'بارکد جعبه فیکسچر (بایوتم، انی‌وان، آستم، SIC، B&B و...) را جلوی دوربین بگیرید یا کد را دستی وارد کنید'
+                : 'بارکد جعبه فیکسچر (GS1 DataMatrix / Code-128 / HIBC / EAN) را مقابل دوربین بگیرید'
             }
             initialBarcode={
               barcodeCheckoutTargetCase
                 ? barcodeCheckoutTargetCase.fixtureBarcode || ''
+                : barcodeScannerExtraUnitId
+                ? impExtraUnits.find((u) => u.id === barcodeScannerExtraUnitId)?.fixtureBarcode || ''
                 : impFixtureBarcode
             }
             onDetected={(res: ScannedImplantBarcodeResult) => {
               if (barcodeCheckoutTargetCase) {
                 void handleFixtureBarcodeCheckout(barcodeCheckoutTargetCase, res);
+              } else if (barcodeScannerExtraUnitId) {
+                const matched = res.matchedPreset;
+                handleUpdateExtraImplantUnit(barcodeScannerExtraUnitId, {
+                  brand: res.brand || matched?.brand,
+                  implantSize: res.size || matched?.defaultSize,
+                  fixtureBarcode: res.barcode,
+                  fixtureRefCode: res.refCode || matched?.defaultRefCode,
+                  fixtureLotNumber: res.lotNumber || matched?.defaultLotNumber,
+                  ...(matched
+                    ? {
+                        fixtureOwnerCost: matched.defaultFixtureOwnerCost,
+                        surgeryFee: matched.defaultSurgeryPatientFee,
+                      }
+                    : {}),
+                });
+                setBarcodeScannerExtraUnitId(null);
+                setFeedback(
+                  `بارکد واقعی ${res.barcode} روی دندان انتخابی ثبت شد${res.lotNumber ? ` (LOT: ${res.lotNumber})` : ''}.`
+                );
               } else {
                 handleApplyScannedBarcodeToForm(res);
               }

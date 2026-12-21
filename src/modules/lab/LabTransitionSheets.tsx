@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, RotateCcw, ShieldCheck, Truck } from 'lucide-react';
 import { GlassBottomSheet } from '../../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../../components/JalaliDatePicker';
+import { RadioSelectField } from '../../components/RadioListPickerModal';
 import type { LabPipelineStep } from '../../data/labCatalog';
 import type { LabOrder } from '../../types/clinic';
 import { triggerHaptic } from '../../utils/haptics';
@@ -254,20 +255,18 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
       <form onSubmit={onSubmit} className="space-y-3">
         <div>
           <label className="block text-xs font-bold text-slate-600 mb-1">علت برگشت</label>
-          <select
+          <RadioSelectField
+            title="علت برگشت جهت اصلاح"
             value={remakeReasonInput}
-            onChange={(e) => {
-              setRemakeReasonInput(e.target.value);
+            accentHex="#F59E0B"
+            stackLevel={1}
+            className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+            options={REMAKE_REASONS.map((r) => ({ value: r, label: r }))}
+            onChange={(val) => {
+              setRemakeReasonInput(val);
               setRemakeStep1Done(false);
             }}
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-          >
-            {REMAKE_REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         <div>

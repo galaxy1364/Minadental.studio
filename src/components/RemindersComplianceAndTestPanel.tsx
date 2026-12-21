@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { JalaliDatePicker } from './JalaliDatePicker';
+import { RadioSelectField } from './RadioListPickerModal';
 import { useClinic } from '../context/ClinicContext';
 import { getFirebaseIdToken } from '../firebase';
 import {
@@ -637,17 +638,17 @@ export const ClinicComplianceTab: React.FC<{
         <form id="add-compliance-form" onSubmit={handleSave} className="space-y-3">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
-            <select
+            <RadioSelectField
+              title="دسته‌بندی"
+              stackLevel={2}
               value={category}
-              onChange={(e) => setCategory(e.target.value as ClinicComplianceCategory)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-            >
-              {(Object.keys(COMPLIANCE_CATEGORY_LABELS) as ClinicComplianceCategory[]).map((k) => (
-                <option key={k} value={k}>
-                  {COMPLIANCE_CATEGORY_LABELS[k]}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setCategory(v as ClinicComplianceCategory)}
+              options={(Object.keys(COMPLIANCE_CATEGORY_LABELS) as ClinicComplianceCategory[]).map((k) => ({
+                value: k,
+                label: COMPLIANCE_CATEGORY_LABELS[k],
+              }))}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+            />
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
@@ -667,16 +668,19 @@ export const ClinicComplianceTab: React.FC<{
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">دوره تمدید (ماه)</label>
-              <select
-                value={repeatMonths}
-                onChange={(e) => setRepeatMonths(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value={3}>هر ۳ ماه</option>
-                <option value={6}>هر ۶ ماه</option>
-                <option value={12}>سالانه (۱۲ ماه)</option>
-                <option value={24}>هر ۲ سال</option>
-              </select>
+              <RadioSelectField
+                title="دوره تمدید"
+                stackLevel={2}
+                value={String(repeatMonths)}
+                onChange={(v) => setRepeatMonths(Number(v))}
+                options={[
+                  { value: '3', label: 'هر ۳ ماه' },
+                  { value: '6', label: 'هر ۶ ماه' },
+                  { value: '12', label: 'سالانه (۱۲ ماه)' },
+                  { value: '24', label: 'هر ۲ سال' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">هشدار (روز قبل)</label>
@@ -778,17 +782,17 @@ export const ReminderFollowupLogModal: React.FC<{
       <form id="reminder-followup-log-form" onSubmit={handleSaveLog} className="space-y-3">
         <div>
           <label className="block text-xs font-bold text-slate-600 mb-1">نتیجه تماس</label>
-          <select
+          <RadioSelectField
+            title="نتیجه تماس"
+            stackLevel={2}
             value={outcome}
-            onChange={(e) => setOutcome(e.target.value as ReminderCallOutcome)}
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-black"
-          >
-            {(Object.keys(CALL_OUTCOME_LABELS) as ReminderCallOutcome[]).map((k) => (
-              <option key={k} value={k}>
-                {CALL_OUTCOME_LABELS[k]}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setOutcome(v as ReminderCallOutcome)}
+            options={(Object.keys(CALL_OUTCOME_LABELS) as ReminderCallOutcome[]).map((k) => ({
+              value: k,
+              label: CALL_OUTCOME_LABELS[k],
+            }))}
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-black text-slate-900"
+          />
         </div>
 
         <div>
@@ -805,16 +809,19 @@ export const ReminderFollowupLogModal: React.FC<{
         {!target?.isCustom && outcome !== 'resolved' && (
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">تعویق خودکار پس از ثبت</label>
-            <select
-              value={snoozeDays}
-              onChange={(e) => setSnoozeDays(Number(e.target.value))}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-            >
-              <option value={0}>بدون تعویق (فعال بماند)</option>
-              <option value={1}>تعویق تا فردا</option>
-              <option value={3}>تعویق ۳ روزه</option>
-              <option value={7}>تعویق ۱ هفته‌ای</option>
-            </select>
+            <RadioSelectField
+              title="تعویق خودکار"
+              stackLevel={2}
+              value={String(snoozeDays)}
+              onChange={(v) => setSnoozeDays(Number(v))}
+              options={[
+                { value: '0', label: 'بدون تعویق (فعال بماند)' },
+                { value: '1', label: 'تعویق تا فردا' },
+                { value: '3', label: 'تعویق ۳ روزه' },
+                { value: '7', label: 'تعویق ۱ هفته‌ای' },
+              ]}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+            />
           </div>
         )}
 

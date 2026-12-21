@@ -43,6 +43,7 @@ import { GlobalAuditTrailTab } from '../components/GlobalAuditTrailTab';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
 import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
+import { RadioSelectField } from '../components/RadioListPickerModal';
 import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { useClinic } from '../context/ClinicContext';
@@ -1174,18 +1175,21 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
                     {canManageStaffAndBackup && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-100">
-                        <select
+                        <RadioSelectField
+                          title="مدل سهم"
+                          stackLevel={1}
                           value={m.shareModel}
-                          onChange={(e) =>
-                            void upsertStaff({ ...m, shareModel: e.target.value as ShareModel })
+                          onChange={(v) =>
+                            void upsertStaff({ ...m, shareModel: v as ShareModel })
                           }
-                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-slate-50"
-                        >
-                          <option value="net_half">(کارکرد − لابراتوار) ÷ ۲</option>
-                          <option value="percent">درصدی اختصاصی</option>
-                          <option value="fixed">دستمزد ثابت</option>
-                          <option value="owner_full">مدیر کل مطب</option>
-                        </select>
+                          options={[
+                            { value: 'net_half', label: '(کارکرد − لابراتوار) ÷ ۲' },
+                            { value: 'percent', label: 'درصدی اختصاصی' },
+                            { value: 'fixed', label: 'دستمزد ثابت' },
+                            { value: 'owner_full', label: 'مدیر کل مطب' },
+                          ]}
+                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-slate-50 text-slate-900"
+                        />
                         {m.shareModel === 'percent' && (
                           <input
                             key={`st-pct-${m.id}-${m.sharePercent}`}
@@ -3001,21 +3005,24 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   </div>
                   <div>
                     <span className="block text-[10px] font-bold text-slate-500 mb-0.5">بازه (دقیقه)</span>
-                    <select
-                      value={pb.slotDurationMin}
-                      onChange={(e) =>
+                    <RadioSelectField
+                      title="بازه نوبت (دقیقه)"
+                      stackLevel={1}
+                      value={String(pb.slotDurationMin)}
+                      onChange={(v) =>
                         void updatePublicBookingSettings({
                           ...pb,
-                          slotDurationMin: Number(e.target.value),
+                          slotDurationMin: Number(v),
                         })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black"
-                    >
-                      <option value={15}>۱۵ دقیقه</option>
-                      <option value={30}>۳۰ دقیقه</option>
-                      <option value={45}>۴۵ دقیقه</option>
-                      <option value={60}>۶۰ دقیقه</option>
-                    </select>
+                      options={[
+                        { value: '15', label: '۱۵ دقیقه' },
+                        { value: '30', label: '۳۰ دقیقه' },
+                        { value: '45', label: '۴۵ دقیقه' },
+                        { value: '60', label: '۶۰ دقیقه' },
+                      ]}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-black text-slate-900"
+                    />
                   </div>
                   <div>
                     <span className="block text-[10px] font-bold text-slate-500 mb-0.5">افق رزرو (روز)</span>
@@ -3121,19 +3128,22 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <label className="block text-xs font-bold text-slate-600 mb-1">
               دسته‌بندی <span className="text-rose-500 font-black">*</span>
             </label>
-            <select
-              required
+            <RadioSelectField
+              title="دسته‌بندی تعرفه"
+              stackLevel={2}
+              placeholder="— انتخاب دسته‌بندی —"
               value={srvCat}
-              onChange={(e) => setSrvCat(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
-            >
-              <option value="">— انتخاب دسته‌بندی —</option>
-              <option value="ترمیم و زیبایی">ترمیم و زیبایی</option>
-              <option value="درمان ریشه (اندو)">درمان ریشه (اندو)</option>
-              <option value="پروتز و روکش">پروتز و روکش</option>
-              <option value="ایمپلنت و جراحی">ایمپلنت و جراحی</option>
-              <option value="جراحی و پیشگیری">جراحی و پیشگیری</option>
-            </select>
+              onChange={setSrvCat}
+              options={[
+                { value: '', label: '— انتخاب دسته‌بندی —' },
+                { value: 'ترمیم و زیبایی', label: 'ترمیم و زیبایی' },
+                { value: 'درمان ریشه (اندو)', label: 'درمان ریشه (اندو)' },
+                { value: 'پروتز و روکش', label: 'پروتز و روکش' },
+                { value: 'ایمپلنت و جراحی', label: 'ایمپلنت و جراحی' },
+                { value: 'جراحی و پیشگیری', label: 'جراحی و پیشگیری' },
+              ]}
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900"
+            />
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -3256,18 +3266,23 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 نقش <span className="text-rose-500 font-black">*</span>
               </label>
-              <select
-                required
+              <RadioSelectField
+                title="نقش پرسنل"
+                stackLevel={2}
+                placeholder="— انتخاب نقش —"
                 value={stRole}
-                onChange={(e) => setStRole(e.target.value as StaffRole | '')}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
-              >
-                <option value="">— انتخاب نقش —</option>
-                <option value="doctor">پزشک</option>
-                <option value="secretary">منشی</option>
-                <option value="assistant">دستیار</option>
-                {editingStaffId && stRole === 'admin' && <option value="admin">مدیر کل</option>}
-              </select>
+                onChange={(v) => setStRole(v as StaffRole | '')}
+                options={[
+                  { value: '', label: '— انتخاب نقش —' },
+                  { value: 'doctor', label: 'پزشک' },
+                  { value: 'secretary', label: 'منشی' },
+                  { value: 'assistant', label: 'دستیار' },
+                  ...(editingStaffId && stRole === 'admin'
+                    ? [{ value: 'admin', label: 'مدیر کل' }]
+                    : []),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-900"
+              />
             </div>
           </div>
 
@@ -3277,17 +3292,20 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
                   مدل سهم <span className="text-rose-500 font-black">*</span>
                 </label>
-                <select
-                  required
+                <RadioSelectField
+                  title="مدل سهم پزشک"
+                  stackLevel={2}
+                  placeholder="— انتخاب مدل سهم —"
                   value={stShare}
-                  onChange={(e) => setStShare(e.target.value as ShareModel | '')}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-                >
-                  <option value="">— انتخاب مدل سهم —</option>
-                  <option value="net_half">(کارکرد − لابراتوار) ÷ ۲</option>
-                  <option value="fixed">دستمزد ثابت</option>
-                  <option value="percent">درصدی اختصاصی</option>
-                </select>
+                  onChange={(v) => setStShare(v as ShareModel | '')}
+                  options={[
+                    { value: '', label: '— انتخاب مدل سهم —' },
+                    { value: 'net_half', label: '(کارکرد − لابراتوار) ÷ ۲' },
+                    { value: 'fixed', label: 'دستمزد ثابت' },
+                    { value: 'percent', label: 'درصدی اختصاصی' },
+                  ]}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">

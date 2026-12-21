@@ -126,11 +126,271 @@ const implantFormFile = fs.readFileSync(
   path.join(root, 'src/modules/lab/ImplantOrderFormSheet.tsx'),
   'utf8'
 );
-if (implantFormFile.includes('stackLevel={2}')) {
+if (/<GlassBottomSheet[\s\S]{0,400}?stackLevel=\{2\}/.test(implantFormFile)) {
   violations.push('src/modules/lab/ImplantOrderFormSheet.tsx must not open a 3rd-level nested GlassBottomSheet (stackLevel={2})');
 }
 if (implantFormFile.includes('انتخاب جراحی یا بیومتریال...')) {
   violations.push('src/modules/lab/ImplantOrderFormSheet.tsx must not revert to native <select> dialog for adjunct surgeries');
+}
+
+// 8. Lock Unified MinaCard & Simultaneous Multi-Tooth Implant Placement inside PatientDetailSheet
+const patientDossierFile = fs.readFileSync(
+  path.join(root, 'src/components/PatientDetailSheet.tsx'),
+  'utf8'
+);
+for (const dossierToken of [
+  'moduleId="dossier_appointments"',
+  'moduleId="dossier_treatments"',
+  'moduleId="dossier_payments"',
+  'moduleId="dossier_checks"',
+  'moduleId="dossier_promissory"',
+  'moduleId="dossier_lab"',
+  'moduleId="dossier_implant"',
+  'PalmerMultiToothPicker',
+]) {
+  if (!patientDossierFile.includes(dossierToken)) {
+    violations.push(`src/components/PatientDetailSheet.tsx is missing required unified dossier token "${dossierToken}"`);
+  }
+}
+
+// 9. Lock Real-Time Local WASM Live Optical Barcode Scanner (Zero photo-upload fallback, offline WASM binary present)
+const scannerFile = fs.readFileSync(
+  path.join(root, 'src/components/LiveBarcodeScannerModal.tsx'),
+  'utf8'
+);
+if (!scannerFile.includes('barcode-detector/ponyfill') || !scannerFile.includes('/wasm/zxing_reader.wasm')) {
+  violations.push('src/components/LiveBarcodeScannerModal.tsx must use local offline ZXing-C++ WASM (/wasm/zxing_reader.wasm)');
+}
+if (scannerFile.includes('capture="environment"') || scannerFile.includes('اسکن از عکس')) {
+  violations.push('src/components/LiveBarcodeScannerModal.tsx must NOT fall back to taking/uploading photos');
+}
+const wasmPath = path.join(root, 'public/wasm/zxing_reader.wasm');
+if (!fs.existsSync(wasmPath) || fs.statSync(wasmPath).size < 100_000) {
+  violations.push('public/wasm/zxing_reader.wasm is missing or truncated (required for offline real-time optical barcode decoding)');
+}
+
+// 10. Lock Unified MinaCard across all Implant sub-tabs & Per-Tooth Multi-Implant Customization
+const implantSubTabsFile = fs.readFileSync(
+  path.join(root, 'src/modules/lab/ImplantSubTabs.tsx'),
+  'utf8'
+);
+for (const subToken of [
+  'moduleId="implant_payments"',
+  'moduleId="implant_barcodes"',
+  'moduleId="implant_shares"',
+]) {
+  if (!implantSubTabsFile.includes(subToken)) {
+    violations.push(`src/modules/lab/ImplantSubTabs.tsx must render unified MinaCard with ${subToken}`);
+  }
+}
+if (
+  !implantFormFile.includes('onOpenExtraUnitBarcodeScanner') ||
+  !implantFormFile.includes('onUpdateExtraUnit')
+) {
+  violations.push('src/modules/lab/ImplantOrderFormSheet.tsx must expose per-tooth brand/size/fee/barcode customization for simultaneous multi-tooth implants');
+}
+
+// 11. Lock Phase 17 Patient Dossier per-tooth multi-implant + messages/reminders MinaCard, Inventory fixture log MinaCard, and safe WASM CSP
+for (const p17DossierToken of [
+  'impExtraUnits',
+  'moduleId="dossier_messages"',
+  'moduleId="dossier_reminders"',
+  'extra:${unit.id}',
+]) {
+  if (!patientDossierFile.includes(p17DossierToken)) {
+    violations.push(`src/components/PatientDetailSheet.tsx is missing required Phase 17 token "${p17DossierToken}"`);
+  }
+}
+const inventoryFile = fs.readFileSync(
+  path.join(root, 'src/modules/InventoryMessagesMarketingAI.tsx'),
+  'utf8'
+);
+if (!inventoryFile.includes('moduleId="inventory_fixture_log"')) {
+  violations.push('src/modules/InventoryMessagesMarketingAI.tsx must render unified MinaCard for inventory_fixture_log');
+}
+const securityFile = fs.readFileSync(
+  path.join(root, 'src/server/securityMiddleware.ts'),
+  'utf8'
+);
+if (!securityFile.includes("'wasm-unsafe-eval'")) {
+  violations.push("src/server/securityMiddleware.ts CSP must allow 'wasm-unsafe-eval' for local offline ZXing-C++ WASM barcode scanning");
+}
+
+// 12. Lock Phase 18 Universal Admin Full-Edit across Finance, Reminders, Patient Dossier, and Messages
+const adminEditSheetPath = path.join(root, 'src/components/AdminRecordEditSheet.tsx');
+if (!fs.existsSync(adminEditSheetPath)) {
+  violations.push('src/components/AdminRecordEditSheet.tsx is missing (required for universal Admin Full-Edit)');
+}
+const financeFile = fs.readFileSync(
+  path.join(root, 'src/modules/FinanceAndRemindersModule.tsx'),
+  'utf8'
+);
+if (!financeFile.includes('<AdminRecordEditSheet')) {
+  violations.push('src/modules/FinanceAndRemindersModule.tsx must wire AdminRecordEditSheet for full Admin editing of payments, checks, installments, promissory notes, expenses, and reminders');
+}
+if (!patientDossierFile.includes('<AdminRecordEditSheet')) {
+  violations.push('src/components/PatientDetailSheet.tsx must wire AdminRecordEditSheet for full Admin editing across Patient Dossier tabs');
+}
+if (!inventoryFile.includes('<AdminRecordEditSheet')) {
+  violations.push('src/modules/InventoryMessagesMarketingAI.tsx must wire AdminRecordEditSheet for full Admin editing of messages');
+}
+
+// 13. Lock Phase 19 Zero-Gap Admin Full-Edit across ALL remaining sections (Appointments date/time, Extended Finance, Bank/POS, Implant subtabs & session payments, Lab Accounting, Patient Imaging, Marketing)
+const financeExtFile = fs.readFileSync(
+  path.join(root, 'src/components/FinanceExtendedTabs.tsx'),
+  'utf8'
+);
+if (!financeExtFile.includes('<AdminRecordEditSheet')) {
+  violations.push('src/components/FinanceExtendedTabs.tsx must wire AdminRecordEditSheet for shift close, expenses, payroll receipts, and wallet/refund records');
+}
+const financeAdvFile = fs.readFileSync(
+  path.join(root, 'src/components/FinanceAdvancedTabs.tsx'),
+  'utf8'
+);
+if (!financeAdvFile.includes('editingBankId')) {
+  violations.push('src/components/FinanceAdvancedTabs.tsx must support Admin Edit of existing Bank & POS accounts');
+}
+for (const impSubToken of ['onEditImplant', 'onUpdateSessionPayment', 'onDeleteSessionPayment']) {
+  if (!implantSubTabsFile.includes(impSubToken)) {
+    violations.push(`src/modules/lab/ImplantSubTabs.tsx is missing required Phase 19 token "${impSubToken}"`);
+  }
+}
+const labAccFile = fs.readFileSync(
+  path.join(root, 'src/modules/lab/LabAccountingTab.tsx'),
+  'utf8'
+);
+if (!labAccFile.includes('onEditLabOrder')) {
+  violations.push('src/modules/lab/LabAccountingTab.tsx must wire Admin Edit (onEditLabOrder) on expanded lab order rows');
+}
+const imagingFile = fs.readFileSync(
+  path.join(root, 'src/components/PatientImagingTab.tsx'),
+  'utf8'
+);
+if (!imagingFile.includes('editingAttachmentId')) {
+  violations.push('src/components/PatientImagingTab.tsx must support Admin Edit of patient radiographs and clinical attachments');
+}
+const aptFile = fs.readFileSync(
+  path.join(root, 'src/modules/AppointmentsAndCalendarModule.tsx'),
+  'utf8'
+);
+if (!aptFile.includes('editDraft.dateKey') || !aptFile.includes('editDraft.time')) {
+  violations.push('src/modules/AppointmentsAndCalendarModule.tsx must allow editing dateKey and time inside the Edit Appointment sheet');
+}
+
+// 14. Lock Phase 20 iOS 27 Mobile Picker Upgrade (Zero native <select> popups in Implant, Lab, and Admin Edit sheets + safe stacked z-index)
+const radioPickerFile = fs.readFileSync(
+  path.join(root, 'src/components/RadioListPickerModal.tsx'),
+  'utf8'
+);
+if (
+  !radioPickerFile.includes('export const RadioSelectField') ||
+  !radioPickerFile.includes("2: 'z-[120]'") ||
+  radioPickerFile.includes('backdrop-blur-[2px]')
+) {
+  violations.push('src/components/RadioListPickerModal.tsx must export RadioSelectField, use z-[120] safe stacking, and avoid backdrop-blur scrims');
+}
+for (const sheetRel of [
+  'src/modules/lab/ImplantOrderFormSheet.tsx',
+  'src/modules/lab/LabOrderFormSheet.tsx',
+  'src/components/AdminRecordEditSheet.tsx',
+  'src/components/DoctorLockField.tsx',
+  'src/modules/lab/ImplantSessionPayModal.tsx',
+  'src/modules/lab/ImplantSubTabs.tsx',
+  'src/modules/lab/LabTransitionSheets.tsx',
+  'src/modules/lab/LabDirectoryTab.tsx',
+  'src/modules/LabAndImplantModule.tsx',
+  'src/components/FullMouthVisitPlannerSheet.tsx',
+  'src/components/PatientImagingTab.tsx',
+  'src/components/ToothSurfaceEndoPanel.tsx',
+  'src/components/PatientDetailSheet.tsx',
+  'src/modules/PatientsAndTreatmentsModule.tsx',
+  'src/modules/AppointmentsAndCalendarModule.tsx',
+  'src/modules/FinanceAndRemindersModule.tsx',
+  'src/modules/DashboardCommandPanels.tsx',
+  'src/components/FinanceExtendedTabs.tsx',
+  'src/components/FinanceAdvancedTabs.tsx',
+  'src/components/PersianTimeSelect.tsx',
+  'src/components/PatientIntakePortal.tsx',
+  'src/components/PrintSlipModal.tsx',
+  'src/components/LiveBarcodeScannerModal.tsx',
+  'src/components/RemindersComplianceAndTestPanel.tsx',
+  'src/components/AIAgentWorkspace.tsx',
+  'src/modules/SettingsBackupStaffModule.tsx',
+  'src/modules/InventoryMessagesMarketingAI.tsx',
+]) {
+  const sheetSrc = fs.readFileSync(path.join(root, sheetRel), 'utf8');
+  const codeOnly = sheetSrc.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  if (/<select\b/.test(codeOnly)) {
+    violations.push(`${sheetRel} must use iOS 27 RadioSelectField instead of native <select> popups`);
+  }
+  if (!sheetSrc.includes('<RadioSelectField')) {
+    violations.push(`${sheetRel} must wire RadioSelectField for smooth mobile selection`);
+  }
+}
+
+// 15. Lock Phase 25 Global Zero Native <select>, Smart Recent Case/Work Tracker, and Iranian Check Filter Strip
+for (const absPath of tsxFiles) {
+  const rel = path.relative(root, absPath).replace(/\\/g, '/');
+  const src = fs.readFileSync(absPath, 'utf8');
+  const codeOnly = src
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+  if (/<select\b/.test(codeOnly)) {
+    violations.push(`${rel} contains a banned native <select> element (use RadioSelectField)`);
+  }
+}
+if (!fs.existsSync(path.join(root, 'src/utils/smartWorkflowTracker.ts'))) {
+  violations.push('src/utils/smartWorkflowTracker.ts is missing (required for smart recent-case/work priority & anti-duplicate guard)');
+}
+if (!financeFile.includes('checkStatusFilter')) {
+  violations.push('src/modules/FinanceAndRemindersModule.tsx must keep the Iranian check status filter strip');
+}
+const ctxFile = fs.readFileSync(path.join(root, 'src/context/ClinicContext.tsx'), 'utf8');
+if (!ctxFile.includes('DUPLICATE_SAYADI_ID') || !ctxFile.includes('recordSmartWork')) {
+  violations.push('src/context/ClinicContext.tsx must keep duplicate Sayadi/check guard and smart work tracking');
+}
+
+// 16. Lock Phase 26–27 Monthly Check Grouping, Color Tags, Smart Prefill Banners & 90s Duplicate Guards
+const trackerFile = fs.readFileSync(path.join(root, 'src/utils/smartWorkflowTracker.ts'), 'utf8');
+if (!trackerFile.includes('RECORD_COLOR_TAGS') || !trackerFile.includes('isDuplicateSubmission') || !trackerFile.includes('getRecentSmartWorks')) {
+  violations.push('src/utils/smartWorkflowTracker.ts must export RECORD_COLOR_TAGS, isDuplicateSubmission, and getRecentSmartWorks');
+}
+if (!financeFile.includes('groupedChecksByMonth') || !financeFile.includes('RECORD_COLOR_TAGS') || !financeFile.includes('isDuplicateSubmission')) {
+  violations.push('src/modules/FinanceAndRemindersModule.tsx must keep groupedChecksByMonth, RECORD_COLOR_TAGS, and isDuplicateSubmission guards');
+}
+const finExtFile = fs.readFileSync(path.join(root, 'src/components/FinanceExtendedTabs.tsx'), 'utf8');
+if (!finExtFile.includes('RECORD_COLOR_TAGS') || !finExtFile.includes('isDuplicateSubmission')) {
+  violations.push('src/components/FinanceExtendedTabs.tsx must keep expense RECORD_COLOR_TAGS and isDuplicateSubmission guard');
+}
+const labSheetFile = fs.readFileSync(path.join(root, 'src/modules/lab/LabOrderFormSheet.tsx'), 'utf8');
+if (!labSheetFile.includes('getRecentSmartWorks')) {
+  violations.push('src/modules/lab/LabOrderFormSheet.tsx must keep smart prefill banner using getRecentSmartWorks');
+}
+const impSheetFile = fs.readFileSync(path.join(root, 'src/modules/lab/ImplantOrderFormSheet.tsx'), 'utf8');
+if (!impSheetFile.includes('getRecentSmartWorks')) {
+  violations.push('src/modules/lab/ImplantOrderFormSheet.tsx must keep smart prefill banner using getRecentSmartWorks');
+}
+
+// 17. Lock Phase 28 Universal Zero-Extra-Height Monthly/Card Views & Iranian Banking AI Preview Cards
+if (!fs.existsSync(path.join(root, 'src/components/MonthlyViewPrimitives.tsx'))) {
+  violations.push('src/components/MonthlyViewPrimitives.tsx is missing (required for unified Monthly/Card views)');
+}
+for (const modRel of [
+  'src/components/FinanceExtendedTabs.tsx',
+  'src/modules/FinanceAndRemindersModule.tsx',
+  'src/modules/PatientsAndTreatmentsModule.tsx',
+  'src/modules/LabAndImplantModule.tsx',
+  'src/modules/AppointmentsAndCalendarModule.tsx',
+]) {
+  const modSrc = fs.readFileSync(path.join(root, modRel), 'utf8');
+  if (!modSrc.includes('MonthlyCompactRow') || !modSrc.includes('MonthlyGroupHeader')) {
+    violations.push(`${modRel} must keep unified MonthlyGroupHeader and MonthlyCompactRow support`);
+  }
+}
+const aiWsFile = fs.readFileSync(path.join(root, 'src/components/AIAgentWorkspace.tsx'), 'utf8');
+if (!aiWsFile.includes('getProposalReceiptRows') || !aiWsFile.includes('autoSendVoice') || !aiWsFile.includes('formatSayadiGrouped')) {
+  violations.push('src/components/AIAgentWorkspace.tsx must keep Iranian banking receipt preview (getProposalReceiptRows/formatSayadiGrouped) and autoSendVoice');
 }
 
 console.log(`UI Layout Safety Gate scanned ${tsxFiles.length} TSX files. Violations: ${violations.length}`);
@@ -141,3 +401,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 console.log('PASS: UI layout safety gate passed with 0 violations.');
+

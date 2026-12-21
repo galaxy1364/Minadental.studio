@@ -42,7 +42,15 @@ import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { IOSWheelPickerModal } from '../components/IOSWheelPickerModal';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
+import {
+  groupItemsByJalaliMonth,
+  MonthlyCompactRow,
+  MonthlyGroupHeader,
+  useSectionViewMode,
+  ViewModeToggle,
+} from '../components/MonthlyViewPrimitives';
 import { PaginatedCardList } from '../components/PaginatedCardList';
+import { RadioSelectField } from '../components/RadioListPickerModal';
 import { formatPalmerUnicode, PalmerBadge, PalmerInline, PalmerToothPicker } from '../components/PalmerBadge';
 import {
   inferToothClinicalCategory,
@@ -233,6 +241,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [timelineFilter, setTimelineFilter] = useState<'all' | 'lab' | 'implant' | 'treatment' | 'appointment'>('all');
   const [trtStatusFilter, setTrtStatusFilter] = useState<'all' | Treatment['status']>('all');
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
+  const [listViewMode, setListViewMode] = useSectionViewMode(mode, 'monthly');
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [selectedPatientId, setSelectedPatientId] = useState<string>(patients[0]?.id ?? '');
   const [selectedTooth, setSelectedTooth] = useState<string>('UR 1');
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
@@ -1357,33 +1367,41 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       }
       onBack={onBack}
       headerAction={
-        mode === 'patients' ? (
-          canWritePatients ? (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                openNewPatientSheet();
-              }}
-              className="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
-              aria-label="بیمار جدید"
-            >
-              <Plus className="w-5 h-5" />
-            </button>
-          ) : undefined
-        ) : canWriteTreatments ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              openNewTreatmentSheet();
-            }}
-            className="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-700 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
-            aria-label="درمان جدید"
-          >
-            <Plus className="w-5 h-5" />
-          </button>
-        ) : undefined
+        <div className="flex items-center gap-1.5 shrink-0">
+          {((mode === 'patients' && activeChip === 'list') ||
+            (mode === 'treatments' && activeChip === 'records')) && (
+            <ViewModeToggle mode={listViewMode} onChange={setListViewMode} />
+          )}
+          {mode === 'patients' ? (
+            canWritePatients && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  openNewPatientSheet();
+                }}
+                className="w-9 h-9 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
+                aria-label="بیمار جدید"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            )
+          ) : (
+            canWriteTreatments && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  openNewTreatmentSheet();
+                }}
+                className="w-9 h-9 rounded-full bg-violet-600 hover:bg-violet-700 text-white flex items-center justify-center shadow-sm active:scale-95 transition"
+                aria-label="درمان جدید"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            )
+          )}
+        </div>
       }
     >
       {feedbackMsg && (
@@ -1643,6 +1661,60 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
           </div>
 
+          {listViewMode === 'monthly' && filteredPatients.length > 0 ? (
+            <div className="space-y-2">
+              {groupItemsByJalaliMonth(
+                filteredPatients,
+                (p) => p.recallDateKey || '',
+                (p) => getPatientDebtInfo(p.id, p.fullName, p.phone).totalDebt
+              ).map((group) => {
+                const gKey = `pat-${group.ymKey}`;
+                const collapsed = Boolean(collapsedMonths[gKey]);
+                return (
+                  <div key={gKey} className="space-y-1.5">
+                    <MonthlyGroupHeader
+                      label={group.label === 'سایر موارد' ? 'همه پرونده‌ها' : group.label}
+                      count={group.items.length}
+                      countUnit="بیمار"
+                      totalAmount={group.totalAmount}
+                      showTotal={group.totalAmount > 0}
+                      totalTone="rose"
+                      collapsed={collapsed}
+                      onToggle={() =>
+                        setCollapsedMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                      }
+                    />
+                    {!collapsed && (
+                      <div className="space-y-1.5">
+                        {group.items.map((p) => {
+                          const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
+                          const hasDebt = dInfo.totalDebt > 0;
+                          const hasAlert = Boolean(p.medicalAlerts && p.medicalAlerts !== 'ندارد');
+                          return (
+                            <MonthlyCompactRow
+                              key={p.id}
+                              tone={hasDebt ? 'rose' : hasAlert ? 'amber' : 'emerald'}
+                              title={p.fullName}
+                              subtitle={`پرونده ${toPersianDigits(p.fileNumber)} · ${toPersianDigits(p.phone || '—')}${p.recallDateKey ? ` · یادآور ${formatJalaliDisplay(p.recallDateKey)}` : ''}`}
+                              metric={hasDebt ? shortToman(dInfo.totalDebt) : 'تسویه'}
+                              metricTone={hasDebt ? 'rose' : 'emerald'}
+                              badgeText={hasAlert ? 'هشدار پزشکی' : hasDebt ? 'بدهکار' : 'پرونده فعال'}
+                              badgeTone={hasAlert ? 'amber' : hasDebt ? 'rose' : 'emerald'}
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setActiveDetailTab('info');
+                                setActiveDetailPatientId(p.id);
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <PaginatedCardList
             items={filteredPatients}
             pageSize={30}
@@ -2135,6 +2207,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               );
             }}
           />
+          )}
         </div>
       )}
 
@@ -2700,6 +2773,68 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           />
 
           {/* Expandable Treatment Cards (Matching 023742) */}
+          {listViewMode === 'monthly' && filteredTreatments.length > 0 ? (
+            <div className="space-y-2">
+              {groupItemsByJalaliMonth(
+                filteredTreatments,
+                (t) => t.dateKey,
+                (t) => Math.max(0, t.finalPrice)
+              ).map((group) => {
+                const gKey = `trt-${group.ymKey}`;
+                const collapsed = Boolean(collapsedMonths[gKey]);
+                return (
+                  <div key={gKey} className="space-y-1.5">
+                    <MonthlyGroupHeader
+                      label={group.label}
+                      count={group.items.length}
+                      countUnit="درمان"
+                      totalAmount={group.totalAmount}
+                      showTotal
+                      totalTone="violet"
+                      collapsed={collapsed}
+                      onToggle={() =>
+                        setCollapsedMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                      }
+                    />
+                    {!collapsed && (
+                      <div className="space-y-1.5">
+                        {group.items.map((t) => {
+                          const tone =
+                            t.status === 'completed'
+                              ? 'emerald'
+                              : t.status === 'in_progress'
+                              ? 'cyan'
+                              : 'amber';
+                          return (
+                            <MonthlyCompactRow
+                              key={t.id}
+                              tone={tone}
+                              title={`${t.patientName} · ${t.title}`}
+                              subtitle={`${t.toothPalmer || 'عمومی'} · ${t.doctorName} · ${formatJalaliDisplay(t.dateKey)}`}
+                              metric={shortToman(t.finalPrice)}
+                              metricTone={tone}
+                              badgeText={
+                                t.status === 'completed'
+                                  ? 'تکمیل'
+                                  : t.status === 'in_progress'
+                                  ? 'در حال انجام'
+                                  : 'طرح درمان'
+                              }
+                              badgeTone={tone}
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                openEditTreatmentSheet(t);
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <PaginatedCardList
             items={filteredTreatments}
             pageSize={30}
@@ -2851,20 +2986,24 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
                       {/* Quick Status Switch */}
                       {canWriteTreatments && canEditExistingRecords && (
-                        <select
+                        <RadioSelectField
+                          title="تغییر وضعیت درمان"
                           value={t.status}
-                          onChange={(e) =>
+                          accentHex="#7C3AED"
+                          stackLevel={1}
+                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
+                          options={[
+                            { value: 'planned', label: 'برنامه‌ریزی' },
+                            { value: 'in_progress', label: 'در حال انجام' },
+                            { value: 'completed', label: 'تکمیل‌شده' },
+                          ]}
+                          onChange={(val) =>
                             void upsertTreatment({
                               ...t,
-                              status: e.target.value as Treatment['status'],
+                              status: val as Treatment['status'],
                             })
                           }
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800"
-                        >
-                          <option value="planned">برنامه‌ریزی</option>
-                          <option value="in_progress">در حال انجام</option>
-                          <option value="completed">تکمیل‌شده</option>
-                        </select>
+                        />
                       )}
 
                       {/* Direct 1-Tap Clinical Handoff Bar (Carries Exact Tooth & Details, Editable Doctor) */}
@@ -2988,6 +3127,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               );
             }}
           />
+          )}
         </div>
       )}
 
@@ -3142,15 +3282,19 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">نوع هویت</label>
-                    <select
+                    <RadioSelectField
+                      title="نوع هویت"
                       value={idType}
-                      onChange={(e) => setIdType(e.target.value as 'iranian' | 'foreign' | 'infant')}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="iranian">کد ملی ایرانی</option>
-                      <option value="foreign">اتباع / گذرنامه</option>
-                      <option value="infant">کودک / نوزاد</option>
-                    </select>
+                      accentHex="#0066FF"
+                      stackLevel={1}
+                      className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: 'iranian', label: 'کد ملی ایرانی' },
+                        { value: 'foreign', label: 'اتباع / گذرنامه' },
+                        { value: 'infant', label: 'کودک / نوزاد' },
+                      ]}
+                      onChange={(val) => setIdType(val as 'iranian' | 'foreign' | 'infant')}
+                    />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
@@ -3263,20 +3407,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
                       جنسیت <span className="text-rose-600">*</span>
                     </label>
-                    <select
+                    <RadioSelectField
+                      title="جنسیت بیمار"
                       value={gender}
-                      onChange={(e) => {
-                        triggerHaptic('selection');
-                        setGender(e.target.value as '' | 'female' | 'male');
-                      }}
-                      className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                        patientFormError && !gender ? 'border-rose-400' : 'border-slate-200'
+                      placeholder="— انتخاب جنسیت —"
+                      accentHex="#0066FF"
+                      stackLevel={1}
+                      className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
+                        patientFormError && !gender ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                       }`}
-                    >
-                      <option value="">— انتخاب جنسیت —</option>
-                      <option value="female">خانم</option>
-                      <option value="male">آقا</option>
-                    </select>
+                      options={[
+                        { value: 'female', label: 'خانم' },
+                        { value: 'male', label: 'آقا' },
+                      ]}
+                      onChange={(val) => setGender(val as '' | 'female' | 'male')}
+                    />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
@@ -3296,37 +3441,41 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">ماه تولد</label>
-                      <select
-                        value={birthMonth}
-                        onChange={(e) =>
-                          setBirthMonth(e.target.value ? Number(e.target.value) : '')
-                        }
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-2 py-2.5 text-xs font-bold"
-                      >
-                        <option value="">ماه...</option>
-                        {PERSIAN_MONTHS.map((m, idx) => (
-                          <option key={m} value={idx + 1}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
+                      <RadioSelectField
+                        title="ماه تولد"
+                        value={birthMonth ? String(birthMonth) : ''}
+                        placeholder="ماه..."
+                        accentHex="#0066FF"
+                        stackLevel={1}
+                        className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                        options={[
+                          { value: '', label: 'نامشخص' },
+                          ...PERSIAN_MONTHS.map((m, idx) => ({
+                            value: String(idx + 1),
+                            label: m,
+                          })),
+                        ]}
+                        onChange={(val) => setBirthMonth(val ? Number(val) : '')}
+                      />
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">روز تولد</label>
-                      <select
-                        value={birthDay}
-                        onChange={(e) =>
-                          setBirthDay(e.target.value ? Number(e.target.value) : '')
-                        }
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-2 py-2.5 text-xs font-bold tabular-nums"
-                      >
-                        <option value="">روز...</option>
-                        {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                          <option key={d} value={d}>
-                            {toPersianDigits(d)}
-                          </option>
-                        ))}
-                      </select>
+                      <RadioSelectField
+                        title="روز تولد"
+                        value={birthDay ? String(birthDay) : ''}
+                        placeholder="روز..."
+                        accentHex="#0066FF"
+                        stackLevel={1}
+                        className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
+                        options={[
+                          { value: '', label: 'نامشخص' },
+                          ...Array.from({ length: 31 }, (_, i) => i + 1).map((d) => ({
+                            value: String(d),
+                            label: toPersianDigits(d),
+                          })),
+                        ]}
+                        onChange={(val) => setBirthDay(val ? Number(val) : '')}
+                      />
                     </div>
                   </div>
                 </div>
@@ -3468,24 +3617,23 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">افزودن سابقه پزشکی</label>
-                  <select
+                  <RadioSelectField
+                    title="افزودن سابقه پزشکی"
                     value=""
-                    onChange={(e) => {
-                      const k = e.target.value as (typeof medItems)[number]['key'] | '';
+                    placeholder="انتخاب سابقه..."
+                    searchable
+                    accentHex="#E11D48"
+                    stackLevel={2}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                    options={medItems
+                      .filter((it) => !medicalChecklist[it.key])
+                      .map((it) => ({ value: it.key, label: it.label }))}
+                    onChange={(val) => {
+                      const k = val as (typeof medItems)[number]['key'] | '';
                       if (!k) return;
                       setMedicalChecklist((prev) => ({ ...prev, [k]: true }));
                     }}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="">انتخاب سابقه...</option>
-                    {medItems
-                      .filter((it) => !medicalChecklist[it.key])
-                      .map((it) => (
-                        <option key={it.key} value={it.key}>
-                          {it.label}
-                        </option>
-                      ))}
-                  </select>
+                  />
                 </div>
 
                 {selectedMeds.length > 0 && (
@@ -3566,38 +3714,38 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">بیمه پایه</label>
-                    <select
+                    <RadioSelectField
+                      title="بیمه پایه"
                       value={insuranceDetail.baseInsurer || IRAN_BASE_INSURANCES[0]}
-                      onChange={(e) =>
-                        setInsuranceDetail((prev) => ({ ...prev, baseInsurer: e.target.value }))
+                      accentHex="#06B6D4"
+                      stackLevel={2}
+                      className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={IRAN_BASE_INSURANCES.map((b) => ({ value: b, label: b }))}
+                      onChange={(val) =>
+                        setInsuranceDetail((prev) => ({ ...prev, baseInsurer: val }))
                       }
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                    >
-                      {IRAN_BASE_INSURANCES.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">بیمه تکمیلی</label>
-                    <select
+                    <RadioSelectField
+                      title="بیمه تکمیلی"
                       value={insuranceDetail.supplementaryInsurer || 'ندارد'}
-                      onChange={(e) =>
+                      searchable
+                      accentHex="#06B6D4"
+                      stackLevel={2}
+                      className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={IRAN_SUPPLEMENTARY_INSURANCES.map((sup) => ({
+                        value: sup,
+                        label: sup,
+                      }))}
+                      onChange={(val) =>
                         setInsuranceDetail((prev) => ({
                           ...prev,
-                          supplementaryInsurer: e.target.value,
+                          supplementaryInsurer: val,
                         }))
                       }
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                    >
-                      {IRAN_SUPPLEMENTARY_INSURANCES.map((sup) => (
-                        <option key={sup} value={sup}>
-                          {sup}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">شماره بیمه‌نامه</label>
@@ -3684,19 +3832,23 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">دوره چکاپ</label>
-                    <select
-                      value={recallMonths}
-                      onChange={(e) => {
-                        const m = Number(e.target.value);
+                    <RadioSelectField
+                      title="دوره چکاپ دوره‌ای"
+                      value={String(recallMonths)}
+                      accentHex="#10B981"
+                      stackLevel={2}
+                      className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: '3', label: '۳ ماهه' },
+                        { value: '6', label: '۶ ماهه' },
+                        { value: '12', label: '۱۲ ماهه' },
+                      ]}
+                      onChange={(val) => {
+                        const m = Number(val);
                         setRecallMonths(m);
                         setRecallDateKey(addJalaliMonths(getTodayJalaliKey(), m));
                       }}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value={3}>۳ ماهه</option>
-                      <option value={6}>۶ ماهه</option>
-                      <option value={12}>۱۲ ماهه</option>
-                    </select>
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ چکاپ</label>
@@ -3704,18 +3856,22 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">نحوه آشنایی</label>
-                    <select
+                    <RadioSelectField
+                      title="نحوه آشنایی با مطب"
                       value={referralSource}
-                      onChange={(e) => setReferralSource(e.target.value)}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="">انتخاب...</option>
-                      {PATIENT_REFERRAL_SOURCES.map((src) => (
-                        <option key={src} value={src}>
-                          {src}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="انتخاب..."
+                      accentHex="#10B981"
+                      stackLevel={2}
+                      className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      options={[
+                        { value: '', label: 'انتخاب نشده' },
+                        ...PATIENT_REFERRAL_SOURCES.map((src) => ({
+                          value: src,
+                          label: src,
+                        })),
+                      ]}
+                      onChange={(val) => setReferralSource(val)}
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">نام معرف</label>
@@ -3852,17 +4008,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
             <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-600 mb-1">وضعیت</label>
-              <select
+              <RadioSelectField
+                title="وضعیت درمان"
                 value={trtStatus}
-                onChange={(e) =>
-                  setTrtStatus(e.target.value as 'planned' | 'in_progress' | 'completed')
+                accentHex="#7C3AED"
+                stackLevel={1}
+                className="w-full min-w-0 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={[
+                  { value: 'planned', label: 'برنامه‌ریزی' },
+                  { value: 'in_progress', label: 'در حال انجام' },
+                  { value: 'completed', label: 'تکمیل‌شده' },
+                ]}
+                onChange={(val) =>
+                  setTrtStatus(val as 'planned' | 'in_progress' | 'completed')
                 }
-                className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
-              >
-                <option value="planned">برنامه‌ریزی</option>
-                <option value="in_progress">در حال انجام</option>
-                <option value="completed">تکمیل‌شده</option>
-              </select>
+              />
             </div>
           </div>
 
@@ -3983,26 +4143,28 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             <label className="block text-xs font-black text-violet-700">
               خدمت درمانی <span className="text-rose-600">*</span>
             </label>
-            <select
+            <RadioSelectField
+              title="انتخاب سریع خدمت درمانی"
               value={CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === trtProcedureShort)?.id || ''}
-              onChange={(e) => {
-                const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.id === e.target.value);
+              placeholder="انتخاب سریع خدمت..."
+              searchable
+              accentHex="#7C3AED"
+              stackLevel={1}
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              options={CLINICAL_PROCEDURE_PRESETS.map((preset) => ({
+                value: preset.id,
+                label: preset.shortLabel,
+                subtitle: shortToman(preset.defaultPrice),
+              }))}
+              onChange={(presetId) => {
+                const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.id === presetId);
                 if (!preset) return;
-                triggerHaptic('selection');
                 setTrtProcedureShort(preset.shortLabel);
                 setTrtTitle(preset.fullTitle);
                 setTrtBasePrice(preset.defaultPrice);
                 setTrtLabCost(preset.defaultLabCost);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="">انتخاب سریع خدمت...</option>
-              {CLINICAL_PROCEDURE_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.shortLabel}
-                </option>
-              ))}
-            </select>
+            />
             <button
               type="button"
               onClick={() => {
@@ -4247,20 +4409,24 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
             <div>
               <label className="block text-[10.5px] font-bold text-slate-500 mb-1">مطالبه بیمه</label>
-              <select
+              <RadioSelectField
+                title="وضعیت مطالبه بیمه"
                 value={trtInsuranceClaimStatus}
-                onChange={(e) =>
+                accentHex="#0D9488"
+                stackLevel={1}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={[
+                  { value: 'none', label: 'آزاد' },
+                  { value: 'pending', label: 'در انتظار' },
+                  { value: 'submitted', label: 'ارسال‌شده' },
+                  { value: 'settled', label: 'تسویه‌شده' },
+                ]}
+                onChange={(val) =>
                   setTrtInsuranceClaimStatus(
-                    e.target.value as NonNullable<Treatment['insuranceClaimStatus']>
+                    val as NonNullable<Treatment['insuranceClaimStatus']>
                   )
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
-              >
-                <option value="none">آزاد</option>
-                <option value="pending">در انتظار</option>
-                <option value="submitted">ارسال‌شده</option>
-                <option value="settled">تسویه‌شده</option>
-              </select>
+              />
             </div>
           </div>
 
@@ -4277,11 +4443,24 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   </span>
                 )}
               </div>
-              <select
-                defaultValue=""
-                onChange={(e) => {
-                  const inv = inventory.find((x) => x.id === e.target.value);
-                  e.target.value = '';
+              <RadioSelectField
+                title="انتخاب متریال مصرفی جلسه درمان"
+                value=""
+                placeholder="+ انتخاب متریال مصرفی جلسه درمان..."
+                searchable
+                searchPlaceholder="جستجوی نام متریال..."
+                accentHex="#06B6D4"
+                stackLevel={1}
+                className="w-full rounded-xl border border-cyan-200 dark:border-cyan-400/30 bg-white dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={inventory
+                  .filter((i) => i.quantity > 0)
+                  .map((i) => ({
+                    value: i.id,
+                    label: i.name,
+                    subtitle: `موجودی: ${toPersianDigits(i.quantity)} ${i.baseUnitName || i.unit}`,
+                  }))}
+                onChange={(invId) => {
+                  const inv = inventory.find((x) => x.id === invId);
                   if (!inv) return;
                   setTrtConsumables((prev) => {
                     const idx = prev.findIndex((c) => c.inventoryItemId === inv.id);
@@ -4301,17 +4480,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     ];
                   });
                 }}
-                className="w-full rounded-xl border border-cyan-200 bg-white px-2.5 py-2 text-xs font-bold"
-              >
-                <option value="">+ انتخاب متریال مصرفی جلسه درمان...</option>
-                {inventory
-                  .filter((i) => i.quantity > 0)
-                  .map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name} (موجودی: {toPersianDigits(i.quantity)} {i.baseUnitName || i.unit})
-                    </option>
-                  ))}
-              </select>
+              />
               {trtConsumables.map((c, idx) => (
                 <div
                   key={c.inventoryItemId}
@@ -4495,7 +4664,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         onClose={() => setVisitPlannerOpen(false)}
         initialPatient={visitPlannerPatient}
         stackLevel={0}
-        onOpenImplantForTooth={(pat, tooth, doc) => {
+        onOpenImplantForTooth={(pat, tooth, doc, extraTeeth) => {
           try {
             sessionStorage.setItem(
               'minadental_focus_patient_module',
@@ -4505,6 +4674,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 targetModule: 'implant',
                 autoOpenNew: true,
                 toothPalmer: tooth,
+                extraTeeth: extraTeeth && extraTeeth.length > 0 ? extraTeeth : undefined,
                 doctorName: doc,
               })
             );

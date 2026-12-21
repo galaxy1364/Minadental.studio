@@ -19,7 +19,9 @@ import {
   ToothClinicalCategory,
   TreatedToothInfo,
 } from './PalmerChart';
+import { RadioSelectField } from './RadioListPickerModal';
 import { TomanAmountInput } from './TomanAmountInput';
+import { buildSmartPatientOptions } from '../utils/smartWorkflowTracker';
 import { useClinic } from '../context/ClinicContext';
 import {
   CLINICAL_PROCEDURE_GROUPS,
@@ -53,8 +55,13 @@ interface FullMouthVisitPlannerSheetProps {
   /** Optional pre-selected patient (e.g. when opened from PatientDetailSheet) */
   initialPatient?: Patient | null;
   stackLevel?: 0 | 1 | 2;
-  /** Optional callback to open Implant module prefilled for a planned implant tooth */
-  onOpenImplantForTooth?: (patient: Patient, toothPalmer: string, doctorName: string) => void;
+  /** Optional callback to open Implant module prefilled for one or multiple planned implant teeth */
+  onOpenImplantForTooth?: (
+    patient: Patient,
+    toothPalmer: string,
+    doctorName: string,
+    extraTeeth?: string[]
+  ) => void;
 }
 
 export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProps> = ({
@@ -552,19 +559,18 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                 ))}
               </div>
             )}
-            <select
-              data-no-auto-advance="true"
+            <RadioSelectField
+              title="انتخاب بیمار"
               value={patientId}
-              onChange={(e) => setPatientId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-            >
-              <option value="">— انتخاب بیمار —</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} ({toPersianDigits(p.fileNumber)})
-                </option>
-              ))}
-            </select>
+              placeholder="— انتخاب بیمار —"
+              searchable
+              searchPlaceholder="جستجوی نام یا شماره پرونده..."
+              accentHex="#0284C7"
+              stackLevel={1}
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+              options={buildSmartPatientOptions(patients)}
+              onChange={(val) => setPatientId(val)}
+            />
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -579,18 +585,18 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
           <label className="block text-[11px] font-bold text-slate-600 mb-1">
             پزشک ویزیت‌کننده و طراح درمان
           </label>
-          <select
-            data-no-auto-advance="true"
+          <RadioSelectField
+            title="پزشک ویزیت‌کننده و طراح درمان"
             value={doctorName}
-            onChange={(e) => setDoctorName(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-          >
-            {doctors.map((d) => (
-              <option key={d.id} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+            accentHex="#0284C7"
+            stackLevel={1}
+            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+            options={doctors.map((d) => ({
+              value: d.name,
+              label: d.name,
+            }))}
+            onChange={(val) => setDoctorName(val)}
+          />
         </div>
       </div>
 
@@ -878,6 +884,56 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                 </div>
               ) : (
                 <div className="space-y-2">
+                  {(() => {
+                    const plannedImplantTeeth = Array.from(
+                      new Set(
+                        patientPlannedRoadmap
+                          .filter(
+                            (item) =>
+                              (item.title.includes('ایمپلنت') ||
+                                item.title.includes('فیکسچر') ||
+                                item.title.includes('سینوس')) &&
+                              Boolean(item.toothPalmer?.trim())
+                          )
+                          .map((item) => item.toothPalmer.trim())
+                      )
+                    );
+                    if (plannedImplantTeeth.length < 2 || !onOpenImplantForTooth || !resolvedPatient) {
+                      return null;
+                    }
+                    const leadDoctor =
+                      patientPlannedRoadmap.find(
+                        (item) => item.title.includes('ایمپلنت') || item.title.includes('فیکسچر')
+                      )?.doctorName || doctorName;
+                    return (
+                      <div className="rounded-2xl bg-cyan-50 border border-cyan-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-cyan-950">
+                            کاشت همزمان {toPersianDigits(plannedImplantTeeth.length)} ایمپلنت طرح‌ریزی‌شده
+                          </p>
+                          <p className="text-[10.5px] font-bold text-cyan-800 mt-0.5">
+                            دندان‌ها: {plannedImplantTeeth.join('، ')}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('medium');
+                            onOpenImplantForTooth(
+                              resolvedPatient,
+                              plannedImplantTeeth[0],
+                              leadDoctor,
+                              plannedImplantTeeth.slice(1)
+                            );
+                          }}
+                          className="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-black flex items-center gap-1.5 shrink-0"
+                        >
+                          <Stethoscope className="w-3.5 h-3.5" />
+                          <span>اجرای همزمان همه ایمپلنت‌ها</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                   {patientPlannedRoadmap.map((t) => {
                     const isImplantPlan =
                       t.title.includes('ایمپلنت') ||

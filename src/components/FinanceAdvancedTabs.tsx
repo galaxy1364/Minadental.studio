@@ -4,6 +4,7 @@ import {
   Building2,
   CreditCard,
   Download,
+  Edit3,
   FileSpreadsheet,
   Landmark,
   Lock,
@@ -23,6 +24,7 @@ import { JalaliDatePicker } from './JalaliDatePicker';
 import { PaginatedCardList } from './PaginatedCardList';
 import { PalmerBadge } from './PalmerBadge';
 import { PrintSlipData } from './PrintSlipModal';
+import { RadioSelectField } from './RadioListPickerModal';
 import { useClinic } from '../context/ClinicContext';
 import {
   ClinicBankAccount,
@@ -110,6 +112,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   const [bankYear, setBankYear] = useState(todayJalali.jy);
   const [bankMonth, setBankMonth] = useState(todayJalali.jm);
   const [bankModalOpen, setBankModalOpen] = useState(false);
+  const [editingBankId, setEditingBankId] = useState<string | null>(null);
   const [accLabel, setAccLabel] = useState('');
   const [accBankName, setAccBankName] = useState('');
   const [accKind, setAccKind] = useState<ClinicBankAccount['kind'] | ''>('');
@@ -118,6 +121,19 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   const [accSheba, setAccSheba] = useState('');
 
   const bankAccounts = reminderPrefs.bankAccounts ?? [];
+
+  const openEditBankAccount = (accountId: string) => {
+    const existing = bankAccounts.find((a) => a.id === accountId);
+    if (!existing) return;
+    setEditingBankId(existing.id);
+    setAccLabel(existing.label || '');
+    setAccBankName(existing.bankName || '');
+    setAccKind(existing.kind || '');
+    setAccTerminalId(existing.terminalId || '');
+    setAccCardLast4(existing.cardLast4 || '');
+    setAccSheba(existing.sheba || '');
+    setBankModalOpen(true);
+  };
 
   const bankRecon = useMemo(
     () =>
@@ -145,7 +161,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       return;
     }
     const entry: ClinicBankAccount = {
-      id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: editingBankId || `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       label: accLabel.trim(),
       bankName: accBankName.trim(),
       kind: accKind,
@@ -154,12 +170,16 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       sheba: normalizedSheba || undefined,
       active: true,
     };
+    const nextAccounts = editingBankId
+      ? bankAccounts.map((a) => (a.id === editingBankId ? entry : a))
+      : [...bankAccounts, entry];
     await updateClinicCatalogs({
       reminderPrefs: {
         ...reminderPrefs,
-        bankAccounts: [...bankAccounts, entry],
+        bankAccounts: nextAccounts,
       },
     });
+    setEditingBankId(null);
     setAccLabel('');
     setAccBankName('');
     setAccKind('');
@@ -168,7 +188,11 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
     setAccSheba('');
     setBankModalOpen(false);
     triggerHaptic('success');
-    onFeedback(`حساب / کارتخوان «${entry.label}» ذخیره شد.`);
+    onFeedback(
+      editingBankId
+        ? `حساب / کارتخوان «${entry.label}» توسط مدیر ویرایش شد.`
+        : `حساب / کارتخوان «${entry.label}» ذخیره شد.`
+    );
   };
 
   const handleDeleteBankAccount = async (id: string) => {
@@ -359,7 +383,16 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             {canManageFinance && (
               <button
                 type="button"
-                onClick={() => setBankModalOpen(true)}
+                onClick={() => {
+                  setEditingBankId(null);
+                  setAccLabel('');
+                  setAccBankName('');
+                  setAccKind('');
+                  setAccTerminalId('');
+                  setAccCardLast4('');
+                  setAccSheba('');
+                  setBankModalOpen(true);
+                }}
                 className="px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-black flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -369,29 +402,33 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <select
+            <RadioSelectField
+              title="دوره تطبیق بانکی"
+              stackLevel={1}
               value={bankPeriod}
-              onChange={(e) => setBankPeriod(e.target.value as 'day' | 'month' | 'all')}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-            >
-              <option value="day">تطبیق روزانه</option>
-              <option value="month">تطبیق ماهانه</option>
-              <option value="all">کل دوره</option>
-            </select>
+              onChange={(val) => setBankPeriod(val as 'day' | 'month' | 'all')}
+              options={[
+                { value: 'day', label: 'تطبیق روزانه' },
+                { value: 'month', label: 'تطبیق ماهانه' },
+                { value: 'all', label: 'کل دوره' },
+              ]}
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+            />
             {bankPeriod === 'day' ? (
               <JalaliDatePicker value={bankDateKey} onChange={setBankDateKey} />
             ) : bankPeriod === 'month' ? (
-              <select
-                value={bankMonth}
-                onChange={(e) => setBankMonth(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-              >
-                {PERSIAN_MONTHS.map((m, idx) => (
-                  <option key={m} value={idx + 1}>
-                    {m} {toPersianDigits(bankYear)}
-                  </option>
-                ))}
-              </select>
+              <RadioSelectField
+                title="ماه تطبیق"
+                stackLevel={1}
+                searchable
+                value={String(bankMonth)}
+                onChange={(val) => setBankMonth(Number(val))}
+                options={PERSIAN_MONTHS.map((m, idx) => ({
+                  value: String(idx + 1),
+                  label: `${m} ${toPersianDigits(bankYear)}`,
+                }))}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+              />
             ) : (
               <button
                 type="button"
@@ -466,14 +503,25 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     {toPersianDigits(row.txCount)} تراکنش
                   </span>
                   {isAdminUser && row.kind !== 'unassigned' && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteBankAccount(row.accountId)}
-                      className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                      aria-label="حذف حساب"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditBankAccount(row.accountId)}
+                        className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50"
+                        aria-label="ویرایش حساب (مدیر)"
+                        title="ویرایش حساب (مدیر)"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteBankAccount(row.accountId)}
+                        className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                        aria-label="حذف حساب"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -498,8 +546,11 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
         <GlassBottomSheet
           open={bankModalOpen}
-          onClose={() => setBankModalOpen(false)}
-          title="افزودن کارتخوان / حساب بانکی"
+          onClose={() => {
+            setBankModalOpen(false);
+            setEditingBankId(null);
+          }}
+          title={editingBankId ? 'ویرایش کارتخوان / حساب بانکی (مدیر)' : 'افزودن کارتخوان / حساب بانکی'}
           accentHex="#0284C7"
           icon={<Landmark className="w-5 h-5" />}
           footer={
@@ -546,18 +597,21 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 <label className="block text-xs font-bold text-slate-600 mb-1">
                   نوع <span className="text-rose-600">*</span>
                 </label>
-                <select
+                <RadioSelectField
+                  title="نوع حساب"
+                  stackLevel={2}
+                  placeholder="— انتخاب نوع حساب —"
                   value={accKind}
-                  onChange={(e) => setAccKind(e.target.value as ClinicBankAccount['kind'] | '')}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-                >
-                  <option value="">— انتخاب نوع حساب —</option>
-                  {(Object.keys(BANK_ACCOUNT_KIND_LABELS) as ClinicBankAccount['kind'][]).map((k) => (
-                    <option key={k} value={k}>
-                      {BANK_ACCOUNT_KIND_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setAccKind(val as ClinicBankAccount['kind'] | '')}
+                  options={[
+                    { value: '', label: '— انتخاب نوع حساب —' },
+                    ...(Object.keys(BANK_ACCOUNT_KIND_LABELS) as ClinicBankAccount['kind'][]).map((k) => ({
+                      value: k,
+                      label: BANK_ACCOUNT_KIND_LABELS[k],
+                    })),
+                  ]}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -718,20 +772,24 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             </div>
           </div>
 
-          <select
+          <RadioSelectField
+            title="فیلتر بازه بدهی"
+            stackLevel={1}
             value={agingFilter}
-            onChange={(e) => setAgingFilter(e.target.value as typeof agingFilter)}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-          >
-            <option value="all">همه بدهکاران ({toPersianDigits(agingReport.rows.length)})</option>
-            <option value="high_risk">
-              فقط بدحساب‌ها (+۶۰ روز / چک برگشتی) ({toPersianDigits(agingReport.highRiskCount)})
-            </option>
-            <option value="0_30">۰ تا ۳۰ روز ({toPersianDigits(agingReport.bucket0_30Count)})</option>
-            <option value="31_60">۳۱ تا ۶۰ روز ({toPersianDigits(agingReport.bucket31_60Count)})</option>
-            <option value="61_90">۶۱ تا ۹۰ روز ({toPersianDigits(agingReport.bucket61_90Count)})</option>
-            <option value="90_plus">بالای ۹۰ روز ({toPersianDigits(agingReport.bucket90PlusCount)})</option>
-          </select>
+            onChange={(val) => setAgingFilter(val as typeof agingFilter)}
+            options={[
+              { value: 'all', label: `همه بدهکاران (${toPersianDigits(agingReport.rows.length)})` },
+              {
+                value: 'high_risk',
+                label: `فقط بدحساب‌ها (+۶۰ روز / چک برگشتی) (${toPersianDigits(agingReport.highRiskCount)})`,
+              },
+              { value: '0_30', label: `۰ تا ۳۰ روز (${toPersianDigits(agingReport.bucket0_30Count)})` },
+              { value: '31_60', label: `۳۱ تا ۶۰ روز (${toPersianDigits(agingReport.bucket31_60Count)})` },
+              { value: '61_90', label: `۶۱ تا ۹۰ روز (${toPersianDigits(agingReport.bucket61_90Count)})` },
+              { value: '90_plus', label: `بالای ۹۰ روز (${toPersianDigits(agingReport.bucket90PlusCount)})` },
+            ]}
+            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+          />
         </div>
 
         <PaginatedCardList
@@ -889,52 +947,56 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <select
+            <RadioSelectField
+              title="دوره سودآوری"
+              stackLevel={1}
               value={profPeriod}
-              onChange={(e) => setProfPeriod(e.target.value as typeof profPeriod)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-            >
-              <option value="month">ماهانه</option>
-              <option value="quarter">فصلی</option>
-              <option value="year">سالانه</option>
-              <option value="all">کل دوره</option>
-            </select>
+              onChange={(val) => setProfPeriod(val as typeof profPeriod)}
+              options={[
+                { value: 'month', label: 'ماهانه' },
+                { value: 'quarter', label: 'فصلی' },
+                { value: 'year', label: 'سالانه' },
+                { value: 'all', label: 'کل دوره' },
+              ]}
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+            />
             {profPeriod === 'month' ? (
-              <select
-                value={profMonth}
-                onChange={(e) => setProfMonth(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-              >
-                {PERSIAN_MONTHS.map((m, idx) => (
-                  <option key={m} value={idx + 1}>
-                    {m} {toPersianDigits(profYear)}
-                  </option>
-                ))}
-              </select>
+              <RadioSelectField
+                title="ماه سودآوری"
+                stackLevel={1}
+                searchable
+                value={String(profMonth)}
+                onChange={(val) => setProfMonth(Number(val))}
+                options={PERSIAN_MONTHS.map((m, idx) => ({
+                  value: String(idx + 1),
+                  label: `${m} ${toPersianDigits(profYear)}`,
+                }))}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+              />
             ) : profPeriod === 'quarter' ? (
-              <select
-                value={profQuarter}
-                onChange={(e) => setProfQuarter(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-              >
-                {QUARTERS.map((q) => (
-                  <option key={q.id} value={q.id}>
-                    {q.label} {toPersianDigits(profYear)}
-                  </option>
-                ))}
-              </select>
+              <RadioSelectField
+                title="فصل سودآوری"
+                stackLevel={1}
+                value={String(profQuarter)}
+                onChange={(val) => setProfQuarter(Number(val))}
+                options={QUARTERS.map((q) => ({
+                  value: String(q.id),
+                  label: `${q.label} ${toPersianDigits(profYear)}`,
+                }))}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+              />
             ) : (
-              <select
-                value={profYear}
-                onChange={(e) => setProfYear(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black tabular-nums"
-              >
-                {[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => (
-                  <option key={y} value={y}>
-                    سال {toPersianDigits(y)}
-                  </option>
-                ))}
-              </select>
+              <RadioSelectField
+                title="سال سودآوری"
+                stackLevel={1}
+                value={String(profYear)}
+                onChange={(val) => setProfYear(Number(val))}
+                options={[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => ({
+                  value: String(y),
+                  label: `سال ${toPersianDigits(y)}`,
+                }))}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
+              />
             )}
           </div>
 
@@ -971,18 +1033,23 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             </div>
           </div>
 
-          <select
+          <RadioSelectField
+            title="نمای گزارش سودآوری"
+            stackLevel={1}
             value={profView}
-            onChange={(e) => setProfView(e.target.value as 'category' | 'items')}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-          >
-            <option value="category">
-              خلاصه بر اساس دسته درمان ({toPersianDigits(profReport.byCategory.length)})
-            </option>
-            <option value="items">
-              ریز هر درمان و ایمپلنت ({toPersianDigits(filteredProfRows.length)})
-            </option>
-          </select>
+            onChange={(val) => setProfView(val as 'category' | 'items')}
+            options={[
+              {
+                value: 'category',
+                label: `خلاصه بر اساس دسته درمان (${toPersianDigits(profReport.byCategory.length)})`,
+              },
+              {
+                value: 'items',
+                label: `ریز هر درمان و ایمپلنت (${toPersianDigits(filteredProfRows.length)})`,
+              },
+            ]}
+            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+          />
         </div>
 
         {profView === 'category' ? (
@@ -1178,28 +1245,28 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <select
-              value={taxYear}
-              onChange={(e) => setTaxYear(Number(e.target.value))}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black tabular-nums"
-            >
-              {[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => (
-                <option key={y} value={y}>
-                  سال {toPersianDigits(y)}
-                </option>
-              ))}
-            </select>
-            <select
-              value={taxQuarter}
-              onChange={(e) => setTaxQuarter(Number(e.target.value) as 1 | 2 | 3 | 4)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-            >
-              {QUARTERS.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {q.label}
-                </option>
-              ))}
-            </select>
+            <RadioSelectField
+              title="سال مالیاتی"
+              stackLevel={1}
+              value={String(taxYear)}
+              onChange={(val) => setTaxYear(Number(val))}
+              options={[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => ({
+                value: String(y),
+                label: `سال ${toPersianDigits(y)}`,
+              }))}
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
+            />
+            <RadioSelectField
+              title="فصل مالیاتی"
+              stackLevel={1}
+              value={String(taxQuarter)}
+              onChange={(val) => setTaxQuarter(Number(val) as 1 | 2 | 3 | 4)}
+              options={QUARTERS.map((q) => ({
+                value: String(q.id),
+                label: q.label,
+              }))}
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+            />
           </div>
 
           {/* Fixed-Position Vertical Colored Financial Breakdown */}
@@ -1301,28 +1368,29 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           </div>
 
           <div className="grid grid-cols-3 gap-2">
-            <select
-              value={lockYear}
-              onChange={(e) => setLockYear(Number(e.target.value))}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black tabular-nums"
-            >
-              {[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => (
-                <option key={y} value={y}>
-                  {toPersianDigits(y)}
-                </option>
-              ))}
-            </select>
-            <select
-              value={lockMonth}
-              onChange={(e) => setLockMonth(Number(e.target.value))}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black"
-            >
-              {PERSIAN_MONTHS.map((m, idx) => (
-                <option key={m} value={idx + 1}>
-                  {m}
-                </option>
-              ))}
-            </select>
+            <RadioSelectField
+              title="سال قفل ماهانه"
+              stackLevel={1}
+              value={String(lockYear)}
+              onChange={(val) => setLockYear(Number(val))}
+              options={[todayJalali.jy - 1, todayJalali.jy, todayJalali.jy + 1].map((y) => ({
+                value: String(y),
+                label: toPersianDigits(y),
+              }))}
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
+            />
+            <RadioSelectField
+              title="ماه قفل"
+              stackLevel={1}
+              searchable
+              value={String(lockMonth)}
+              onChange={(val) => setLockMonth(Number(val))}
+              options={PERSIAN_MONTHS.map((m, idx) => ({
+                value: String(idx + 1),
+                label: m,
+              }))}
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+            />
             <button
               type="button"
               onClick={() => {
@@ -1446,18 +1514,20 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           </div>
         </div>
 
-        <select
+        <RadioSelectField
+          title="فیلتر وقایع حسابرسی"
+          stackLevel={1}
           value={auditFilter}
-          onChange={(e) => setAuditFilter(e.target.value as 'all' | FinanceAuditAction)}
-          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-        >
-          <option value="all">همه وقایع ({toPersianDigits(auditLogs.length)})</option>
-          {(Object.keys(FINANCE_AUDIT_ACTION_LABELS) as FinanceAuditAction[]).map((a) => (
-            <option key={a} value={a}>
-              {FINANCE_AUDIT_ACTION_LABELS[a]}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => setAuditFilter(val as 'all' | FinanceAuditAction)}
+          options={[
+            { value: 'all', label: `همه وقایع (${toPersianDigits(auditLogs.length)})` },
+            ...(Object.keys(FINANCE_AUDIT_ACTION_LABELS) as FinanceAuditAction[]).map((a) => ({
+              value: a,
+              label: FINANCE_AUDIT_ACTION_LABELS[a],
+            })),
+          ]}
+          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+        />
       </div>
 
       <PaginatedCardList

@@ -1,12 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BarcodeDetector as WasmBarcodeDetector,
+  prepareZXingModule,
+  type BarcodeFormat as DetectorBarcodeFormat,
+} from 'barcode-detector/ponyfill';
+import { BrowserMultiFormatReader } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import {
+  AlertTriangle,
   Camera,
   CameraOff,
   Check,
+  CheckCircle2,
   Flashlight,
-  ImagePlus,
+  Keyboard,
   RefreshCw,
   ScanBarcode,
   Sparkles,
@@ -18,14 +25,25 @@ import {
   ImplantBrandPreset,
   matchBarcodeToImplantPreset,
 } from '../data/implantCatalog';
+import { formatJalaliDisplay, toPersianDigits } from '../utils/jalali';
 import { triggerHaptic } from '../utils/haptics';
+import { RadioSelectField } from './RadioListPickerModal';
+import {
+  ParsedMedicalBarcode,
+  parseRealMedicalBarcode,
+} from '../utils/medicalBarcodeParser';
 
 export interface ScannedImplantBarcodeResult {
   barcode: string;
+  rawBarcode?: string;
+  barcodeFormat?: string;
   brand?: string;
   size?: string;
   refCode?: string;
   lotNumber?: string;
+  serialNumber?: string;
+  expiryDateKey?: string;
+  manufacturerCountry?: string;
   matchedPreset?: ImplantBrandPreset;
   source: 'camera_live' | 'manual_entry' | 'catalog_preset';
 }
@@ -42,7 +60,7 @@ interface LiveBarcodeScannerModalProps {
   onDetected: (result: ScannedImplantBarcodeResult) => void;
 }
 
-interface BarcodeDetectorInstance {
+interface NativeBarcodeDetectorLike {
   detect: (
     source: HTMLVideoElement | HTMLCanvasElement | ImageBitmap
   ) => Promise<Array<{ rawValue: string; format?: string }>>;
@@ -50,16 +68,34 @@ interface BarcodeDetectorInstance {
 
 declare global {
   interface Window {
-    BarcodeDetector?: new (options?: { formats: string[] }) => BarcodeDetectorInstance;
+    BarcodeDetector?: new (options?: {
+      formats: string[];
+    }) => NativeBarcodeDetectorLike;
   }
 }
 
+const DETECTOR_FORMATS: DetectorBarcodeFormat[] = [
+  'data_matrix',
+  'code_128',
+  'ean_13',
+  'ean_8',
+  'qr_code',
+  'upc_a',
+  'upc_e',
+  'code_39',
+  'code_93',
+  'itf',
+  'pdf417',
+  'aztec',
+  'codabar',
+];
+
 const SUPPORTED_ZXING_FORMATS: BarcodeFormat[] = [
-  BarcodeFormat.CODE_128,
   BarcodeFormat.DATA_MATRIX,
-  BarcodeFormat.QR_CODE,
+  BarcodeFormat.CODE_128,
   BarcodeFormat.EAN_13,
   BarcodeFormat.EAN_8,
+  BarcodeFormat.QR_CODE,
   BarcodeFormat.UPC_A,
   BarcodeFormat.UPC_E,
   BarcodeFormat.CODE_39,
@@ -70,54 +106,56 @@ const SUPPORTED_ZXING_FORMATS: BarcodeFormat[] = [
   BarcodeFormat.CODABAR,
 ];
 
-function createZxingReader(): BrowserMultiFormatReader {
+// Configure ZXing-C++ WebAssembly binary to load 100% locally (offline & Iran-network proof)
+let wasmPrepared = false;
+function ensureLocalZxingWasm(): void {
+  if (wasmPrepared || typeof window === 'undefined') return;
+  wasmPrepared = true;
+  try {
+    prepareZXingModule({
+      fireImmediately: true,
+      overrides: {
+        locateFile: (path: string) => {
+          if (path.endsWith('.wasm')) return '/wasm/zxing_reader.wasm';
+          return path;
+        },
+      },
+    });
+  } catch {
+    // Fallback engine remains ready
+  }
+}
+
+function createJsFallbackReader(): BrowserMultiFormatReader {
   const hints = new Map();
   hints.set(DecodeHintType.POSSIBLE_FORMATS, SUPPORTED_ZXING_FORMATS);
   hints.set(DecodeHintType.TRY_HARDER, true);
-  return new BrowserMultiFormatReader(hints, {
-    delayBetweenScanAttempts: 90,
-    delayBetweenScanSuccess: 600,
-  });
+  return new BrowserMultiFormatReader(hints);
 }
 
 /**
- * Parses GS1-128 / GS1 DataMatrix dental implant / medical device barcodes.
- * Extracts GTIN (01), LOT (10), and Serial/REF (21) when encoded in GS1 format.
+ * Enhances local contrast on glossy/reflective dental sterile foil pouches
+ * (optionally inverting luma for light-on-dark laser-etched titanium vials).
  */
-function parseGs1MedicalBarcode(raw: string): {
-  barcode: string;
-  lotNumber?: string;
-  refCode?: string;
-} {
-  const cleaned = raw.replace(/^\](C1|d2|Q3)/, '').trim();
-  const parenGtin = cleaned.match(/\(01\)(\d{14})/);
-  const parenLot = cleaned.match(/\(10\)([^\(\x1d]{2,24})/);
-  const parenSerial = cleaned.match(/\(21\)([^\(\x1d]{2,24})/);
-  if (parenGtin || parenLot || parenSerial) {
-    return {
-      barcode: parenGtin ? parenGtin[1] : cleaned,
-      lotNumber: parenLot ? parenLot[1].trim() : undefined,
-      refCode: parenSerial ? parenSerial[1].trim() : undefined,
-    };
+function applyHighContrastFilter(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  invert = false
+): void {
+  const img = ctx.getImageData(0, 0, w, h);
+  const data = img.data;
+  const contrast = 1.65;
+  const intercept = 128 * (1 - contrast);
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    const stretched = Math.max(0, Math.min(255, gray * contrast + intercept));
+    const val = invert ? 255 - stretched : stretched;
+    data[i] = val;
+    data[i + 1] = val;
+    data[i + 2] = val;
   }
-  // Unparenthesized GS1 starting with 01 + 14-digit GTIN (common on Straumann/Osstem/Megagen DataMatrix)
-  if (/^01\d{14}/.test(cleaned)) {
-    const gtin = cleaned.slice(2, 16);
-    const rest = cleaned.slice(16).replace(/\x1d/g, '|');
-    let lotNumber: string | undefined;
-    let refCode: string | undefined;
-    // Skip optional (17)YYMMDD expiry if present before (10)LOT
-    const afterExp = rest.replace(/^17\d{6}\|?/, '').replace(/^11\d{6}\|?/, '');
-    const lotMatch = afterExp.match(/^10([^|]{2,22})/);
-    if (lotMatch) {
-      lotNumber = lotMatch[1].trim();
-      const tail = afterExp.slice(lotMatch[0].length).replace(/^\|/, '');
-      const serMatch = tail.match(/^21([^|]{2,22})/);
-      if (serMatch) refCode = serMatch[1].trim();
-    }
-    return { barcode: gtin, lotNumber, refCode };
-  }
-  return { barcode: cleaned };
+  ctx.putImageData(img, 0, 0);
 }
 
 function playScannerBeep(): void {
@@ -130,14 +168,14 @@ function playScannerBeep(): void {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(1480, ctx.currentTime);
-    gain.gain.setValueAtTime(0.14, ctx.currentTime);
+    osc.frequency.setValueAtTime(1680, ctx.currentTime);
+    gain.gain.setValueAtTime(0.16, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.13);
-    window.setTimeout(() => void ctx.close().catch(() => {}), 250);
+    window.setTimeout(() => void ctx.close().catch(() => {}), 260);
   } catch {
     // ignore audio restrictions
   }
@@ -146,7 +184,7 @@ function playScannerBeep(): void {
 export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = ({
   open,
   onClose,
-  title = 'اسکنر بارکد',
+  title = 'اسکنر زنده بارکد',
   subtitle = '',
   initialBarcode = '',
   initialLot = '',
@@ -156,109 +194,164 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const controlsRef = useRef<IScannerControls | null>(null);
-  const nativeTimerRef = useRef<number | null>(null);
-  const decodedOnceRef = useRef(false);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const roiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fullCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scanLoopTimerRef = useRef<number | null>(null);
+  const scanBusyRef = useRef(false);
+  const scanPassRef = useRef(0);
+  const activeSessionRef = useRef(0);
+  const wasmDetectorRef = useRef<WasmBarcodeDetector | null>(null);
+  const wasmFailedRef = useRef(false);
+  const nativeDetectorRef = useRef<NativeBarcodeDetectorLike | null>(null);
+  const jsReaderRef = useRef<BrowserMultiFormatReader | null>(null);
 
+  const [activeTab, setActiveTab] = useState<'live' | 'manual'>('live');
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [maxZoom, setMaxZoom] = useState<number>(1);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
-  const [engineLabel, setEngineLabel] = useState<string>('موتور اسکنر اپتیکال ZXing');
-  const [decodingPhoto, setDecodingPhoto] = useState(false);
+  const [autoSubmitOnScan, setAutoSubmitOnScan] = useState(false);
+  const [liveDecoded, setLiveDecoded] = useState<{
+    parsed: ParsedMedicalBarcode;
+    format: string;
+  } | null>(null);
+  const [framesScanned, setFramesScanned] = useState(0);
 
+  // Manual / Catalog state
   const [manualCode, setManualCode] = useState(initialBarcode);
   const [manualRef, setManualRef] = useState(initialRef);
   const [manualLot, setManualLot] = useState(initialLot);
   const [selectedPresetSize, setSelectedPresetSize] = useState<string>('');
-  const [lastScannedNotice, setLastScannedNotice] = useState<string | null>(null);
 
   const matchedFromInput = matchBarcodeToImplantPreset(manualCode);
 
   useEffect(() => {
     if (open) {
-      decodedOnceRef.current = false;
+      ensureLocalZxingWasm();
+      setActiveTab('live');
+      setLiveDecoded(null);
+      setFramesScanned(0);
       setManualCode(initialBarcode);
       setManualLot(initialLot);
       setManualRef(initialRef);
-      setLastScannedNotice(null);
+      setSelectedPresetSize('');
       setCameraError(null);
     }
   }, [open, initialBarcode, initialLot, initialRef]);
 
-  const stopCameraStream = () => {
-    if (nativeTimerRef.current) {
-      window.clearInterval(nativeTimerRef.current);
-      nativeTimerRef.current = null;
+  const stopCameraStream = useCallback(() => {
+    activeSessionRef.current += 1;
+    if (scanLoopTimerRef.current !== null) {
+      window.clearInterval(scanLoopTimerRef.current);
+      scanLoopTimerRef.current = null;
     }
-    if (controlsRef.current) {
-      try {
-        controlsRef.current.stop();
-      } catch {
-        // ignore stop errors
-      }
-      controlsRef.current = null;
-    }
+    scanBusyRef.current = false;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
     if (videoRef.current) {
+      videoRef.current.pause();
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
+    setCameraStarting(false);
     setTorchOn(false);
     setTorchSupported(false);
     setZoomLevel(1);
     setMaxZoom(1);
-  };
+  }, []);
 
-  const handleDecodedBarcode = (
-    rawCode: string,
-    source: 'camera_live' | 'manual_entry' | 'catalog_preset',
-    formatName?: string
-  ) => {
-    const cleanRaw = rawCode.trim();
-    if (!cleanRaw) return;
-    if (source === 'camera_live') {
-      if (decodedOnceRef.current) return;
-      decodedOnceRef.current = true;
+  const commitDecodedResult = useCallback(
+    (
+      parsed: ParsedMedicalBarcode,
+      source: 'camera_live' | 'manual_entry' | 'catalog_preset',
+      formatName?: string,
+      overrideRef?: string,
+      overrideLot?: string,
+      overrideSize?: string
+    ) => {
+      onDetected({
+        barcode: parsed.barcode,
+        rawBarcode: parsed.raw,
+        barcodeFormat: formatName || parsed.standard,
+        brand: parsed.brand || parsed.matchedPreset?.brand,
+        size: overrideSize || parsed.size || parsed.matchedPreset?.defaultSize,
+        refCode: overrideRef || parsed.refCode || parsed.matchedPreset?.defaultRefCode,
+        lotNumber: overrideLot || parsed.lotNumber || parsed.matchedPreset?.defaultLotNumber,
+        serialNumber: parsed.serialNumber,
+        expiryDateKey: parsed.expiryJalaliKey,
+        manufacturerCountry: parsed.manufacturerCountry,
+        matchedPreset: parsed.matchedPreset,
+        source,
+      });
+      stopCameraStream();
+      onClose();
+    },
+    [onDetected, onClose, stopCameraStream]
+  );
+
+  const handleLiveHit = useCallback(
+    (rawValue: string, formatName: string) => {
+      const clean = rawValue.trim();
+      if (clean.length < 3) return;
       playScannerBeep();
-    }
-    triggerHaptic('success');
+      triggerHaptic('success');
 
-    const gs1 = parseGs1MedicalBarcode(cleanRaw);
-    const matched = matchBarcodeToImplantPreset(gs1.barcode) || matchBarcodeToImplantPreset(cleanRaw);
-    setLastScannedNotice(
-      `اسکن موفق${formatName ? ` (${formatName})` : ''}: ${gs1.barcode}`
-    );
+      const parsed = parseRealMedicalBarcode(clean, formatName);
+      setManualCode(parsed.barcode);
+      if (parsed.refCode) setManualRef(parsed.refCode);
+      if (parsed.lotNumber) setManualLot(parsed.lotNumber);
+      if (parsed.size) setSelectedPresetSize(parsed.size);
 
-    if (matched) {
-      onDetected({
-        barcode: gs1.barcode,
-        brand: matched.preset.brand,
-        size: selectedPresetSize || matched.detectedSize,
-        refCode: manualRef.trim() || gs1.refCode || matched.detectedRef,
-        lotNumber: manualLot.trim() || gs1.lotNumber || matched.detectedLot,
-        matchedPreset: matched.preset,
-        source,
-      });
-    } else {
-      onDetected({
-        barcode: gs1.barcode,
-        refCode: manualRef.trim() || gs1.refCode || undefined,
-        lotNumber: manualLot.trim() || gs1.lotNumber || undefined,
-        size: selectedPresetSize || undefined,
-        source,
-      });
-    }
-    stopCameraStream();
-    onClose();
-  };
+      if (autoSubmitOnScan) {
+        commitDecodedResult(parsed, 'camera_live', formatName);
+        return;
+      }
+
+      // Pause scanning loop while user verifies the real decoded fields on screen
+      if (scanLoopTimerRef.current !== null) {
+        window.clearInterval(scanLoopTimerRef.current);
+        scanLoopTimerRef.current = null;
+      }
+      setLiveDecoded({ parsed, format: formatName || parsed.standard });
+    },
+    [autoSubmitOnScan, commitDecodedResult]
+  );
+
+  // Automatic USB / Bluetooth HID Hardware Scanner Wedge Support (zero extra setup)
+  useEffect(() => {
+    if (!open) return;
+    let buffer = '';
+    let lastKeyTime = 0;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      const now = Date.now();
+      if (now - lastKeyTime > 80) {
+        buffer = '';
+      }
+      lastKeyTime = now;
+      if (e.key === 'Enter' && buffer.length >= 5) {
+        e.preventDefault();
+        const code = buffer;
+        buffer = '';
+        handleLiveHit(code, 'HID-Scanner');
+        return;
+      }
+      if (e.key.length === 1) {
+        buffer += e.key;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, handleLiveHit]);
 
   const configureTrackCapabilities = (stream: MediaStream) => {
     const track = stream.getVideoTracks()[0];
@@ -271,10 +364,21 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
       };
       setTorchSupported(Boolean(caps.torch));
       if (caps.zoom && caps.zoom.max > 1.2) {
-        setMaxZoom(Math.min(4, caps.zoom.max));
-        setZoomLevel(1);
+        const capped = Math.min(4, caps.zoom.max);
+        setMaxZoom(capped);
+        // Gentle 1.5x default macro zoom when camera supports >= 2x (huge boost for tiny implant DataMatrix)
+        const initialZ = capped >= 2 ? 1.5 : 1;
+        setZoomLevel(initialZ);
+        if (initialZ > 1) {
+          void track
+            .applyConstraints({
+              advanced: [{ zoom: initialZ } as MediaTrackConstraintSet],
+            })
+            .catch(() => setZoomLevel(1));
+        }
       } else {
         setMaxZoom(1);
+        setZoomLevel(1);
       }
       if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
         void track
@@ -288,117 +392,268 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
     }
   };
 
-  const startLiveCamera = async (preferredFacing: 'environment' | 'user' = facingMode) => {
-    stopCameraStream();
-    decodedOnceRef.current = false;
-    setCameraError(null);
-
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('دوربین زنده در این مرورگر در دسترس نیست. از دکمه «اسکن از عکس» یا ورود دستی استفاده کنید.');
-      return;
-    }
-
-    const videoEl = videoRef.current;
-    if (!videoEl) return;
-
+  const applyZoom = async (targetZoom: number) => {
+    if (!streamRef.current || maxZoom <= 1.1) return;
+    const track = streamRef.current.getVideoTracks()[0];
+    if (!track) return;
+    const clamped = Math.max(1, Math.min(maxZoom, targetZoom));
     try {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: preferredFacing },
-            width: { ideal: 1920, min: 640 },
-            height: { ideal: 1080, min: 480 },
-          },
-          audio: false,
-        });
-      } catch {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: preferredFacing },
-          audio: false,
-        });
-      }
-
-      streamRef.current = stream;
-      configureTrackCapabilities(stream);
-      setCameraActive(true);
-
-      // 1) Primary Universal Optical Engine: ZXing Multi-Format Reader (works on iPhone Safari, Android Chrome, Desktop)
-      const reader = createZxingReader();
-      const controls = await reader.decodeFromStream(stream, videoEl, (result) => {
-        if (result && !decodedOnceRef.current) {
-          const text = result.getText()?.trim();
-          if (text && text.length >= 3) {
-            const fmt = BarcodeFormat[result.getBarcodeFormat()] || 'ZXing';
-            handleDecodedBarcode(text, 'camera_live', fmt);
-          }
-        }
+      await track.applyConstraints({
+        advanced: [{ zoom: clamped } as MediaTrackConstraintSet],
       });
-      controlsRef.current = controls;
-
-      // 2) Optional Parallel Hardware Booster: Native BarcodeDetector when browser provides it (Android Chrome)
-      let hasNative = false;
-      if (typeof window !== 'undefined' && window.BarcodeDetector) {
-        try {
-          const detector = new window.BarcodeDetector({
-            formats: [
-              'code_128',
-              'data_matrix',
-              'qr_code',
-              'ean_13',
-              'ean_8',
-              'upc_a',
-              'upc_e',
-              'code_39',
-              'itf',
-              'pdf417',
-            ],
-          });
-          hasNative = true;
-          nativeTimerRef.current = window.setInterval(async () => {
-            if (decodedOnceRef.current || !videoRef.current || videoRef.current.readyState < 2) {
-              return;
-            }
-            try {
-              const codes = await detector.detect(videoRef.current);
-              if (codes.length > 0 && codes[0].rawValue) {
-                const val = codes[0].rawValue.trim();
-                if (val.length >= 3) {
-                  handleDecodedBarcode(val, 'camera_live', codes[0].format || 'Native');
-                }
-              }
-            } catch {
-              // ZXing continues seamlessly
-            }
-          }, 180);
-        } catch {
-          hasNative = false;
-        }
-      }
-
-      setEngineLabel(
-        hasNative
-          ? 'اسکنر دوگانه ZXing + سخت‌افزاری (GS1 / DataMatrix / EAN / QR)'
-          : 'موتور واقعی ZXing فعال (GS1 / Code-128 / DataMatrix / EAN / QR)'
-      );
+      setZoomLevel(clamped);
+      triggerHaptic('selection');
     } catch {
-      setCameraError(
-        'دسترسی به دوربین تأیید نشد یا در پیش‌نمایش محدود است. از دکمه «اسکن از عکس» یا ورود دستی استفاده کنید.'
-      );
-      setCameraActive(false);
+      // zoom not supported
     }
   };
 
+  const triggerManualRefocus = async () => {
+    if (!streamRef.current) return;
+    const track = streamRef.current.getVideoTracks()[0];
+    if (!track) return;
+    triggerHaptic('light');
+    try {
+      await track.applyConstraints({
+        advanced: [{ focusMode: 'single-shot' } as MediaTrackConstraintSet],
+      });
+      window.setTimeout(() => {
+        void track
+          .applyConstraints({
+            advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }, 450);
+    } catch {
+      // ignore on devices without manual focus constraint
+    }
+  };
+
+  const initDetectors = useCallback(() => {
+    ensureLocalZxingWasm();
+    if (!wasmDetectorRef.current) {
+      try {
+        wasmDetectorRef.current = new WasmBarcodeDetector({
+          formats: DETECTOR_FORMATS,
+        });
+      } catch {
+        wasmDetectorRef.current = null;
+      }
+    }
+    if (!nativeDetectorRef.current && typeof window !== 'undefined' && window.BarcodeDetector) {
+      try {
+        nativeDetectorRef.current = new window.BarcodeDetector({
+          formats: DETECTOR_FORMATS,
+        });
+      } catch {
+        nativeDetectorRef.current = null;
+      }
+    }
+    if (!jsReaderRef.current) {
+      jsReaderRef.current = createJsFallbackReader();
+    }
+  }, []);
+
+  const startLiveDecodeLoop = useCallback(
+    (sessionId: number) => {
+      if (scanLoopTimerRef.current !== null) {
+        window.clearInterval(scanLoopTimerRef.current);
+      }
+
+      if (!roiCanvasRef.current) {
+        roiCanvasRef.current = document.createElement('canvas');
+      }
+      if (!fullCanvasRef.current) {
+        fullCanvasRef.current = document.createElement('canvas');
+      }
+
+      scanLoopTimerRef.current = window.setInterval(async () => {
+        if (sessionId !== activeSessionRef.current || scanBusyRef.current) return;
+        const video = videoRef.current;
+        if (!video || video.readyState < 2 || video.videoWidth < 64 || video.videoHeight < 64) {
+          return;
+        }
+
+        scanBusyRef.current = true;
+        const pass = scanPassRef.current % 4;
+        scanPassRef.current += 1;
+
+        try {
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          let targetCanvas: HTMLCanvasElement;
+
+          if (pass === 0 || pass === 1 || pass === 3) {
+            // Pass 0: crisp macro ROI | Pass 1: glare-cut high-contrast | Pass 3: inverted luma for dark/metallic vials
+            const cropW = Math.round(vw * 0.72);
+            const cropH = Math.round(vh * 0.56);
+            const sx = Math.round((vw - cropW) / 2);
+            const sy = Math.round((vh - cropH) / 2);
+
+            const outW = Math.min(960, Math.max(480, cropW));
+            const outH = Math.round((cropH / cropW) * outW);
+            const c = roiCanvasRef.current!;
+            if (c.width !== outW || c.height !== outH) {
+              c.width = outW;
+              c.height = outH;
+            }
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return;
+            ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
+            if (pass === 1) {
+              applyHighContrastFilter(ctx, outW, outH, false);
+            } else if (pass === 3) {
+              applyHighContrastFilter(ctx, outW, outH, true);
+            }
+            targetCanvas = c;
+          } else {
+            // Pass 2: Full frame for wider 1D barcodes held further away
+            const outW = Math.min(1080, vw);
+            const outH = Math.round((vh / vw) * outW);
+            const c = fullCanvasRef.current!;
+            if (c.width !== outW || c.height !== outH) {
+              c.width = outW;
+              c.height = outH;
+            }
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return;
+            ctx.drawImage(video, 0, 0, vw, vh, 0, 0, outW, outH);
+            targetCanvas = c;
+          }
+
+          // 1) Primary Real-Time Engine: Local ZXing-C++ WebAssembly (reads DataMatrix, GS1-128, Code-128, EAN, QR at ~15ms)
+          if (wasmDetectorRef.current && !wasmFailedRef.current) {
+            try {
+              const results = await wasmDetectorRef.current.detect(targetCanvas);
+              if (sessionId !== activeSessionRef.current) return;
+              if (results.length > 0 && results[0].rawValue) {
+                handleLiveHit(results[0].rawValue, results[0].format || 'ZXing-WASM');
+                return;
+              }
+            } catch {
+              wasmFailedRef.current = true;
+            }
+          }
+
+          // 2) Parallel Hardware Accelerator: Native BarcodeDetector on Android Chrome / macOS Safari
+          if (nativeDetectorRef.current) {
+            try {
+              const results = await nativeDetectorRef.current.detect(targetCanvas);
+              if (sessionId !== activeSessionRef.current) return;
+              if (results.length > 0 && results[0].rawValue) {
+                handleLiveHit(results[0].rawValue, results[0].format || 'Native');
+                return;
+              }
+            } catch {
+              // ignore
+            }
+          }
+
+          // 3) Safety-Net JS Fallback if WASM is unavailable or threw on an older browser
+          if ((!wasmDetectorRef.current || wasmFailedRef.current) && (pass === 0 || pass === 2) && jsReaderRef.current) {
+            try {
+              const res = jsReaderRef.current.decodeFromCanvas(targetCanvas);
+              if (sessionId !== activeSessionRef.current) return;
+              const txt = res?.getText()?.trim();
+              if (txt) {
+                handleLiveHit(txt, BarcodeFormat[res.getBarcodeFormat()] || 'ZXing');
+                return;
+              }
+            } catch {
+              // no barcode in this frame
+            }
+          }
+
+          if (sessionId === activeSessionRef.current) {
+            setFramesScanned((n) => (n + 1) % 10000);
+          }
+        } finally {
+          scanBusyRef.current = false;
+        }
+      }, 115);
+    },
+    [handleLiveHit]
+  );
+
+  const startLiveCamera = useCallback(
+    async (preferredFacing: 'environment' | 'user' = facingMode) => {
+      stopCameraStream();
+      const sessionId = activeSessionRef.current;
+      setCameraStarting(true);
+      setCameraError(null);
+      setLiveDecoded(null);
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setCameraStarting(false);
+        setCameraError(
+          'مرورگر شما اجازه دسترسی مستقیم به دوربین را نمی‌دهد. از تب «ورود دستی» یا اسکنر بلوتوث/USB استفاده کنید.'
+        );
+        return;
+      }
+
+      initDetectors();
+
+      try {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: preferredFacing },
+              width: { ideal: 1920, min: 1280 },
+              height: { ideal: 1080, min: 720 },
+              frameRate: { ideal: 30 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: preferredFacing },
+            audio: false,
+          });
+        }
+
+        if (sessionId !== activeSessionRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        const videoEl = videoRef.current;
+        if (!videoEl) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        videoEl.srcObject = stream;
+        videoEl.setAttribute('playsinline', 'true');
+        videoEl.muted = true;
+        await videoEl.play().catch(() => {});
+
+        configureTrackCapabilities(stream);
+        setCameraStarting(false);
+        setCameraActive(true);
+        startLiveDecodeLoop(sessionId);
+      } catch {
+        setCameraStarting(false);
+        setCameraActive(false);
+        setCameraError(
+          'دسترسی دوربین تأیید نشد. دسترسی Camera مرورگر را فعال کنید و «اتصال مجدد دوربین» را بزنید.'
+        );
+      }
+    },
+    [facingMode, initDetectors, startLiveDecodeLoop, stopCameraStream]
+  );
+
   useEffect(() => {
-    if (open) {
-      void startLiveCamera('environment');
+    if (open && activeTab === 'live') {
+      void startLiveCamera(facingMode);
     } else {
       stopCameraStream();
     }
     return () => {
       stopCameraStream();
     };
-  }, [open]);
+  }, [open, activeTab]);
 
   const toggleTorch = async () => {
     if (!streamRef.current) return;
@@ -412,85 +667,29 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
       setTorchOn(next);
       triggerHaptic('selection');
     } catch {
-      // torch not supported on this device
-    }
-  };
-
-  const cycleZoom = async () => {
-    if (!streamRef.current || maxZoom <= 1.2) return;
-    const track = streamRef.current.getVideoTracks()[0];
-    if (!track) return;
-    const next = zoomLevel >= maxZoom - 0.1 ? 1 : Math.min(maxZoom, Number((zoomLevel + 0.75).toFixed(2)));
-    try {
-      await track.applyConstraints({
-        advanced: [{ zoom: next } as MediaTrackConstraintSet],
-      });
-      setZoomLevel(next);
-      triggerHaptic('selection');
-    } catch {
-      // zoom not supported
-    }
-  };
-
-  const handlePhotoScanFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setDecodingPhoto(true);
-    setCameraError(null);
-    const objUrl = URL.createObjectURL(file);
-    try {
-      // Try native BarcodeDetector first if available on bitmap
-      if (typeof window !== 'undefined' && window.BarcodeDetector && 'createImageBitmap' in window) {
-        try {
-          const bmp = await createImageBitmap(file);
-          const det = new window.BarcodeDetector({
-            formats: ['code_128', 'data_matrix', 'qr_code', 'ean_13', 'ean_8', 'upc_a', 'code_39', 'itf'],
-          });
-          const res = await det.detect(bmp);
-          bmp.close();
-          if (res[0]?.rawValue) {
-            handleDecodedBarcode(res[0].rawValue, 'camera_live', res[0].format || 'Photo');
-            return;
-          }
-        } catch {
-          // continue to ZXing image decode
-        }
-      }
-      // Decode with ZXing Multi-Format Reader (supports DataMatrix, Code-128, QR, EAN, etc. on all devices)
-      const reader = createZxingReader();
-      const res = await reader.decodeFromImageUrl(objUrl);
-      const txt = res?.getText()?.trim();
-      if (txt) {
-        handleDecodedBarcode(txt, 'camera_live', BarcodeFormat[res.getBarcodeFormat()] || 'ZXing');
-        return;
-      }
-      setCameraError('بارکدی در تصویر تشخیص داده نشد. عکس را نزدیک‌تر و با نور کافی بگیرید.');
-    } catch {
-      setCameraError('بارکدی در تصویر تشخیص داده نشد. عکس را صاف‌تر و با فوکوس واضح بگیرید.');
-    } finally {
-      URL.revokeObjectURL(objUrl);
-      setDecodingPhoto(false);
+      // torch not supported
     }
   };
 
   if (!open) return null;
 
+  const zoomPresets = maxZoom >= 3 ? [1, 1.5, 2, 3] : maxZoom >= 2 ? [1, 1.5, 2] : [];
+
   return (
     <div
-      className="fixed inset-0 z-[120] bg-slate-950/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[120] bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
       dir="rtl"
     >
-      <div className="w-full max-w-lg bg-white rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+      <div className="w-full max-w-lg bg-white rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-slate-200 overflow-hidden max-h-[94dvh] flex flex-col">
         {/* Header */}
-        <div className="px-4 py-3 bg-gradient-to-l from-cyan-600 via-sky-600 to-indigo-600 text-white flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0">
               <ScanBarcode className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black truncate">{title}</h3>
-              {subtitle && <p className="text-[10px] font-bold text-cyan-100 truncate">{subtitle}</p>}
+              {subtitle && <p className="text-[10.5px] font-bold text-slate-300 truncate">{subtitle}</p>}
             </div>
           </div>
           <button
@@ -499,229 +698,452 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               stopCameraStream();
               onClose();
             }}
-            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0"
             aria-label="بستن اسکنر"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
+        {/* Mode Switcher: Live Optical Scanner vs Manual/Catalog */}
+        <div className="px-3.5 pt-3 pb-2 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-200/75">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setActiveTab('live');
+              }}
+              className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                activeTab === 'live'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5 text-cyan-600" />
+              <span>خواندن زنده با دوربین</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setActiveTab('manual');
+              }}
+              className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                activeTab === 'manual'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              <Keyboard className="w-3.5 h-3.5 text-slate-600" />
+              <span>ورود دستی / کاتالوگ</span>
+            </button>
+          </div>
+        </div>
+
         <div className="p-3.5 overflow-y-auto space-y-3">
-          {/* 1) Real-Time ZXing Optical Barcode Viewfinder */}
-          <div className="relative rounded-2xl bg-slate-950 overflow-hidden border-2 border-cyan-500/80 aspect-[16/10] flex items-center justify-center">
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              autoPlay
-              className={`w-full h-full object-cover ${cameraActive ? 'opacity-100' : 'opacity-20'}`}
-            />
+          {activeTab === 'live' ? (
+            <>
+              {/* TRUE REAL-TIME LIVE VIEWFINDER (Zero Photo Taking) */}
+              <div
+                onClick={() => void triggerManualRefocus()}
+                className="relative rounded-[22px] bg-slate-950 overflow-hidden border-2 border-slate-800 aspect-[4/3] flex items-center justify-center cursor-crosshair select-none"
+              >
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  autoPlay
+                  className={`w-full h-full object-cover transition-opacity duration-200 ${
+                    cameraActive ? 'opacity-100' : 'opacity-20'
+                  }`}
+                />
 
-            {/* Live Laser Viewfinder Frame */}
-            {cameraActive && (
-              <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-4">
-                <div className="w-4/5 h-32 rounded-2xl border-2 border-cyan-400/90 shadow-[0_0_24px_rgba(34,211,238,0.45)] relative overflow-hidden flex items-center justify-center">
-                  <div className="w-full h-0.5 bg-rose-500 shadow-[0_0_12px_#f43f5e] animate-pulse" />
-                  <span className="absolute bottom-1.5 inset-x-2 text-center text-[10px] font-black text-cyan-100 bg-slate-950/75 px-2 py-0.5 rounded-full truncate">
-                    {engineLabel}
-                  </span>
+                {/* Precision Corner Reticle (Matches Exact 72% x 56% Macro ROI Crop) */}
+                {cameraActive && (
+                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                    <div
+                      className={`w-[72%] h-[56%] rounded-2xl border-2 relative transition-colors duration-150 ${
+                        liveDecoded
+                          ? 'border-emerald-400 shadow-[0_0_28px_rgba(52,211,153,0.55)] bg-emerald-400/10'
+                          : 'border-cyan-400/90 shadow-[0_0_24px_rgba(34,211,238,0.35)]'
+                      }`}
+                    >
+                      {/* Corner Brackets */}
+                      <span className="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-[3px] border-r-[3px] border-white rounded-tr-xl" />
+                      <span className="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-[3px] border-l-[3px] border-white rounded-tl-xl" />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-[3px] border-r-[3px] border-white rounded-br-xl" />
+                      <span className="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-[3px] border-l-[3px] border-white rounded-bl-xl" />
+
+                      {!liveDecoded && (
+                        <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 h-[2px] bg-gradient-to-l from-transparent via-rose-500 to-transparent shadow-[0_0_10px_#f43f5e]" />
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Top Live Controls Overlay */}
+                <div
+                  className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = facingMode === 'environment' ? 'user' : 'environment';
+                        setFacingMode(next);
+                        void startLiveCamera(next);
+                      }}
+                      className="h-9 px-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-white text-[11px] font-black flex items-center gap-1"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>دوربین</span>
+                    </button>
+                    {(torchSupported || cameraActive) && (
+                      <button
+                        type="button"
+                        onClick={() => void toggleTorch()}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center ${
+                          torchOn
+                            ? 'bg-amber-400 border-amber-300 text-slate-950'
+                            : 'bg-slate-950/80 border-white/15 text-white'
+                        }`}
+                        aria-label="چراغ قوه"
+                        title="چراغ قوه"
+                      >
+                        <Flashlight className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Macro Zoom Chips (Critical for tiny dental DataMatrix barcodes) */}
+                  {zoomPresets.length > 0 && (
+                    <div className="flex items-center gap-1 bg-slate-950/80 border border-white/15 rounded-xl p-1">
+                      <ZoomIn className="w-3 h-3 text-cyan-300 mr-1" />
+                      {zoomPresets.map((z) => (
+                        <button
+                          key={z}
+                          type="button"
+                          onClick={() => void applyZoom(z)}
+                          className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black tabular-nums ${
+                            Math.abs(zoomLevel - z) < 0.2
+                              ? 'bg-cyan-500 text-white'
+                              : 'text-slate-200 hover:bg-white/10'
+                          }`}
+                          dir="ltr"
+                        >
+                          {z}x
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
 
-            {!cameraActive && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center text-white space-y-2">
-                <CameraOff className="w-6 h-6 text-cyan-300" />
-                <p className="text-[11px] font-bold text-slate-200 max-w-xs">
-                  {cameraError || 'در حال اتصال دوربین...'}
+                {/* Bottom Live Guidance Bar */}
+                {cameraActive && !liveDecoded && (
+                  <div className="absolute bottom-2.5 inset-x-3 pointer-events-none flex items-center justify-between gap-2 bg-slate-950/80 border border-white/10 rounded-xl px-3 py-1.5 text-[10.5px] font-bold text-slate-100">
+                    <span className="truncate">
+                      بارکد یا DataMatrix جعبه را داخل کادر نگه دارید (بدون نیاز به عکس)
+                    </span>
+                    <span className="text-cyan-300 font-mono text-[10px] shrink-0" dir="ltr">
+                      LIVE · {framesScanned > 0 ? 'SCAN' : 'READY'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Camera Error / Starting Overlay */}
+                {!cameraActive && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center text-white space-y-3">
+                    <CameraOff className="w-7 h-7 text-cyan-300" />
+                    <p className="text-xs font-bold text-slate-200 max-w-xs leading-relaxed">
+                      {cameraStarting
+                        ? 'در حال راه‌اندازی موتور زنده خواندن بارکد (ZXing WASM)...'
+                        : cameraError || 'آماده اتصال به دوربین عقب گوشی'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void startLiveCamera(facingMode);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-black flex items-center gap-1.5"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>اتصال مجدد دوربین زنده</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Instant Auto-Submit Option */}
+              <div className="flex items-center justify-between gap-2 px-1">
+                <p className="text-[11px] font-bold text-slate-500">
+                  پشتیبانی واقعی از GS1 DataMatrix · Code-128 · HIBC · EAN-13 · QR
                 </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void startLiveCamera(facingMode)}
-                    className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-[11px] font-black flex items-center gap-1.5"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>تلاش مجدد دوربین</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => photoInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-black flex items-center gap-1.5"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    <span>اسکن از عکس</span>
-                  </button>
+                <label className="flex items-center gap-1.5 text-[11px] font-black text-slate-700 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={autoSubmitOnScan}
+                    onChange={(e) => setAutoSubmitOnScan(e.target.checked)}
+                    className="w-4 h-4 rounded accent-cyan-600"
+                  />
+                  <span>ثبت فوری</span>
+                </label>
+              </div>
+
+              {/* REAL DECODED BARCODE DATA CARD */}
+              {liveDecoded && (
+                <div className="rounded-[20px] bg-emerald-50/90 border border-emerald-300 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-emerald-900">
+                      <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 shrink-0" />
+                      <span className="text-xs font-black">اطلاعات واقعی بارکد خوانده شد</span>
+                    </div>
+                    <span
+                      dir="ltr"
+                      className="text-[10.5px] font-mono font-black text-emerald-800 bg-white px-2 py-0.5 rounded-lg border border-emerald-200"
+                    >
+                      {liveDecoded.parsed.standard}
+                    </span>
+                  </div>
+
+                  {/* Decoded Structured Fields Grid */}
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
+                      <span className="block text-[10px] font-bold text-slate-500">کد بارکد / GTIN</span>
+                      <span dir="ltr" className="block font-mono font-black text-slate-900 truncate mt-0.5">
+                        {liveDecoded.parsed.barcode}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
+                      <span className="block text-[10px] font-bold text-slate-500">برند / مبدا</span>
+                      <span className="block font-black text-slate-900 truncate mt-0.5">
+                        {liveDecoded.parsed.brand || 'بارکد استاندارد'}
+                        {liveDecoded.parsed.manufacturerCountry
+                          ? ` · ${liveDecoded.parsed.manufacturerCountry}`
+                          : ''}
+                      </span>
+                    </div>
+                    {(liveDecoded.parsed.refCode || liveDecoded.parsed.size) && (
+                      <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
+                        <span className="block text-[10px] font-bold text-slate-500">کد REF / سایز</span>
+                        <span dir="ltr" className="block font-mono font-black text-slate-900 truncate mt-0.5">
+                          {[liveDecoded.parsed.refCode, liveDecoded.parsed.size].filter(Boolean).join(' · ')}
+                        </span>
+                      </div>
+                    )}
+                    {(liveDecoded.parsed.lotNumber || liveDecoded.parsed.expiryJalaliKey) && (
+                      <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
+                        <span className="block text-[10px] font-bold text-slate-500">LOT / تاریخ انقضا</span>
+                        <span className="block font-black text-slate-900 truncate mt-0.5 tabular-nums">
+                          {liveDecoded.parsed.lotNumber ? `LOT: ${liveDecoded.parsed.lotNumber}` : ''}
+                          {liveDecoded.parsed.lotNumber && liveDecoded.parsed.expiryJalaliKey ? ' · ' : ''}
+                          {liveDecoded.parsed.expiryJalaliKey
+                            ? `انقضا ${formatJalaliDisplay(liveDecoded.parsed.expiryJalaliKey)}`
+                            : ''}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {liveDecoded.parsed.isExpired && (
+                    <div className="rounded-xl bg-rose-100 border border-rose-300 px-3 py-1.5 text-[11px] font-black text-rose-800 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>هشدار: تاریخ انقضای درج‌شده در این بارکد گذشته است!</span>
+                    </div>
+                  )}
+
+                  {liveDecoded.parsed.matchedPreset && (
+                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-1.5 border border-emerald-200">
+                      <span className="text-[11px] font-bold text-slate-600 shrink-0">سایز انتخابی فیکسچر:</span>
+                      <div className="min-w-[116px]">
+                        <RadioSelectField
+                          title="انتخاب سایز فیکسچر"
+                          stackLevel={3}
+                          value={selectedPresetSize || liveDecoded.parsed.size || liveDecoded.parsed.matchedPreset.defaultSize}
+                          onChange={setSelectedPresetSize}
+                          options={liveDecoded.parsed.matchedPreset.availableSizes.map((sz) => ({
+                            value: sz,
+                            label: sz,
+                          }))}
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-black text-slate-900"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        commitDecodedResult(
+                          liveDecoded.parsed,
+                          'camera_live',
+                          liveDecoded.format,
+                          manualRef.trim() || undefined,
+                          manualLot.trim() || undefined,
+                          selectedPresetSize || undefined
+                        )
+                      }
+                      className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>
+                        {mode === 'post_surgery_checkout'
+                          ? 'تأیید بارکد و کسر از انبار'
+                          : 'درج اطلاعات بارکد در پرونده'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiveDecoded(null);
+                        startLiveDecodeLoop(activeSessionRef.current);
+                      }}
+                      className="h-11 px-3 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-black"
+                    >
+                      اسکن مجدد
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            /* MANUAL / CATALOG TAB */
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                  انتخاب سریع از کاتالوگ ایمپلنت
+                </label>
+                <RadioSelectField
+                  title="انتخاب برند ایمپلنت"
+                  stackLevel={3}
+                  searchable
+                  searchPlaceholder="جستجوی برند..."
+                  placeholder="انتخاب برند..."
+                  value={
+                    IMPLANT_BRAND_PRESETS.find((b) => b.defaultBarcode === manualCode.trim())?.id ||
+                    ''
+                  }
+                  onChange={(val) => {
+                    const found = IMPLANT_BRAND_PRESETS.find((b) => b.id === val);
+                    if (!found) return;
+                    triggerHaptic('selection');
+                    setManualCode(found.defaultBarcode);
+                    setManualRef(found.defaultRefCode);
+                    setManualLot(found.defaultLotNumber);
+                    setSelectedPresetSize(found.defaultSize);
+                  }}
+                  options={[
+                    { value: '', label: 'انتخاب برند...' },
+                    ...IMPLANT_BRAND_PRESETS.map((b) => ({
+                      value: b.id,
+                      label: `${b.brand} · ${b.defaultSize}`,
+                      subtitle: b.country,
+                    })),
+                  ]}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                    کد بارکد / GS1 / HIBC
+                  </label>
+                  <input
+                    type="text"
+                    value={manualCode}
+                    onChange={(e) => setManualCode(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && manualCode.trim()) {
+                        e.preventDefault();
+                        const parsed = parseRealMedicalBarcode(manualCode);
+                        commitDecodedResult(
+                          parsed,
+                          'manual_entry',
+                          parsed.standard,
+                          manualRef.trim() || undefined,
+                          manualLot.trim() || undefined,
+                          selectedPresetSize || undefined
+                        );
+                      }
+                    }}
+                    placeholder="(01)08809412014010..."
+                    className="w-full rounded-xl border border-cyan-300 bg-white px-2.5 py-2 text-xs font-black dir-ltr text-left"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">REF</label>
+                  <input
+                    type="text"
+                    value={manualRef}
+                    onChange={(e) => setManualRef(e.target.value)}
+                    placeholder={matchedFromInput?.detectedRef || 'BT-AR4010'}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr text-left"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">LOT</label>
+                  <input
+                    type="text"
+                    value={manualLot}
+                    onChange={(e) => setManualLot(e.target.value)}
+                    placeholder={matchedFromInput?.detectedLot || 'LOT-2609'}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr text-left"
+                  />
                 </div>
               </div>
-            )}
 
-            {/* Camera Controls Overlay */}
-            <div className="absolute top-2 left-2 flex items-center gap-1.5">
+              {matchedFromInput && (
+                <div className="rounded-xl bg-cyan-50 border border-cyan-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-black text-cyan-950 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                    {matchedFromInput.preset.brand} ({matchedFromInput.preset.country})
+                  </span>
+                  <div className="min-w-[112px]">
+                    <RadioSelectField
+                      title="انتخاب سایز فیکسچر"
+                      stackLevel={3}
+                      value={selectedPresetSize || matchedFromInput.detectedSize}
+                      onChange={setSelectedPresetSize}
+                      options={matchedFromInput.preset.availableSizes.map((sz) => ({
+                        value: sz,
+                        label: sz,
+                      }))}
+                      className="w-full rounded-lg border border-cyan-300 bg-white px-2 py-0.5 text-[11px] font-black text-slate-900"
+                    />
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
+                disabled={!manualCode.trim()}
                 onClick={() => {
-                  const next = facingMode === 'environment' ? 'user' : 'environment';
-                  setFacingMode(next);
-                  void startLiveCamera(next);
+                  const parsed = parseRealMedicalBarcode(manualCode);
+                  commitDecodedResult(
+                    parsed,
+                    'manual_entry',
+                    parsed.standard,
+                    manualRef.trim() || undefined,
+                    manualLot.trim() || undefined,
+                    selectedPresetSize || undefined
+                  );
                 }}
-                className="px-2 py-1 rounded-lg bg-slate-900/80 text-white text-[10px] font-bold flex items-center gap-1 hover:bg-slate-900"
+                className="w-full h-11 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition"
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>تغییر دوربین</span>
-              </button>
-              {maxZoom > 1.2 && (
-                <button
-                  type="button"
-                  onClick={() => void cycleZoom()}
-                  className="px-2 py-1 rounded-lg bg-slate-900/80 text-cyan-200 text-[10px] font-black flex items-center gap-1"
-                  title="بزرگ‌نمایی ماکرو برای بارکد ریز"
-                >
-                  <ZoomIn className="w-3 h-3" />
-                  <span dir="ltr">{zoomLevel}x</span>
-                </button>
-              )}
-              {(torchSupported || cameraActive) && (
-                <button
-                  type="button"
-                  onClick={() => void toggleTorch()}
-                  className={`p-1.5 rounded-lg text-[10px] font-bold ${
-                    torchOn ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/80 text-white'
-                  }`}
-                  title="چراغ قوه"
-                >
-                  <Flashlight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Scan from Photo Quick Button */}
-            <button
-              type="button"
-              disabled={decodingPhoto}
-              onClick={() => photoInputRef.current?.click()}
-              className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/80 text-white text-[10px] font-black flex items-center gap-1 hover:bg-slate-900"
-            >
-              <ImagePlus className="w-3 h-3 text-cyan-300" />
-              <span>{decodingPhoto ? 'در حال خواندن...' : 'اسکن از عکس'}</span>
-            </button>
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={(e) => void handlePhotoScanFile(e)}
-              className="hidden"
-            />
-          </div>
-
-          {cameraError && cameraActive && (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-[11px] font-black text-amber-800">
-              {cameraError}
-            </div>
-          )}
-
-          {lastScannedNotice && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-black text-emerald-800">
-              {lastScannedNotice}
-            </div>
-          )}
-
-          {/* 2) Manual Barcode / REF / LOT Entry */}
-          <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
-            <div>
-              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">انتخاب از کاتالوگ</label>
-              <select
-                value={IMPLANT_BRAND_PRESETS.find((b) => b.defaultBarcode === manualCode.trim())?.id || ''}
-                onChange={(e) => {
-                  const found = IMPLANT_BRAND_PRESETS.find((b) => b.id === e.target.value);
-                  if (!found) return;
-                  triggerHaptic('selection');
-                  setManualCode(found.defaultBarcode);
-                  setManualRef(found.defaultRefCode);
-                  setManualLot(found.defaultLotNumber);
-                  setSelectedPresetSize(found.defaultSize);
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
-              >
-                <option value="">انتخاب برند...</option>
-                {IMPLANT_BRAND_PRESETS.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.brand} · {b.defaultSize}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">بارکد</label>
-                <input
-                  type="text"
-                  value={manualCode}
-                  onChange={(e) => setManualCode(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && manualCode.trim()) {
-                      e.preventDefault();
-                      handleDecodedBarcode(manualCode, 'manual_entry');
-                    }
-                  }}
-                  placeholder="8809412014010"
-                  className="w-full rounded-xl border border-cyan-300 bg-white px-2.5 py-2 text-xs font-black dir-ltr text-left"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">REF</label>
-                <input
-                  type="text"
-                  value={manualRef}
-                  onChange={(e) => setManualRef(e.target.value)}
-                  placeholder={matchedFromInput?.detectedRef || 'BT-AR4010'}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr text-left"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">LOT</label>
-                <input
-                  type="text"
-                  value={manualLot}
-                  onChange={(e) => setManualLot(e.target.value)}
-                  placeholder={matchedFromInput?.detectedLot || 'LOT-2609'}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr text-left"
-                />
-              </div>
-            </div>
-
-            {matchedFromInput && (
-              <div className="rounded-xl bg-cyan-50 border border-cyan-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-black text-cyan-950 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
-                  {matchedFromInput.preset.brand}
+                <Check className="w-4 h-4" />
+                <span>
+                  {mode === 'post_surgery_checkout' ? 'ثبت و کسر از انبار' : 'تأیید بارکد'}
                 </span>
-                <select
-                  value={selectedPresetSize || matchedFromInput.detectedSize}
-                  onChange={(e) => setSelectedPresetSize(e.target.value)}
-                  className="rounded-lg border border-cyan-300 bg-white px-2 py-0.5 text-[11px] font-black dir-ltr"
-                >
-                  {matchedFromInput.preset.availableSizes.map((sz) => (
-                    <option key={sz} value={sz}>
-                      {sz}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={!manualCode.trim()}
-              onClick={() => handleDecodedBarcode(manualCode, 'manual_entry')}
-              className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition"
-            >
-              <Check className="w-4 h-4" />
-              <span>{mode === 'post_surgery_checkout' ? 'ثبت و کسر از انبار' : 'تأیید بارکد'}</span>
-            </button>
-          </div>
+              </button>
+              <p className="text-[10.5px] font-bold text-slate-400 text-center">
+                {toPersianDigits(IMPLANT_BRAND_PRESETS.length)} برند استاندارد ایمپلنت + خواندن خودکار GS1 و HIBC پشتیبانی می‌شود.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

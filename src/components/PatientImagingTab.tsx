@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Camera,
   Columns2,
+  Edit3,
   Eye,
   FileText,
   ImagePlus,
@@ -20,6 +21,7 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { compressImageFile } from '../utils/imageCompress';
 import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { RadioSelectField } from './RadioListPickerModal';
 import {
   deletePatientAttachmentSqlApi,
   fetchPatientAttachmentsSql,
@@ -103,6 +105,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   const [compareAfterId, setCompareAfterId] = useState('');
 
   const [cat, setCat] = useState<PatientAttachmentCategory>('opg');
+  const [editingAttachmentId, setEditingAttachmentId] = useState<string | null>(null);
   const [title, setTitle] = useState('گرافی OPG');
   const [tooth, setTooth] = useState(defaultTooth);
   const [dateKey, setDateKey] = useState(getTodayJalaliKey());
@@ -113,6 +116,19 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
   const [visionBusy, setVisionBusy] = useState(false);
   const [visionReply, setVisionReply] = useState('');
   const [visionErr, setVisionErr] = useState('');
+
+  const startEditAttachment = (item: PatientAttachment) => {
+    setEditingAttachmentId(item.id);
+    setCat(item.category);
+    setTitle(item.title || CATEGORY_META[item.category]?.label || '');
+    setTooth(item.toothPalmer || '');
+    setDateKey(item.dateKey || getTodayJalaliKey());
+    setNotes(item.notes || '');
+    setDataUrl(item.dataUrl || '');
+    setErrorMsg('');
+    setShowUpload(true);
+    triggerHaptic('selection');
+  };
 
   useEffect(() => {
     setItems(readLocalAttachmentsFallback(patient.id));
@@ -174,8 +190,11 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
     }
     setBusy(true);
     setErrorMsg('');
+    const existingAtt = editingAttachmentId
+      ? items.find((x) => x.id === editingAttachmentId)
+      : undefined;
     const record: PatientAttachment = {
-      id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: existingAtt?.id || `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       patientId: patient.id,
       patientName: patient.fullName,
       category: cat,
@@ -184,7 +203,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
       dateKey,
       dataUrl,
       notes: notes.trim() || undefined,
-      createdAtIso: new Date().toISOString(),
+      createdAtIso: existingAtt?.createdAtIso || new Date().toISOString(),
     };
     try {
       const online = typeof navigator === 'undefined' || navigator.onLine;
@@ -209,10 +228,13 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
           createdAt: Date.now(),
         });
       }
-      const next = [record, ...items];
+      const next = existingAtt
+        ? items.map((x) => (x.id === record.id ? record : x))
+        : [record, ...items];
       setItems(next);
       writeLocalAttachmentsFallback(patient.id, next);
       await idbSavePatientAttachmentsLocal(patient.id, next);
+      setEditingAttachmentId(null);
       setShowUpload(false);
       setDataUrl('');
       setNotes('');
@@ -335,6 +357,13 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
             <button
               type="button"
               onClick={() => {
+                setEditingAttachmentId(null);
+                setCat('opg');
+                setTitle(CATEGORY_META.opg.label);
+                setTooth(defaultTooth);
+                setDateKey(getTodayJalaliKey());
+                setNotes('');
+                setDataUrl('');
                 setShowUpload((v) => !v);
                 setErrorMsg('');
               }}
@@ -359,14 +388,18 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
           <div className="flex items-center justify-between gap-2 text-xs font-black text-slate-900">
             <span>مقایسه قبل و بعد</span>
             <div className="flex items-center gap-1.5">
-              <select
+              <RadioSelectField
+                title="نحوه مقایسه تصاویر"
                 value={compareView}
-                onChange={(e) => setCompareView(e.target.value as 'slider' | 'side')}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-black text-slate-700"
-              >
-                <option value="slider">اسلایدر زنده</option>
-                <option value="side">کنار هم</option>
-              </select>
+                accentHex="#D97706"
+                stackLevel={2}
+                className="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-1 text-[10.5px] font-black text-slate-700 dark:text-slate-100"
+                options={[
+                  { value: 'slider', label: 'اسلایدر زنده' },
+                  { value: 'side', label: 'کنار هم' },
+                ]}
+                onChange={(val) => setCompareView(val as 'slider' | 'side')}
+              />
               <button type="button" onClick={() => setCompareMode(false)} className="text-slate-400 p-0.5">
                 <X className="w-4 h-4" />
               </button>
@@ -376,31 +409,35 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[10px] font-bold text-amber-700 mb-0.5">تصویر قبل</label>
-              <select
+              <RadioSelectField
+                title="انتخاب تصویر قبل"
                 value={beforeImg.id}
-                onChange={(e) => setCompareBeforeId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold"
-              >
-                {items.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {it.title} ({formatJalaliDisplay(it.dateKey)})
-                  </option>
-                ))}
-              </select>
+                accentHex="#D97706"
+                stackLevel={2}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2 py-1.5 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                options={items.map((it) => ({
+                  value: it.id,
+                  label: it.title,
+                  subtitle: formatJalaliDisplay(it.dateKey),
+                }))}
+                onChange={(val) => setCompareBeforeId(val)}
+              />
             </div>
             <div>
               <label className="block text-[10px] font-bold text-emerald-700 mb-0.5">تصویر بعد</label>
-              <select
+              <RadioSelectField
+                title="انتخاب تصویر بعد"
                 value={afterImg.id}
-                onChange={(e) => setCompareAfterId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold"
-              >
-                {items.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {it.title} ({formatJalaliDisplay(it.dateKey)})
-                  </option>
-                ))}
-              </select>
+                accentHex="#10B981"
+                stackLevel={2}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2 py-1.5 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                options={items.map((it) => ({
+                  value: it.id,
+                  label: it.title,
+                  subtitle: formatJalaliDisplay(it.dateKey),
+                }))}
+                onChange={(val) => setCompareAfterId(val)}
+              />
             </div>
           </div>
 
@@ -636,7 +673,10 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowUpload(false)}
+              onClick={() => {
+                setEditingAttachmentId(null);
+                setShowUpload(false);
+              }}
               className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-black"
             >
               انصراف
@@ -646,7 +686,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
               disabled={busy}
               className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black"
             >
-              ذخیره در پرونده
+              {editingAttachmentId ? 'ذخیره ویرایش مدیر' : 'ذخیره در پرونده'}
             </button>
           </div>
         </form>
@@ -704,14 +744,25 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                     <span>بزرگ‌نمایی</span>
                   </button>
                   {isAdminUser && (
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                      className="text-rose-500 hover:text-rose-700 p-1"
-                      title="حذف تصویر"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => startEditAttachment(item)}
+                        className="text-indigo-600 hover:text-indigo-800 p-1"
+                        aria-label="ویرایش مشخصات تصویر (مدیر)"
+                        title="ویرایش مشخصات تصویر (مدیر)"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        className="text-rose-500 hover:text-rose-700 p-1"
+                        title="حذف تصویر"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>

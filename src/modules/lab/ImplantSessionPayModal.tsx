@@ -2,6 +2,7 @@ import React from 'react';
 import { Wallet } from 'lucide-react';
 import { GlassBottomSheet } from '../../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../../components/JalaliDatePicker';
+import { RadioSelectField } from '../../components/RadioListPickerModal';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
 import { ImplantCase, ImplantStage, StaffMember } from '../../types/clinic';
 import { computeImplantCaseEconomics } from '../../utils/implantShareCalc';
@@ -134,10 +135,20 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">نوع سند</label>
-            <select
+            <RadioSelectField
+              title="نوع سند دریافتی"
               value={docKind}
-              onChange={(e) => {
-                const id = e.target.value as
+              accentHex="#10B981"
+              stackLevel={1}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              options={[
+                { value: 'payment', label: 'نقدی / کارت‌خوان' },
+                { value: 'check', label: 'چک صیادی' },
+                { value: 'installment', label: 'اقساط ماهانه' },
+                { value: 'guarantee_check', label: 'چک ضمانت' },
+              ]}
+              onChange={(val) => {
+                const id = val as
                   | 'payment'
                   | 'check'
                   | 'installment'
@@ -155,48 +166,44 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                     : `دریافتی ${stLabel} ایمپلنت`
                 );
               }}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="payment">نقدی / کارت‌خوان</option>
-              <option value="check">چک صیادی</option>
-              <option value="installment">اقساط ماهانه</option>
-              <option value="guarantee_check">چک ضمانت</option>
-            </select>
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">مرحله</label>
-              <select
+              <RadioSelectField
+                title="مرحله ایمپلنت"
                 value={stage}
-                onChange={(e) => {
-                  const st = e.target.value as ImplantStage;
+                accentHex="#10B981"
+                stackLevel={1}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={IMPLANT_STEPS.map((st) => ({
+                  value: st.id,
+                  label: st.label,
+                }))}
+                onChange={(val) => {
+                  const st = val as ImplantStage;
                   setStage(st);
                   setDoctor(targetCase.stageDoctors?.[st] || targetCase.doctorName);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                {IMPLANT_STEPS.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.label}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">پزشک</label>
-              <select
+              <RadioSelectField
+                title="پزشک دریافتی"
                 value={doctor}
-                onChange={(e) => setDoctor(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">— انتخاب پزشک —</option>
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="— انتخاب پزشک —"
+                accentHex="#10B981"
+                stackLevel={1}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={doctors.map((d) => ({
+                  value: d.name,
+                  label: d.name,
+                }))}
+                onChange={(val) => setDoctor(val)}
+              />
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
@@ -212,33 +219,35 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                 <label className="block text-xs font-bold text-slate-600 mb-1">
                   روش پرداخت <span className="text-rose-600">*</span>
                 </label>
-                <select
+                <RadioSelectField
+                  title="روش پرداخت"
                   value={method}
-                  onChange={(e) => setMethod(e.target.value as PaymentMethod | '')}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                >
-                  <option value="">— انتخاب روش پرداخت —</option>
-                  {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((m) => (
-                    <option key={m} value={m}>
-                      {PAYMENT_METHOD_LABELS[m]}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="— انتخاب روش پرداخت —"
+                  accentHex="#10B981"
+                  stackLevel={1}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  options={(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((m) => ({
+                    value: m,
+                    label: PAYMENT_METHOD_LABELS[m],
+                  }))}
+                  onChange={(val) => setMethod(val as PaymentMethod | '')}
+                />
               </div>
             ) : docKind === 'installment' ? (
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">تعداد قسط</label>
-                <select
-                  value={installmentMonths}
-                  onChange={(e) => setInstallmentMonths(Number(e.target.value))}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                >
-                  {[1, 2, 3, 4, 6, 8, 10, 12].map((m) => (
-                    <option key={m} value={m}>
-                      {toPersianDigits(m)} قسط
-                    </option>
-                  ))}
-                </select>
+                <RadioSelectField
+                  title="تعداد قسط ماهانه"
+                  value={String(installmentMonths)}
+                  accentHex="#10B981"
+                  stackLevel={1}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  options={[1, 2, 3, 4, 6, 8, 10, 12].map((m) => ({
+                    value: String(m),
+                    label: `${toPersianDigits(m)} قسط`,
+                  }))}
+                  onChange={(val) => setInstallmentMonths(Number(val))}
+                />
               </div>
             ) : (
               <div>

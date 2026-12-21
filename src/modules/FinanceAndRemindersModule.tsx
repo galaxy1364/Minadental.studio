@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   Clock,
   CreditCard,
+  Edit3,
   FileCheck2,
   FlaskConical,
   Image as ImageIcon,
@@ -67,8 +68,25 @@ import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { DoctorLockField } from '../components/DoctorLockField';
+import {
+  buildSmartPatientOptions,
+  getRecentSmartWorks,
+  getRecordColorTag,
+  isDuplicateSubmission,
+  RECORD_COLOR_TAGS,
+  RecordColorTagId,
+  recordSubmissionFingerprint,
+  setRecordColorTag,
+} from '../utils/smartWorkflowTracker';
+import {
+  groupItemsByJalaliMonth,
+  MonthlyCompactRow,
+  MonthlyGroupHeader,
+} from '../components/MonthlyViewPrimitives';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
+import { AdminEditTarget, AdminRecordEditSheet } from '../components/AdminRecordEditSheet';
+import { RadioSelectField } from '../components/RadioListPickerModal';
 import { PatientFinancialHistoryDirectory } from '../components/PatientFinancialHistoryPanel';
 import { useClinic } from '../context/ClinicContext';
 import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
@@ -249,8 +267,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [overviewFilter, setOverviewFilter] = useState<'all' | 'income' | 'expense'>('all');
+  const [checkStatusFilter, setCheckStatusFilter] = useState<
+    'all' | 'pending' | 'cleared' | 'bounced' | 'endorsed' | 'returned'
+  >('all');
+  const [checkViewMode, setCheckViewMode] = useState<'monthly' | 'cards'>('monthly');
+  const [collapsedCheckMonths, setCollapsedCheckMonths] = useState<Record<string, boolean>>({});
+  const [finColorTag, setFinColorTag] = useState<RecordColorTagId>('none');
+  const [expandedCheckRowId, setExpandedCheckRowId] = useState<string | null>(null);
   const [expandedDebtors, setExpandedDebtors] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState('');
+  const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
   const [globalRemOn, setGlobalRemOn] = useState<boolean>(() => isGlobalRemindersEnabled());
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
@@ -860,7 +886,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     const q = normalizePersianSearch(searchQuery);
     return financials.filter((f) => {
       if (activeChip === 'installments' && f.kind !== 'installment') return false;
-      if (activeChip === 'checks' && f.kind !== 'check') return false;
+      if (activeChip === 'checks') {
+        if (f.kind !== 'check') return false;
+        if (checkStatusFilter === 'pending' && f.status !== 'pending') return false;
+        if (checkStatusFilter === 'cleared' && !(f.status === 'paid' && !f.endorsedTo)) return false;
+        if (checkStatusFilter === 'bounced' && f.status !== 'bounced') return false;
+        if (checkStatusFilter === 'endorsed' && !f.endorsedTo) return false;
+        if (checkStatusFilter === 'returned' && f.status !== 'returned') return false;
+      }
       if (activeChip === 'guarantee' && f.kind !== 'guarantee_check') return false;
       if (activeChip === 'promissory' && f.kind !== 'promissory_note') return false;
       if (!q) return true;
@@ -873,7 +906,33 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         matchesPersianSearch(f.guarantorName, q)
       );
     });
-  }, [financials, activeChip, searchQuery]);
+  }, [financials, activeChip, checkStatusFilter, searchQuery]);
+
+  const groupedChecksByMonth = useMemo(() => {
+    if (activeChip !== 'checks') return [];
+    const map = new Map<
+      string,
+      { key: string; label: string; totalAmount: number; items: FinancialItem[] }
+    >();
+    const sorted = [...filteredFinancials].sort((a, b) =>
+      (b.dueDateKey || '').localeCompare(a.dueDateKey || '')
+    );
+    for (const item of sorted) {
+      const parsed = parseJalaliKey(item.dueDateKey || today);
+      const key = `${parsed.jy}/${String(parsed.jm).padStart(2, '0')}`;
+      const label = `${toPersianDigits(parsed.jy)} ${PERSIAN_MONTHS[parsed.jm - 1] || ''}`;
+      let bucket = map.get(key);
+      if (!bucket) {
+        bucket = { key, label, totalAmount: 0, items: [] };
+        map.set(key, bucket);
+      }
+      bucket.items.push(item);
+      if (item.status !== 'returned') {
+        bucket.totalAmount += item.amount || 0;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.key.localeCompare(a.key));
+  }, [activeChip, filteredFinancials, today]);
 
   const activeKindSummary = useMemo(() => {
     const targetKind: FinancialItem['kind'] =
@@ -1371,6 +1430,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setFinFormError('برای ثبت سفته، وارد کردن شماره سفته و نام ضامن الزامی است.');
       return;
     }
+    const fpKey = `${finKind}|${pat?.id || finPatientId || 'clinic'}|${finAmount}|${finDueDate}|${finTitle.trim()}`;
+    if (!replacingCheckId && isDuplicateSubmission('financial', fpKey, 90_000)) {
+      setFinFormError('این سند همین لحظه ثبت شده است (جلوگیری از ثبت تکراری).');
+      return;
+    }
 
     if (finKind === 'guarantee_check' && finBackedTotal > 0) {
       const minRequired = requiredGuaranteeForAmount(finBackedTotal);
@@ -1568,12 +1632,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setFinModalOpen(false);
       setFeedback(`${FIN_KIND_LABELS[finKind]} ثبت شد.`);
     }
+    if (finColorTag !== 'none') {
+      setRecordColorTag(saved.id, finColorTag);
+    }
     setFinGuarantorName('');
     setFinGuarantorPhone('');
     setFinSayadiId('');
     setFinSayadiStatus('unregistered');
     setFinIsOnAccount(false);
     setFinReceiptPhoto('');
+    setFinColorTag('none');
   };
 
   // Two-way sync: when a Check or Installment linked to a patient's Implant Case is cleared in the Finance module,
@@ -1940,6 +2008,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setFeedback('لطفاً عنوان، بخش و اولویت یادآوری را انتخاب کنید.');
       return;
     }
+    const remFpKey = `${remTitle.trim()}|${remPatientId || 'clinic'}|${remDateKey}|${remTime}`;
+    if (isDuplicateSubmission('reminder', remFpKey, 90_000)) {
+      setFeedback('این یادآوری همین لحظه ثبت شده است.');
+      return;
+    }
     const pat = patients.find((p) => p.id === remPatientId);
     const assigned = staff.find((s) => s.id === remAssignedStaffId);
     await upsertCustomReminder({
@@ -1956,6 +2029,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       assignedToName: assigned?.name,
       done: false,
     });
+    recordSubmissionFingerprint('reminder', remFpKey);
     setRemTitle('');
     setRemDesc('');
     setRemPatientId('');
@@ -2302,6 +2376,28 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <Printer className="w-3.5 h-3.5" />
                         <span>چاپ قبض</span>
                       </button>
+                      {isAdminUser && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
+                            className="min-h-[36px] px-3 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-black flex items-center gap-1"
+                            title="ویرایش کامل مدیر"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>ویرایش</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteFinancial(f.id)}
+                            className="w-[36px] h-[36px] rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
+                            aria-label="حذف"
+                            title="حذف (قفل رمز مدیر)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   }
                 />
@@ -2372,17 +2468,85 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </div>
             </div>
 
-            {/* Section Header + Circular + */}
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-black text-slate-700">
-                {activeChip === 'installments'
-                  ? 'اقساط'
-                  : activeChip === 'promissory'
-                  ? 'سفته‌ها'
-                  : activeChip === 'guarantee'
-                  ? 'چک‌های ضمانت'
-                  : 'چک‌ها'}
-              </span>
+            {/* Iranian Check Status Quick-Filter Strip (Compact Single-Row) */}
+            {activeChip === 'checks' && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
+                  {(
+                    [
+                      { id: 'all', label: 'همه' },
+                      { id: 'pending', label: 'در انتظار' },
+                      { id: 'cleared', label: 'پاس‌شده' },
+                      { id: 'bounced', label: 'برگشتی' },
+                      { id: 'endorsed', label: 'خرج‌شده' },
+                      { id: 'returned', label: 'ابطال / عودت' },
+                    ] as const
+                  ).map((tab) => {
+                    const active = checkStatusFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setCheckStatusFilter(tab.id)}
+                        className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap ${
+                          active
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
+                            : 'bg-white dark:bg-white/5 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-white/10'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="shrink-0 text-[10.5px] font-black text-slate-500 tabular-nums whitespace-nowrap">
+                  {toPersianDigits(filteredFinancials.length)} فقره
+                </span>
+              </div>
+            )}
+
+            {/* Section Header + Monthly/Card Switch + Circular + */}
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-black text-slate-700 whitespace-nowrap">
+                  {activeChip === 'installments'
+                    ? 'اقساط'
+                    : activeChip === 'promissory'
+                    ? 'سفته‌ها'
+                    : activeChip === 'guarantee'
+                    ? 'چک‌های ضمانت'
+                    : 'چک‌ها'}
+                </span>
+                {(activeChip === 'checks' ||
+                  activeChip === 'guarantee' ||
+                  activeChip === 'promissory' ||
+                  activeChip === 'installments') && (
+                  <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-white/10 p-0.5 text-[10.5px] font-black">
+                    <button
+                      type="button"
+                      onClick={() => setCheckViewMode('monthly')}
+                      className={`px-2 py-1 rounded-lg transition ${
+                        checkViewMode === 'monthly'
+                          ? 'bg-white dark:bg-[#2C2C2E] text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      ماهانه
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCheckViewMode('cards')}
+                      className={`px-2 py-1 rounded-lg transition ${
+                        checkViewMode === 'cards'
+                          ? 'bg-white dark:bg-[#2C2C2E] text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      کارتی
+                    </button>
+                  </div>
+                )}
+              </div>
               {canManageFinance && (
                 <button
                   type="button"
@@ -2404,6 +2568,76 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
 
             {activeChip === 'installments' ? (
+              checkViewMode === 'monthly' && groupedInstallmentPlans.length > 0 ? (
+                <div className="space-y-2">
+                  {groupItemsByJalaliMonth(
+                    groupedInstallmentPlans,
+                    (p) => p.nextDueItem?.dueDateKey || p.items[0]?.dueDateKey,
+                    (p) => p.remainingAmount
+                  ).map((group) => {
+                    const gKey = `inst-${group.ymKey}`;
+                    const collapsed = Boolean(collapsedCheckMonths[gKey]);
+                    return (
+                      <div key={gKey} className="space-y-1.5">
+                        <MonthlyGroupHeader
+                          label={group.label}
+                          count={group.items.length}
+                          countUnit="طرح"
+                          totalAmount={group.totalAmount}
+                          showTotal
+                          totalTone="emerald"
+                          collapsed={collapsed}
+                          onToggle={() =>
+                            setCollapsedCheckMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                          }
+                        />
+                        {!collapsed && (
+                          <div className="space-y-1.5">
+                            {group.items.map((plan) => {
+                              const done = plan.remainingAmount <= 0;
+                              const isExp = expandedCheckRowId === plan.id;
+                              return (
+                                <MonthlyCompactRow
+                                  key={plan.id}
+                                  tone={done ? 'emerald' : 'amber'}
+                                  title={plan.primary.patientName}
+                                  subtitle={`${plan.primary.title} · سررسید بعدی ${plan.nextDueItem ? formatJalaliDisplay(plan.nextDueItem.dueDateKey) : '—'}`}
+                                  metric={done ? 'تسویه' : shortToman(plan.remainingAmount)}
+                                  metricTone={done ? 'emerald' : 'rose'}
+                                  badgeText={done ? 'تکمیل' : 'در حال پرداخت'}
+                                  badgeTone={done ? 'emerald' : 'amber'}
+                                  expanded={isExp}
+                                  onClick={() => setExpandedCheckRowId(isExp ? null : plan.id)}
+                                >
+                                  {canManageFinance && plan.nextDueItem && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        triggerHaptic('success');
+                                        void handlePayOneInstallment(plan.nextDueItem!);
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black"
+                                    >
+                                      ثبت پرداخت قسط بعدی
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setCheckViewMode('cards')}
+                                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 text-slate-700 text-[10.5px] font-black"
+                                  >
+                                    مشاهده همه اقساط
+                                  </button>
+                                </MonthlyCompactRow>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
               <PaginatedCardList
                 items={groupedInstallmentPlans}
                 pageSize={30}
@@ -2527,15 +2761,26 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             <span>چاپ</span>
                           </button>
                           {canManageFinance && isAdminUser && (
-                            <button
-                              type="button"
-                              onClick={() => void deleteFinancial((nextInst ?? f).id)}
-                              className="w-[38px] h-[38px] rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
-                              aria-label="حذف"
-                              title="حذف (قفل رمز مدیر)"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setAdminEditTarget({ type: 'financial', record: nextInst ?? f })}
+                                className="w-[38px] h-[38px] rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center shrink-0"
+                                aria-label="ویرایش مدیر"
+                                title="ویرایش کامل مدیر"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void deleteFinancial((nextInst ?? f).id)}
+                                className="w-[38px] h-[38px] rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
+                                aria-label="حذف"
+                                title="حذف (قفل رمز مدیر)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
                         </div>
                       }
@@ -2632,6 +2877,297 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   );
                 }}
               />
+              )
+            ) : activeChip === 'checks' && checkViewMode === 'monthly' ? (
+              groupedChecksByMonth.length === 0 ? (
+                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                    <FileCheck2 className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-black text-slate-800">
+                    {searchQuery.trim() || checkStatusFilter !== 'all'
+                      ? 'چکی با این فیلتر یافت نشد'
+                      : 'هنوز چکی ثبت نشده است'}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {(searchQuery.trim() || checkStatusFilter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setCheckStatusFilter('all');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-black"
+                      >
+                        نمایش همه
+                      </button>
+                    )}
+                    {canManageFinance && (
+                      <button
+                        type="button"
+                        onClick={() => openNewFinancialSheet('check')}
+                        className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-black flex items-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>ثبت چک</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-[22px] bg-white dark:bg-[#1C1C1E] border border-slate-200/80 dark:border-white/10 overflow-hidden divide-y divide-slate-200/80 dark:divide-white/10">
+                  {groupedChecksByMonth.map((group) => {
+                    const isCollapsed = Boolean(collapsedCheckMonths[group.key]);
+                    return (
+                      <div key={group.key}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedCheckMonths((prev) => ({
+                              ...prev,
+                              [group.key]: !prev[group.key],
+                            }))
+                          }
+                          className="w-full px-3.5 py-2.5 bg-slate-50/90 dark:bg-white/5 flex items-center justify-between gap-2 text-right hover:bg-slate-100/80 transition"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {isCollapsed ? (
+                              <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                            )}
+                            <span className="text-xs font-black text-slate-800 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                              {group.label}
+                            </span>
+                            <span className="text-[10.5px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
+                              · {toPersianDigits(group.items.length)} فقره
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-black text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap shrink-0">
+                            {shortToman(group.totalAmount)}
+                          </span>
+                        </button>
+                        {!isCollapsed && (
+                          <div className="divide-y divide-slate-100 dark:divide-white/5">
+                            {group.items.map((f) => {
+                              const tagId = getRecordColorTag(f.id);
+                              const tagHex = RECORD_COLOR_TAGS.find((t) => t.id === tagId)?.hex;
+                              const isExpanded = expandedCheckRowId === f.id;
+                              const statusLabel =
+                                f.status === 'paid'
+                                  ? f.endorsedTo
+                                    ? 'خرج‌شده'
+                                    : 'پاس‌شده'
+                                  : FIN_STATUS_LABELS[f.status];
+                              const statusColor =
+                                f.status === 'paid'
+                                  ? 'text-emerald-600'
+                                  : f.status === 'bounced'
+                                  ? 'text-rose-600'
+                                  : f.status === 'returned'
+                                  ? 'text-slate-500'
+                                  : 'text-amber-600';
+                              return (
+                                <div key={f.id} className="bg-white dark:bg-[#1C1C1E]">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedCheckRowId((prev) => (prev === f.id ? null : f.id))
+                                    }
+                                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-right active:bg-slate-50 transition"
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {tagId !== 'none' && tagHex && (
+                                          <span
+                                            className="w-2 h-2 rounded-full shrink-0"
+                                            style={{ backgroundColor: tagHex }}
+                                          />
+                                        )}
+                                        <span className="text-[11px] font-black text-emerald-700 shrink-0">
+                                          دریافتی
+                                        </span>
+                                        <span className="text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
+                                          {formatJalaliDisplay(f.dueDateKey)}
+                                        </span>
+                                        {f.bankName && (
+                                          <span className="text-[10.5px] font-bold text-slate-500 truncate">
+                                            · {f.bankName}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                        <span className="truncate">از {f.patientName}</span>
+                                        {f.checkNumber && (
+                                          <span className="text-slate-400 tabular-nums shrink-0">
+                                            #{toPersianDigits(f.checkNumber)}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className="text-left shrink-0 space-y-0.5">
+                                      <div className={`text-[10.5px] font-black ${statusColor}`}>
+                                        {statusLabel}
+                                      </div>
+                                      <div className="text-xs font-black text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                                        {shortToman(f.amount)}
+                                      </div>
+                                    </div>
+                                  </button>
+                                  {isExpanded && canManageFinance && (
+                                    <div className="px-3.5 pb-2.5 flex flex-wrap items-center gap-1.5 bg-slate-50/70 dark:bg-white/5 pt-2 border-t border-slate-100 dark:border-white/5">
+                                      <button
+                                        type="button"
+                                        onClick={() => openSayadiSheet(f)}
+                                        className="h-8 px-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-black flex items-center gap-1"
+                                      >
+                                        <QrCode className="w-3.5 h-3.5" />
+                                        <span>صیاد</span>
+                                      </button>
+                                      {f.status === 'pending' && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              await upsertFinancial({
+                                                ...f,
+                                                status: 'paid',
+                                                sayadiStatus: 'cleared',
+                                              });
+                                              await syncClearedFinancialToImplant(f, f.amount);
+                                              setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
+                                            }}
+                                            className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1"
+                                          >
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                            <span>پاس شد</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEndorseRecipient('لابراتوار');
+                                              setEndorsingCheck(f);
+                                            }}
+                                            className="h-8 px-2.5 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 text-[11px] font-black"
+                                          >
+                                            خرج چک
+                                          </button>
+                                        </>
+                                      )}
+                                      {f.status === 'bounced' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => openReplaceCheckSheet(f)}
+                                          className="h-8 px-2.5 rounded-xl bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-black"
+                                        >
+                                          جایگزینی
+                                        </button>
+                                      )}
+                                      {isAdminUser && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setAdminEditTarget({ type: 'financial', record: f })
+                                          }
+                                          className="h-8 px-2.5 rounded-xl bg-white text-slate-700 border border-slate-200 text-[11px] font-black mr-auto"
+                                        >
+                                          ویرایش
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : (activeChip === 'guarantee' || activeChip === 'promissory') &&
+              checkViewMode === 'monthly' &&
+              filteredFinancials.length > 0 ? (
+              <div className="space-y-2">
+                {groupItemsByJalaliMonth(
+                  filteredFinancials,
+                  (f) => f.dueDateKey || f.issueDateKey,
+                  (f) => f.amount
+                ).map((group) => {
+                  const gKey = `${activeChip}-${group.ymKey}`;
+                  const collapsed = Boolean(collapsedCheckMonths[gKey]);
+                  return (
+                    <div key={gKey} className="space-y-1.5">
+                      <MonthlyGroupHeader
+                        label={group.label}
+                        count={group.items.length}
+                        countUnit="فقره"
+                        totalAmount={group.totalAmount}
+                        showTotal
+                        totalTone={activeChip === 'promissory' ? 'violet' : 'indigo'}
+                        collapsed={collapsed}
+                        onToggle={() =>
+                          setCollapsedCheckMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                        }
+                      />
+                      {!collapsed && (
+                        <div className="space-y-1.5">
+                          {group.items.map((f) => {
+                            const tid = getRecordColorTag(f.id);
+                            const hex =
+                              tid !== 'none'
+                                ? RECORD_COLOR_TAGS.find((t) => t.id === tid)?.hex
+                                : undefined;
+                            const isExp = expandedCheckRowId === f.id;
+                            const tone =
+                              f.status === 'paid'
+                                ? 'emerald'
+                                : f.status === 'bounced'
+                                ? 'rose'
+                                : f.status === 'returned'
+                                ? 'cyan'
+                                : activeChip === 'promissory'
+                                ? 'violet'
+                                : 'indigo';
+                            return (
+                              <MonthlyCompactRow
+                                key={f.id}
+                                tone={tone}
+                                customDotHex={hex}
+                                title={f.patientName || f.title}
+                                subtitle={`${f.bankName ? `بانک ${f.bankName}` : f.title} · سررسید ${formatJalaliDisplay(f.dueDateKey)}`}
+                                metric={shortToman(f.amount)}
+                                metricTone={tone}
+                                badgeText={
+                                  f.kind === 'guarantee_check' && f.status === 'pending'
+                                    ? 'نزد مطب'
+                                    : FIN_STATUS_LABELS[f.status]
+                                }
+                                badgeTone={tone}
+                                expanded={isExp}
+                                onClick={() => setExpandedCheckRowId(isExp ? null : f.id)}
+                              >
+                                {isAdminUser && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAdminEditTarget({ type: 'financial', record: f })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10.5px] font-black"
+                                  >
+                                    ویرایش کامل
+                                  </button>
+                                )}
+                              </MonthlyCompactRow>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
               <PaginatedCardList
                 items={filteredFinancials}
@@ -2880,15 +3416,26 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               <Printer className="w-3.5 h-3.5" />
                             </button>
                             {canManageFinance && isAdminUser && (
-                              <button
-                                type="button"
-                                onClick={() => void deleteFinancial(f.id)}
-                                className="w-8.5 h-8.5 rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
-                                aria-label="حذف"
-                                title="حذف (قفل رمز مدیر)"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
+                                  className="w-8.5 h-8.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center shrink-0"
+                                  aria-label="ویرایش مدیر"
+                                  title="ویرایش کامل مدیر"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void deleteFinancial(f.id)}
+                                  className="w-8.5 h-8.5 rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
+                                  aria-label="حذف"
+                                  title="حذف (قفل رمز مدیر)"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -3244,18 +3791,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 </div>
               )}
             </div>
-            <select
+            <RadioSelectField
+              title="فیلتر پزشک"
+              stackLevel={1}
               value={selectedDoctorId}
-              onChange={(e) => setSelectedDoctorId(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black text-slate-800"
-            >
-              <option value="all">همه پزشکان</option>
-              {doctorShares.map(({ doc }) => (
-                <option key={doc.id} value={doc.id}>
-                  {doc.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedDoctorId}
+              options={[
+                { value: 'all', label: 'همه پزشکان' },
+                ...doctorShares.map(({ doc }) => ({ value: doc.id, label: doc.name })),
+              ]}
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-800 dark:text-slate-100"
+            />
           </div>
 
           {/* Purple Gradient Doctor Earnings Hero Card */}
@@ -3604,18 +4150,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
                     {(isAdminUser || canEditLockedPrices) && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <select
+                        <RadioSelectField
+                          title={`مدل محاسبه سهم ${doc.name}`}
+                          stackLevel={1}
                           value={doc.shareModel}
-                          onChange={(e) =>
-                            void upsertStaff({ ...doc, shareModel: e.target.value as ShareModel })
+                          onChange={(val) =>
+                            void upsertStaff({ ...doc, shareModel: val as ShareModel })
                           }
-                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-white"
-                        >
-                          <option value="net_half">تقسیم به دو (کارکرد − لابراتوار) ÷ ۲</option>
-                          <option value="fixed">دستمزد ثابت هر درمان</option>
-                          <option value="percent">درصدی اختصاصی</option>
-                          <option value="owner_full">مدیر کل مطب</option>
-                        </select>
+                          options={[
+                            { value: 'net_half', label: 'تقسیم به دو (کارکرد − لابراتوار) ÷ ۲' },
+                            { value: 'fixed', label: 'دستمزد ثابت هر درمان' },
+                            { value: 'percent', label: 'درصدی اختصاصی' },
+                            { value: 'owner_full', label: 'مدیر کل مطب' },
+                          ]}
+                          className="rounded-xl border border-slate-200 dark:border-white/10 px-3 py-2 text-xs font-bold bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100"
+                        />
                         {doc.shareModel === 'percent' && (
                           <input
                             key={`pct-${doc.id}-${doc.sharePercent}`}
@@ -3668,17 +4217,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <select
+                <RadioSelectField
+                  title="انتخاب لابراتوار"
+                  stackLevel={1}
                   value={statementLabName || uniqueLabNames[0] || ''}
-                  onChange={(e) => setStatementLabName(e.target.value)}
-                  className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
-                >
-                  {uniqueLabNames.map((ln) => (
-                    <option key={ln} value={ln}>
-                      لابراتوار {ln}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setStatementLabName}
+                  options={uniqueLabNames.map((ln) => ({
+                    value: ln,
+                    label: `لابراتوار ${ln}`,
+                  }))}
+                  className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+                />
                 <button
                   type="button"
                   onClick={() => openLabMonthlyStatement(statementLabName || uniqueLabNames[0] || '')}
@@ -4129,18 +4678,34 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     </button>
 
                     {n.isCustom && n.customReminderId && isAdminUser && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deleteCustomReminder(n.customReminderId!);
-                          setFeedback('یادآوری حذف شد.');
-                        }}
-                        className="w-9 h-9 rounded-xl bg-slate-100 text-rose-600 flex items-center justify-center hover:bg-rose-50 shrink-0"
-                        title="حذف (قفل رمز مدیر)"
-                        aria-label="حذف"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const foundRem = customReminders.find((r) => r.id === n.customReminderId);
+                            if (foundRem) {
+                              setAdminEditTarget({ type: 'reminder', record: foundRem });
+                            }
+                          }}
+                          className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center hover:bg-indigo-100 shrink-0"
+                          title="ویرایش کامل مدیر"
+                          aria-label="ویرایش مدیر"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteCustomReminder(n.customReminderId!);
+                            setFeedback('یادآوری حذف شد.');
+                          }}
+                          className="w-9 h-9 rounded-xl bg-slate-100 text-rose-600 flex items-center justify-center hover:bg-rose-50 shrink-0"
+                          title="حذف (قفل رمز مدیر)"
+                          aria-label="حذف"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                   </div>
@@ -4289,45 +4854,47 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">از ساعت</label>
-                  <select
-                    value={reminderPrefs.quietStartHour ?? 22}
-                    onChange={(e) =>
+                  <RadioSelectField
+                    title="شروع ساعات سکوت"
+                    stackLevel={1}
+                    searchable
+                    value={String(reminderPrefs.quietStartHour ?? 22)}
+                    onChange={(val) =>
                       void updateClinicCatalogs({
                         reminderPrefs: {
                           ...reminderPrefs,
-                          quietStartHour: Number(e.target.value),
+                          quietStartHour: Number(val),
                         },
                       })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold tabular-nums"
-                  >
-                    {Array.from({ length: 24 }).map((_, h) => (
-                      <option key={h} value={h}>
-                        {toPersianDigits(String(h).padStart(2, '0'))}:۰۰
-                      </option>
-                    ))}
-                  </select>
+                    options={Array.from({ length: 24 }).map((_, h) => ({
+                      value: String(h),
+                      label: `${toPersianDigits(String(h).padStart(2, '0'))}:۰۰`,
+                    }))}
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">تا ساعت</label>
-                  <select
-                    value={reminderPrefs.quietEndHour ?? 8}
-                    onChange={(e) =>
+                  <RadioSelectField
+                    title="پایان ساعات سکوت"
+                    stackLevel={1}
+                    searchable
+                    value={String(reminderPrefs.quietEndHour ?? 8)}
+                    onChange={(val) =>
                       void updateClinicCatalogs({
                         reminderPrefs: {
                           ...reminderPrefs,
-                          quietEndHour: Number(e.target.value),
+                          quietEndHour: Number(val),
                         },
                       })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold tabular-nums"
-                  >
-                    {Array.from({ length: 24 }).map((_, h) => (
-                      <option key={h} value={h}>
-                        {toPersianDigits(String(h).padStart(2, '0'))}:۰۰
-                      </option>
-                    ))}
-                  </select>
+                    options={Array.from({ length: 24 }).map((_, h) => ({
+                      value: String(h),
+                      label: `${toPersianDigits(String(h).padStart(2, '0'))}:۰۰`,
+                    }))}
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
+                  />
                 </div>
               </div>
             )}
@@ -4392,17 +4959,56 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         }
       >
         <form id="fin-entry-form" onSubmit={handleSaveFinancial} className="space-y-3 pb-6">
+          {/* Smart Latest-Case / Latest-Work One-Tap Suggestion */}
+          {finKind !== 'expense' && !finPatientId && (() => {
+            const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
+            if (!latest?.patientId) return null;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setFinPatientId(latest.patientId!);
+                  if (latest.toothPalmer) setFinTooth(latest.toothPalmer);
+                  if (latest.title && !finTitle.trim()) {
+                    setFinTitle(`پرداخت بابت ${latest.title}`);
+                  }
+                  const pat = patients.find((p) => p.id === latest.patientId);
+                  if (pat) {
+                    const cov = evaluatePatientGuaranteeCoverage({
+                      patientId: pat.id,
+                      patientName: pat.fullName,
+                      financials,
+                      treatments,
+                      implants,
+                    });
+                    if (cov.unpaidTreatmentDebt > 0) setFinAmount(cov.unpaidTreatmentDebt);
+                  }
+                }}
+                className="w-full rounded-2xl bg-emerald-50/90 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-400/30 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
+              >
+                <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200 truncate">
+                  پیشنهاد هوشمند: {latest.patientName} · {latest.title}
+                </span>
+                <span className="text-[10.5px] font-black text-emerald-700 dark:text-emerald-300 shrink-0">
+                  انتخاب سریع
+                </span>
+              </button>
+            );
+          })()}
+
           {/* Kind & Patient */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 نوع سند <span className="text-rose-500 font-black">*</span>
               </label>
-              <select
-                required
+              <RadioSelectField
+                title="نوع سند مالی"
+                stackLevel={2}
                 value={finKind}
-                onChange={(e) => {
-                  const k = e.target.value as FinancialItem['kind'];
+                onChange={(val) => {
+                  const k = val as FinancialItem['kind'];
                   setFinKind(k);
                   setFinFormError('');
                   setFinTitle(
@@ -4423,26 +5029,30 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     setFinAmount(requiredGuaranteeForAmount(base));
                   }
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="installment">اقساط</option>
-                <option value="check">چک</option>
-                <option value="guarantee_check">چک ضمانت ۱۲۰٪</option>
-                <option value="promissory_note">سفته</option>
-                <option value="payment">دریافتی</option>
-                <option value="expense">هزینه</option>
-              </select>
+                options={[
+                  { value: 'installment', label: 'اقساط' },
+                  { value: 'check', label: 'چک' },
+                  { value: 'guarantee_check', label: 'چک ضمانت ۱۲۰٪' },
+                  { value: 'promissory_note', label: 'سفته' },
+                  { value: 'payment', label: 'دریافتی' },
+                  { value: 'expense', label: 'هزینه' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
             {finKind !== 'expense' && (
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
                   بیمار <span className="text-rose-500 font-black">*</span>
                 </label>
-                <select
-                  required
+                <RadioSelectField
+                  title="انتخاب بیمار"
+                  stackLevel={2}
+                  searchable
+                  searchPlaceholder="جستجوی نام بیمار..."
+                  placeholder="— انتخاب بیمار —"
                   value={finPatientId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
+                  onChange={(nextId) => {
                     setFinPatientId(nextId);
                     setFinFormError('');
                     const nextPat = patients.find((x) => x.id === nextId);
@@ -4480,17 +5090,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       }
                     }
                   }}
-                  className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                    finFormError && !finPatientId ? 'border-rose-400' : 'border-slate-200'
+                  options={buildSmartPatientOptions(patients, {
+                    emptyLabel: '— انتخاب بیمار —',
+                  })}
+                  className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
+                    finFormError && !finPatientId ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                   }`}
-                >
-                  <option value="">— انتخاب بیمار —</option>
-                  {patients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.fullName}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
             )}
           </div>
@@ -4510,7 +5116,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-emerald-900">
-                    دندان و درمان مرتبط (تکمیل خودکار برای جلوگیری از خطا)
+                    درمان مرتبط
                   </span>
                   {finTooth && <PalmerBadge code={finTooth} size="sm" />}
                 </div>
@@ -4572,14 +5178,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <div className="space-y-2.5">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">حالت پرداخت</label>
-                <select
+                <RadioSelectField
+                  title="حالت پرداخت"
+                  stackLevel={2}
                   value={finSplitMode}
-                  onChange={(e) => setFinSplitMode(e.target.value as 'single' | 'split')}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black"
-                >
-                  <option value="single">پرداخت تک‌روشی</option>
-                  <option value="split">پرداخت ترکیبی (Split: کارتخوان + واریز + نقد + چک)</option>
-                </select>
+                  onChange={(val) => setFinSplitMode(val as 'single' | 'split')}
+                  options={[
+                    { value: 'single', label: 'پرداخت تک‌روشی' },
+                    { value: 'split', label: 'پرداخت ترکیبی (Split: کارتخوان + واریز + نقد + چک)' },
+                  ]}
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
+                />
               </div>
 
               {finSplitMode === 'single' ? (
@@ -4588,38 +5197,44 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     <label className="block text-xs font-bold text-slate-600 mb-1">
                       روش پرداخت <span className="text-rose-500 font-black">*</span>
                     </label>
-                    <select
-                      required
+                    <RadioSelectField
+                      title="روش پرداخت"
+                      stackLevel={2}
+                      placeholder="— انتخاب روش پرداخت —"
                       value={finPaymentMethod}
-                      onChange={(e) => {
-                        setFinPaymentMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '');
+                      onChange={(val) => {
+                        setFinPaymentMethod(val as 'pos' | 'transfer' | 'cash' | '');
                         setFinFormError('');
                       }}
-                      className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                        finFormError && !finPaymentMethod ? 'border-rose-400' : 'border-slate-200'
+                      options={[
+                        { value: '', label: '— انتخاب روش پرداخت —' },
+                        { value: 'pos', label: 'کارتخوان' },
+                        { value: 'transfer', label: 'کارت‌به‌کارت' },
+                        { value: 'cash', label: 'نقدی' },
+                      ]}
+                      className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
+                        finFormError && !finPaymentMethod ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                       }`}
-                    >
-                      <option value="">— انتخاب روش پرداخت —</option>
-                      <option value="pos">کارتخوان</option>
-                      <option value="transfer">کارت‌به‌کارت</option>
-                      <option value="cash">نقدی</option>
-                    </select>
+                    />
                   </div>
                   {bankAccounts.length > 0 && (
                     <div>
                       <label className="block text-xs font-bold text-slate-600 mb-1">حساب و کارتخوان</label>
-                      <select
+                      <RadioSelectField
+                        title="حساب و کارتخوان"
+                        stackLevel={2}
+                        placeholder="انتخاب حساب و کارتخوان..."
                         value={finBankAccountId}
-                        onChange={(e) => setFinBankAccountId(e.target.value)}
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                      >
-                        <option value="">انتخاب حساب و کارتخوان...</option>
-                        {bankAccounts.map((acc) => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.label} ({acc.bankName})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setFinBankAccountId}
+                        options={[
+                          { value: '', label: 'انتخاب حساب و کارتخوان...' },
+                          ...bankAccounts.map((acc) => ({
+                            value: acc.id,
+                            label: `${acc.label} (${acc.bankName})`,
+                          })),
+                        ]}
+                        className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                      />
                     </div>
                   )}
                   {finPaymentMethod === 'pos' && finAmount > 0 && (
@@ -4718,30 +5333,30 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   </div>
                   {bankAccounts.length > 0 && (
                     <div className="grid grid-cols-2 gap-2">
-                      <select
+                      <RadioSelectField
+                        title="انتخاب کارتخوان"
+                        stackLevel={2}
+                        placeholder="انتخاب کارتخوان..."
                         value={splitPosAccountId}
-                        onChange={(e) => setSplitPosAccountId(e.target.value)}
-                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold"
-                      >
-                        <option value="">انتخاب کارتخوان...</option>
-                        {bankAccounts.map((acc) => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.label}
-                          </option>
-                        ))}
-                      </select>
-                      <select
+                        onChange={setSplitPosAccountId}
+                        options={[
+                          { value: '', label: 'انتخاب کارتخوان...' },
+                          ...bankAccounts.map((acc) => ({ value: acc.id, label: acc.label })),
+                        ]}
+                        className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                      />
+                      <RadioSelectField
+                        title="حساب واریز"
+                        stackLevel={2}
+                        placeholder="حساب واریز..."
                         value={splitTransferAccountId}
-                        onChange={(e) => setSplitTransferAccountId(e.target.value)}
-                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold"
-                      >
-                        <option value="">حساب واریز...</option>
-                        {bankAccounts.map((acc) => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setSplitTransferAccountId}
+                        options={[
+                          { value: '', label: 'حساب واریز...' },
+                          ...bankAccounts.map((acc) => ({ value: acc.id, label: acc.label })),
+                        ]}
+                        className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                      />
                     </div>
                   )}
                   {splitCheckAmount > 0 && (
@@ -4783,62 +5398,71 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
                     دسته‌بندی هزینه <span className="text-rose-500 font-black">*</span>
                   </label>
-                  <select
-                    required
+                  <RadioSelectField
+                    title="دسته‌بندی هزینه"
+                    stackLevel={2}
+                    searchable
+                    placeholder="— انتخاب دسته‌بندی —"
                     value={finExpenseCategory}
-                    onChange={(e) => {
-                      setFinExpenseCategory(e.target.value as ClinicExpenseCategory | '');
+                    onChange={(val) => {
+                      setFinExpenseCategory(val as ClinicExpenseCategory | '');
                       setFinFormError('');
                     }}
-                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                      finFormError && !finExpenseCategory ? 'border-rose-400' : 'border-slate-200'
+                    options={[
+                      { value: '', label: '— انتخاب دسته‌بندی —' },
+                      ...(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => ({
+                        value: cat,
+                        label: EXPENSE_CATEGORY_LABELS[cat],
+                      })),
+                    ]}
+                    className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
+                      finFormError && !finExpenseCategory ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                     }`}
-                  >
-                    <option value="">— انتخاب دسته‌بندی —</option>
-                    {(Object.keys(EXPENSE_CATEGORY_LABELS) as ClinicExpenseCategory[]).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {EXPENSE_CATEGORY_LABELS[cat]}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
                     روش پرداخت <span className="text-rose-500 font-black">*</span>
                   </label>
-                  <select
-                    required
+                  <RadioSelectField
+                    title="روش پرداخت هزینه"
+                    stackLevel={2}
+                    placeholder="— انتخاب روش پرداخت —"
                     value={finPaymentMethod}
-                    onChange={(e) => {
-                      setFinPaymentMethod(e.target.value as 'pos' | 'transfer' | 'cash' | '');
+                    onChange={(val) => {
+                      setFinPaymentMethod(val as 'pos' | 'transfer' | 'cash' | '');
                       setFinFormError('');
                     }}
-                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                      finFormError && !finPaymentMethod ? 'border-rose-400' : 'border-slate-200'
+                    options={[
+                      { value: '', label: '— انتخاب روش پرداخت —' },
+                      { value: 'pos', label: 'کارتخوان' },
+                      { value: 'transfer', label: 'کارت‌به‌کارت' },
+                      { value: 'cash', label: 'نقدی' },
+                    ]}
+                    className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
+                      finFormError && !finPaymentMethod ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                     }`}
-                  >
-                    <option value="">— انتخاب روش پرداخت —</option>
-                    <option value="pos">کارتخوان</option>
-                    <option value="transfer">کارت‌به‌کارت</option>
-                    <option value="cash">نقدی</option>
-                  </select>
+                  />
                 </div>
               </div>
               {bankAccounts.length > 0 && (
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">از حساب / کارتخوان</label>
-                  <select
+                  <RadioSelectField
+                    title="انتخاب حساب / کارتخوان"
+                    stackLevel={2}
+                    placeholder="انتخاب حساب..."
                     value={finBankAccountId}
-                    onChange={(e) => setFinBankAccountId(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="">انتخاب حساب...</option>
-                    {bankAccounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.label} ({acc.bankName})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setFinBankAccountId}
+                    options={[
+                      { value: '', label: 'انتخاب حساب...' },
+                      ...bankAccounts.map((acc) => ({
+                        value: acc.id,
+                        label: `${acc.label} (${acc.bankName})`,
+                      })),
+                    ]}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  />
                 </div>
               )}
             </div>
@@ -4916,16 +5540,82 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت صیاد</label>
-                  <select
+                  <RadioSelectField
+                    title="وضعیت صیاد"
+                    stackLevel={2}
                     value={finSayadiStatus}
-                    onChange={(e) => setFinSayadiStatus(e.target.value as SayadiCheckStatus)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-                  >
-                    <option value="unregistered">ثبت‌نشده</option>
-                    <option value="registered">ثبت در صیاد</option>
-                    <option value="confirmed">تأیید صیادی</option>
-                    <option value="deposited">واگذار به بانک</option>
-                  </select>
+                    onChange={(val) => setFinSayadiStatus(val as SayadiCheckStatus)}
+                    options={[
+                      { value: 'unregistered', label: 'ثبت‌نشده' },
+                      { value: 'registered', label: 'ثبت در صیاد' },
+                      { value: 'confirmed', label: 'تأیید صیادی' },
+                      { value: 'deposited', label: 'واگذار به بانک' },
+                    ]}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+              {(() => {
+                const cleanSayadi = normalizeSayadiId(finSayadiId);
+                const cleanNo = finCheckNo.trim();
+                const cleanBank = finBank.trim().toLowerCase();
+                const dupSayadi =
+                  cleanSayadi.length === 16
+                    ? financials.find(
+                        (f) =>
+                          f.id !== replacingCheckId &&
+                          f.status !== 'returned' &&
+                          normalizeSayadiId(f.sayadiId || '') === cleanSayadi
+                      )
+                    : undefined;
+                const dupCheck =
+                  !dupSayadi && cleanNo && cleanBank
+                    ? financials.find(
+                        (f) =>
+                          f.id !== replacingCheckId &&
+                          (f.kind === 'check' || f.kind === 'guarantee_check') &&
+                          f.status !== 'returned' &&
+                          (f.checkNumber || '').trim() === cleanNo &&
+                          (f.bankName || '').trim().toLowerCase() === cleanBank
+                      )
+                    : undefined;
+                const dup = dupSayadi || dupCheck;
+                if (!dup) return null;
+                return (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-700 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      تکراری: این {dupSayadi ? 'شناسه صیادی' : 'شماره چک'} قبلاً برای «{dup.patientName}» ثبت شده است.
+                    </span>
+                  </div>
+                );
+              })()}
+              {/* Iranian Visual Color Tag Dots (matching reference UX) */}
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3 py-2">
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300 shrink-0">تگ رنگی</span>
+                <div className="flex items-center gap-2">
+                  {RECORD_COLOR_TAGS.map((tag) => {
+                    const selected = finColorTag === tag.id;
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        aria-label={tag.label}
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setFinColorTag(tag.id);
+                        }}
+                        className={`w-6 h-6 rounded-full flex items-center justify-center transition ${
+                          tag.id === 'none'
+                            ? 'border-2 border-slate-300 bg-white dark:bg-white/10'
+                            : ''
+                        } ${selected ? 'ring-2 ring-offset-2 ring-slate-700 dark:ring-white scale-110' : ''}`}
+                        style={tag.id !== 'none' ? { backgroundColor: tag.hex } : undefined}
+                      >
+                        {tag.id === 'none' && <X className="w-3 h-3 text-slate-400" />}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -5148,20 +5838,27 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           {(finKind === 'check' || finKind === 'guarantee_check') && (
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">مرحله چک</label>
-              <select
+              <RadioSelectField
+                title="مرحله چک"
+                stackLevel={2}
                 value={finCheckStage}
-                onChange={(e) => {
-                  const v = e.target.value as FinancialCheckStage;
+                onChange={(val) => {
+                  const v = val as FinancialCheckStage;
                   setFinCheckStage(v);
                   if (v === 'on_account') setFinIsOnAccount(true);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="before_work">قبل کار</option>
-                <option value="during_work">حین کار</option>
-                {finKind === 'check' && <option value="on_account">علی‌الحساب</option>}
-                {finKind === 'check' && <option value="settlement">تسویه</option>}
-              </select>
+                options={[
+                  { value: 'before_work', label: 'قبل کار' },
+                  { value: 'during_work', label: 'حین کار' },
+                  ...(finKind === 'check'
+                    ? [
+                        { value: 'on_account', label: 'علی‌الحساب' },
+                        { value: 'settlement', label: 'تسویه' },
+                      ]
+                    : []),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           )}
 
@@ -5318,18 +6015,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">مرحله صیاد</label>
-            <select
+            <RadioSelectField
+              title="مرحله صیاد"
+              stackLevel={2}
               value={sayadiEditStatus}
-              onChange={(e) => setSayadiEditStatus(e.target.value as SayadiCheckStatus)}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="unregistered">ثبت‌نشده</option>
-              <option value="registered">ثبت در صیاد</option>
-              <option value="confirmed">تأیید صیادی</option>
-              <option value="deposited">واگذار به بانک</option>
-              <option value="cleared">پاس‌شده</option>
-              <option value="bounced">برگشتی / واخواست</option>
-            </select>
+              onChange={(val) => setSayadiEditStatus(val as SayadiCheckStatus)}
+              options={[
+                { value: 'unregistered', label: 'ثبت‌نشده' },
+                { value: 'registered', label: 'ثبت در صیاد' },
+                { value: 'confirmed', label: 'تأیید صیادی' },
+                { value: 'deposited', label: 'واگذار به بانک' },
+                { value: 'cleared', label: 'پاس‌شده' },
+                { value: 'bounced', label: 'برگشتی / واخواست' },
+              ]}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+            />
           </div>
 
           {sayadiEditStatus === 'deposited' && (
@@ -5348,18 +6048,22 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           {sayadiEditStatus === 'bounced' && (
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">علت برگشت</label>
-              <select
+              <RadioSelectField
+                title="علت برگشت چک"
+                stackLevel={2}
+                placeholder="انتخاب علت"
                 value={sayadiEditBounceReason}
-                onChange={(e) => setSayadiEditBounceReason(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">انتخاب علت</option>
-                <option value="کسری موجودی">کسری موجودی</option>
-                <option value="عدم مطابقت امضا">عدم مطابقت امضا</option>
-                <option value="عدم ثبت در سامانه صیاد">عدم ثبت در سامانه صیاد</option>
-                <option value="مسدودی حساب">مسدودی حساب</option>
-                <option value="سایر">سایر</option>
-              </select>
+                onChange={setSayadiEditBounceReason}
+                options={[
+                  { value: '', label: 'انتخاب علت' },
+                  { value: 'کسری موجودی', label: 'کسری موجودی' },
+                  { value: 'عدم مطابقت امضا', label: 'عدم مطابقت امضا' },
+                  { value: 'عدم ثبت در سامانه صیاد', label: 'عدم ثبت در سامانه صیاد' },
+                  { value: 'مسدودی حساب', label: 'مسدودی حساب' },
+                  { value: 'سایر', label: 'سایر' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           )}
         </form>
@@ -5393,51 +6097,58 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         <form id="fin-endorse-form" onSubmit={handleConfirmSpendCheck} className="space-y-3">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">بابت</label>
-            <select
+            <RadioSelectField
+              title="بابت خرج چک"
+              stackLevel={2}
+              placeholder="انتخاب..."
               value={
                 ['لابراتوار', 'تجهیزات', 'پزشک همکار', 'هزینه مطب'].includes(endorseRecipient)
                   ? endorseRecipient
                   : ''
               }
-              onChange={(e) => {
-                const v = e.target.value;
+              onChange={(v) => {
                 if (!v) return;
                 setEndorseRecipient(v);
                 if (v !== 'لابراتوار') setEndorseLabOrderId('');
               }}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="">انتخاب...</option>
-              <option value="لابراتوار">لابراتوار</option>
-              <option value="تجهیزات">تجهیزات</option>
-              <option value="پزشک همکار">پزشک همکار</option>
-              <option value="هزینه مطب">هزینه مطب</option>
-            </select>
+              options={[
+                { value: '', label: 'انتخاب...' },
+                { value: 'لابراتوار', label: 'لابراتوار' },
+                { value: 'تجهیزات', label: 'تجهیزات' },
+                { value: 'پزشک همکار', label: 'پزشک همکار' },
+                { value: 'هزینه مطب', label: 'هزینه مطب' },
+              ]}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+            />
           </div>
           {labOrders.some((l) => l.paymentStatus !== 'paid') && (
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 اتصال به فاکتور لابراتوار
               </label>
-              <select
+              <RadioSelectField
+                title="اتصال به فاکتور لابراتوار"
+                stackLevel={2}
+                searchable
+                placeholder="بدون اتصال"
                 value={endorseLabOrderId}
-                onChange={(e) => {
-                  const lid = e.target.value;
+                onChange={(lid) => {
                   setEndorseLabOrderId(lid);
                   const found = labOrders.find((l) => l.id === lid);
                   if (found) setEndorseRecipient(`لابراتوار ${found.labName}`);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">بدون اتصال</option>
-                {labOrders
-                  .filter((l) => l.paymentStatus !== 'paid')
-                  .map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.labName} · {l.patientName} ({l.workType}) — {shortToman(l.cost)}
-                    </option>
-                  ))}
-              </select>
+                options={[
+                  { value: '', label: 'بدون اتصال' },
+                  ...labOrders
+                    .filter((l) => l.paymentStatus !== 'paid')
+                    .map((l) => ({
+                      value: l.id,
+                      label: `${l.labName} · ${l.patientName}`,
+                      subtitle: `${l.workType} — ${shortToman(l.cost)}`,
+                    })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           )}
           <div>
@@ -5525,16 +6236,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <label className="block text-xs font-bold text-slate-600 mb-1">
               روش پرداخت <span className="text-rose-500 font-black">*</span>
             </label>
-            <select
-              required
+            <RadioSelectField
+              title="روش پرداخت تسویه پزشک"
+              stackLevel={2}
               value={settleMethod}
-              onChange={(e) => setSettleMethod(e.target.value as 'transfer' | 'card' | 'cash')}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-            >
-              <option value="transfer">کارت‌به‌کارت / پایا</option>
-              <option value="card">کارتخوان / چک</option>
-              <option value="cash">نقدی</option>
-            </select>
+              onChange={(val) => setSettleMethod(val as 'transfer' | 'card' | 'cash')}
+              options={[
+                { value: 'transfer', label: 'کارت‌به‌کارت / پایا' },
+                { value: 'card', label: 'کارتخوان / چک' },
+                { value: 'cash', label: 'نقدی' },
+              ]}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+            />
           </div>
 
           <div>
@@ -5569,6 +6282,28 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         }
       >
         <form id="rem-entry-form" onSubmit={handleSaveCustomReminder} className="space-y-3">
+          {!remPatientId && (() => {
+            const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
+            if (!latest?.patientId) return null;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setRemPatientId(latest.patientId!);
+                  if (!remTitle.trim()) {
+                    setRemTitle(`پیگیری ${latest.title} — ${latest.patientName}`);
+                  }
+                }}
+                className="w-full rounded-2xl bg-sky-50/90 border border-sky-200/80 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
+              >
+                <span className="text-[11px] font-black text-sky-900 truncate">
+                  پیشنهاد هوشمند: {latest.patientName} · {latest.title}
+                </span>
+                <span className="text-[10.5px] font-black text-sky-700 shrink-0">انتخاب سریع</span>
+              </button>
+            );
+          })()}
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">
               عنوان <span className="text-rose-500 font-black">*</span>
@@ -5594,18 +6329,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">بیمار (اختیاری)</label>
-            <select
+            <RadioSelectField
+              title="انتخاب بیمار (اختیاری)"
+              stackLevel={2}
+              searchable
+              placeholder="بدون بیمار"
               value={remPatientId}
-              onChange={(e) => setRemPatientId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
-            >
-              <option value="">بدون بیمار</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} ({p.fileNumber})
-                </option>
-              ))}
-            </select>
+              onChange={setRemPatientId}
+              options={buildSmartPatientOptions(patients, {
+                emptyLabel: 'بدون بیمار',
+              })}
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
+            />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
@@ -5634,68 +6369,76 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 بخش <span className="text-rose-500 font-black">*</span>
               </label>
-              <select
-                required
+              <RadioSelectField
+                title="بخش یادآوری"
+                stackLevel={2}
+                placeholder="— انتخاب بخش —"
                 value={remCategory}
-                onChange={(e) => setRemCategory(e.target.value as CustomReminder['category'] | '')}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
-              >
-                <option value="">— انتخاب بخش —</option>
-                {(Object.keys(REM_CATEGORY_LABELS) as CustomReminder['category'][]).map((k) => (
-                  <option key={k} value={k}>
-                    {REM_CATEGORY_LABELS[k]}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setRemCategory(val as CustomReminder['category'] | '')}
+                options={[
+                  { value: '', label: '— انتخاب بخش —' },
+                  ...(Object.keys(REM_CATEGORY_LABELS) as CustomReminder['category'][]).map((k) => ({
+                    value: k,
+                    label: REM_CATEGORY_LABELS[k],
+                  })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 اولویت <span className="text-rose-500 font-black">*</span>
               </label>
-              <select
-                required
+              <RadioSelectField
+                title="اولویت یادآوری"
+                stackLevel={2}
+                placeholder="— انتخاب اولویت —"
                 value={remPriority}
-                onChange={(e) => setRemPriority(e.target.value as CustomReminder['priority'] | '')}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold"
-              >
-                <option value="">— انتخاب اولویت —</option>
-                <option value="low">عادی</option>
-                <option value="medium">متوسط</option>
-                <option value="high">فوری</option>
-              </select>
+                onChange={(val) => setRemPriority(val as CustomReminder['priority'] | '')}
+                options={[
+                  { value: '', label: '— انتخاب اولویت —' },
+                  { value: 'low', label: 'عادی' },
+                  { value: 'medium', label: 'متوسط' },
+                  { value: 'high', label: 'فوری' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">تکرار خودکار</label>
-              <select
+              <RadioSelectField
+                title="تکرار خودکار"
+                stackLevel={2}
                 value={remRecurrence}
-                onChange={(e) => setRemRecurrence(e.target.value as ReminderRecurrence)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="none">بدون تکرار</option>
-                <option value="daily">روزانه</option>
-                <option value="weekly">هفتگی</option>
-                <option value="monthly">ماهانه</option>
-                <option value="yearly">سالانه</option>
-              </select>
+                onChange={(val) => setRemRecurrence(val as ReminderRecurrence)}
+                options={[
+                  { value: 'none', label: 'بدون تکرار' },
+                  { value: 'daily', label: 'روزانه' },
+                  { value: 'weekly', label: 'هفتگی' },
+                  { value: 'monthly', label: 'ماهانه' },
+                  { value: 'yearly', label: 'سالانه' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">ارجاع به پرسنل</label>
-              <select
+              <RadioSelectField
+                title="ارجاع به پرسنل"
+                stackLevel={2}
+                placeholder="همه پرسنل"
                 value={remAssignedStaffId}
-                onChange={(e) => setRemAssignedStaffId(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
-              >
-                <option value="">همه پرسنل</option>
-                {staff
-                  .filter((s) => s.active)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-              </select>
+                onChange={setRemAssignedStaffId}
+                options={[
+                  { value: '', label: 'همه پرسنل' },
+                  ...staff
+                    .filter((s) => s.active)
+                    .map((s) => ({ value: s.id, label: s.name })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
             </div>
           </div>
         </form>
@@ -5864,6 +6607,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
+      <AdminRecordEditSheet
+        target={adminEditTarget}
+        onClose={() => setAdminEditTarget(null)}
+        onSaved={(msg) => setFeedback(msg)}
+        stackLevel={1}
+      />
     </ModulePageShell>
   );
 };

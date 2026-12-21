@@ -14,10 +14,12 @@ import {
   Mic,
   MicOff,
   Package,
+  Pencil,
   RefreshCw,
   Send,
   Sparkles,
   Stethoscope,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -43,6 +45,7 @@ import { addDaysToJalaliKey, formatJalaliDisplay, formatPersianTimeHHMM, formatT
 import { runAiAgentApi, runAiVisionApi, transcribeAiAudioApi } from '../utils/sqlSyncClient';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PalmerToothPicker } from './PalmerBadge';
+import { RadioSelectField } from './RadioListPickerModal';
 import { PersianTimeSelect } from './PersianTimeSelect';
 import { TomanAmountInput } from './TomanAmountInput';
 
@@ -66,70 +69,236 @@ interface AIAgentWorkspaceProps {
 
 const ACTION_META: Record<
   AiActionProposal['kind'],
-  { label: string; module: ModuleId; badgeCls: string; icon: React.ReactNode }
+  { label: string; module: ModuleId; badgeCls: string; stripeCls: string; iconBgCls: string; icon: React.ReactNode }
 > = {
   appointment: {
-    label: 'پیش‌نمایش ثبت نوبت',
+    label: 'سند نوبت ویزیت',
     module: 'appointments',
-    badgeCls: 'bg-indigo-100 text-indigo-800',
+    badgeCls: 'bg-indigo-50 text-indigo-700 border border-indigo-200/80',
+    stripeCls: 'bg-indigo-600',
+    iconBgCls: 'bg-indigo-50 text-indigo-700 border border-indigo-200/70',
     icon: <Calendar className="w-4 h-4" />,
   },
   financial: {
-    label: 'پیش‌نمایش سند مالی / چک',
+    label: 'سند مالی / چک',
     module: 'finance',
-    badgeCls: 'bg-emerald-100 text-emerald-800',
+    badgeCls: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+    stripeCls: 'bg-emerald-600',
+    iconBgCls: 'bg-emerald-50 text-emerald-700 border border-emerald-200/70',
     icon: <CreditCard className="w-4 h-4" />,
   },
   treatment: {
-    label: 'پیش‌نمایش ثبت درمان',
+    label: 'سند ثبت درمان',
     module: 'treatments',
-    badgeCls: 'bg-violet-100 text-violet-800',
+    badgeCls: 'bg-violet-50 text-violet-700 border border-violet-200/80',
+    stripeCls: 'bg-violet-600',
+    iconBgCls: 'bg-violet-50 text-violet-700 border border-violet-200/70',
     icon: <Stethoscope className="w-4 h-4" />,
   },
   patient: {
-    label: 'پیش‌نمایش تشکیل پرونده بیمار',
+    label: 'تشکیل پرونده بیمار',
     module: 'patients',
-    badgeCls: 'bg-teal-100 text-teal-800',
+    badgeCls: 'bg-teal-50 text-teal-700 border border-teal-200/80',
+    stripeCls: 'bg-teal-600',
+    iconBgCls: 'bg-teal-50 text-teal-700 border border-teal-200/70',
     icon: <UserPlus className="w-4 h-4" />,
   },
   reminder: {
-    label: 'پیش‌نمایش ثبت یادآوری',
+    label: 'یادآوری مطب',
     module: 'reminders',
-    badgeCls: 'bg-amber-100 text-amber-800',
+    badgeCls: 'bg-amber-50 text-amber-800 border border-amber-200/80',
+    stripeCls: 'bg-amber-500',
+    iconBgCls: 'bg-amber-50 text-amber-700 border border-amber-200/70',
     icon: <Sparkles className="w-4 h-4" />,
   },
   labOrder: {
-    label: 'پیش‌نمایش سفارش لابراتوار',
+    label: 'سفارش لابراتوار',
     module: 'lab',
-    badgeCls: 'bg-pink-100 text-pink-800',
+    badgeCls: 'bg-pink-50 text-pink-700 border border-pink-200/80',
+    stripeCls: 'bg-pink-600',
+    iconBgCls: 'bg-pink-50 text-pink-700 border border-pink-200/70',
     icon: <FlaskConical className="w-4 h-4" />,
   },
   implant: {
-    label: 'پیش‌نمایش پرونده ایمپلنت',
+    label: 'پرونده ایمپلنت',
     module: 'implant',
-    badgeCls: 'bg-cyan-100 text-cyan-800',
+    badgeCls: 'bg-cyan-50 text-cyan-700 border border-cyan-200/80',
+    stripeCls: 'bg-cyan-600',
+    iconBgCls: 'bg-cyan-50 text-cyan-700 border border-cyan-200/70',
     icon: <Sparkles className="w-4 h-4" />,
   },
   inventory: {
-    label: 'پیش‌نمایش گردش انبار',
+    label: 'گردش انبار',
     module: 'inventory',
-    badgeCls: 'bg-orange-100 text-orange-800',
+    badgeCls: 'bg-orange-50 text-orange-700 border border-orange-200/80',
+    stripeCls: 'bg-orange-500',
+    iconBgCls: 'bg-orange-50 text-orange-700 border border-orange-200/70',
     icon: <Package className="w-4 h-4" />,
   },
   sms: {
-    label: 'پیش‌نمایش پیامک به بیمار',
+    label: 'پیامک به بیمار',
     module: 'messages',
-    badgeCls: 'bg-sky-100 text-sky-800',
+    badgeCls: 'bg-sky-50 text-sky-700 border border-sky-200/80',
+    stripeCls: 'bg-sky-600',
+    iconBgCls: 'bg-sky-50 text-sky-700 border border-sky-200/70',
     icon: <MessageSquareText className="w-4 h-4" />,
   },
 };
 
-const QUICK_EXAMPLES = [
-  'برای فردا ساعت ۶ عصر برای دکتر مازندرانی برای آراد حسنوند نوبت ویزیت ۴۵ دقیقه‌ای بذار',
-  'یه چک ضمانت ۳۰ میلیونی به شماره سریال ۱۲۳۴۵۶ برای پرونده آراد حسنوند با سررسید یک ماه دیگه ثبت کن',
-  'پرداخت ۵ میلیون تومانی کارتخوان برای آراد حسنوند ثبت کن',
-  '۵ عدد کامپوزیت به موجودی انبار اضافه کن',
+const QUICK_EXAMPLES: Array<{ title: string; subtitle: string; prompt: string }> = [
+  {
+    title: 'نوبت ویزیت',
+    subtitle: 'فردا عصر ساعت ۶',
+    prompt: 'برای فردا ساعت ۶ عصر برای دکتر مازندرانی برای آراد حسنوند نوبت ویزیت ۴۵ دقیقه‌ای بذار',
+  },
+  {
+    title: 'چک صیادی / ضمانت',
+    subtitle: '۳۰ میلیون سررسید ۱ ماه',
+    prompt: 'یه چک ضمانت ۳۰ میلیونی به شماره سریال ۱۲۳۴۵۶ برای پرونده آراد حسنوند با سررسید یک ماه دیگه ثبت کن',
+  },
+  {
+    title: 'پرداختی / هزینه',
+    subtitle: '۵ میلیون کارتخوان',
+    prompt: 'پرداخت ۵ میلیون تومانی کارتخوان برای آراد حسنوند ثبت کن',
+  },
+  {
+    title: 'یادآور و انبار',
+    subtitle: 'ورود ۵ عدد کامپوزیت',
+    prompt: '۵ عدد کامپوزیت به موجودی انبار اضافه کن',
+  },
 ];
+
+const FINANCIAL_KIND_LABELS: Record<string, string> = {
+  guarantee_check: 'چک ضمانت',
+  check: 'چک بانکی / صیادی',
+  payment: 'پرداختی بیمار',
+  installment: 'قسط',
+  promissory_note: 'سفته',
+  expense: 'هزینه مطب',
+};
+
+function formatSayadiGrouped(raw?: string): string {
+  const digits = normalizeSayadiId(raw || '');
+  if (!digits) return 'ثبت نشده';
+  const groups = digits.match(/.{1,4}/g) || [digits];
+  return toPersianDigits(groups.join(' '));
+}
+
+function getProposalReceiptRows(
+  proposal: AiActionProposal
+): Array<{ label: string; value: string; tone?: 'emerald' | 'rose' | 'indigo' | 'amber' | 'slate'; ltr?: boolean }> {
+  switch (proposal.kind) {
+    case 'appointment': {
+      const p = proposal.payload;
+      return [
+        { label: 'نام بیمار', value: p.patientName || 'تعیین نشده' },
+        { label: 'پزشک معالج', value: p.doctorName || 'تعیین نشده' },
+        { label: 'تاریخ و ساعت', value: `${formatJalaliDisplay(p.dateKey)} · ${toPersianDigits(p.time)}`, tone: 'indigo' },
+        { label: 'یونیت / مدت', value: `${p.unitName || 'یونیت ۱'} (${toPersianDigits(p.durationMin)} دقیقه)` },
+        { label: 'علت مراجعه', value: p.reason || 'ویزیت و معاینه' },
+      ];
+    }
+    case 'financial': {
+      const p = proposal.payload;
+      const isCheck = p.financialKind === 'check' || p.financialKind === 'guarantee_check';
+      const rows: Array<{ label: string; value: string; tone?: 'emerald' | 'rose' | 'indigo' | 'amber' | 'slate'; ltr?: boolean }> = [
+        { label: 'نوع سند', value: FINANCIAL_KIND_LABELS[p.financialKind] || p.financialKind },
+        { label: 'بیمار / طرف حساب', value: p.patientName || 'مطب' },
+        { label: 'مبلغ', value: formatToman(p.amount), tone: p.financialKind === 'expense' ? 'rose' : 'emerald' },
+        { label: isCheck ? 'تاریخ سررسید' : 'تاریخ سند', value: formatJalaliDisplay(p.dueDateKey) },
+      ];
+      if (isCheck) {
+        rows.push({
+          label: 'شناسه صیادی',
+          value: formatSayadiGrouped(p.sayadiId),
+          tone: p.sayadiId && isValidSayadiIdFormat(p.sayadiId) ? 'emerald' : p.sayadiId ? 'rose' : 'slate',
+          ltr: Boolean(p.sayadiId),
+        });
+        if (p.bankName || p.checkNumber) {
+          rows.push({
+            label: 'بانک / سریال',
+            value: [p.bankName, p.checkNumber ? toPersianDigits(p.checkNumber) : ''].filter(Boolean).join(' · ') || '—',
+          });
+        }
+      } else if (p.bankName) {
+        rows.push({ label: 'توضیح / بانک', value: p.bankName });
+      }
+      return rows;
+    }
+    case 'treatment': {
+      const p = proposal.payload;
+      return [
+        { label: 'عنوان درمان', value: p.title || '—' },
+        { label: 'بیمار / دندان', value: `${p.patientName || '—'}${p.toothPalmer ? ` · ${p.toothPalmer}` : ''}` },
+        { label: 'تعرفه پایه', value: formatToman(p.basePrice || 0), tone: 'indigo' },
+        { label: 'پرداختی', value: formatToman(p.paidAmount || 0), tone: 'emerald' },
+        { label: 'تاریخ', value: formatJalaliDisplay(p.dateKey) },
+      ];
+    }
+    case 'patient': {
+      const p = proposal.payload;
+      return [
+        { label: 'نام کامل', value: p.fullName || '—' },
+        { label: 'شماره موبایل', value: p.phone ? toPersianDigits(p.phone) : '—', ltr: true },
+        { label: 'کد ملی', value: p.nationalId ? toPersianDigits(p.nationalId) : 'ثبت نشده' },
+        { label: 'هشدار پزشکی', value: p.medicalAlerts || 'ندارد' },
+      ];
+    }
+    case 'reminder': {
+      const p = proposal.payload;
+      return [
+        { label: 'موضوع یادآور', value: p.title || '—' },
+        ...(p.patientName ? [{ label: 'بیمار', value: p.patientName }] : []),
+        { label: 'تاریخ و ساعت', value: `${formatJalaliDisplay(p.dueDateKey)} · ${toPersianDigits(p.time || '10:00')}`, tone: 'amber' as const },
+      ];
+    }
+    case 'labOrder': {
+      const p = proposal.payload;
+      return [
+        { label: 'بیمار / دندان', value: `${p.patientName || '—'}${p.toothPalmer ? ` · ${p.toothPalmer}` : ''}` },
+        { label: 'نوع کار / رنگ', value: `${p.workType || '—'}${p.shade ? ` (${p.shade})` : ''}` },
+        { label: 'لابراتوار', value: p.labName || '—' },
+        { label: 'تاریخ تحویل', value: formatJalaliDisplay(p.dueDateKey) },
+        { label: 'هزینه لابراتوار', value: formatToman(p.cost || 0), tone: 'rose' },
+      ];
+    }
+    case 'implant': {
+      const p = proposal.payload;
+      return [
+        { label: 'بیمار / دندان', value: `${p.patientName || '—'}${p.toothPalmer ? ` · ${p.toothPalmer}` : ''}` },
+        { label: 'برند / سایز', value: `${p.brand || '—'}${p.implantSize ? ` (${p.implantSize})` : ''}` },
+        { label: 'تاریخ جراحی', value: formatJalaliDisplay(p.surgeryDateKey), tone: 'indigo' },
+        { label: 'مبلغ کل', value: formatToman(p.totalCost || 0), tone: 'emerald' },
+      ];
+    }
+    case 'inventory': {
+      const p = proposal.payload;
+      const isOut = p.action === 'out_treatment';
+      return [
+        { label: 'نام کالا', value: p.itemName || '—' },
+        {
+          label: 'نوع گردش',
+          value: p.action === 'in_purchase' ? 'ورود / خرید' : isOut ? 'خروج / مصرف' : 'تعدیل موجودی',
+          tone: isOut ? 'rose' : 'emerald',
+        },
+        {
+          label: 'تعداد',
+          value: `${isOut ? '-' : '+'}${toPersianDigits(Math.abs(p.quantityDelta))} ${p.unit || 'عدد'}`,
+          tone: isOut ? 'rose' : 'emerald',
+        },
+      ];
+    }
+    case 'sms': {
+      const p = proposal.payload;
+      return [
+        { label: 'گیرنده', value: p.targetName || '—' },
+        { label: 'شماره تماس', value: p.targetPhone ? toPersianDigits(p.targetPhone) : '—', ltr: true },
+        { label: 'موضوع', value: p.title || '—' },
+        { label: 'متن پیام', value: p.body || '—' },
+      ];
+    }
+  }
+}
 
 export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
   compact = false,
@@ -177,6 +346,9 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
   const [committingId, setCommittingId] = useState<string | null>(null);
   const [commitErrorById, setCommitErrorById] = useState<Record<string, string>>({});
   const [quickPatBusyId, setQuickPatBusyId] = useState<string | null>(null);
+  const [autoSendVoice, setAutoSendVoice] = useState(true);
+  const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
+  const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -358,9 +530,15 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             reader.readAsDataURL(blob);
           });
           const { transcript } = await transcribeAiAudioApi({ audioBase64: base64, mimeType });
-          if (transcript.trim()) {
-            setPrompt((prev) => (prev ? `${prev} ${transcript.trim()}` : transcript.trim()));
+          const cleaned = transcript.trim();
+          if (cleaned) {
             triggerHaptic('success');
+            if (autoSendVoice) {
+              // Automatically send colloquial voice text to build preview card (never auto-commits!)
+              await handleSendPrompt(cleaned);
+            } else {
+              setPrompt((prev) => (prev ? `${prev} ${cleaned}` : cleaned));
+            }
           }
         } catch (err) {
           setTurns((prev) => [
@@ -678,36 +856,102 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
   const renderProposalCard = (proposal: AiActionProposal) => {
     const meta = ACTION_META[proposal.kind];
     const committed = committedIds[proposal.id];
+    const dismissed = dismissedIds[proposal.id];
     const commitErr = commitErrorById[proposal.id];
     const isCommitting = committingId === proposal.id;
+    const isEditing = Boolean(editingIds[proposal.id]);
     const candidates = proposal.matchedPatientCandidates ?? [];
+    const receiptRows = getProposalReceiptRows(proposal);
+    const hasWarnings = (proposal.warnings?.length ?? 0) > 0 || !proposal.permissionsOk;
+
+    if (dismissed) {
+      return (
+        <div
+          key={proposal.id}
+          className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500"
+        >
+          <span className="truncate">پیش‌نمایش لغو شد: {proposal.title}</span>
+          <button
+            type="button"
+            onClick={() => setDismissedIds((prev) => ({ ...prev, [proposal.id]: false }))}
+            className="text-indigo-600 font-black shrink-0"
+          >
+            بازگردانی
+          </button>
+        </div>
+      );
+    }
+
+    const toneTextCls = (tone?: 'emerald' | 'rose' | 'indigo' | 'amber' | 'slate') =>
+      tone === 'emerald'
+        ? 'text-emerald-700'
+        : tone === 'rose'
+        ? 'text-rose-600'
+        : tone === 'indigo'
+        ? 'text-indigo-700'
+        : tone === 'amber'
+        ? 'text-amber-700'
+        : 'text-slate-900';
 
     return (
       <div
         key={proposal.id}
-        className="rounded-[22px] bg-white border border-slate-200/90 p-3.5 space-y-2.5 shadow-sm"
+        className="rounded-[20px] bg-white border border-slate-200/90 overflow-hidden shadow-[0_3px_14px_rgba(15,23,42,0.06)]"
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-2">
+        {/* Fixed Iranian Banking Accent Top Bar */}
+        <div className={`h-1 w-full ${committed ? 'bg-emerald-500' : meta.stripeCls}`} />
+
+        {/* Unified Receipt Header */}
+        <div className="px-3 py-2.5 flex items-center justify-between gap-2 border-b border-slate-100">
           <div className="flex items-center gap-2 min-w-0">
-            <span className={`px-2.5 py-1 rounded-xl text-[11px] font-black inline-flex items-center gap-1 ${meta.badgeCls}`}>
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${meta.iconBgCls}`}>
               {meta.icon}
-              {meta.label}
-            </span>
+            </div>
+            <div className="min-w-0">
+              <h4 className="text-[12px] font-black text-slate-900 truncate">{meta.label}</h4>
+              <p className="text-[10px] font-bold text-slate-500 truncate">{proposal.title}</p>
+            </div>
           </div>
-          {committed && (
-            <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-black inline-flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              ثبت و سینک شد
+          {committed ? (
+            <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+              <CheckCircle2 className="w-3 h-3" />
+              ثبت‌شده
+            </span>
+          ) : (
+            <span
+              className={`px-2 py-0.5 rounded-lg text-[10px] font-black border shrink-0 whitespace-nowrap ${
+                hasWarnings
+                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                  : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              {hasWarnings ? 'نیاز به بررسی' : 'پیش‌نمایش تأیید'}
             </span>
           )}
         </div>
 
-        <p className="text-xs font-black text-slate-900">{proposal.title}</p>
-        {proposal.summary && (
-          <p className="text-[11px] font-bold text-slate-600">{proposal.summary}</p>
-        )}
+        {/* Fixed 2-Column Iranian Banking Receipt Summary Table */}
+        <div className="px-3 py-2">
+          <div className="rounded-xl bg-slate-50/80 border border-slate-200/70 divide-y divide-slate-200/60 overflow-hidden">
+            {receiptRows.map((row, idx) => (
+              <div
+                key={`${proposal.id}-r-${idx}`}
+                className="px-2.5 py-1.5 flex items-start justify-between gap-3 text-[11px]"
+              >
+                <span className="font-bold text-slate-500 shrink-0">{row.label}</span>
+                <span
+                  className={`font-black text-left tabular-nums break-words max-w-[65%] ${toneTextCls(row.tone)} ${
+                    row.ltr ? 'dir-ltr' : ''
+                  }`}
+                >
+                  {row.value}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
 
+        <div className="px-3 pb-3 space-y-2">
         {/* Warnings */}
         {proposal.warnings?.length > 0 && (
           <div className="space-y-1">
@@ -737,10 +981,14 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                   انتخاب / تطبیق پرونده بیمار ({toPersianDigits(candidates.length)} گزینه):
                 </label>
-                <select
+                <RadioSelectField
+                  title="انتخاب / تطبیق پرونده بیمار"
+                  stackLevel={2}
+                  searchable
+                  searchPlaceholder="جستجوی بیمار..."
                   value={proposal.payload.patientId || ''}
-                  onChange={(e) => {
-                    const picked = candidates.find((c) => c.id === e.target.value);
+                  onChange={(val) => {
+                    const picked = candidates.find((c) => c.id === val);
                     if (!picked) return;
                     updateProposalInTurns(proposal.id, (prev) => ({
                       ...prev,
@@ -753,14 +1001,13 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       } as AiActionProposal['payload'],
                     }) as AiActionProposal);
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
-                >
-                  {candidates.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.fullName} — پرونده {toPersianDigits(c.fileNumber)} ({toPersianDigits(c.phone)})
-                    </option>
-                  ))}
-                </select>
+                  options={candidates.map((c) => ({
+                    value: c.id,
+                    label: c.fullName,
+                    subtitle: `پرونده ${toPersianDigits(c.fileNumber)} · ${toPersianDigits(c.phone)}`,
+                  }))}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                />
               </div>
             )}
             {proposal.patientMissing && (
@@ -782,8 +1029,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Editable Structured Fields */}
-        {!committed && proposal.kind === 'appointment' && (() => {
+        {/* Editable Structured Fields (collapsible so preview stays clean & banking-standard) */}
+        {!committed && isEditing && (
+        <div className="pt-1 border-t border-slate-100 space-y-2">
+        {proposal.kind === 'appointment' && (() => {
           const p = (proposal as AiAppointmentProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -803,25 +1052,24 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 mb-0.5">پزشک</label>
-                <select
+                <RadioSelectField
+                  title="پزشک"
+                  stackLevel={2}
                   value={p.doctorName}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     updateProposalInTurns(proposal.id, (prev) => ({
                       ...prev,
-                      payload: { ...(prev as AiAppointmentProposal).payload, doctorName: e.target.value },
+                      payload: { ...(prev as AiAppointmentProposal).payload, doctorName: val },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold"
-                >
-                  {doctors.map((d) => (
-                    <option key={d.id} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                  {!doctors.some((d) => d.name === p.doctorName) && (
-                    <option value={p.doctorName}>{p.doctorName}</option>
-                  )}
-                </select>
+                  options={[
+                    ...doctors.map((d) => ({ value: d.name, label: d.name })),
+                    ...(!doctors.some((d) => d.name === p.doctorName)
+                      ? [{ value: p.doctorName, label: p.doctorName }]
+                      : []),
+                  ]}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                />
               </div>
               <div>
                 <JalaliDatePicker
@@ -876,22 +1124,19 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 mb-0.5">یونیت</label>
-                <select
+                <RadioSelectField
+                  title="یونیت"
+                  stackLevel={2}
                   value={p.unitName}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     updateProposalInTurns(proposal.id, (prev) => ({
                       ...prev,
-                      payload: { ...(prev as AiAppointmentProposal).payload, unitName: e.target.value },
+                      payload: { ...(prev as AiAppointmentProposal).payload, unitName: val },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold"
-                >
-                  {clinicUnits.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
+                  options={clinicUnits.map((u) => ({ value: u, label: u }))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                />
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 mb-0.5">علت مراجعه</label>
@@ -911,7 +1156,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
-        {!committed && proposal.kind === 'financial' && (() => {
+        {proposal.kind === 'financial' && (() => {
           const p = (proposal as AiFinancialProposal).payload;
           const isCheck = p.financialKind === 'check' || p.financialKind === 'guarantee_check';
           return (
@@ -932,26 +1177,29 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 mb-0.5">نوع سند</label>
-                <select
+                <RadioSelectField
+                  title="نوع سند"
+                  stackLevel={2}
                   value={p.financialKind}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     updateProposalInTurns(proposal.id, (prev) => ({
                       ...prev,
                       payload: {
                         ...(prev as AiFinancialProposal).payload,
-                        financialKind: e.target.value as AiFinancialProposal['payload']['financialKind'],
+                        financialKind: val as AiFinancialProposal['payload']['financialKind'],
                       },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold"
-                >
-                  <option value="guarantee_check">چک ضمانت</option>
-                  <option value="check">چک بانکی</option>
-                  <option value="payment">پرداختی بیمار</option>
-                  <option value="installment">قسط</option>
-                  <option value="promissory_note">سفته</option>
-                  <option value="expense">هزینه مطب</option>
-                </select>
+                  options={[
+                    { value: 'guarantee_check', label: 'چک ضمانت' },
+                    { value: 'check', label: 'چک بانکی' },
+                    { value: 'payment', label: 'پرداختی بیمار' },
+                    { value: 'installment', label: 'قسط' },
+                    { value: 'promissory_note', label: 'سفته' },
+                    { value: 'expense', label: 'هزینه مطب' },
+                  ]}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                />
               </div>
               <div className="col-span-2">
                 <TomanAmountInput
@@ -1057,7 +1305,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
-        {!committed && proposal.kind === 'treatment' && (() => {
+        {proposal.kind === 'treatment' && (() => {
           const p = (proposal as AiTreatmentProposal).payload;
           return (
             <div className="space-y-2 text-xs">
@@ -1122,7 +1370,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
-        {!committed && proposal.kind === 'patient' && (() => {
+        {proposal.kind === 'patient' && (() => {
           const p = (proposal as AiPatientProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1154,7 +1402,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
-        {!committed && proposal.kind === 'reminder' && (() => {
+        {proposal.kind === 'reminder' && (() => {
           const p = (proposal as AiReminderProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1197,7 +1445,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
-        {!committed && proposal.kind === 'labOrder' && (() => {
+        {proposal.kind === 'labOrder' && (() => {
           const p = (proposal as AiLabOrderProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1250,7 +1498,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
-        {!committed && proposal.kind === 'implant' && (() => {
+        {proposal.kind === 'implant' && (() => {
           const p = (proposal as AiImplantProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1281,7 +1529,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
-        {!committed && proposal.kind === 'inventory' && (() => {
+        {proposal.kind === 'inventory' && (() => {
           const p = (proposal as AiInventoryProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1319,29 +1567,32 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 mb-0.5">نوع گردش</label>
-                <select
+                <RadioSelectField
+                  title="نوع گردش"
+                  stackLevel={2}
                   value={p.action}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     updateProposalInTurns(proposal.id, (prev) => ({
                       ...prev,
                       payload: {
                         ...(prev as AiInventoryProposal).payload,
-                        action: e.target.value as AiInventoryProposal['payload']['action'],
+                        action: val as AiInventoryProposal['payload']['action'],
                       },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-bold"
-                >
-                  <option value="in_purchase">ورود به انبار (+)</option>
-                  <option value="out_treatment">خروج / مصرف (-)</option>
-                  <option value="adjust">تعدیل انبار</option>
-                </select>
+                  options={[
+                    { value: 'in_purchase', label: 'ورود به انبار (+)' },
+                    { value: 'out_treatment', label: 'خروج / مصرف (-)' },
+                    { value: 'adjust', label: 'تعدیل انبار' },
+                  ]}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-bold text-slate-900"
+                />
               </div>
             </div>
           );
         })()}
 
-        {!committed && proposal.kind === 'sms' && (() => {
+        {proposal.kind === 'sms' && (() => {
           const p = (proposal as AiSmsProposal).payload;
           return (
             <div className="space-y-1.5 text-xs">
@@ -1385,6 +1636,9 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           );
         })()}
 
+        </div>
+        )}
+
         {commitErr && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800">
             {commitErr}
@@ -1393,7 +1647,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
 
         {committed ? (
           <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-black text-emerald-900">{committed.note}</span>
+            <span className="text-[11px] font-black text-emerald-900 truncate">{committed.note}</span>
             {onNavigate && (
               <button
                 type="button"
@@ -1401,7 +1655,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                   onNavigate(meta.module);
                   onClose?.();
                 }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black inline-flex items-center gap-1 shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
               >
                 <span>مشاهده</span>
                 <ArrowUpLeft className="w-3 h-3" />
@@ -1409,45 +1663,69 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex items-center gap-1.5 pt-1">
             <button
               type="button"
               disabled={!proposal.permissionsOk || isCommitting}
               onClick={() => void handleCommitProposal(proposal)}
-              className="flex-1 py-2.5 rounded-2xl bg-gradient-to-l from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-45 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-sm transition"
+              className="flex-1 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 shadow-xs transition whitespace-nowrap"
             >
               {isCommitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-3.5 h-3.5" />
               )}
               <span>{isCommitting ? 'در حال ثبت...' : 'تأیید و ثبت نهایی'}</span>
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                setEditingIds((prev) => ({ ...prev, [proposal.id]: !prev[proposal.id] }))
+              }
+              className={`h-9 px-3 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition ${
+                isEditing
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>{isEditing ? 'بستن' : 'ویرایش'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedIds((prev) => ({ ...prev, [proposal.id]: true }))}
+              className="w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center shrink-0 transition"
+              title="لغو پیش‌نمایش"
+              aria-label="لغو پیش‌نمایش"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
+        </div>
       </div>
     );
   };
 
   return (
-    <div className="space-y-3">
-      {/* Header Banner */}
-      <div className="rounded-[24px] bg-gradient-to-l from-violet-600/12 via-fuchsia-500/8 to-sky-500/12 border border-violet-200/80 p-3.5 flex items-center justify-between gap-2">
+    <div className="space-y-2.5">
+      {/* Header Banner — clean non-truncating phone layout */}
+      <div className="rounded-[20px] bg-gradient-to-l from-violet-600/10 via-indigo-500/8 to-sky-500/10 border border-violet-200/80 px-3 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
-            <Bot className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+            <Bot className="w-4.5 h-4.5" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h3 className="text-xs sm:text-sm font-black text-slate-900 truncate">
-                دستیار هوشمند دستوری مینادنتال
+              <h3 className="text-[12.5px] font-black text-slate-900 whitespace-nowrap">
+                دستیار هوشمند
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[10px] font-black shrink-0">
-                زنده و واقعی
+              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-black shrink-0 whitespace-nowrap">
+                زنده
               </span>
             </div>
-            <p className="text-[10.5px] font-bold text-slate-600 mt-0.5 truncate">
-              فرمان عامیانه فارسی (نوبت، چک، پرداخت، انبار، لابراتوار) + ویس + اسکن تصویر با پیش‌نمایش
+            <p className="text-[10px] font-bold text-slate-600 mt-0.5 truncate">
+              ویس عامیانه · اسکن چک · پیش‌نمایش بانکی
             </p>
           </div>
         </div>
@@ -1456,7 +1734,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setTurns([])}
-              className="w-8 h-8 rounded-xl bg-white/80 text-slate-600 hover:text-slate-900 flex items-center justify-center border border-slate-200/70"
+              className="w-8 h-8 rounded-xl bg-white/90 text-slate-600 hover:text-slate-900 flex items-center justify-center border border-slate-200/70"
               title="گفتگوی جدید"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -1469,7 +1747,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 onClose?.();
                 onOpenFullAI();
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-white text-violet-700 border border-violet-200 text-[10.5px] font-black"
+              className="h-8 px-2.5 rounded-xl bg-white text-violet-700 border border-violet-200 text-[10.5px] font-black whitespace-nowrap"
             >
               استودیو کامل
             </button>
@@ -1477,22 +1755,20 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Quick Colloquial Examples (when chat empty) */}
+      {/* Compact 2x2 Quick Command Chips (when chat empty) */}
       {turns.length === 0 && (
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-black text-slate-500">نمونه دستورات سریع عامیانه:</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {QUICK_EXAMPLES.map((ex) => (
-              <button
-                key={ex}
-                type="button"
-                onClick={() => void handleSendPrompt(ex)}
-                className="text-right rounded-2xl bg-white hover:bg-violet-50/70 border border-slate-200/80 hover:border-violet-300 px-3 py-2 text-[11px] font-bold text-slate-700 leading-relaxed transition"
-              >
-                «{ex}»
-              </button>
-            ))}
-          </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {QUICK_EXAMPLES.map((ex) => (
+            <button
+              key={ex.title}
+              type="button"
+              onClick={() => void handleSendPrompt(ex.prompt)}
+              className="text-right rounded-2xl bg-white hover:bg-violet-50/70 border border-slate-200/80 hover:border-violet-300 px-3 py-2 transition"
+            >
+              <div className="text-[11.5px] font-black text-slate-900 truncate">{ex.title}</div>
+              <div className="text-[10px] font-bold text-slate-500 truncate mt-0.5">{ex.subtitle}</div>
+            </button>
+          ))}
         </div>
       )}
 
@@ -1576,6 +1852,31 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           />
         </div>
 
+        {/* Auto-preview voice toggle + live recording indicator */}
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <button
+            type="button"
+            onClick={() => setAutoSendVoice((v) => !v)}
+            className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${
+              autoSendVoice
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : 'bg-slate-50 border-slate-200 text-slate-500'
+            }`}
+          >
+            {autoSendVoice ? 'ارسال خودکار ویس به پیش‌نمایش: روشن' : 'ویس فقط تبدیل به متن'}
+          </button>
+          {recording && (
+            <span className="text-[10px] font-black text-rose-600 animate-pulse">
+              در حال گوش دادن... برای پایان بزنید
+            </span>
+          )}
+          {transcribing && (
+            <span className="text-[10px] font-black text-amber-700">
+              در حال تحلیل ویس عامیانه...
+            </span>
+          )}
+        </div>
+
         <div className="flex items-end gap-1.5">
           <button
             type="button"
@@ -1586,10 +1887,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 ? 'bg-rose-600 text-white animate-pulse'
                 : transcribing
                 ? 'bg-amber-100 text-amber-700'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                : 'bg-violet-50 text-violet-700 border border-violet-200/80 hover:bg-violet-100'
             }`}
             aria-label={recording ? 'توقف ضبط صدا' : 'دستور صوتی'}
-            title={recording ? 'توقف و تبدیل به متن' : 'ارسال دستور صوتی فارسی'}
+            title={recording ? 'توقف و ساخت پیش‌نمایش' : 'ارسال دستور صوتی فارسی'}
           >
             {transcribing ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1611,8 +1912,8 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             }}
             placeholder={
               recording
-                ? 'در حال گوش دادن به دستور صوتی شما...'
-                : 'دستور خود را به زبان عامیانه بنویسید (مثلاً: فردا ساعت ۶ عصر نوبت دکتر مازندرانی برای...)'
+                ? 'در حال شنیدن دستور صوتی...'
+                : 'با ویس یا متن عامیانه بگویید (نوبت، چک، پرداختی، هزینه، یادآور...)'
             }
             className="flex-1 rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 resize-none"
           />

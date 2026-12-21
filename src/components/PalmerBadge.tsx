@@ -104,19 +104,28 @@ export const PalmerBadge: React.FC<PalmerBadgeProps> = ({
   size = 'md',
   className = '',
 }) => {
-  const parsed = parsePalmerCode(code);
+  const rawText = (code || '').trim();
+  const multiTokens = rawText
+    ? rawText
+        .split(/[،,|+/]+/)
+        .map((s) => parsePalmerCode(s))
+        .filter((x): x is ParsedPalmer => x !== null)
+    : [];
+  const parsed = parsePalmerCode(rawText) || multiTokens[0] || null;
+  const extraCount = multiTokens.length > 1 ? multiTokens.length - 1 : 0;
 
   if (!parsed) {
     return (
       <span
-        className={`inline-flex items-center justify-center rounded-xl border px-2.5 py-1 text-xs font-black tracking-tight ${className}`}
+        title={rawText || 'عمومی'}
+        className={`inline-flex items-center justify-center rounded-xl border px-2 py-0.5 text-[10.5px] font-black tracking-tight max-w-full truncate ${className}`}
         style={{
           backgroundColor: `${accentHex}14`,
           borderColor: `${accentHex}33`,
           color: accentHex,
         }}
       >
-        {code?.trim() || 'عمومی'}
+        <span className="truncate">{rawText || 'عمومی'}</span>
       </span>
     );
   }
@@ -136,11 +145,16 @@ export const PalmerBadge: React.FC<PalmerBadgeProps> = ({
     lg: 'min-w-[66px] px-3 py-1.5 text-base',
   };
 
+  const fullTitle =
+    extraCount > 0
+      ? `${multiTokens.map((m) => `${m.quadrant} ${m.tooth}`).join(' ، ')}`
+      : `پالمر ${parsed.quadrant} ${parsed.tooth} (${QUADRANT_NAMES_FA[parsed.quadrant]})`;
+
   return (
     <span
       dir="ltr"
-      title={`پالمر ${parsed.quadrant} ${parsed.tooth} (${QUADRANT_NAMES_FA[parsed.quadrant]})`}
-      className={`inline-flex items-center justify-center rounded-xl border font-black tabular-nums ${sizeStyles[size]} ${className}`}
+      title={fullTitle}
+      className={`inline-flex items-center justify-center gap-1 rounded-xl border font-black tabular-nums max-w-full overflow-hidden whitespace-nowrap ${sizeStyles[size]} ${className}`}
       style={{
         unicodeBidi: 'isolate',
         backgroundColor: `${accentHex}12`,
@@ -150,11 +164,16 @@ export const PalmerBadge: React.FC<PalmerBadgeProps> = ({
     >
       <span
         dir="ltr"
-        className={`inline-flex items-center justify-center min-w-[19px] leading-none font-black ${bracketClasses[parsed.quadrant]}`}
+        className={`inline-flex items-center justify-center min-w-[18px] leading-none font-black ${bracketClasses[parsed.quadrant]}`}
         style={{ borderColor: accentHex, unicodeBidi: 'isolate' }}
       >
         {parsed.displayTooth}
       </span>
+      {extraCount > 0 && (
+        <span className="text-[10px] font-black leading-none opacity-85">
+          +{toPersianDigits(extraCount)}
+        </span>
+      )}
     </span>
   );
 };

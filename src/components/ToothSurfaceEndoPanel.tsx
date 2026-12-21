@@ -23,6 +23,7 @@ import { formatJalaliDisplay, getTodayJalaliKey, toEnglishDigits, toPersianDigit
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { formatPalmerUnicode, PalmerBadge } from './PalmerBadge';
 import type { PrintSlipData } from './PrintSlipModal';
+import { RadioSelectField } from './RadioListPickerModal';
 import { VoiceDictationButton } from './VoiceDictationButton';
 
 const ToothEndo3DViewer = lazy(() =>
@@ -832,25 +833,25 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                   </div>
                   <div className="col-span-5 sm:col-span-2">
                     <label className="block text-[10px] font-bold text-slate-400">MAF / Taper</label>
-                    <select
+                    <RadioSelectField
+                      title="سایز MAF / Taper"
                       value={canal.mafSize || '25/.06'}
                       disabled={!canEdit}
-                      onChange={(e) =>
+                      accentHex="#7C3AED"
+                      stackLevel={2}
+                      className="w-full rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-1.5 py-1 text-[10.5px] font-black text-slate-900 dark:text-slate-100 dir-ltr"
+                      options={[
+                        ...MAF_PRESETS.map((m) => ({ value: m, label: m })),
+                        ...(canal.mafSize && !MAF_PRESETS.includes(canal.mafSize)
+                          ? [{ value: canal.mafSize, label: canal.mafSize }]
+                          : []),
+                      ]}
+                      onChange={(val) =>
                         setCanals((prev) =>
-                          prev.map((c, i) => (i === idx ? { ...c, mafSize: e.target.value } : c))
+                          prev.map((c, i) => (i === idx ? { ...c, mafSize: val } : c))
                         )
                       }
-                      className="w-full rounded-lg bg-slate-50 border border-slate-200 px-1 py-1 text-[10.5px] font-black dir-ltr"
-                    >
-                      {MAF_PRESETS.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      {canal.mafSize && !MAF_PRESETS.includes(canal.mafSize) && (
-                        <option value={canal.mafSize}>{canal.mafSize}</option>
-                      )}
-                    </select>
+                    />
                   </div>
                   <div className="col-span-5 sm:col-span-2">
                     <label className="block text-[10px] font-bold text-slate-400">Obturation</label>
@@ -895,52 +896,46 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                 <Droplets className="w-3 h-3 text-sky-600" />
                 محلول شستشو
               </label>
-              <select
+              <RadioSelectField
+                title="محلول شستشو"
                 value={irrigant}
                 disabled={!canEdit}
-                onChange={(e) => setIrrigant(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-bold"
-              >
-                {IRRIGANT_PRESETS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+                accentHex="#0284C7"
+                stackLevel={2}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                options={IRRIGANT_PRESETS.map((opt) => ({ value: opt, label: opt }))}
+                onChange={(val) => setIrrigant(val)}
+              />
             </div>
             <div>
               <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
                 داروی داخل کانالی
               </label>
-              <select
+              <RadioSelectField
+                title="داروی داخل کانالی"
                 value={medicament}
                 disabled={!canEdit}
-                onChange={(e) => setMedicament(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-bold"
-              >
-                {MEDICAMENT_PRESETS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+                accentHex="#7C3AED"
+                stackLevel={2}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                options={MEDICAMENT_PRESETS.map((opt) => ({ value: opt, label: opt }))}
+                onChange={(val) => setMedicament(val)}
+              />
             </div>
             <div>
               <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
                 تکنیک آبچوریشن و سیلر
               </label>
-              <select
+              <RadioSelectField
+                title="تکنیک آبچوریشن و سیلر"
                 value={obturationMethod}
                 disabled={!canEdit}
-                onChange={(e) => setObturationMethod(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-bold"
-              >
-                {OBTURATION_PRESETS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+                accentHex="#7C3AED"
+                stackLevel={2}
+                className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
+                options={OBTURATION_PRESETS.map((opt) => ({ value: opt, label: opt }))}
+                onChange={(val) => setObturationMethod(val)}
+              />
             </div>
           </div>
 
