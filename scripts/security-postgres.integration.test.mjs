@@ -1223,6 +1223,83 @@ test('isolated PostgreSQL + production staff HTTP lifecycle', {timeout:180000}, 
       assert.equal((await checkpointState(backup.id)).length,1);assert.equal(await restoreAudits(backup.id),1);
     });
 
+
+    // 075: financial operation history, owner, installment and period authority.
+    const record075=(number,extra={})=>({id:'restore-075-finance-'+number,patientId:ownPatient,patientName:'Synthetic patient',kind:'payment',title:'Synthetic restore finance',amount:100,dueDateKey:'1405-09-18',status:'paid',...extra});
+    const save075=(record,operationId)=>repo.upsertEntitySql({entityType:'financial',record,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId});
+    const state075=async(id,backup)=>({
+      rows:(await pool.query('SELECT * FROM financial_items WHERE id=$1',[id])).rows,
+      receipts:(await pool.query('SELECT * FROM financial_operation_receipts WHERE entity_id=$1 ORDER BY operation_id',[id])).rows,
+      cancellations:(await pool.query('SELECT * FROM financial_operation_cancellations WHERE entity_id=$1 ORDER BY operation_id',[id])).rows,
+      patient:await patientState(ownPatient),clinic:(await pool.query('SELECT * FROM clinics WHERE clinic_id=$1',[clinic])).rows,
+      backup:await checkpointState(backup.id),audit:await restoreAudits(backup.id),
+    });
+    const reject075=async(number,record,code,prefs={})=>{
+      const backup=checkpoint('restore-075-checkpoint-'+number),before=await state075(record.id,backup);
+      const res=await restorePayload({patients:[snapshotPatient(ownPatient,'Synthetic preceding write must roll back',before.patient.version)],financials:[record],reminderPrefs:prefs},backup);
+      const body=await res.json(),after=await state075(record.id,backup);
+      assert.deepEqual({status:res.status,code:body.code,state:after},{status:409,code,state:before});
+    };
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore',async()=>{
+      const p=record075('032'),key=randomUUID();await save075(p,key);
+      assert.equal((await pool.query('SELECT operation_kind FROM financial_operation_receipts WHERE operation_id=$1',[key])).rows[0].operation_kind,'upsert');
+      await reject075('032',{...p,amount:1},'CONFLICT_RESTORE_FINANCIAL_RECEIPT');
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore',async()=>{
+      const p=record075('033'),key=randomUUID();await save075(p);
+      const result=await repo.deleteEntitySql({entityType:'financial',id:p.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx,operationId:key});
+      assert.equal(result.operationKind,'delete');assert.equal(result.replayed,false);
+      await reject075('033',p,'CONFLICT_RESTORE_FINANCIAL_RECEIPT');
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore',async()=>{
+      const p=record075('034'),key=randomUUID();
+      const result=await repo.cancelUncommittedFinancialOperationSql({operationId:key,entityId:p.id,actorUid:'staff:'+adminId,actorEmail:adminEmail,ctx});
+      assert.equal(result.status,'cancelled');
+      await reject075('034',p,'CONFLICT_RESTORE_FINANCIAL_CANCELLATION');
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient',async()=>{
+      const p=record075('035');await save075(p);
+      await reject075('035',{...p,patientId:'restore-073-created-patient'},'CONFLICT_RESTORE_FINANCIAL_OWNER');
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity',async()=>{
+      const p=record075('036',{patientId:''});
+      await reject075('036',p,'CONFLICT_RESTORE_FINANCIAL_OWNER');
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore',async()=>{
+      const p=record075('037',{kind:'installment',status:'paid'});
+      await reject075('037',p,'CONFLICT_RESTORE_INSTALLMENT_ATOMIC_REQUIRED');
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore',async()=>{
+      const p=record075('038',{kind:'installment',status:'pending',installmentTotalCount:2,installmentPaidCount:0});await save075(p);
+      await reject075('038',{...p,installmentPaidCount:1},'CONFLICT_RESTORE_INSTALLMENT_ATOMIC_REQUIRED');
+    });
+    const withFinancePeriod075=async(run)=>{
+      const prior=(await pool.query('SELECT reminder_prefs_json FROM clinics WHERE clinic_id=$1',[clinic])).rows[0].reminder_prefs_json;
+      await pool.query('UPDATE clinics SET reminder_prefs_json=$1 WHERE clinic_id=$2',[JSON.stringify({...JSON.parse(prior||'{}'),lockedFinanceMonths:['1405/09']}),clinic]);
+      try{await run();}finally{await pool.query('UPDATE clinics SET reminder_prefs_json=$1 WHERE clinic_id=$2',[prior,clinic]);}
+    };
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock',async()=>{
+      const p=record075('039');await save075(p);
+      await withFinancePeriod075(()=>reject075('039',{...p,dueDateKey:'1405-10-18',amount:1},'CONFLICT_RESTORE_FINANCIAL_PERIOD'));
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list',async()=>{
+      const p=record075('040',{dueDateKey:'1405-10-18'});await save075(p);
+      await withFinancePeriod075(async()=>{
+        const backup=checkpoint('restore-075-checkpoint-040');
+        const response=await restorePayload({financials:[{...p,title:'Synthetic permitted description'}],reminderPrefs:{lockedFinanceMonths:[]}},backup);
+        const body=await response.json();assert.equal(response.status,200,JSON.stringify({status:response.status,code:body.code}));
+        const [row]=(await pool.query('SELECT title,amount,patient_id FROM financial_items WHERE id=$1',[p.id])).rows;
+        assert.deepEqual(row,{title:'Synthetic permitted description',amount:100,patient_id:ownPatient});
+        const prefs=JSON.parse((await pool.query('SELECT reminder_prefs_json FROM clinics WHERE clinic_id=$1',[clinic])).rows[0].reminder_prefs_json);
+        assert.deepEqual(prefs.lockedFinanceMonths,['1405/09']);
+        assert.equal((await checkpointState(backup.id)).length,1);assert.equal(await restoreAudits(backup.id),1);
+      });
+    });
+    await t.test('MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month',async()=>{
+      const p=record075('041',{dueDateKey:'1405-10-18',issueDateKey:'1405-09-20'});
+      await withFinancePeriod075(()=>reject075('041',p,'CONFLICT_RESTORE_FINANCIAL_PERIOD',{lockedFinanceMonths:[]}));
+    });
+
     await t.test('permission change closes SSE on heartbeat; disabled account rejected',async()=>{
       const stream=await openStream(current);
       try{

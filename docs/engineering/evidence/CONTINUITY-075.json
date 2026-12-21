@@ -1,0 +1,1178 @@
+{
+  "continuity": 75,
+  "change": "MD-CHG-TRACE-075",
+  "date": "2026-12-22",
+  "repository": "galaxy1364/Minadental.studio",
+  "branch": "security/gate-000-release-safety",
+  "version": "1.2.0",
+  "baseline": {
+    "sha": "41d3626242c1114d363e4da1a28ff98387b9eaf1",
+    "tree": "1c032d3127a809aa45773cf4ad31d93817e93a45",
+    "sourceBlob": "08e19258314180f065f18ade5245cc6492943c6c",
+    "testBlob": "0533f41f6e0a180c47a98389e9360a9fafc6928a",
+    "jobs": [
+      {
+        "id": 155747020637,
+        "run": 50475872143,
+        "name": "validate",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 257,
+          "pass": 257,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "sha256": "ed09a1dc3a32d29daf4e7628b118f27ddf4f9b7b8843d5b05d75801ef190b760"
+      },
+      {
+        "id": 155747020810,
+        "run": 50475872143,
+        "name": "browser-storage-integration (chromium)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "sha256": "43352c8d8752675e505ea77a9cf51f783515e76b7e98af03f61f0d5edf09ccaa"
+      },
+      {
+        "id": 155747020831,
+        "run": 50475872143,
+        "name": "browser-storage-integration (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "sha256": "ff67d4e4f1e530d54d347a2ac006f6f9fa900cfb3bcb1e2060867c627b5b57f0"
+      },
+      {
+        "id": 155747020862,
+        "run": 50475872143,
+        "name": "postgres-security-integration",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 78,
+          "pass": 78,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [
+          "MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+          "MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+          "MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+          "MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+          "MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+          "MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+          "MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+          "MD-TST-017B-C07-C2B-RESTORE-024 stale pre-settlement snapshot cannot reopen a committed installment",
+          "MD-TST-017B-C07-C2B-RESTORE-025 restore cannot rewrite the receipt-bound payment amount",
+          "MD-TST-017B-C07-C2B-RESTORE-026 restore cannot manufacture a reserved settlement payment identity",
+          "MD-TST-017B-C07-C2B-RESTORE-027 restore cannot return a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-028 restore cannot reduce a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-029 restore cannot silently remove a clinical treatment link",
+          "MD-TST-017B-C07-C2B-RESTORE-030 restore cannot attach a financial item to a clinical treatment of another patient",
+          "MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically"
+        ],
+        "sha256": "5a77dd977a7c0f52cc721cbe1b09ea41a7ab8f153e4d37c0d6c49592ad8d5f49"
+      },
+      {
+        "id": 155747020235,
+        "run": 50475872115,
+        "name": "bridge (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 79,
+          "pass": 79,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [
+          "MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+          "MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+          "MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+          "MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+          "MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+          "MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+          "MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+          "MD-TST-017B-C07-C2B-RESTORE-024 stale pre-settlement snapshot cannot reopen a committed installment",
+          "MD-TST-017B-C07-C2B-RESTORE-025 restore cannot rewrite the receipt-bound payment amount",
+          "MD-TST-017B-C07-C2B-RESTORE-026 restore cannot manufacture a reserved settlement payment identity",
+          "MD-TST-017B-C07-C2B-RESTORE-027 restore cannot return a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-028 restore cannot reduce a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-029 restore cannot silently remove a clinical treatment link",
+          "MD-TST-017B-C07-C2B-RESTORE-030 restore cannot attach a financial item to a clinical treatment of another patient",
+          "MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically"
+        ],
+        "sha256": "b097d9325950536153d89f872d4e083eb5f1fc50e9c3e36e1923dab44ad23800"
+      },
+      {
+        "id": 155747020408,
+        "run": 50475872115,
+        "name": "bridge (chromium)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 79,
+          "pass": 79,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [
+          "MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+          "MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+          "MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+          "MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+          "MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+          "MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+          "MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+          "MD-TST-017B-C07-C2B-RESTORE-024 stale pre-settlement snapshot cannot reopen a committed installment",
+          "MD-TST-017B-C07-C2B-RESTORE-025 restore cannot rewrite the receipt-bound payment amount",
+          "MD-TST-017B-C07-C2B-RESTORE-026 restore cannot manufacture a reserved settlement payment identity",
+          "MD-TST-017B-C07-C2B-RESTORE-027 restore cannot return a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-028 restore cannot reduce a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-029 restore cannot silently remove a clinical treatment link",
+          "MD-TST-017B-C07-C2B-RESTORE-030 restore cannot attach a financial item to a clinical treatment of another patient",
+          "MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically"
+        ],
+        "sha256": "3ccc9fbe93c271282e95d3ac7a6679f83f845164eb200895dc98a2c0d1b08be1"
+      },
+      {
+        "id": 155747020172,
+        "run": 50475872106,
+        "name": "mounted (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 36,
+          "pass": 36,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "sha256": "03ecbe8d5e4b4af2274ab252cdd4090b6bd68ba9e6a155f5eaf1901240cd86d7"
+      },
+      {
+        "id": 155747020304,
+        "run": 50475872106,
+        "name": "mounted (chromium)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 36,
+          "pass": 36,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "sha256": "10d4ffabd74a56bc3bfee0657a42541f80609499dfa963d4507f963dab0ee501"
+      }
+    ],
+    "main": {
+      "sha": "82ef1fbb183296ae3ff603c22dc97cdcbefe3553",
+      "relation": "diverged 38 ahead/22 behind, 300-file API limit; no full semantic/protection audit"
+    }
+  },
+  "red": {
+    "sha": "317efb3c61be95360d03a9bdb79d14f7e81e2845",
+    "tree": "bcfbdbbfcb15e4c056823b67ee8e45efabbe9587",
+    "branch": "qa/075-restore-ledger-red",
+    "blobs": [
+      {
+        "path": "scripts/security-postgres.integration.test.mjs",
+        "sha": "396018f5f0eda7de9b5e56de86094a24edd623b7"
+      },
+      {
+        "path": ".github/workflows/qa-075-restore-ledger-red.yml",
+        "sha": "1ae99fe98c1d78992f9313b646f32e6dd361a06a"
+      },
+      {
+        "path": "docs/engineering/candidates/075/README.md",
+        "sha": "f1afa4f21ddba66da88a0805697960c1bc79ee1e"
+      }
+    ],
+    "created": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Action completed."
+        }
+      ],
+      "structuredContent": {
+        "branch": "qa/075-restore-ledger-red"
+      },
+      "isError": false
+    },
+    "run": 50900343362,
+    "job": 157118925192,
+    "counts": {
+      "tests": 88,
+      "pass": 77,
+      "fail": 11,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "hash": "38ad324f1589421981ccc4099c1a2b644ef114721cd8e0ec7a44b6c1bd7a4daa",
+    "exit": 1,
+    "exactCheckout": true,
+    "behavior": "Nine negative tests HTTP 200 instead of 409 with persisted unsafe state; 040 positive restore HTTP200 but lost current month lock (actual [], expected ['1405/09']); 10 assertion failures plus parent.",
+    "rawExtract": [
+      "2026-12-21T21:14:03.4875358Z     not ok 77 - MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore",
+      "2026-12-21T21:14:03.4902318Z         +   status: 200",
+      "2026-12-21T21:14:03.4902585Z         -   status: 409",
+      "2026-12-21T21:14:03.5110103Z     not ok 78 - MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore",
+      "2026-12-21T21:14:03.5140124Z         +   status: 200",
+      "2026-12-21T21:14:03.5140392Z         -   status: 409",
+      "2026-12-21T21:14:03.5306243Z     not ok 79 - MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore",
+      "2026-12-21T21:14:03.5326174Z         +   status: 200",
+      "2026-12-21T21:14:03.5326416Z         -   status: 409",
+      "2026-12-21T21:14:03.5507968Z     not ok 80 - MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient",
+      "2026-12-21T21:14:03.5528749Z         +   status: 200",
+      "2026-12-21T21:14:03.5529231Z         -   status: 409",
+      "2026-12-21T21:14:03.5645394Z     not ok 81 - MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity",
+      "2026-12-21T21:14:03.5676071Z         +   status: 200",
+      "2026-12-21T21:14:03.5676341Z         -   status: 409",
+      "2026-12-21T21:14:03.5818379Z     not ok 82 - MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore",
+      "2026-12-21T21:14:03.5836240Z         +   status: 200",
+      "2026-12-21T21:14:03.5836384Z         -   status: 409",
+      "2026-12-21T21:14:03.6010819Z     not ok 83 - MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore",
+      "2026-12-21T21:14:03.6029513Z         +   status: 200",
+      "2026-12-21T21:14:03.6029624Z         -   status: 409",
+      "2026-12-21T21:14:03.6325578Z     not ok 84 - MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock",
+      "2026-12-21T21:14:03.6344085Z         +   status: 200",
+      "2026-12-21T21:14:03.6344156Z         -   status: 409",
+      "2026-12-21T21:14:03.6466457Z     not ok 85 - MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list",
+      "2026-12-21T21:14:03.6617530Z     not ok 86 - MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month",
+      "2026-12-21T21:14:03.6634207Z         +   status: 200",
+      "2026-12-21T21:14:03.6634319Z         -   status: 409",
+      "2026-12-21T21:14:31.7091819Z # tests 88",
+      "2026-12-21T21:14:31.7092486Z # pass 77",
+      "2026-12-21T21:14:31.7092763Z # fail 11",
+      "2026-12-21T21:14:31.7093099Z # cancelled 0",
+      "2026-12-21T21:14:31.7093449Z # skipped 0",
+      "2026-12-21T21:14:31.7093756Z # todo 0",
+      "2026-12-21T21:14:31.7153679Z ##[error]Process completed with exit code 1."
+    ]
+  },
+  "green": {
+    "branch": "qa/075-restore-ledger-green",
+    "sha": "800fc7ab2f31ad57599700ece7d38328fb6882f4",
+    "tree": "02d884dfe17b1eb9bd78eff7b926932d84010388",
+    "blobs": [
+      {
+        "path": "src/db/clinicRepo.ts",
+        "sha": "031a92ed195df77fa1e66b6844d88af27720ada8"
+      },
+      {
+        "path": "docs/engineering/candidates/075/G01.md",
+        "sha": "3fb88944395b869518214f26783a140158e03183"
+      },
+      {
+        "path": ".github/workflows/release-platforms.yml",
+        "sha": "cf1d3b010bb7c388b8dab607618eb859c7a5a431"
+      },
+      {
+        "path": ".github/workflows/qa-017b-c07-a.yml",
+        "sha": "b636ee5b9e4d7ac60857316a0c1f40b234d8ccd7"
+      },
+      {
+        "path": ".github/workflows/qa-017b-c07-c2a-mounted.yml",
+        "sha": "81b76680027395cf1b80b7a01e9a5095f10df870"
+      }
+    ],
+    "readback": {
+      "sourceExact": true,
+      "sourceSha": "031a92ed195df77fa1e66b6844d88af27720ada8",
+      "testExact": true,
+      "testSha": "396018f5f0eda7de9b5e56de86094a24edd623b7",
+      "compare": {
+        "repository_full_name": "galaxy1364/Minadental.studio",
+        "base": "41d3626242c1114d363e4da1a28ff98387b9eaf1",
+        "head": "800fc7ab2f31ad57599700ece7d38328fb6882f4",
+        "status": "ahead",
+        "ahead_by": 2,
+        "behind_by": 0,
+        "total_commits": 2,
+        "too_large": null,
+        "base_commit": {
+          "sha": "41d3626242c1114d363e4da1a28ff98387b9eaf1",
+          "url": "https://api.github.com/repos/galaxy1364/Minadental.studio/commits/41d3626242c1114d363e4da1a28ff98387b9eaf1",
+          "html_url": "https://github.com/galaxy1364/Minadental.studio/commit/41d3626242c1114d363e4da1a28ff98387b9eaf1"
+        },
+        "merge_base_commit": {
+          "sha": "41d3626242c1114d363e4da1a28ff98387b9eaf1",
+          "url": "https://api.github.com/repos/galaxy1364/Minadental.studio/commits/41d3626242c1114d363e4da1a28ff98387b9eaf1",
+          "html_url": "https://github.com/galaxy1364/Minadental.studio/commit/41d3626242c1114d363e4da1a28ff98387b9eaf1"
+        },
+        "files": [
+          {
+            "filename": ".github/workflows/qa-017b-c07-a.yml",
+            "status": "modified",
+            "additions": 1,
+            "deletions": 1,
+            "changes": 2,
+            "previous_filename": null
+          },
+          {
+            "filename": ".github/workflows/qa-017b-c07-c2a-mounted.yml",
+            "status": "modified",
+            "additions": 1,
+            "deletions": 1,
+            "changes": 2,
+            "previous_filename": null
+          },
+          {
+            "filename": ".github/workflows/release-platforms.yml",
+            "status": "modified",
+            "additions": 1,
+            "deletions": 1,
+            "changes": 2,
+            "previous_filename": null
+          },
+          {
+            "filename": "docs/engineering/candidates/075/G01.md",
+            "status": "added",
+            "additions": 2,
+            "deletions": 0,
+            "changes": 2,
+            "previous_filename": null
+          },
+          {
+            "filename": "docs/engineering/candidates/075/README.md",
+            "status": "added",
+            "additions": 3,
+            "deletions": 0,
+            "changes": 3,
+            "previous_filename": null
+          },
+          {
+            "filename": "scripts/security-postgres.integration.test.mjs",
+            "status": "modified",
+            "additions": 77,
+            "deletions": 0,
+            "changes": 77,
+            "previous_filename": null
+          },
+          {
+            "filename": "src/db/clinicRepo.ts",
+            "status": "modified",
+            "additions": 47,
+            "deletions": 0,
+            "changes": 47,
+            "previous_filename": null
+          }
+        ]
+      },
+      "runs": [
+        {
+          "id": 50901309584,
+          "name": "MinaDental validation only (release blocked)",
+          "status": "queued",
+          "conclusion": null
+        },
+        {
+          "id": 50901309578,
+          "name": "C2A mounted provider regression (no release)",
+          "status": "queued",
+          "conclusion": null
+        },
+        {
+          "id": 50901309634,
+          "name": "C07-A isolated browser API DB candidate (no release)",
+          "status": "queued",
+          "conclusion": null
+        }
+      ]
+    },
+    "jobs": [
+      {
+        "id": 157122217887,
+        "run": 50901309584,
+        "name": "validate",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 257,
+          "pass": 257,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "missing": [],
+        "newNames": [],
+        "failed": [],
+        "sha256": "fb2ed22fd488fbb90733408af2df84af9647872dd835015dbfb72879bc0fca12",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Public metadata regression tests",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install existing dependencies",
+            "conclusion": "success"
+          },
+          {
+            "name": "TypeScript typecheck",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build PWA and unsigned platform metadata",
+            "conclusion": "success"
+          },
+          {
+            "name": "Existing fixture, static and HTTP smoke regression suite",
+            "conclusion": "success"
+          },
+          {
+            "name": "Release status",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 121080
+      },
+      {
+        "id": 157122218158,
+        "run": 50901309584,
+        "name": "postgres-security-integration",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 88,
+          "pass": 88,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [
+          "MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+          "MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+          "MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+          "MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+          "MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+          "MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+          "MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+          "MD-TST-017B-C07-C2B-RESTORE-024 stale pre-settlement snapshot cannot reopen a committed installment",
+          "MD-TST-017B-C07-C2B-RESTORE-025 restore cannot rewrite the receipt-bound payment amount",
+          "MD-TST-017B-C07-C2B-RESTORE-026 restore cannot manufacture a reserved settlement payment identity",
+          "MD-TST-017B-C07-C2B-RESTORE-027 restore cannot return a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-028 restore cannot reduce a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-029 restore cannot silently remove a clinical treatment link",
+          "MD-TST-017B-C07-C2B-RESTORE-030 restore cannot attach a financial item to a clinical treatment of another patient",
+          "MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically",
+          "MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore",
+          "MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore",
+          "MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore",
+          "MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient",
+          "MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity",
+          "MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore",
+          "MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore",
+          "MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock",
+          "MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list",
+          "MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month"
+        ],
+        "missing": [],
+        "newNames": [
+          "MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore",
+          "MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore",
+          "MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore",
+          "MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient",
+          "MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity",
+          "MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore",
+          "MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore",
+          "MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock",
+          "MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list",
+          "MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month"
+        ],
+        "failed": [],
+        "sha256": "e42606a0df4083d0d75ad035351a49a3025494b7308cd36f0bd7d1210f495b4c",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Initialize containers",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install existing dependencies",
+            "conclusion": "success"
+          },
+          {
+            "name": "Test real PostgreSQL and staff HTTP/SSE using only synthetic fixtures",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Stop containers",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 91336
+      },
+      {
+        "id": 157122217164,
+        "run": 50901309634,
+        "name": "bridge (chromium)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 89,
+          "pass": 89,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [
+          "MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+          "MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+          "MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+          "MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+          "MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+          "MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+          "MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+          "MD-TST-017B-C07-C2B-RESTORE-024 stale pre-settlement snapshot cannot reopen a committed installment",
+          "MD-TST-017B-C07-C2B-RESTORE-025 restore cannot rewrite the receipt-bound payment amount",
+          "MD-TST-017B-C07-C2B-RESTORE-026 restore cannot manufacture a reserved settlement payment identity",
+          "MD-TST-017B-C07-C2B-RESTORE-027 restore cannot return a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-028 restore cannot reduce a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-029 restore cannot silently remove a clinical treatment link",
+          "MD-TST-017B-C07-C2B-RESTORE-030 restore cannot attach a financial item to a clinical treatment of another patient",
+          "MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically",
+          "MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore",
+          "MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore",
+          "MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore",
+          "MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient",
+          "MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity",
+          "MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore",
+          "MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore",
+          "MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock",
+          "MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list",
+          "MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month"
+        ],
+        "missing": [],
+        "newNames": [
+          "MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore",
+          "MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore",
+          "MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore",
+          "MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient",
+          "MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity",
+          "MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore",
+          "MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore",
+          "MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock",
+          "MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list",
+          "MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month"
+        ],
+        "failed": [],
+        "sha256": "25572479ba7443d8d2965600acbec553bcead0b99b2cc4ea8309abaf2f0eca39",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Initialize containers",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install pinned browser harness",
+            "conclusion": "success"
+          },
+          {
+            "name": "Syntax and exact candidate identity",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install browser",
+            "conclusion": "success"
+          },
+          {
+            "name": "Execute isolated PostgreSQL suite plus actual browser bridge",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Stop containers",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 122473
+      },
+      {
+        "id": 157122217253,
+        "run": 50901309584,
+        "name": "browser-storage-integration (chromium)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "missing": [],
+        "newNames": [],
+        "failed": [],
+        "sha256": "60d296b79399886f0564570a8c37b1d99b222f44eaddad76639accbc208dd073",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install existing dependencies and pinned browser harness",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify pinned browser environment",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install actual browser engine",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run real IndexedDB and Web Crypto integration",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 63491
+      },
+      {
+        "id": 157122216564,
+        "run": 50901309578,
+        "name": "mounted (chromium)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 36,
+          "pass": 36,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "missing": [],
+        "newNames": [],
+        "failed": [],
+        "sha256": "5879c3c4a1109105dd1b13d2ee5c90e98c14c55c653d05827df3fa1dfb5aaeca",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install pinned browser harness",
+            "conclusion": "success"
+          },
+          {
+            "name": "Identity and syntax",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install browser",
+            "conclusion": "success"
+          },
+          {
+            "name": "Execute mounted provider behavior tests",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 147028
+      },
+      {
+        "id": 157122217863,
+        "run": 50901309584,
+        "name": "browser-storage-integration (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 32,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "missing": [],
+        "newNames": [],
+        "failed": [],
+        "sha256": "80d64f468e0b313cc0ca570d626d2e571a4d5ec21a31bdf3b251a565f10f4f0e",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install existing dependencies and pinned browser harness",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify pinned browser environment",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install actual browser engine",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run real IndexedDB and Web Crypto integration",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Setup Node.js 22",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Checkout",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 175439
+      },
+      {
+        "id": 157122218092,
+        "run": 50901309634,
+        "name": "bridge (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 89,
+          "pass": 89,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [
+          "MD-TST-017B-C07-C2B-RESTORE-001 appointment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-002 treatment foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-003 lab order foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-004 implant foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-005 financial foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-006 inventory foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-007 message foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-008 reminder foreign row collision aborts checkpoint and prior patient write",
+          "MD-TST-017B-C07-C2B-RESTORE-009 appointment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-010 treatment rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-011 lab order rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-012 implant rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-013 financial rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-014 reminder rejects foreign patient reference in a new row",
+          "MD-TST-017B-C07-C2B-RESTORE-015 legacy reminder in preference snapshot cannot bind a foreign patient",
+          "MD-TST-017B-C07-C2B-RESTORE-016 treatments cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-017 customReminders cannot reference staff from a different clinic",
+          "MD-TST-017B-C07-C2B-RESTORE-018 missing nonempty patient reference fails closed",
+          "MD-TST-017B-C07-C2B-RESTORE-019 same-clinic mixed restore inserts and updates eight entity types including a patient created in the snapshot",
+          "MD-TST-017B-C07-C2B-RESTORE-020 backup save refuses foreign checkpoint ID without changing metadata or audit",
+          "MD-TST-017B-C07-C2B-RESTORE-021 backup save refuses same-clinic immutable payload mismatch without metadata overwrite",
+          "MD-TST-017B-C07-C2B-RESTORE-022 backup metadata update rolls back if its audit insert fails",
+          "MD-TST-017B-C07-C2B-RESTORE-023 backup save allows exact same-clinic snapshot metadata update with audit",
+          "MD-TST-017B-C07-C2B-RESTORE-024 stale pre-settlement snapshot cannot reopen a committed installment",
+          "MD-TST-017B-C07-C2B-RESTORE-025 restore cannot rewrite the receipt-bound payment amount",
+          "MD-TST-017B-C07-C2B-RESTORE-026 restore cannot manufacture a reserved settlement payment identity",
+          "MD-TST-017B-C07-C2B-RESTORE-027 restore cannot return a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-028 restore cannot reduce a held guarantee",
+          "MD-TST-017B-C07-C2B-RESTORE-029 restore cannot silently remove a clinical treatment link",
+          "MD-TST-017B-C07-C2B-RESTORE-030 restore cannot attach a financial item to a clinical treatment of another patient",
+          "MD-TST-017B-C07-C2B-RESTORE-031 same-patient treatment link and safe held guarantee can be restored atomically",
+          "MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore",
+          "MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore",
+          "MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore",
+          "MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient",
+          "MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity",
+          "MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore",
+          "MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore",
+          "MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock",
+          "MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list",
+          "MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month"
+        ],
+        "missing": [],
+        "newNames": [
+          "MD-TST-017B-C07-C2B-RESTORE-032 committed ordinary receipt cannot be rewritten by restore",
+          "MD-TST-017B-C07-C2B-RESTORE-033 deleted financial identity cannot be resurrected through backup restore",
+          "MD-TST-017B-C07-C2B-RESTORE-034 cancelled unknown financial identity requires reconciliation before restore",
+          "MD-TST-017B-C07-C2B-RESTORE-035 existing financial cannot move to a different same-clinic patient",
+          "MD-TST-017B-C07-C2B-RESTORE-036 patient-bearing financial cannot be imported with blank patient identity",
+          "MD-TST-017B-C07-C2B-RESTORE-037 absent installment cannot become paid via generic restore",
+          "MD-TST-017B-C07-C2B-RESTORE-038 existing pending installment paid steps cannot advance via restore",
+          "MD-TST-017B-C07-C2B-RESTORE-039 old locked financial period cannot be escaped by moving due date and omitting lock",
+          "MD-TST-017B-C07-C2B-RESTORE-040 unlocked financial restore succeeds while current month lock survives incoming empty list",
+          "MD-TST-017B-C07-C2B-RESTORE-041 new financial with locked issue month cannot import into unlocked due month"
+        ],
+        "failed": [],
+        "sha256": "e9b702cca7d14f786cefdb4fbf5a86a62d5c74ba3424d97a7b06b690ab720817",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Initialize containers",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install pinned browser harness",
+            "conclusion": "success"
+          },
+          {
+            "name": "Syntax and exact candidate identity",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install browser",
+            "conclusion": "success"
+          },
+          {
+            "name": "Execute isolated PostgreSQL suite plus actual browser bridge",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Stop containers",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 234832
+      },
+      {
+        "id": 157122217287,
+        "run": 50901309578,
+        "name": "mounted (webkit)",
+        "conclusion": "success",
+        "exact": true,
+        "counts": {
+          "tests": 36,
+          "pass": 36,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "restore": [],
+        "missing": [],
+        "newNames": [],
+        "failed": [],
+        "sha256": "43ee67fae400a07748e6013194cd08495ea604559e21afb4f8311dc2c805476e",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install pinned browser harness",
+            "conclusion": "success"
+          },
+          {
+            "name": "Identity and syntax",
+            "conclusion": "success"
+          },
+          {
+            "name": "Install browser",
+            "conclusion": "success"
+          },
+          {
+            "name": "Execute mounted provider behavior tests",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@v4",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "conclusion": "success"
+          }
+        ],
+        "length": 265849
+      }
+    ],
+    "total": 659,
+    "status": "PREPUSH_VERIFIED",
+    "sourceBlob": "031a92ed195df77fa1e66b6844d88af27720ada8",
+    "testBlob": "396018f5f0eda7de9b5e56de86094a24edd623b7"
+  },
+  "scope": [
+    "Reject any same-clinic durable receipt (including delete) affecting restored financial identity; cancellation history is a restore-specific conservative reconciliation hold, not a financial reversal or a permanent tombstone for all writers.",
+    "Match ordinary upsert owner and paid-installment advancement guard; existing clinic ownership, settlement-prefix/link, metadata and guarantee guards remain.",
+    "Preserve exact current stored month lock list; ignore incoming restoration of month authority. Compare prior/incoming due and issue month under both separators; malformed nonempty date/lock fails closed when relevant.",
+    "Serialize first cancellation barrier insertion with financial entity advisory lock. This is not proof of all concurrent interleavings."
+  ],
+  "remaining": [
+    "Receipt-bearing legitimate exact restores also fail closed; explicit reconciliation/reversal/recovery workflow remains absent.",
+    "No full coverage of malformed month keys, absent/blank dates, alternate date formats, generic writers, or complete clinical/financial/guarantee/lab links; finance-period authority is this restore path only.",
+    "Cross-transaction interleavings, lock ordering/deadlocks, restore-vs-archive/settlement/cancellation concurrency, session fencing, authoritative pre-restore checkpoint and recovery remain unproven.",
+    "Synthetic minimal schema, not full clinical datasets or physical Android/iOS; local checkout TLS self-signed chain (no bypass); psql/docker unavailable. Node v24.24.0 MJS and TS syntax checks succeeded; full runtime, TypeScript and CI remote only.",
+    "All OPEN-001..020 retained, GATE000 active, 0/6 accepted; B ACTIVE, A/C PARTIAL, D/E/F OPEN; ordering B→D→E→A→C→F. No independent human acceptance, main merge, migration, production access, signing, deployment or release."
+  ],
+  "transfer": {
+    "state": "PREPUSH_VERIFIED; exact two blobs selected, engineering postpush audit required",
+    "expectedHead": "41d3626242c1114d363e4da1a28ff98387b9eaf1",
+    "qaSelectorsExcluded": true,
+    "sourceBlob": "031a92ed195df77fa1e66b6844d88af27720ada8",
+    "testBlob": "396018f5f0eda7de9b5e56de86094a24edd623b7"
+  }
+}
