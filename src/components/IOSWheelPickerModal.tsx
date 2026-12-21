@@ -173,7 +173,7 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 36, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className="relative z-10 w-full max-w-md rounded-[28px] bg-white/96 backdrop-blur-2xl shadow-[0_24px_60px_rgba(15,23,42,0.34)] border border-white/80 overflow-hidden"
+            className="relative z-10 w-full max-w-md rounded-[28px] bg-white shadow-[0_24px_60px_rgba(15,23,42,0.34)] border border-slate-200/80 overflow-hidden"
           >
             {/* Header */}
             <div className="px-4 pt-3 pb-2.5 border-b border-slate-100 space-y-2">

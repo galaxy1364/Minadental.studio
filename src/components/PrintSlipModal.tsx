@@ -223,10 +223,21 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
     return `${formatJalaliDisplay(jKey)} ساعت ${toPersianDigits(hhmm)} (تهران)`;
   })();
 
+  const slipAccentClass =
+    slip.kind === 'receipt' || slip.kind === 'official_invoice'
+      ? 'bg-emerald-600'
+      : slip.kind === 'pre_invoice'
+      ? 'bg-amber-500'
+      : slip.kind === 'lab_order' || slip.kind === 'implant_passport'
+      ? 'bg-indigo-600'
+      : slip.kind === 'prescription'
+      ? 'bg-sky-600'
+      : 'bg-rose-600';
+
   const modalNode = (
     <div
       dir="rtl"
-      className="md-print-slip-root fixed inset-0 z-[85] flex items-stretch sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-2 print:static print:bg-white print:p-0"
+      className="md-print-slip-root fixed inset-0 z-[85] flex items-stretch sm:items-center justify-center bg-slate-950/60 p-0 sm:p-2 print:static print:bg-white print:p-0"
       role="dialog"
       aria-modal="true"
       aria-label={slip.title}
@@ -239,10 +250,16 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
           hasRichDoc ? 'sm:max-w-[780px]' : 'sm:max-w-[540px]'
         } h-full sm:h-[96dvh] sm:max-h-[96dvh] overflow-y-auto rounded-none sm:rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 print:max-w-none print:h-auto print:max-h-none print:shadow-none print:border-0 print:rounded-none`}
       >
+        <div className={`h-1 w-full shrink-0 print:hidden ${slipAccentClass}`} />
         {/* Top Control Bar (hidden on print) */}
-        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
-          <span className="text-xs font-black text-slate-800">{slip.title} — پیش‌نمایش چاپ روی سربرگ</span>
-          <div className="flex items-center gap-1.5">
+        <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
+          <div className="min-w-0 flex-1 flex items-center gap-2">
+            <span className="truncate text-xs font-black text-slate-900">{slip.title}</span>
+            <span className="shrink-0 rounded-lg bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-black text-slate-600 whitespace-nowrap">
+              پیش‌نمایش چاپ
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
             {slip.kind === 'official_invoice' && (
               <RadioSelectField
                 title="نسخه فاکتور"
@@ -254,22 +271,22 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                   { value: 'insurance', label: 'نسخه بیمه تکمیلی' },
                   { value: 'tax', label: 'نسخه مالیاتی / مطب' },
                 ]}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-black text-slate-700"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black text-slate-700"
               />
             )}
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black flex items-center gap-1.5 transition"
+              className="min-h-[40px] px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black flex items-center gap-1.5 transition whitespace-nowrap"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>چاپ روی سربرگ / PDF</span>
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>چاپ / PDF</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="بستن"
-              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center justify-center"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0"
             >
               <X className="w-4 h-4" />
             </button>

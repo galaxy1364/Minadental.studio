@@ -41,6 +41,13 @@ const LiveBarcodeScannerModal = lazy(() =>
   }))
 );
 import { ModuleChip, ModulePageShell } from '../components/ModulePageShell';
+import {
+  groupItemsByJalaliMonth,
+  MonthlyCompactRow,
+  MonthlyGroupHeader,
+  useSectionViewMode,
+  ViewModeToggle,
+} from '../components/MonthlyViewPrimitives';
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge } from '../components/PalmerBadge';
 import { RadioSelectField } from '../components/RadioListPickerModal';
@@ -154,6 +161,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [feedback, setFeedback] = useState('');
   const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
   const [msgFilter, setMsgFilter] = useState<'all' | 'unread'>('all');
+  const [listViewMode, setListViewMode] = useSectionViewMode(mode, 'monthly');
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [invModalOpen, setInvModalOpen] = useState(false);
   const [editingInvId, setEditingInvId] = useState<string | undefined>(undefined);
   const [msgModalOpen, setMsgModalOpen] = useState(false);
@@ -949,45 +958,55 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       onBack={onBack}
       headerAction={
         mode === 'inventory' && canManageInventory ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              if (activeChip === 'autoclave') {
-                openNewAutoclaveSheet();
-              } else if (activeChip === 'orders') {
-                openNewPoSheet(false);
-              } else {
-                openNewInvSheet();
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(activeChip === 'stock' || activeChip === 'low' || activeChip === 'expiring') && (
+              <ViewModeToggle mode={listViewMode} onChange={setListViewMode} />
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                if (activeChip === 'autoclave') {
+                  openNewAutoclaveSheet();
+                } else if (activeChip === 'orders') {
+                  openNewPoSheet(false);
+                } else {
+                  openNewInvSheet();
+                }
+              }}
+              className="w-9 h-9 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-sm hover:bg-amber-700 active:scale-95 transition"
+              aria-label={
+                activeChip === 'autoclave'
+                  ? 'ثبت سیکل اتوکلاو'
+                  : activeChip === 'orders'
+                  ? 'سفارش خرید جدید'
+                  : 'کالای جدید'
               }
-            }}
-            className="w-10 h-10 rounded-full bg-amber-600 text-white flex items-center justify-center shadow-sm hover:bg-amber-700 active:scale-95 transition"
-            aria-label={
-              activeChip === 'autoclave'
-                ? 'ثبت سیکل اتوکلاو'
-                : activeChip === 'orders'
-                ? 'سفارش خرید جدید'
-                : 'کالای جدید'
-            }
-          >
-            <Plus className="w-5 h-5" />
-          </button>
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          </div>
         ) : mode === 'messages' ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              setMsgTargetName('');
-              setMsgTargetPhone('');
-              setMsgTitle('');
-              setMsgBody('');
-              setMsgModalOpen(true);
-            }}
-            className="w-10 h-10 rounded-full bg-sky-600 text-white flex items-center justify-center shadow-sm hover:bg-sky-700 active:scale-95 transition"
-            aria-label="پیام جدید"
-          >
-            <Plus className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {activeChip === 'history' && (
+              <ViewModeToggle mode={listViewMode} onChange={setListViewMode} />
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setMsgTargetName('');
+                setMsgTargetPhone('');
+                setMsgTitle('');
+                setMsgBody('');
+                setMsgModalOpen(true);
+              }}
+              className="w-9 h-9 rounded-full bg-sky-600 text-white flex items-center justify-center shadow-sm hover:bg-sky-700 active:scale-95 transition"
+              aria-label="پیام جدید"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          </div>
         ) : mode === 'marketing' ? (
           <button
             type="button"
@@ -1154,6 +1173,51 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               </div>
             )}
 
+            {listViewMode === 'monthly' && filteredInventory.length > 0 ? (
+              <div className="space-y-2">
+                {groupItemsByJalaliMonth(filteredInventory, (it) => it.expiryKey, undefined, 'asc').map(
+                  (group) => {
+                    const gKey = `inv-${group.ymKey}`;
+                    const collapsed = Boolean(collapsedMonths[gKey]);
+                    return (
+                      <div key={gKey} className="space-y-1.5">
+                        <MonthlyGroupHeader
+                          label={group.label === 'سایر موارد' ? 'اقلام بدون انقضا' : `انقضا ${group.label}`}
+                          count={group.items.length}
+                          countUnit="قلم"
+                          collapsed={collapsed}
+                          onToggle={() =>
+                            setCollapsedMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                          }
+                        />
+                        {!collapsed && (
+                          <div className="space-y-1.5">
+                            {group.items.map((item) => {
+                              const isLow = item.quantity <= item.minQuantity;
+                              const isExp = Boolean(item.expiryKey && item.expiryKey < today);
+                              const tone = isExp ? 'rose' : isLow ? 'amber' : 'emerald';
+                              return (
+                                <MonthlyCompactRow
+                                  key={item.id}
+                                  tone={tone}
+                                  title={item.name}
+                                  subtitle={`${item.category || 'مصرفی'}${item.expiryKey ? ` · انقضا ${formatJalaliDisplay(item.expiryKey)}` : ''}${item.location ? ` · ${item.location}` : ''}`}
+                                  metric={`${toPersianDigits(item.quantity)} ${item.unit || 'عدد'}`}
+                                  metricTone={tone}
+                                  badgeText={isExp ? 'منقضی' : isLow ? 'کسری' : 'موجود'}
+                                  badgeTone={tone}
+                                  onClick={() => openEditInvSheet(item)}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            ) : (
             <PaginatedCardList
               items={filteredInventory}
               pageSize={30}
@@ -1405,6 +1469,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               );
             }}
           />
+            )}
 
           {/* Live Implant Barcode Consumption Log inside the Fixtures Chip */}
           {activeChip === 'fixtures' && (
@@ -2138,6 +2203,61 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </button>
           </div>
 
+          {listViewMode === 'monthly' && messages.length > 0 ? (() => {
+            const msgFiltered = messages.filter((m) => {
+              if (msgFilter === 'unread' && m.read) return false;
+              const q = normalizePersianSearch(searchQuery);
+              if (!q) return true;
+              return (
+                matchesPersianSearch(m.title, q) ||
+                matchesPersianSearch(m.body, q) ||
+                matchesPersianSearch(m.targetName, q) ||
+                matchesPersianSearch(m.targetPhone, q)
+              );
+            });
+            return msgFiltered.length > 0 ? (
+              <div className="space-y-2">
+                {groupItemsByJalaliMonth(msgFiltered, (m) => m.sentDateKey).map((group) => {
+                  const gKey = `msg-${group.ymKey}`;
+                  const collapsed = Boolean(collapsedMonths[gKey]);
+                  return (
+                    <div key={gKey} className="space-y-1.5">
+                      <MonthlyGroupHeader
+                        label={group.label}
+                        count={group.items.length}
+                        countUnit="پیام"
+                        collapsed={collapsed}
+                        onToggle={() =>
+                          setCollapsedMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                        }
+                      />
+                      {!collapsed && (
+                        <div className="space-y-1.5">
+                          {group.items.map((m) => (
+                            <MonthlyCompactRow
+                              key={m.id}
+                              tone={!m.read ? 'indigo' : m.status === 'draft' ? 'amber' : 'emerald'}
+                              title={`${m.targetName || 'بیمار'} · ${m.title}`}
+                              subtitle={`${m.body.slice(0, 48)} · ${formatJalaliDisplay(m.sentDateKey)}`}
+                              metric={m.sentTime ? toPersianDigits(m.sentTime) : undefined}
+                              metricTone="slate"
+                              badgeText={!m.read ? 'جدید' : m.status === 'draft' ? 'پیش‌نویس' : m.status === 'scheduled' ? 'زمان‌بندی' : 'ارسال‌شده'}
+                              badgeTone={!m.read ? 'indigo' : m.status === 'draft' ? 'amber' : 'emerald'}
+                              onClick={() => setListViewMode('cards')}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white/95 border border-slate-200/80 p-5 text-center text-xs font-bold text-slate-500">
+                پیامی با این فیلتر یافت نشد.
+              </div>
+            );
+          })() : (
           <PaginatedCardList
             items={messages.filter((m) => {
               if (msgFilter === 'unread' && m.read) return false;
@@ -2285,6 +2405,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               );
             }}
           />
+          )}
         </div>
       )}
 

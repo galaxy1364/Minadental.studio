@@ -71,7 +71,7 @@ export const BuildSyncModal: React.FC<BuildSyncModalProps> = ({ open, onClose })
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 40, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.85 }}
-            className="relative z-10 w-full max-w-lg rounded-3xl bg-white/98 backdrop-blur-2xl p-4 sm:p-6 shadow-2xl border border-slate-200/90 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="relative z-10 w-full max-w-lg rounded-3xl bg-white p-4 sm:p-6 shadow-2xl border border-slate-200/90 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             {/* Top Sheet Drag Handle on mobile */}
             <div className="mx-auto w-12 h-1 rounded-full bg-slate-300 sm:hidden" />

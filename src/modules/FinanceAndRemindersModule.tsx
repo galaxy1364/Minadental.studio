@@ -77,11 +77,14 @@ import {
   RecordColorTagId,
   recordSubmissionFingerprint,
   setRecordColorTag,
+  useColorTagsVersion,
 } from '../utils/smartWorkflowTracker';
 import {
   groupItemsByJalaliMonth,
   MonthlyCompactRow,
   MonthlyGroupHeader,
+  useSectionViewMode,
+  ViewModeToggle,
 } from '../components/MonthlyViewPrimitives';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
@@ -270,7 +273,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [checkStatusFilter, setCheckStatusFilter] = useState<
     'all' | 'pending' | 'cleared' | 'bounced' | 'endorsed' | 'returned'
   >('all');
+  const [checkColorFilter, setCheckColorFilter] = useState<RecordColorTagId>('none');
+  const colorTagsVersion = useColorTagsVersion();
   const [checkViewMode, setCheckViewMode] = useState<'monthly' | 'cards'>('monthly');
+  const [overviewViewMode, setOverviewViewMode] = useSectionViewMode('fin_overview', 'monthly');
+  const [remViewMode, setRemViewMode] = useSectionViewMode('reminders', 'monthly');
   const [collapsedCheckMonths, setCollapsedCheckMonths] = useState<Record<string, boolean>>({});
   const [finColorTag, setFinColorTag] = useState<RecordColorTagId>('none');
   const [expandedCheckRowId, setExpandedCheckRowId] = useState<string | null>(null);
@@ -893,6 +900,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         if (checkStatusFilter === 'bounced' && f.status !== 'bounced') return false;
         if (checkStatusFilter === 'endorsed' && !f.endorsedTo) return false;
         if (checkStatusFilter === 'returned' && f.status !== 'returned') return false;
+        if (checkColorFilter !== 'none' && getRecordColorTag(f.id) !== checkColorFilter) return false;
       }
       if (activeChip === 'guarantee' && f.kind !== 'guarantee_check') return false;
       if (activeChip === 'promissory' && f.kind !== 'promissory_note') return false;
@@ -906,7 +914,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         matchesPersianSearch(f.guarantorName, q)
       );
     });
-  }, [financials, activeChip, checkStatusFilter, searchQuery]);
+  }, [financials, activeChip, checkStatusFilter, checkColorFilter, colorTagsVersion, searchQuery]);
 
   const groupedChecksByMonth = useMemo(() => {
     if (activeChip !== 'checks') return [];
@@ -2069,17 +2077,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <Plus className="w-5 h-5" />
           </button>
         ) : mode === 'reminders' ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              setRemModalOpen(true);
-            }}
-            className="w-10 h-10 rounded-full bg-red-500 text-white flex items-center justify-center shadow-sm hover:bg-red-600 active:scale-95 transition"
-            aria-label="یادآوری جدید"
-          >
-            <Plus className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <ViewModeToggle mode={remViewMode} onChange={setRemViewMode} />
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setRemModalOpen(true);
+              }}
+              className="w-9 h-9 rounded-full bg-red-500 text-white flex items-center justify-center shadow-sm hover:bg-red-600 active:scale-95 transition"
+              aria-label="یادآوری جدید"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          </div>
         ) : undefined
       }
     >
@@ -2236,31 +2247,98 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'همه' },
-                  { id: 'income', label: 'درآمد' },
-                  { id: 'expense', label: 'هزینه' },
-                ] as const
-              ).map((flt) => (
-                <button
-                  key={flt.id}
-                  type="button"
-                  onClick={() => setOverviewFilter(flt.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-black transition ${
-                    overviewFilter === flt.id
-                      ? 'bg-green-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {flt.label}
-                </button>
-              ))}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'همه' },
+                    { id: 'income', label: 'درآمد' },
+                    { id: 'expense', label: 'هزینه' },
+                  ] as const
+                ).map((flt) => (
+                  <button
+                    key={flt.id}
+                    type="button"
+                    onClick={() => setOverviewFilter(flt.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-black transition ${
+                      overviewFilter === flt.id
+                        ? 'bg-green-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {flt.label}
+                  </button>
+                ))}
+              </div>
+              <ViewModeToggle mode={overviewViewMode} onChange={setOverviewViewMode} />
             </div>
           </div>
 
           {/* Transaction List */}
+          {overviewViewMode === 'monthly' && filteredOverviewFinancials.length > 0 ? (
+            <div className="space-y-2">
+              {groupItemsByJalaliMonth(
+                filteredOverviewFinancials,
+                (f) => f.dueDateKey || f.issueDateKey,
+                (f) => f.amount
+              ).map((group) => {
+                const gKey = `ov-${group.ymKey}`;
+                const collapsed = Boolean(collapsedCheckMonths[gKey]);
+                return (
+                  <div key={gKey} className="space-y-1.5">
+                    <MonthlyGroupHeader
+                      label={group.label}
+                      count={group.items.length}
+                      countUnit="تراکنش"
+                      totalAmount={group.totalAmount}
+                      showTotal
+                      totalTone="emerald"
+                      collapsed={collapsed}
+                      onToggle={() =>
+                        setCollapsedCheckMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                      }
+                    />
+                    {!collapsed && (
+                      <div className="space-y-1.5">
+                        {group.items.map((f) => {
+                          const isExpKind = f.kind === 'expense';
+                          const tid = getRecordColorTag(f.id);
+                          const hex =
+                            tid !== 'none'
+                              ? RECORD_COLOR_TAGS.find((t) => t.id === tid)?.hex
+                              : undefined;
+                          const tone =
+                            f.status === 'bounced'
+                              ? 'rose'
+                              : isExpKind
+                              ? 'rose'
+                              : f.status === 'paid'
+                              ? 'emerald'
+                              : 'amber';
+                          return (
+                            <MonthlyCompactRow
+                              key={f.id}
+                              tone={tone}
+                              customDotHex={hex}
+                              title={f.patientName || f.title}
+                              subtitle={`${f.title} · ${formatJalaliDisplay(f.dueDateKey || f.issueDateKey || '')}`}
+                              metric={`${isExpKind ? '-' : ''}${shortToman(f.amount)}`}
+                              metricTone={tone}
+                              badgeText={FIN_STATUS_LABELS[f.status]}
+                              badgeTone={tone}
+                              onClick={() => {
+                                if (isAdminUser) setAdminEditTarget({ type: 'financial', record: f });
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <PaginatedCardList
             items={filteredOverviewFinancials}
             pageSize={30}
@@ -2404,6 +2482,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               );
             }}
           />
+          )}
         </div>
       )}
 
@@ -2544,6 +2623,40 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     >
                       کارتی
                     </button>
+                  </div>
+                )}
+                {activeChip === 'checks' && (
+                  <div className="flex items-center gap-1 shrink-0" role="group" aria-label="فیلتر تگ رنگی چک">
+                    {RECORD_COLOR_TAGS.filter((t) => t.id !== 'none').map((t) => {
+                      const active = checkColorFilter === t.id;
+                      const dotCls =
+                        t.id === 'rose'
+                          ? 'bg-rose-400'
+                          : t.id === 'amber'
+                          ? 'bg-amber-400'
+                          : t.id === 'yellow'
+                          ? 'bg-yellow-300'
+                          : t.id === 'lime'
+                          ? 'bg-lime-300'
+                          : t.id === 'blue'
+                          ? 'bg-blue-400'
+                          : 'bg-violet-400';
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          title={`فیلتر رنگ ${t.label}`}
+                          aria-label={`فیلتر رنگ ${t.label}`}
+                          aria-pressed={active}
+                          onClick={() => setCheckColorFilter(active ? 'none' : t.id)}
+                          className={`w-4 h-4 rounded-full transition shrink-0 ${dotCls} ${
+                            active
+                              ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1 scale-110'
+                              : 'opacity-65 hover:opacity-100'
+                          }`}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -3192,6 +3305,15 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {checkColorFilter !== 'none' && activeChip === 'checks' && (
+                        <button
+                          type="button"
+                          onClick={() => setCheckColorFilter('none')}
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                        >
+                          پاک کردن فیلتر رنگ
+                        </button>
+                      )}
                       {searchQuery.trim() && (
                         <button
                           type="button"
@@ -4330,6 +4452,88 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </button>
           )}
 
+          {remViewMode === 'monthly' && notifications.length > 0 ? (() => {
+            const remFiltered = notifications.filter((n) => {
+              if (activeChip === 'today_rem' && n.daysLeft !== 0) return false;
+              if (activeChip === 'overdue_rem' && n.daysLeft >= 0) return false;
+              if (activeChip === 'urgent_rem' && n.urgency !== 'urgent') return false;
+              if (
+                activeChip === 'my_rem' &&
+                !(
+                  (n.assignedToStaffId && n.assignedToStaffId === activeStaff?.id) ||
+                  (n.assignedToName && activeStaff?.name && n.assignedToName === activeStaff.name)
+                )
+              ) {
+                return false;
+              }
+              const q = normalizePersianSearch(searchQuery);
+              if (!q) return true;
+              return (
+                matchesPersianSearch(n.title, q) ||
+                matchesPersianSearch(n.subtitle, q) ||
+                matchesPersianSearch(n.patientName, q) ||
+                matchesPersianSearch(n.dueDateKey, q)
+              );
+            });
+            return remFiltered.length > 0 ? (
+              <div className="space-y-2">
+                {groupItemsByJalaliMonth(remFiltered, (n) => n.dueDateKey, undefined, 'asc').map(
+                  (group) => {
+                    const gKey = `rem-${group.ymKey}`;
+                    const collapsed = Boolean(collapsedCheckMonths[gKey]);
+                    return (
+                      <div key={gKey} className="space-y-1.5">
+                        <MonthlyGroupHeader
+                          label={group.label}
+                          count={group.items.length}
+                          countUnit="یادآور"
+                          collapsed={collapsed}
+                          onToggle={() =>
+                            setCollapsedCheckMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
+                          }
+                        />
+                        {!collapsed && (
+                          <div className="space-y-1.5">
+                            {group.items.map((n) => {
+                              const tone =
+                                n.daysLeft < 0
+                                  ? 'rose'
+                                  : n.urgency === 'urgent' || n.daysLeft === 0
+                                  ? 'amber'
+                                  : 'indigo';
+                              return (
+                                <MonthlyCompactRow
+                                  key={n.id}
+                                  tone={tone}
+                                  title={n.patientName ? `${n.patientName} · ${n.title}` : n.title}
+                                  subtitle={`${n.subtitle || 'یادآوری مطب'} · ${formatJalaliDisplay(n.dueDateKey)}`}
+                                  metric={
+                                    n.daysLeft < 0
+                                      ? `${toPersianDigits(Math.abs(n.daysLeft))} روز گذشته`
+                                      : n.daysLeft === 0
+                                      ? 'امروز'
+                                      : `${toPersianDigits(n.daysLeft)} روز مانده`
+                                  }
+                                  metricTone={tone}
+                                  badgeText={n.urgency === 'urgent' ? 'فوری' : 'عادی'}
+                                  badgeTone={n.urgency === 'urgent' ? 'rose' : tone}
+                                  onClick={() => setRemViewMode('cards')}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white/95 border border-slate-200/80 p-5 text-center text-xs font-bold text-slate-500">
+                یادآوری با این فیلتر یافت نشد.
+              </div>
+            );
+          })() : (
           <PaginatedCardList
             items={notifications.filter((n) => {
               if (activeChip === 'today_rem' && n.daysLeft !== 0) return false;
@@ -4713,6 +4917,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               );
             }}
           />
+          )}
         </div>
       )}
 

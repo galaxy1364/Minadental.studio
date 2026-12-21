@@ -635,7 +635,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             data-testid="conflict-inbox-banner"
             className="fixed top-14 left-2 right-2 z-[56] pointer-events-none"
           >
-            <div className="pointer-events-auto max-w-2xl mx-auto rounded-2xl bg-amber-50/95 backdrop-blur-md border border-amber-300 px-3.5 py-2.5 text-xs font-bold text-amber-950 flex items-center justify-between gap-2 shadow-lg">
+            <div className="pointer-events-auto max-w-2xl mx-auto rounded-2xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs font-bold text-amber-950 flex items-center justify-between gap-2 shadow-lg">
               <span className="flex items-center gap-2 min-w-0">
                 <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600" />
                 <span className="truncate">
@@ -787,7 +787,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/50 backdrop-blur-xs"
+              className="absolute inset-0 bg-slate-950/60"
               onClick={() => setNotifOpen(false)}
             />
             <motion.aside
@@ -804,7 +804,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 }
               }}
               transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
-              className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white/98 backdrop-blur-2xl shadow-2xl flex flex-col"
+              className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white shadow-2xl flex flex-col"
             >
               <div className="p-4 bg-gradient-to-l from-rose-500 via-violet-500 to-indigo-500 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -1076,7 +1076,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/55 backdrop-blur-xs"
+              className="absolute inset-0 bg-slate-950/60"
               onClick={() => setAccountOpen(false)}
             />
             <motion.div
@@ -1084,7 +1084,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 40, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 380, damping: 29, mass: 0.85 }}
-              className="relative z-10 w-full max-w-md rounded-3xl bg-white/98 backdrop-blur-2xl p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[88vh] overflow-y-auto"
+              className="relative z-10 w-full max-w-md rounded-3xl bg-white p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[88vh] overflow-y-auto"
             >
               <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
               <div className="flex items-center justify-between">
@@ -1339,7 +1339,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
           className="fixed inset-0 z-[72] flex items-end sm:items-center justify-center p-2 sm:p-4"
         >
           <div
-            className="absolute inset-0 bg-slate-950/55 backdrop-blur-xs"
+            className="absolute inset-0 bg-slate-950/60"
             onClick={() => setConflictOpen(false)}
           />
           <div className="relative z-10 w-full max-w-lg rounded-3xl bg-white border border-amber-200 shadow-2xl p-4 sm:p-5 space-y-4 max-h-[88vh] overflow-y-auto">

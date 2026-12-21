@@ -404,3 +404,13 @@ export function setRecordColorTag(recordId: string, tagId: RecordColorTagId): vo
   }
 }
 
+export function useColorTagsVersion(): number {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onUpdate = () => setVersion((v) => v + 1);
+    window.addEventListener(UPDATE_EVENT, onUpdate);
+    return () => window.removeEventListener(UPDATE_EVENT, onUpdate);
+  }, []);
+  return version;
+}

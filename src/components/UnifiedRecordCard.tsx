@@ -208,7 +208,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
       <article
         data-mina-card="true"
         data-mina-module={moduleId}
-        className="w-full rounded-[24px] bg-white/96 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/75 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.10),0_1px_2px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.96)] dark:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-[box-shadow,border-color] duration-200 hover:border-slate-300/90 hover:shadow-[0_12px_30px_-12px_rgba(15,23,42,0.14)]"
+        className="w-full rounded-[24px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/75 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.10),0_1px_2px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.96)] dark:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-[box-shadow,border-color] duration-200 hover:border-slate-300/90 hover:shadow-[0_12px_30px_-12px_rgba(15,23,42,0.14)]"
       >
         {/* FIXED 9-SLOT GEOMETRIC HEADER (Exact locked height & zero overlap across all modules) */}
         <div className="px-3.5 pt-2.5 pb-2 space-y-2">

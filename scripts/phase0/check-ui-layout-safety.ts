@@ -382,6 +382,7 @@ for (const modRel of [
   'src/modules/PatientsAndTreatmentsModule.tsx',
   'src/modules/LabAndImplantModule.tsx',
   'src/modules/AppointmentsAndCalendarModule.tsx',
+  'src/modules/InventoryMessagesMarketingAI.tsx',
 ]) {
   const modSrc = fs.readFileSync(path.join(root, modRel), 'utf8');
   if (!modSrc.includes('MonthlyCompactRow') || !modSrc.includes('MonthlyGroupHeader')) {
@@ -391,6 +392,43 @@ for (const modRel of [
 const aiWsFile = fs.readFileSync(path.join(root, 'src/components/AIAgentWorkspace.tsx'), 'utf8');
 if (!aiWsFile.includes('getProposalReceiptRows') || !aiWsFile.includes('autoSendVoice') || !aiWsFile.includes('formatSayadiGrouped')) {
   violations.push('src/components/AIAgentWorkspace.tsx must keep Iranian banking receipt preview (getProposalReceiptRows/formatSayadiGrouped) and autoSendVoice');
+}
+const stepPopFile = fs.readFileSync(path.join(root, 'src/components/StepConfirmPopup.tsx'), 'utf8');
+if (stepPopFile.includes('backdrop-blur-xs') || !stepPopFile.includes('پیش‌نمایش عملیات')) {
+  violations.push('src/components/StepConfirmPopup.tsx must keep Iranian banking receipt layout without backdrop-blur-xs');
+}
+
+// 18. Lock Phase 30 PrintSlipModal Banking Header & Inline Color-Tag Filters on Checks and Expenses
+const printSlipFile = fs.readFileSync(path.join(root, 'src/components/PrintSlipModal.tsx'), 'utf8');
+if (printSlipFile.includes('backdrop-blur-xs') || !printSlipFile.includes('slipAccentClass')) {
+  violations.push('src/components/PrintSlipModal.tsx must keep kind-aware banking top accent bar without backdrop-blur-xs');
+}
+if (!financeFile.includes('checkColorFilter')) {
+  violations.push('src/modules/FinanceAndRemindersModule.tsx must keep zero-extra-height inline checkColorFilter');
+}
+if (!finExtFile.includes('expColorFilter')) {
+  violations.push('src/components/FinanceExtendedTabs.tsx must keep zero-extra-height inline expColorFilter');
+}
+
+// 19. Lock Preview Stability & Fast Section Loading (no dev/iframe reload loops, pre-bundled deps)
+const pwaInstallFile = fs.readFileSync(path.join(root, 'src/components/PWAInstall.tsx'), 'utf8');
+if (!pwaInstallFile.includes('import.meta.env.DEV || isInIframe')) {
+  violations.push('src/components/PWAInstall.tsx must guard useLiveBuildSync inside DEV/iframe preview');
+}
+const viteConfigFile = fs.readFileSync(path.join(root, 'vite.config.ts'), 'utf8');
+for (const dep of ['firebase/firestore', 'three', '@zxing/browser']) {
+  if (!viteConfigFile.includes(`'${dep}'`)) {
+    violations.push(`vite.config.ts optimizeDeps.include must pre-bundle '${dep}' to prevent mid-session 504 dep reloads`);
+  }
+}
+
+// 20. Lock Phase 32 GPU-Safe MinaCard (zero backdrop-blur) & Live Color-Tag Filter Reactivity
+const minaCardFile = fs.readFileSync(path.join(root, 'src/components/UnifiedRecordCard.tsx'), 'utf8');
+if (minaCardFile.includes('backdrop-blur')) {
+  violations.push('src/components/UnifiedRecordCard.tsx (MinaCard) must not use backdrop-blur in scrolling card lists');
+}
+if (!financeFile.includes('useColorTagsVersion') || !finExtFile.includes('useColorTagsVersion')) {
+  violations.push('Finance views must subscribe to useColorTagsVersion for instant color-tag filter updates');
 }
 
 console.log(`UI Layout Safety Gate scanned ${tsxFiles.length} TSX files. Violations: ${violations.length}`);

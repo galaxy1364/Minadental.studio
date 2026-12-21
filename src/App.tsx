@@ -32,6 +32,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
       }
     }
     if (
+      !import.meta.env.DEV &&
       typeof window !== 'undefined' &&
       typeof sessionStorage !== 'undefined' &&
       (typeof navigator === 'undefined' || navigator.onLine !== false)
@@ -170,12 +171,19 @@ const PublicCourierQrPortal = lazyWithRetry(
 );
 const SettingsBackupStaffModule = lazyWithRetry(loadSettingsModule, 'settings');
 
-const ModuleLoadingSkeleton: React.FC = () => (
-  <div dir="rtl" className="mx-auto max-w-2xl px-4 pt-20 pb-28 space-y-4 animate-pulse">
-    <div className="h-12 rounded-2xl bg-slate-200/70" />
-    <div className="h-28 rounded-3xl bg-white/80 border border-slate-200/60" />
-    <div className="h-44 rounded-3xl bg-white/80 border border-slate-200/60" />
-    <div className="h-24 rounded-3xl bg-white/70 border border-slate-200/60" />
+const ModuleLoadingSkeleton: React.FC<{ label?: string }> = ({ label }) => (
+  <div dir="rtl" className="mx-auto max-w-2xl px-4 pt-20 pb-28 space-y-3">
+    <div className="rounded-2xl bg-white border border-slate-200/80 px-4 py-3 flex items-center justify-between shadow-2xs">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className="w-4 h-4 rounded-full border-2 border-teal-600 border-t-transparent animate-spin shrink-0" />
+        <span className="text-xs font-black text-slate-800 truncate">
+          {label ? `در حال باز کردن «${label}»...` : 'در حال بارگذاری بخش...'}
+        </span>
+      </div>
+      <span className="text-[10px] font-black text-slate-400 shrink-0">لطفاً صبر کنید</span>
+    </div>
+    <div className="h-20 rounded-2xl bg-white/90 border border-slate-200/70" />
+    <div className="h-36 rounded-2xl bg-white/90 border border-slate-200/70" />
   </div>
 );
 
@@ -307,8 +315,8 @@ const MinaDentalShell: React.FC = () => {
 
   // Warm up primary module chunks during idle time AFTER authentication so switching tabs is instant
   useEffect(() => {
-    if (!firebaseUser || typeof window === 'undefined') return;
-    const warmModules: ModuleId[] = ['appointments', 'patients', 'finance', 'lab'];
+    if (import.meta.env.DEV || !firebaseUser || typeof window === 'undefined') return;
+    const warmModules: ModuleId[] = ['appointments', 'patients'];
     let cancelled = false;
     const timers: number[] = [];
     const scheduleWarm = () => {
@@ -453,7 +461,7 @@ const MinaDentalShell: React.FC = () => {
                 scopeLabel={MODULE_LABELS[activeModule] || activeModule}
                 onReturnDashboard={() => navigate('dashboard')}
               >
-                <Suspense fallback={<ModuleLoadingSkeleton />}>
+                <Suspense fallback={<ModuleLoadingSkeleton label={MODULE_LABELS[activeModule]} />}>
                   {(activeModule === 'patients' || activeModule === 'treatments') && (
                     <PatientsAndTreatmentsModule
                       mode={activeModule}

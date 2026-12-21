@@ -159,6 +159,14 @@ export function useLiveBuildVersion() {
 
   useEffect(() => {
     let mounted = true;
+    const isInIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+    if (import.meta.env.DEV || isInIframe) return;
     const baseUrl = import.meta.env.BASE_URL || '/';
 
     const checkRemoteBuild = async () => {

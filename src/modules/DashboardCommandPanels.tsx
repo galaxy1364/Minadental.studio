@@ -1237,9 +1237,9 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                 ? 'مالی، سررسیدها و صندوق کلینیک'
                 : 'پیگیری‌های فوری کلینیک'
             }
-            className="fixed inset-0 z-[52] bg-slate-50/98 backdrop-blur-2xl flex flex-col"
+            className="fixed inset-0 z-[52] bg-slate-50 flex flex-col"
           >
-            <header className="sticky top-0 z-10 px-3 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 bg-white/95 backdrop-blur-xl border-b border-slate-200/80 shadow-2xs">
+            <header className="sticky top-0 z-10 px-3 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 bg-white border-b border-slate-200/80 shadow-2xs">
               <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div

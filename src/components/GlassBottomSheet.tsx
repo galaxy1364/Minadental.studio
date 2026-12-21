@@ -172,7 +172,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
             transition={{ duration: 0.14 }}
             onClick={onClose}
             className={`absolute inset-0 ${
-              isStacked ? 'bg-slate-950/50' : 'bg-slate-950/60 sm:backdrop-blur-xs'
+              isStacked ? 'bg-slate-950/50' : 'bg-slate-950/60'
             }`}
           />
 

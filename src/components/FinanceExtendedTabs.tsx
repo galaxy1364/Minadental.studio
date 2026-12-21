@@ -41,6 +41,7 @@ import {
   RecordColorTagId,
   recordSubmissionFingerprint,
   setRecordColorTag,
+  useColorTagsVersion,
 } from '../utils/smartWorkflowTracker';
 import { useClinic } from '../context/ClinicContext';
 import {
@@ -247,6 +248,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   /* ==================== 2. EXPENSES & PAYROLL STATE ==================== */
   const [expSection, setExpSection] = useState<'expenses' | 'payroll'>('expenses');
   const [expCategoryFilter, setExpCategoryFilter] = useState<string>('all');
+  const [expColorFilter, setExpColorFilter] = useState<RecordColorTagId>('none');
+  const colorTagsVersion = useColorTagsVersion();
   const [payrollYear, setPayrollYear] = useState(todayJalali.jy);
   const [payrollMonth, setPayrollMonth] = useState(todayJalali.jm);
   const payrollMonthKey = `${payrollYear}/${String(payrollMonth).padStart(2, '0')}`;
@@ -378,6 +381,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         if (expCategoryFilter !== 'all' && (f.expenseCategory || 'other') !== expCategoryFilter) {
           return false;
         }
+        if (expColorFilter !== 'none' && getRecordColorTag(f.id) !== expColorFilter) {
+          return false;
+        }
         if (!q) return true;
         return (
           matchesPersianSearch(f.title, q) ||
@@ -386,7 +392,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         );
       })
       .sort((a, b) => b.dueDateKey.localeCompare(a.dueDateKey));
-  }, [financials, expCategoryFilter, searchQuery]);
+  }, [financials, expCategoryFilter, expColorFilter, colorTagsVersion, searchQuery]);
 
   const salariedStaffRows = useMemo(() => {
     const monthPrefix = `${payrollYear}-${String(payrollMonth).padStart(2, '0')}`;
@@ -1204,15 +1210,49 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       <ViewModeToggle mode={expViewMode} onChange={setExpViewMode} />
                     </div>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">در انتظار پرداخت</span>
-                    <strong className="font-black text-amber-600">
-                      {shortToman(
-                        clinicExpensesList
-                          .filter((f) => f.status === 'pending')
-                          .reduce((s, f) => s + f.amount, 0)
-                      )}
-                    </strong>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">در انتظار پرداخت</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1" role="group" aria-label="فیلتر تگ رنگی هزینه">
+                        {RECORD_COLOR_TAGS.filter((t) => t.id !== 'none').map((t) => {
+                          const active = expColorFilter === t.id;
+                          const dotCls =
+                            t.id === 'rose'
+                              ? 'bg-rose-400'
+                              : t.id === 'amber'
+                              ? 'bg-amber-400'
+                              : t.id === 'yellow'
+                              ? 'bg-yellow-300'
+                              : t.id === 'lime'
+                              ? 'bg-lime-300'
+                              : t.id === 'blue'
+                              ? 'bg-blue-400'
+                              : 'bg-violet-400';
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              title={`فیلتر رنگ ${t.label}`}
+                              aria-label={`فیلتر رنگ ${t.label}`}
+                              aria-pressed={active}
+                              onClick={() => setExpColorFilter(active ? 'none' : t.id)}
+                              className={`w-3.5 h-3.5 rounded-full transition shrink-0 ${dotCls} ${
+                                active
+                                  ? 'ring-2 ring-slate-900 ring-offset-1 scale-110'
+                                  : 'opacity-65 hover:opacity-100'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                      <strong className="font-black text-amber-600 whitespace-nowrap">
+                        {shortToman(
+                          clinicExpensesList
+                            .filter((f) => f.status === 'pending')
+                            .reduce((s, f) => s + f.amount, 0)
+                        )}
+                      </strong>
+                    </div>
                   </div>
                 </div>
                 {canManageFinance && (
@@ -1343,11 +1383,22 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   </div>
                   <div className="space-y-1">
                     <p className="text-sm font-black text-slate-800">
-                      هنوز هزینه‌ای ثبت نشده است
+                      {expColorFilter !== 'none'
+                        ? 'هزینه‌ای با این تگ رنگی یافت نشد'
+                        : 'هنوز هزینه‌ای ثبت نشده است'}
                     </p>
                   </div>
-                  {canManageFinance && (
-                    <div className="pt-1">
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {expColorFilter !== 'none' && (
+                      <button
+                        type="button"
+                        onClick={() => setExpColorFilter('none')}
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      >
+                        پاک کردن فیلتر رنگ
+                      </button>
+                    )}
+                    {canManageFinance && (
                       <button
                         type="button"
                         onClick={() => setExpModalOpen(true)}
@@ -1356,8 +1407,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <Plus className="w-3.5 h-3.5" />
                         <span>ثبت هزینه جدید</span>
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               }
               renderItem={(f) => (
