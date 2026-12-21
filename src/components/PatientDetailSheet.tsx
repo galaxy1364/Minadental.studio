@@ -5312,6 +5312,26 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     }
                   >
                     <div className="space-y-2.5">
+                      {/* Fixed, orderly, color-coded implant timeline dates */}
+                      <div className="grid grid-cols-2 gap-1.5 text-[10.5px] tabular-nums">
+                        <div className="rounded-xl bg-blue-50/90 border border-blue-200/80 px-2.5 py-1.5 flex items-center justify-between gap-1">
+                          <span className="font-bold text-blue-700">جراحی</span>
+                          <span className="font-black text-blue-950">{formatJalaliDisplay(im.surgeryDateKey)}</span>
+                        </div>
+                        <div className="rounded-xl bg-amber-50/90 border border-amber-200/80 px-2.5 py-1.5 flex items-center justify-between gap-1">
+                          <span className="font-bold text-amber-700">هیلینگ</span>
+                          <span className="font-black text-amber-950">{formatJalaliDisplay(im.healingDateKey)}</span>
+                        </div>
+                        <div className="rounded-xl bg-violet-50/90 border border-violet-200/80 px-2.5 py-1.5 flex items-center justify-between gap-1">
+                          <span className="font-bold text-violet-700">قالب‌گیری</span>
+                          <span className="font-black text-violet-950">{formatJalaliDisplay(im.impressionDateKey)}</span>
+                        </div>
+                        <div className="rounded-xl bg-emerald-50/90 border border-emerald-200/80 px-2.5 py-1.5 flex items-center justify-between gap-1">
+                          <span className="font-bold text-emerald-700">تحویل روکش</span>
+                          <span className="font-black text-emerald-950">{formatJalaliDisplay(im.deliveryDateKey)}</span>
+                        </div>
+                      </div>
+
                       {im.fixtureBarcode && (
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span
@@ -5329,21 +5349,33 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         </div>
                       )}
                       {im.extraUnits && im.extraUnits.length > 0 && (
-                        <div className="rounded-xl bg-cyan-50/70 border border-cyan-200/80 p-2 space-y-1">
-                          <span className="text-[10px] font-black text-cyan-900 block">
+                        <div className="rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-2 space-y-1.5">
+                          <span className="text-[10.5px] font-black text-indigo-900 block">
                             فیکسچرهای همزمان در این پرونده:
                           </span>
                           {im.extraUnits.map((ex) => (
                             <div
                               key={ex.id}
-                              className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-slate-800"
+                              className="rounded-lg bg-white border border-indigo-100 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
                             >
-                              <span className="truncate">
-                                {ex.toothPalmer} · {ex.brand}
-                                {ex.implantSize ? ` (${ex.implantSize})` : ''}
-                              </span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <PalmerBadge code={ex.toothPalmer} accentHex="#4F46E5" size="xs" />
+                                <div className="min-w-0">
+                                  <span className="block font-black text-slate-900 truncate">
+                                    {ex.brand}
+                                    {ex.implantSize ? ` (${ex.implantSize})` : ''}
+                                  </span>
+                                  {(ex.doctorName || ex.surgeryDateKey) && (
+                                    <span className="block text-[10px] font-bold text-slate-500 truncate">
+                                      {[ex.doctorName, ex.surgeryDateKey ? formatJalaliDisplay(ex.surgeryDateKey) : '']
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                               {ex.fixtureBarcode && (
-                                <span dir="ltr" className="font-mono text-[10px] text-cyan-900 shrink-0">
+                                <span dir="ltr" className="font-mono text-[10px] text-indigo-900 shrink-0">
                                   {ex.fixtureBarcode}
                                 </span>
                               )}

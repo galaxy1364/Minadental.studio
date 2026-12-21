@@ -163,16 +163,24 @@ export async function forceSyncPhoneUpdate(
       }
     }
 
-    // 2. Clear all browser CacheStorage caches
+    // 2. Clear all browser CacheStorage caches (never touches IndexedDB or localStorage user data)
     if (typeof window !== 'undefined' && 'caches' in window) {
       const cacheNames = await caches.keys();
       await Promise.all(cacheNames.map((name) => caches.delete(name)));
+    }
+
+    // 3. Revalidate HTML entry in browser HTTP disk cache before reloading
+    if (typeof window !== 'undefined' && (typeof navigator === 'undefined' || navigator.onLine)) {
+      await Promise.allSettled([
+        fetch(resolveAssetUrl(''), { cache: 'reload' }),
+        fetch(resolveAssetUrl('index.html'), { cache: 'reload' }),
+      ]);
     }
   } catch {
     // continue to reload
   }
 
-  // 3. Force hard reload with timestamp query param to bypass mobile browser disk cache
+  // 4. Force hard reload with timestamp query param to bypass mobile browser disk cache
   if (typeof window !== 'undefined') {
     const url = new URL(window.location.href);
     url.searchParams.set('_sync', String(Date.now()));
@@ -222,7 +230,7 @@ export async function autoSyncIfOutdated(): Promise<boolean> {
         if (
           (parsed.targetKey ? parsed.targetKey === targetKey : parsed.targetCode === targetCode) &&
           typeof parsed.at === 'number' &&
-          Date.now() - parsed.at < 60_000
+          Date.now() - parsed.at < 25_000
         ) {
           return false;
         }

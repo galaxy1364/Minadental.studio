@@ -23,11 +23,12 @@ function getNextSyncedBuildCode(semverCode: number): number {
   if (process.env.SOURCE_DATE_EPOCH || process.env.DETERMINISTIC_BUILD === 'true') {
     return semverCode;
   }
+  const MONOTONIC_BUILD_FLOOR = 10552;
   const twaPath = path.resolve(CONFIG_DIR, 'twa-manifest.json');
   const ipaPath = path.resolve(CONFIG_DIR, 'ios-ipa-manifest.json');
   const ghRun = parseInt(process.env.GITHUB_RUN_NUMBER || '0', 10) || 0;
   const minBuildEnv = parseInt(process.env.MIN_BUILD_CODE || '0', 10) || 0;
-  let maxPrev = Math.max(semverCode + ghRun - 1, minBuildEnv - 1);
+  let maxPrev = Math.max(semverCode + ghRun - 1, minBuildEnv - 1, MONOTONIC_BUILD_FLOOR - 1);
   for (const filePath of [twaPath, ipaPath]) {
     try {
       if (fs.existsSync(filePath)) {
@@ -46,7 +47,7 @@ function getNextSyncedBuildCode(semverCode: number): number {
       // ignore
     }
   }
-  return Math.max(semverCode + ghRun, minBuildEnv, maxPrev + 1);
+  return Math.max(semverCode + ghRun, minBuildEnv, MONOTONIC_BUILD_FLOOR, maxPrev + 1);
 }
 
 function getDevBuildInfo(semverCode: number): { versionCode: number; buildTime: string } {
@@ -269,6 +270,14 @@ export default defineConfig(({ command }) => {
             {
               urlPattern: /\/version\.json(\?.*)?$/i,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/manifest\.webmanifest(\?.*)?$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'manifest-runtime-cache',
+                networkTimeoutSeconds: 3,
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

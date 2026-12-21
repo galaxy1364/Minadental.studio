@@ -355,6 +355,46 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
   const allBrands = getAllImplantBrandPresets(customBrands);
   const customBrandIds = new Set(customBrands.map((c) => c.id));
 
+  // Group live fixture stock by Brand + Size so clinic sees exact remaining fixtures per brand & size
+  const implantStockByBrand = React.useMemo(() => {
+    const groups = new Map<
+      string,
+      { brand: string; totalQty: number; lowStock: boolean; sizes: Array<{ size: string; qty: number; low: boolean }> }
+    >();
+    const fixtureItems = inventory.filter(
+      (item) =>
+        Boolean(item.brand) ||
+        item.category.includes('ایمپلنت') ||
+        item.name.includes('فیکسچر') ||
+        item.name.includes('ایمپلنت')
+    );
+    for (const item of fixtureItems) {
+      const brandKey = (item.brand || item.name).trim();
+      const sizeLabel = (item.sizeSpec || 'استاندارد').trim();
+      const low = item.quantity <= item.minQuantity;
+      const existing = groups.get(brandKey);
+      if (existing) {
+        existing.totalQty += item.quantity;
+        if (low) existing.lowStock = true;
+        const sizeEntry = existing.sizes.find((s) => s.size === sizeLabel);
+        if (sizeEntry) {
+          sizeEntry.qty += item.quantity;
+          if (low) sizeEntry.low = true;
+        } else {
+          existing.sizes.push({ size: sizeLabel, qty: item.quantity, low });
+        }
+      } else {
+        groups.set(brandKey, {
+          brand: brandKey,
+          totalQty: item.quantity,
+          lowStock: low,
+          sizes: [{ size: sizeLabel, qty: item.quantity, low }],
+        });
+      }
+    }
+    return Array.from(groups.values());
+  }, [inventory]);
+
   return (
     <div className="space-y-3">
       {canManageImplant && implants[0] && (
@@ -370,6 +410,57 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
           <ScanBarcode className="w-4 h-4" />
           <span>اسکن زنده بارکد فیکسچر</span>
         </button>
+      )}
+
+      {/* Live Remaining Fixture Stock by Brand & Size */}
+      {implantStockByBrand.length > 0 && (
+        <div className="rounded-[22px] bg-white/95 border border-indigo-200/80 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-indigo-950">
+              موجودی لحظه‌ای فیکسچرها (برند و سایز)
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[10.5px] font-black tabular-nums">
+              کل مانده: {toPersianDigits(implantStockByBrand.reduce((s, g) => s + g.totalQty, 0))} عدد
+            </span>
+          </div>
+          <div className="space-y-2">
+            {implantStockByBrand.map((g) => (
+              <div
+                key={g.brand}
+                className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-black text-slate-900 dir-ltr truncate">
+                    {g.brand}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${
+                      g.lowStock
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    مانده: {toPersianDigits(g.totalQty)} عدد
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {g.sizes.map((sz) => (
+                    <span
+                      key={sz.size}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border tabular-nums ${
+                        sz.low
+                          ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <span dir="ltr">{sz.size}</span> · {toPersianDigits(sz.qty)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       <div className="space-y-2">

@@ -3,7 +3,11 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 import { applyDisplayPrefsToDom, getDisplayPrefs } from './utils/displayScale';
-import { autoSyncIfOutdated, cleanupSyncQueryParams } from './utils/pwaUpdater';
+import {
+  autoSyncIfOutdated,
+  cleanupSyncQueryParams,
+  forceSyncPhoneUpdate,
+} from './utils/pwaUpdater';
 
 applyDisplayPrefsToDom(getDisplayPrefs());
 cleanupSyncQueryParams();
@@ -16,9 +20,9 @@ if (typeof window !== 'undefined') {
         return;
       }
       const lastReload = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
-      if (!Number.isFinite(lastReload) || Date.now() - lastReload > 30_000) {
+      if (!Number.isFinite(lastReload) || Date.now() - lastReload > 20_000) {
         window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
-        window.location.reload();
+        void forceSyncPhoneUpdate();
       }
     } catch {
       // ignore restricted storage contexts
@@ -120,7 +124,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
           };
 
           triggerCheck();
-          setInterval(triggerCheck, 2 * 60 * 1000);
+          setInterval(triggerCheck, 45 * 1000);
 
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
@@ -143,13 +147,16 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       void autoSyncIfOutdated();
     };
 
+    // Check immediately on boot so outdated phones upgrade without waiting
+    void autoSyncIfOutdated();
+
     if (document.readyState === 'complete') {
-      window.setTimeout(scheduleSwRegistration, 1500);
+      window.setTimeout(scheduleSwRegistration, 400);
     } else {
       window.addEventListener(
         'load',
         () => {
-          window.setTimeout(scheduleSwRegistration, 1500);
+          window.setTimeout(scheduleSwRegistration, 400);
         },
         { once: true }
       );

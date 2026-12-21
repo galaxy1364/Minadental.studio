@@ -28,7 +28,12 @@ import {
   subscribeStaffPasswordSession,
   testConnection,
 } from '../firebase';
-import { buildDefaultClinicSnapshot, DEFAULT_STAFF } from '../data/defaultClinicData';
+import {
+  buildDefaultClinicSnapshot,
+  DEFAULT_STAFF,
+  DEMO_SEED_IDS,
+  isDemoSeedPatient,
+} from '../data/defaultClinicData';
 import { setCustomImplantBrandsCache } from '../data/implantCatalog';
 import { checkAppointmentDomainRules, validateFinancialDomainRules } from '../domain/clinicRules';
 import {
@@ -429,6 +434,8 @@ interface ClinicContextValue {
   createBackup: (label?: string) => Promise<ClinicBackup>;
   restoreFromBackupPayload: (payload: ClinicSnapshotPayload) => Promise<void>;
   exportClinicJson: () => string;
+  demoRecordCount: number;
+  purgeDemoSeedDataOnly: () => Promise<number>;
   requestTwoStepConfirmation: (opts: {
     kind: 'create' | 'update' | 'delete';
     moduleLabel: string;
@@ -5759,6 +5766,118 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     customReminders,
   ]);
 
+  const demoRecordCount = useMemo(() => {
+    const demoPats = patients.filter((p) => isDemoSeedPatient(p)).length;
+    const demoApts = appointments.filter((a) => DEMO_SEED_IDS.appointments.has(a.id)).length;
+    const demoTrts = treatments.filter((t) => DEMO_SEED_IDS.treatments.has(t.id)).length;
+    const demoLabs = labOrders.filter((l) => DEMO_SEED_IDS.labOrders.has(l.id)).length;
+    const demoImps = implants.filter((im) => DEMO_SEED_IDS.implants.has(im.id)).length;
+    const demoFins = financials.filter((f) => DEMO_SEED_IDS.financials.has(f.id)).length;
+    const demoMsgs = messages.filter((m) => DEMO_SEED_IDS.messages.has(m.id)).length;
+    return demoPats + demoApts + demoTrts + demoLabs + demoImps + demoFins + demoMsgs;
+  }, [patients, appointments, treatments, labOrders, implants, financials, messages]);
+
+  const purgeDemoSeedDataOnly = useCallback(async (): Promise<number> => {
+    if (!isAdminUser) {
+      showSecurityAlert('پاکسازی داده‌های آزمایشی فقط توسط مدیر کلینیک مجاز است.');
+      return 0;
+    }
+
+    const demoPatientsToRemove = patients.filter((p) => isDemoSeedPatient(p));
+    const demoPatientIds = new Set(demoPatientsToRemove.map((p) => p.id));
+    const demoAptsToRemove = appointments.filter((a) => DEMO_SEED_IDS.appointments.has(a.id));
+    const demoTrtsToRemove = treatments.filter((t) => DEMO_SEED_IDS.treatments.has(t.id));
+    const demoLabsToRemove = labOrders.filter((l) => DEMO_SEED_IDS.labOrders.has(l.id));
+    const demoImpsToRemove = implants.filter((im) => DEMO_SEED_IDS.implants.has(im.id));
+    const demoFinsToRemove = financials.filter((f) => DEMO_SEED_IDS.financials.has(f.id));
+    const demoMsgsToRemove = messages.filter((m) => DEMO_SEED_IDS.messages.has(m.id));
+
+    const totalRemoved =
+      demoPatientsToRemove.length +
+      demoAptsToRemove.length +
+      demoTrtsToRemove.length +
+      demoLabsToRemove.length +
+      demoImpsToRemove.length +
+      demoFinsToRemove.length +
+      demoMsgsToRemove.length;
+
+    if (totalRemoved === 0) return 0;
+
+    // Strictly keep EVERY real user-created record untouched
+    const nextPatients = patients.filter((p) => !demoPatientIds.has(p.id));
+    const nextAppointments = appointments.filter((a) => !DEMO_SEED_IDS.appointments.has(a.id));
+    const nextTreatments = treatments.filter((t) => !DEMO_SEED_IDS.treatments.has(t.id));
+    const nextLabOrders = labOrders.filter((l) => !DEMO_SEED_IDS.labOrders.has(l.id));
+    const nextImplants = implants.filter((im) => !DEMO_SEED_IDS.implants.has(im.id));
+    const nextFinancials = financials.filter((f) => !DEMO_SEED_IDS.financials.has(f.id));
+    const nextMessages = messages.filter((m) => !DEMO_SEED_IDS.messages.has(m.id));
+
+    setPatients(nextPatients);
+    setAppointments(nextAppointments);
+    setTreatments(nextTreatments);
+    setLabOrders(nextLabOrders);
+    setImplants(nextImplants);
+    setFinancials(nextFinancials);
+    setMessages(nextMessages);
+
+    const { customReminders: _omitLegacy, ...cleanPrefs } = reminderPrefs;
+    await idbWriteSnapshot({
+      clinicName,
+      services,
+      labs,
+      reminderPrefs: cleanPrefs,
+      staff,
+      patients: nextPatients,
+      appointments: nextAppointments,
+      treatments: nextTreatments,
+      labOrders: nextLabOrders,
+      implants: nextImplants,
+      financials: nextFinancials,
+      inventory,
+      messages: nextMessages,
+      customReminders,
+    });
+
+    // Remove ONLY the untouched demo records from Cloud SQL / Firestore
+    const cloudDeletes: Array<[string, string]> = [
+      ...demoAptsToRemove.map((a): [string, string] => ['appointments', a.id]),
+      ...demoTrtsToRemove.map((t): [string, string] => ['treatments', t.id]),
+      ...demoLabsToRemove.map((l): [string, string] => ['labOrders', l.id]),
+      ...demoImpsToRemove.map((im): [string, string] => ['implants', im.id]),
+      ...demoFinsToRemove.map((f): [string, string] => ['financials', f.id]),
+      ...demoMsgsToRemove.map((m): [string, string] => ['messages', m.id]),
+      ...demoPatientsToRemove.map((p): [string, string] => ['patients', p.id]),
+    ];
+
+    for (const [colName, recId] of cloudDeletes) {
+      try {
+        await deleteDocCloud(colName, recId);
+      } catch {
+        // non-blocking cleanup per demo ID
+      }
+    }
+
+    return totalRemoved;
+  }, [
+    isAdminUser,
+    showSecurityAlert,
+    patients,
+    appointments,
+    treatments,
+    labOrders,
+    implants,
+    financials,
+    messages,
+    clinicName,
+    services,
+    labs,
+    reminderPrefs,
+    staff,
+    inventory,
+    customReminders,
+    deleteDocCloud,
+  ]);
+
   const createBackup = useCallback(
     async (label = 'پشتیبان کامل مطب') => {
       const timeStr = getCurrentIranTehranTimeHHMM();
@@ -7836,6 +7955,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createBackup,
       restoreFromBackupPayload,
       exportClinicJson,
+      demoRecordCount,
+      purgeDemoSeedDataOnly,
       requestTwoStepConfirmation,
     }),
     [
@@ -7958,6 +8079,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createBackup,
       restoreFromBackupPayload,
       exportClinicJson,
+      demoRecordCount,
+      purgeDemoSeedDataOnly,
       requestTwoStepConfirmation,
     ]
   );

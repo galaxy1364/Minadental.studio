@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Edit3, Plus, ScanBarcode, Tag, Trash2 } from 'lucide-react';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { TomanAmountInput } from './TomanAmountInput';
@@ -15,6 +15,7 @@ export interface CustomImplantBrandSheetProps {
   onSaveBrand: (brand: CustomImplantBrand) => Promise<void> | void;
   onDeleteBrand: (brandId: string) => Promise<void> | void;
   onSelectBrand?: (brand: CustomImplantBrand) => void;
+  initialBarcode?: string;
 }
 
 const DEFAULT_SIZES_TEXT = '3.5 × 10 mm, 4.0 × 8.5 mm, 4.0 × 10 mm, 4.5 × 10 mm, 5.0 × 10 mm';
@@ -27,6 +28,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
   onSaveBrand,
   onDeleteBrand,
   onSelectBrand,
+  initialBarcode,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [brandName, setBrandName] = useState('');
@@ -43,6 +45,17 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
   const [osseoMonths, setOsseoMonths] = useState(3);
   const [saving, setSaving] = useState(false);
   const [formMsg, setFormMsg] = useState('');
+
+  useEffect(() => {
+    if (open && initialBarcode && !editingId) {
+      const clean = initialBarcode.trim();
+      if (clean) {
+        setDefaultBarcode(clean);
+        const prefix = clean.replace(/\s+/g, '').slice(0, Math.min(8, clean.length));
+        setBarcodePrefixesText((prev) => (prev.trim() ? prev : prefix));
+      }
+    }
+  }, [open, initialBarcode, editingId]);
 
   const resetForm = () => {
     setEditingId(null);

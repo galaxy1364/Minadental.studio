@@ -119,7 +119,48 @@ export const DEFAULT_STAFF: StaffMember[] = [
   },
 ];
 
+export const DEMO_PATIENT_NATIONAL_IDS = new Set(['0000000001', '0000000002', '0000000003']);
+
+export const DEMO_SEED_IDS = {
+  patients: new Set(['pat-1', 'pat-2', 'pat-3']),
+  appointments: new Set(['apt-1', 'apt-2', 'apt-3']),
+  treatments: new Set(['trt-1', 'trt-2', 'trt-3']),
+  labOrders: new Set(['labord-1', 'labord-2']),
+  implants: new Set(['imp-1']),
+  financials: new Set(['fin-1', 'fin-2', 'fin-3', 'fin-4']),
+  messages: new Set(['msg-1', 'msg-2']),
+};
+
+export function isDemoSeedPatient(p: { id: string; nationalId?: string }): boolean {
+  return (
+    DEMO_SEED_IDS.patients.has(p.id) &&
+    Boolean(p.nationalId && DEMO_PATIENT_NATIONAL_IDS.has(p.nationalId.trim()))
+  );
+}
+
 export function buildDefaultClinicSnapshot(): ClinicSnapshotPayload {
+  const isProdRelease =
+    typeof import.meta !== 'undefined' &&
+    Boolean((import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD);
+
+  if (isProdRelease) {
+    return {
+      clinicName: 'کلینیک تخصصی دندانپزشکی مینادنتال',
+      services: DEFAULT_SERVICES,
+      labs: DEFAULT_LABS,
+      reminderPrefs: DEFAULT_REMINDER_PREFS,
+      staff: DEFAULT_STAFF,
+      patients: [],
+      appointments: [],
+      treatments: [],
+      labOrders: [],
+      implants: [],
+      financials: [],
+      inventory: [],
+      messages: [],
+    };
+  }
+
   const today = getTodayJalaliKey();
   const tomorrow = addDaysToJalaliKey(today, 1);
   const in2Days = addDaysToJalaliKey(today, 2);

@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   Flashlight,
   Keyboard,
+  Plus,
   RefreshCw,
   ScanBarcode,
   Sparkles,
@@ -24,10 +25,14 @@ import {
   getAllImplantBrandPresets,
   ImplantBrandPreset,
   matchBarcodeToImplantPreset,
+  setCustomImplantBrandsCache,
 } from '../data/implantCatalog';
+import { useClinic } from '../context/ClinicContext';
+import { CustomImplantBrand } from '../types/clinic';
 import { formatJalaliDisplay, toPersianDigits } from '../utils/jalali';
 import { triggerHaptic } from '../utils/haptics';
 import { RadioSelectField } from './RadioListPickerModal';
+import { CustomImplantBrandSheet } from './CustomImplantBrandSheet';
 import {
   ParsedMedicalBarcode,
   parseRealMedicalBarcode,
@@ -234,9 +239,51 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
   const [manualRef, setManualRef] = useState(initialRef);
   const [manualLot, setManualLot] = useState(initialLot);
   const [selectedPresetSize, setSelectedPresetSize] = useState<string>('');
+  const [brandSheetOpen, setBrandSheetOpen] = useState(false);
 
-  const allBrands = getAllImplantBrandPresets();
+  const { reminderPrefs, updateClinicCatalogs } = useClinic();
+  const customBrands = reminderPrefs.customImplantBrands ?? [];
+  const allBrands = getAllImplantBrandPresets(customBrands);
   const matchedFromInput = matchBarcodeToImplantPreset(manualCode);
+
+  const handleSaveCustomBrand = useCallback(
+    async (brand: CustomImplantBrand) => {
+      const nextList = customBrands.some((b) => b.id === brand.id)
+        ? customBrands.map((b) => (b.id === brand.id ? brand : b))
+        : [brand, ...customBrands];
+      setCustomImplantBrandsCache(nextList);
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          customImplantBrands: nextList,
+        },
+      });
+      // Immediately re-parse active scanned barcode so the new brand & size appear right away
+      setLiveDecoded((prev) =>
+        prev
+          ? {
+              ...prev,
+              parsed: parseRealMedicalBarcode(prev.parsed.raw || prev.parsed.barcode),
+            }
+          : prev
+      );
+    },
+    [customBrands, reminderPrefs, updateClinicCatalogs]
+  );
+
+  const handleDeleteCustomBrand = useCallback(
+    async (brandId: string) => {
+      const nextList = customBrands.filter((b) => b.id !== brandId);
+      setCustomImplantBrandsCache(nextList);
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          customImplantBrands: nextList,
+        },
+      });
+    },
+    [customBrands, reminderPrefs, updateClinicCatalogs]
+  );
 
   useEffect(() => {
     if (open) {
@@ -963,6 +1010,20 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                     </div>
                   )}
 
+                  {!liveDecoded.parsed.matchedPreset && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setBrandSheetOpen(true);
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-black flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>این برند در کاتالوگ نیست — تعریف برند جدید (مثلاً F&amp;B)</span>
+                    </button>
+                  )}
+
                   {liveDecoded.parsed.matchedPreset && (
                     <div className="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-1.5 border border-emerald-200">
                       <span className="text-[11px] font-bold text-slate-600 shrink-0">سایز انتخابی فیکسچر:</span>
@@ -1148,13 +1209,36 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                   {mode === 'post_surgery_checkout' ? 'ثبت و کسر از انبار' : 'تأیید بارکد'}
                 </span>
               </button>
-              <p className="text-[10.5px] font-bold text-slate-400 text-center">
-                {toPersianDigits(allBrands.length)} برند ایمپلنت (شامل برندهای اختصاصی مطب) + خواندن خودکار GS1 و HIBC فعال است.
-              </p>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <p className="text-[10.5px] font-bold text-slate-500">
+                  {toPersianDigits(allBrands.length)} برند (شامل برندهای اختصاصی مطب) + GS1/HIBC فعال
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setBrandSheetOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1 shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>برند جدید</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
       </div>
+
+      <CustomImplantBrandSheet
+        open={brandSheetOpen}
+        onClose={() => setBrandSheetOpen(false)}
+        stackLevel={2}
+        customBrands={customBrands}
+        initialBarcode={liveDecoded?.parsed.barcode || manualCode}
+        onSaveBrand={handleSaveCustomBrand}
+        onDeleteBrand={handleDeleteCustomBrand}
+      />
     </div>
   );
 };

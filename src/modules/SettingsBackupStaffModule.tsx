@@ -519,6 +519,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     createBackup,
     restoreFromBackupPayload,
     exportClinicJson,
+    demoRecordCount,
+    purgeDemoSeedDataOnly,
   } = useClinic();
 
   const canManageSettings = hasPermission('settings_manage');
@@ -1863,6 +1865,56 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <input type="file" accept=".json" onChange={handleUploadRestore} className="hidden" />
               </label>
             </div>
+          </div>
+
+          {/* Permanent User Data Protection & Safe Demo-Seed-Only Cleanup */}
+          <div className="rounded-[22px] bg-emerald-50/70 border border-emerald-200/80 p-4 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-black text-emerald-950">
+                    محافظت دائمی اطلاعات واقعی مطب (ابری + محلی)
+                  </h4>
+                  <p className="text-[11px] font-bold text-emerald-800 mt-0.5">
+                    همه بیماران و پرونده‌های ثبت‌شده شما هم‌زمان روی دستگاه و سرور ابری ذخیره می‌شوند و با هیچ آپدیتی پاک نمی‌شوند.
+                  </p>
+                </div>
+              </div>
+            </div>
+            {isAdminUser && demoRecordCount > 0 && (
+              <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/80">
+                <span className="text-[11px] font-black text-amber-800">
+                  {toPersianDigits(demoRecordCount)} رکورد آزمایشی اولیه شناسایی شد (داده‌های واقعی شما قفل و دست‌نخورده می‌مانند)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingConfirm({
+                      title: 'پاکسازی فقط داده‌های آزمایشی اولیه',
+                      message:
+                        'فقط رکوردهای نمونه اولیه سیستم حذف می‌شوند و هیچ‌کدام از بیماران، ایمپلنت‌ها، پرداخت‌ها و برندهای واقعی شما پاک نخواهند شد. ادامه می‌دهید؟',
+                      confirmLabel: 'حذف فقط داده‌های آزمایشی',
+                      danger: false,
+                      onConfirm: async () => {
+                        const removed = await purgeDemoSeedDataOnly();
+                        triggerHaptic('success');
+                        setFeedback(
+                          removed > 0
+                            ? `${toPersianDigits(removed)} رکورد آزمایشی پاک شد و تمام داده‌های واقعی شما حفظ گردید.`
+                            : 'داده آزمایشی یافت نشد.'
+                        );
+                      },
+                    });
+                  }}
+                  className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black transition"
+                >
+                  پاکسازی فقط داده‌های آزمایشی
+                </button>
+              </div>
+            )}
           </div>
 
           {driveConnected && (

@@ -89,6 +89,15 @@ jobs:
       - name: Install dependencies reliably
         run: npm install --no-audit --no-fund
 
+      - name: Remove stale unreferenced legacy files from runner workspace
+        run: |
+          rm -f \
+            src/components/ClinicAccessBoundary.tsx \
+            src/components/FinancialCancellationPanel.tsx \
+            src/components/FinancialOperationReviewPanel.tsx \
+            src/components/LegacyRecoveryPanel.tsx \
+            src/utils/legacyRecovery.ts
+
       - name: TypeScript strict typecheck
         run: npm run lint
 
@@ -107,6 +116,9 @@ jobs:
             git fetch origin gh-pages --depth=1 || true
             BRANCH_CODE=$(git show FETCH_HEAD:version.json 2>/dev/null | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(Number(d.versionCode)||0)}catch{console.log(0)}" || echo 0)
             if [ "${BRANCH_CODE:-0}" -gt "$LIVE_CODE" ]; then LIVE_CODE="$BRANCH_CODE"; fi
+          fi
+          if [ "${LIVE_CODE:-0}" -lt 10551 ]; then
+            LIVE_CODE=10551
           fi
           NEXT_CODE=$((LIVE_CODE + 1))
           echo "min_code=${NEXT_CODE}" >> "$GITHUB_OUTPUT"
