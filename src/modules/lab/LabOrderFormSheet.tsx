@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Truck,
 } from 'lucide-react';
+import { ClinicalStepHeader, PatientMedicalAlertBanner } from '../../components/ClinicalStepHeader';
 import { DentalShadePicker } from '../../components/DentalShadePicker';
 import { DoctorLockField } from '../../components/DoctorLockField';
 import { GlassBottomSheet, SheetDrillRow } from '../../components/GlassBottomSheet';
@@ -318,6 +319,11 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
         {labFormStep === 1 ? (
           <form id="lab-order-main-form" onSubmit={onNextStep} className="space-y-2.5">
             <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+              <ClinicalStepHeader
+                step={1}
+                title="بیمار، دندان (پالمر) و پزشک مسئول"
+                tone="pink"
+              />
               {/* Smart Latest-Case / Work One-Tap Suggestion */}
               {!labPatientId && (() => {
                 const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
@@ -448,6 +454,19 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                       setLabLinkedTreatmentId('');
                     }
                   }}
+                />
+              </div>
+
+              <PatientMedicalAlertBanner
+                patient={patients.find((p) => p.id === labPatientId) ?? labPatientSnapshot}
+              />
+
+              {/* Step 2 Divider: Category, Lab Partner, Work Type & Material */}
+              <div className="pt-1 border-t border-slate-100">
+                <ClinicalStepHeader
+                  step={2}
+                  title="لابراتوار، نوع پروتز، متریال و دندان"
+                  tone="pink"
                 />
               </div>
 
@@ -696,6 +715,11 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
 
             {/* Fixed-Position Vertical Colored Price Card + Inputs */}
             <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+              <ClinicalStepHeader
+                step={3}
+                title="تعرفه لابراتوار و سهم بیمار"
+                tone="pink"
+              />
               <div className="space-y-1.5 rounded-xl bg-slate-50/90 border border-slate-100 px-3 py-2 text-xs tabular-nums">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-500">هزینه لابراتوار</span>
@@ -709,7 +733,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-bold text-pink-700 mb-1">
                     هزینه لابراتوار
@@ -717,6 +741,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   <TomanAmountInput
                     value={labCost}
                     onChange={setLabCost}
+                    showReadableHint
                     inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
                   />
                 </div>
@@ -727,6 +752,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   <TomanAmountInput
                     value={labPatientCharge}
                     onChange={setLabPatientCharge}
+                    showReadableHint
                     inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
                   />
                 </div>

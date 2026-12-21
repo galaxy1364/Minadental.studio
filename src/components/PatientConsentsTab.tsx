@@ -40,12 +40,14 @@ import {
   idbReadPatientConsentsLocal,
   idbSavePatientConsentsLocal,
 } from '../utils/clinicIndexedDb';
+import { ClinicalStepHeader } from './ClinicalStepHeader';
 import { DigitalSignaturePad } from './DigitalSignaturePad';
 import { DoctorLockField } from './DoctorLockField';
 import { formatPalmerUnicode, PalmerBadge, PalmerToothPicker } from './PalmerBadge';
 import { PrintSlipData } from './PrintSlipModal';
 import { SmartSmsTarget } from './SmartSmsModal';
 import { TomanAmountInput } from './TomanAmountInput';
+import { WorkflowProgressionRail } from './WorkflowProgressionRail';
 
 const LOCAL_CONSENT_PREFIX = 'minadental_pat_consents_v1:';
 
@@ -530,6 +532,18 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
   return (
     <div className="space-y-3">
+      <WorkflowProgressionRail
+        workflowId="consent"
+        compact
+        currentStepIndex={mode === 'none' ? (consents.length > 0 ? 3 : 0) : 1}
+        allCompleted={mode === 'none' && consents.some((c) => c.status === 'signed')}
+        nextActionHint={
+          mode === 'none'
+            ? 'روش امضا را انتخاب کنید: حضوری روی همین دستگاه یا ارسال لینک پیامکی با کد OTP به گوشی بیمار.'
+            : '۱) قالب قانونی و دندان را انتخاب کنید، ۲) پزشک معالج را مشخص کنید، ۳) لینک ارسال کنید یا امضا بگیرید.'
+        }
+      />
+
       {/* Action Buttons */}
       {canWrite && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -576,10 +590,13 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       {/* Builder Form (Link OR In-person) */}
       {mode !== 'none' && (
         <div className="rounded-2xl bg-white border border-indigo-200 p-3.5 space-y-3 shadow-sm">
+          <ClinicalStepHeader
+            step={1}
+            title="انتخاب قالب قانونی رضایت‌نامه و برائت"
+            hint="مواد ۴۹۵ و ۴۹۶"
+            tone="violet"
+          />
           <div>
-            <label className="block text-[11px] font-black text-slate-700 mb-1.5">
-              انتخاب قالب رضایت‌نامه و برائت‌نامه قانونی (مواد ۴۹۵ و ۴۹۶ قانون مجازات اسلامی):
-            </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {IRANIAN_CONSENT_TEMPLATES.map((tpl) => (
                 <button
@@ -608,6 +625,11 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
             </div>
           </div>
 
+          <ClinicalStepHeader
+            step={2}
+            title="پزشک معالج، دندان و برآورد هزینه توافق‌شده"
+            tone="violet"
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <DoctorLockField
               mode="name"

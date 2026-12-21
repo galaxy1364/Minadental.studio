@@ -10,10 +10,12 @@ import {
 } from '../utils/iranValidation';
 import { getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import { useClinic } from '../context/ClinicContext';
+import { ClinicalStepHeader } from './ClinicalStepHeader';
 import { DoctorLockField } from './DoctorLockField';
 import { formatPalmerUnicode, PalmerToothPicker } from './PalmerBadge';
 import { PrintSlipData } from './PrintSlipModal';
 import { VoiceDictationButton } from './VoiceDictationButton';
+import { WorkflowProgressionRail } from './WorkflowProgressionRail';
 
 interface PatientPrescriptionTabProps {
   patient: Patient;
@@ -40,6 +42,16 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   const [customDrug, setCustomDrug] = useState('');
   const [customQty, setCustomQty] = useState('');
   const [customInst, setCustomInst] = useState('');
+
+  // Iranian E-Prescription (نسخه الکترونیک تأمین اجتماعی / بیمه سلامت / ساخد)
+  const [epPortal, setEpPortal] = useState<'none' | 'tamin' | 'salamat' | 'sakhad'>('none');
+  const [epTrackingCode, setEpTrackingCode] = useState('');
+
+  // Iranian Official Dental Attendance / Medical Rest Certificate (گواهی حضور و استراحت دندانپزشکی)
+  const [certMode, setCertMode] = useState<'attendance' | 'rest'>('attendance');
+  const [certHoursText, setCertHoursText] = useState('۰۹:۰۰ الی ۱۰:۳۰');
+  const [certRestDays, setCertRestDays] = useState(1);
+  const [certReason, setCertReason] = useState('انجام درمان تخصصی دندانپزشکی');
 
   const riskEvaluation = useMemo(
     () => evaluateDentalDrugInteractions(patient, rxLines),
@@ -130,6 +142,32 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         ? `${patient.insuranceDetail.baseInsurer} / ${patient.insuranceDetail.supplementaryInsurer}`
         : patient.insurance?.trim() || patient.insuranceDetail?.baseInsurer || undefined;
 
+    const epPortalLabels: Record<typeof epPortal, string> = {
+      none: '',
+      tamin: 'سازمان تأمین اجتماعی (ep.tamin.ir)',
+      salamat: 'بیمه سلامت ایران (IHIO)',
+      sakhad: 'بیمه نیروهای مسلح (ساخد)',
+    };
+    if (epPortal !== 'none' || epTrackingCode.trim()) {
+      rxMetaRows.push({
+        label: 'کد رهگیری نسخه الکترونیک',
+        value: [
+          epTrackingCode.trim() ? toPersianDigits(epTrackingCode.trim()) : 'ثبت در سامانه',
+          epPortalLabels[epPortal],
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        highlight: 'primary',
+      });
+    }
+    const councilCode = reminderPrefs.letterhead?.medicalCouncilCode?.trim();
+    if (councilCode) {
+      rxMetaRows.push({
+        label: 'شماره نظام پزشکی',
+        value: toPersianDigits(councilCode),
+      });
+    }
+
     onOpenPrint({
       kind: 'prescription',
       title:
@@ -138,7 +176,9 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
           : selectedRads.length > 0
           ? 'برگه معرفی رادیوگرافی دندانپزشکی'
           : 'نسخه دارویی دندانپزشکی',
-      slipNumber: `RX-${Date.now().toString().slice(-6)}`,
+      slipNumber: epTrackingCode.trim()
+        ? `EP-${epTrackingCode.trim()}`
+        : `RX-${Date.now().toString().slice(-6)}`,
       dateKey: getTodayJalaliKey(),
       patientName: patient.fullName,
       patientPhone: patient.phone,
@@ -153,8 +193,56 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
     });
   };
 
+  const handlePrintAttendanceCertificate = () => {
+    if (!doctorName.trim()) return;
+    triggerHaptic('success');
+    const councilCode = reminderPrefs.letterhead?.medicalCouncilCode?.trim();
+    const todayKey = getTodayJalaliKey();
+    const certRows: PrintSlipData['rows'] = [
+      { label: 'نوع گواهی', value: certMode === 'rest' ? 'گواهی حضور و استراحت پزشکی دندانپزشکی' : 'گواهی حضور در مطب دندانپزشکی', highlight: 'primary' },
+      { label: 'علت مراجعه / اقدام انجام‌شده', value: certReason.trim() || 'انجام درمان دندانپزشکی' },
+      ...(certMode === 'attendance'
+        ? [{ label: 'بازه ساعت حضور در مطب', value: toPersianDigits(certHoursText.trim() || 'طبق نوبت پذیرش') }]
+        : [
+            {
+              label: 'مدت استراحت پزشکی پیشنهادی',
+              value: `${toPersianDigits(certRestDays)} روز از تاریخ مراجعه`,
+              highlight: 'primary' as const,
+            },
+          ]),
+      ...(councilCode ? [{ label: 'شماره نظام پزشکی پزشک معالج', value: toPersianDigits(councilCode) }] : []),
+    ];
+
+    onOpenPrint({
+      kind: 'prescription',
+      title: certMode === 'rest' ? 'گواهی استراحت پزشکی دندانپزشکی' : 'گواهی حضور در مطب دندانپزشکی',
+      slipNumber: `CERT-${Date.now().toString().slice(-6)}`,
+      dateKey: todayKey,
+      patientName: patient.fullName,
+      patientPhone: patient.phone,
+      patientNationalId: patient.nationalId,
+      fileNumber: patient.fileNumber,
+      doctorName,
+      rows: certRows,
+      notes:
+        certMode === 'rest'
+          ? `بدینوسیله گواهی می‌شود خانم/آقای ${patient.fullName} در تاریخ فوق جهت ${certReason.trim() || 'انجام درمان دندانپزشکی'} به این مرکز مراجعه نموده و به مدت ${toPersianDigits(certRestDays)} روز نیاز به استراحت پزشکی دارد. این گواهی صرفاً جهت ارائه به محل کار یا مؤسسه آموزشی صادر شده است.`
+          : `بدینوسیله گواهی می‌شود خانم/آقای ${patient.fullName} در تاریخ فوق (${toPersianDigits(certHoursText.trim() || 'بازه درمانی')}) جهت ${certReason.trim() || 'انجام درمان دندانپزشکی'} در این مطب حضور داشته است.`,
+    });
+  };
+
   return (
     <div className="space-y-3">
+      {/* Locked 4-Step Iranian Prescription, Radiography & Attendance Certificate Rail */}
+      <WorkflowProgressionRail
+        workflowId="prescription"
+        compact
+        currentStepIndex={
+          rxLines.length > 0 || selectedRads.length > 0 ? 3 : doctorName.trim() ? 1 : 0
+        }
+        nextActionHint="۱) پزشک و کد نسخه الکترونیک را بزنید، ۲) دارو یا رادیوگرافی/گواهی حضور را انتخاب کنید، ۳) چاپ روی سربرگ رسمی مطب."
+      />
+
       {/* Smart Pharmacology & Systemic Drug Interaction Alerts */}
       {(riskEvaluation.alerts.length > 0 || riskEvaluation.anesthesiaAlerts.length > 0) && (
         <div className="space-y-2">
@@ -204,8 +292,14 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         </div>
       )}
 
-      {/* Attending Doctor */}
+      {/* Attending Doctor & Iranian E-Prescription Tracking Code */}
       <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+        <ClinicalStepHeader
+          step={1}
+          title="پزشک معالج و کد رهگیری نسخه الکترونیک"
+          hint="تأمین / سلامت"
+          tone="emerald"
+        />
         <DoctorLockField
           mode="name"
           value={doctorName}
@@ -215,11 +309,57 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
           compact
         />
 
+        {/* Iranian E-Prescription Portal & Tracking Code */}
+        <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 p-2.5 space-y-2">
+          <span className="block text-[10.5px] font-black text-slate-700">
+            سامانه و کد رهگیری نسخه الکترونیک (اختیاری — برای چاپ روی نسخه)
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+            {(
+              [
+                { id: 'none', label: 'آزاد' },
+                { id: 'tamin', label: 'تأمین اجتماعی' },
+                { id: 'salamat', label: 'بیمه سلامت' },
+                { id: 'sakhad', label: 'نیروهای مسلح' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setEpPortal(opt.id)}
+                className={`py-1.5 px-2 rounded-xl text-[10.5px] font-black border transition ${
+                  epPortal === opt.id
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {epPortal !== 'none' && (
+            <input
+              type="text"
+              inputMode="numeric"
+              value={epTrackingCode}
+              onChange={(e) => setEpTrackingCode(e.target.value)}
+              placeholder="کد رهگیری ۵ یا ۶ رقمی نسخه الکترونیک..."
+              className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-black tabular-nums"
+            />
+          )}
+        </div>
+
+        <ClinicalStepHeader
+          step={2}
+          title="افزودن داروها و بررسی خودکار تداخل"
+          tone="emerald"
+        />
+
         {/* Presets */}
         <div>
           <p className="text-[11px] font-black text-slate-700 mb-1.5 flex items-center gap-1">
             <Pill className="w-3.5 h-3.5 text-teal-700" />
-            <span>افزودن سریع داروهای استاندارد دندانپزشکی ایران:</span>
+            <span>داروهای استاندارد دندانپزشکی ایران:</span>
           </p>
           <div className="flex flex-wrap gap-1.5">
             {IRAN_DENTAL_RX_PRESETS.map((p) => (
@@ -303,9 +443,15 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
 
       {/* Radiography Orders */}
       <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+        <ClinicalStepHeader
+          step={3}
+          title="معرفی‌نامه رادیوگرافی (OPG / CBCT / PA)"
+          hint="اختیاری"
+          tone="violet"
+        />
         <p className="text-[11.5px] font-black text-slate-800 flex items-center gap-1.5">
           <FileText className="w-3.5 h-3.5 text-indigo-600" />
-          <span>معرفی‌نامه مرکز رادیولوژی (OPG / CBCT / PA):</span>
+          <span>انتخاب نوع تصویربرداری:</span>
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           {RADIOGRAPHY_REFERRAL_TYPES.map((rad) => {
@@ -389,6 +535,82 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
             : 'چاپ نسخه / برگه ارجاع رادیوگرافی روی سربرگ رسمی مطب'}
         </span>
       </button>
+
+      {/* Official Iranian Dental Attendance & Medical Rest Certificate Generator */}
+      <div className="rounded-2xl bg-white border border-blue-200/80 p-3 space-y-2.5">
+        <ClinicalStepHeader
+          step={4}
+          title="صدور گواهی حضور یا استراحت پزشکی دندانپزشکی"
+          hint="ارائه به محل کار / دانشگاه"
+          tone="blue"
+        />
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCertMode('attendance')}
+            className={`py-2 rounded-xl text-[11px] font-black border transition ${
+              certMode === 'attendance'
+                ? 'bg-[#0066FF] text-white border-[#0066FF]'
+                : 'bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+          >
+            گواهی حضور ساعتی
+          </button>
+          <button
+            type="button"
+            onClick={() => setCertMode('rest')}
+            className={`py-2 rounded-xl text-[11px] font-black border transition ${
+              certMode === 'rest'
+                ? 'bg-[#0066FF] text-white border-[#0066FF]'
+                : 'bg-slate-50 text-slate-700 border-slate-200'
+            }`}
+          >
+            گواهی استراحت (۱ تا ۳ روز)
+          </button>
+        </div>
+        {certMode === 'attendance' ? (
+          <input
+            type="text"
+            value={certHoursText}
+            onChange={(e) => setCertHoursText(e.target.value)}
+            placeholder="بازه ساعت حضور (مثلاً ۰۹:۰۰ الی ۱۰:۳۰)"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums"
+          />
+        ) : (
+          <div className="grid grid-cols-3 gap-1.5">
+            {[1, 2, 3].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setCertRestDays(d)}
+                className={`py-2 rounded-xl text-xs font-black border transition tabular-nums ${
+                  certRestDays === d
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                {toPersianDigits(d)} روز استراحت
+              </button>
+            ))}
+          </div>
+        )}
+        <input
+          type="text"
+          value={certReason}
+          onChange={(e) => setCertReason(e.target.value)}
+          placeholder="شرح اقدام (مثلاً جراحی دندان عقل / درمان ریشه)..."
+          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+        />
+        <button
+          type="button"
+          disabled={!doctorName.trim()}
+          onClick={handlePrintAttendanceCertificate}
+          className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-2xs transition"
+        >
+          <Printer className="w-4 h-4" />
+          <span>چاپ گواهی رسمی حضور / استراحت با مهر مطب</span>
+        </button>
+      </div>
     </div>
   );
 };

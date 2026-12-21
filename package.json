@@ -27,6 +27,7 @@
     "gate:seed-pii": "tsx scripts/phase0/check-seed-pii.ts",
     "gate:ui-layout": "tsx scripts/phase0/check-ui-layout-safety.ts",
     "gate:code-quality": "tsx scripts/phase0/check-code-quality.ts",
+    "gate:workflow-lock": "tsx scripts/phase0/check-workflow-hierarchy-lock.ts",
     "audit:ui-mobile": "tsx scripts/audit-ui-mobile-overlaps.ts"
   },
   "dependencies": {

@@ -15,6 +15,7 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { ClinicalStepHeader, PatientMedicalAlertBanner } from '../../components/ClinicalStepHeader';
 import { CustomImplantBrandSheet } from '../../components/CustomImplantBrandSheet';
 import { DoctorLockField } from '../../components/DoctorLockField';
 import { GlassBottomSheet, SheetDrillRow } from '../../components/GlassBottomSheet';
@@ -475,6 +476,11 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
 
           {/* Core Clinical Fields */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <ClinicalStepHeader
+              step={1}
+              title="انتخاب بیمار و بررسی هشدارهای پیش از جراحی"
+              tone="cyan"
+            />
             {!impPatientId && (() => {
               const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
               if (!latest?.patientId) return null;
@@ -600,8 +606,21 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
 
+            <PatientMedicalAlertBanner
+              patient={
+                patients.find((p) => p.id === impPatientId) ?? impPatientSnapshot
+              }
+              showInsuranceBadge
+              surgicalEmphasis
+            />
+
             {/* Multi-Tooth Implant Palmer Selection */}
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 pt-1 border-t border-slate-100">
+              <ClinicalStepHeader
+                step={2}
+                title="انتخاب دندان‌ها، برند ایمپلنت و جراح"
+                tone="cyan"
+              />
               <div className="flex items-center justify-between gap-2">
                 <label className="block text-xs font-bold text-slate-600">
                   شماره دندان(ها) برای ایمپلنت <span className="text-rose-600">*</span>

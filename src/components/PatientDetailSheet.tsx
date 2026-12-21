@@ -50,6 +50,9 @@ import {
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { IMPLANT_ADJUNCT_PRESETS, getAllImplantBrandPresets } from '../data/implantCatalog';
+import { ClinicalStepHeader } from './ClinicalStepHeader';
+import { WorkflowProgressionRail } from './WorkflowProgressionRail';
+import { resolveCheckLifecycleState } from '../config/clinicWorkflowHierarchy';
 import { DoctorLockField } from './DoctorLockField';
 import {
   Appointment,
@@ -2335,39 +2338,41 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             {showAddTrt && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
                 <h4 className="text-xs font-black text-violet-700">
-                  {editingTrtId ? 'ویرایش درمان' : 'ثبت درمان جدید'}
+                  {editingTrtId ? 'ویرایش درمان' : 'ثبت درمان یا طرح درمان جدید'}
                 </h4>
-                <div>
-                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
-                    خدمت درمانی <span className="text-rose-500 font-black">*</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setServiceWheelOpen(true)}
-                    className="w-full rounded-2xl bg-slate-100 hover:bg-slate-200/70 border border-transparent px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 transition"
-                  >
-                    <span className="truncate text-slate-900 font-black">
-                      {services.find((s) => s.id === trtServiceId)
-                        ? `${services.find((s) => s.id === trtServiceId)?.title} (${formatToman(
-                            services.find((s) => s.id === trtServiceId)?.price || 0
-                          )})`
-                        : 'انتخاب خدمت درمانی *'}
-                    </span>
-                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                  </button>
-                </div>
-                <div>
-                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
-                    عنوان درمان <span className="text-rose-500 font-black">*</span>
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={trtTitle}
-                    onChange={(e) => setTrtTitle(e.target.value)}
-                    placeholder="عنوان درمان *"
-                    className="w-full rounded-2xl bg-slate-100 border border-transparent px-3.5 py-2.5 text-xs font-bold focus:outline-none"
-                  />
+                <ClinicalStepHeader
+                  step={1}
+                  title="نوع ثبت، دندان (پالمر) و پزشک معالج"
+                  hint={trtStatus === 'planned' ? 'پیش‌فاکتور بدون بدهی' : 'ثبت در دفتر مالی'}
+                  tone="violet"
+                />
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'planned', label: 'طرح درمان', activeCls: 'bg-sky-600 text-white border-sky-600' },
+                      { id: 'in_progress', label: 'در حال انجام', activeCls: 'bg-amber-500 text-white border-amber-500' },
+                      { id: 'completed', label: 'انجام‌شده ✓', activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                    ] as const
+                  ).map((st) => {
+                    const isAct = trtStatus === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setTrtStatus(st.id);
+                        }}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-black border transition active:scale-95 ${
+                          isAct
+                            ? `${st.activeCls} shadow-xs`
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="space-y-2">
                   <PalmerToothPicker
@@ -2402,25 +2407,51 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     compact
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <ClinicalStepHeader
+                  step={2}
+                  title="انتخاب خدمت درمانی و تاریخ"
+                  tone="violet"
+                />
+                <div>
+                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    خدمت درمانی <span className="text-rose-500 font-black">*</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setServiceWheelOpen(true)}
+                    className="w-full rounded-2xl bg-slate-100 hover:bg-slate-200/70 border border-transparent px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 transition"
+                  >
+                    <span className="truncate text-slate-900 font-black">
+                      {services.find((s) => s.id === trtServiceId)
+                        ? `${services.find((s) => s.id === trtServiceId)?.title} (${formatToman(
+                            services.find((s) => s.id === trtServiceId)?.price || 0
+                          )})`
+                        : 'انتخاب خدمت درمانی *'}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">وضعیت</span>
-                    <RadioSelectField
-                      title="وضعیت درمان"
-                      value={trtStatus}
-                      accentHex="#7C3AED"
-                      stackLevel={2}
-                      className="w-full rounded-2xl bg-slate-100 dark:bg-white/5 border border-transparent dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-                      options={[
-                        { value: 'planned', label: 'برنامه‌ریزی' },
-                        { value: 'in_progress', label: 'در حال انجام' },
-                        { value: 'completed', label: 'تکمیل‌شده' },
-                      ]}
-                      onChange={(val) => setTrtStatus(val as Treatment['status'])}
+                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                      عنوان درمان <span className="text-rose-500 font-black">*</span>
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={trtTitle}
+                      onChange={(e) => setTrtTitle(e.target.value)}
+                      placeholder="عنوان درمان *"
+                      className="w-full rounded-2xl bg-slate-100 border border-transparent px-3.5 py-2.5 text-xs font-bold focus:outline-none"
                     />
                   </div>
                   <JalaliDatePicker modal value={trtDateKey} onChange={setTrtDateKey} label="تاریخ درمان" required />
                 </div>
+                <ClinicalStepHeader
+                  step={3}
+                  title="تعرفه، سهم بیمه و پرداختی صندوق"
+                  tone="violet"
+                />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <TomanAmountInput
                     disabled={Boolean(editingTrtId) && !canEditLockedPrices}
@@ -2865,7 +2896,24 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             : ''}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1 shrink-0">
+                        {canEditExistingRecords && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              void upsertTreatment({
+                                ...t,
+                                status: 'in_progress',
+                                dateKey: today,
+                              });
+                            }}
+                            className="px-2 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black flex items-center gap-1 transition"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>شروع</span>
+                          </button>
+                        )}
                         {canEditExistingRecords && (
                           <button
                             type="button"
@@ -2873,14 +2921,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                               triggerHaptic('success');
                               void upsertTreatment({
                                 ...t,
-                                status: 'in_progress',
+                                status: 'completed',
                                 dateKey: today,
                               });
                             }}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[10.5px] font-black flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1 transition"
                           >
-                            <Play className="w-3 h-3" />
-                            <span>تبدیل به فعال</span>
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>انجام شد ✓</span>
                           </button>
                         )}
                         {canEditExistingRecords && (
@@ -3412,9 +3460,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </div>
             )}
 
+            <WorkflowProgressionRail
+              workflowId="installments"
+              compact
+              nextActionHint="برای ایجاد اقساط جدید دکمه + بالا را بزنید یا روی هر قسط دکمه «پرداخت» را کلیک کنید."
+            />
+
             {showAddInst && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
-                <h4 className="text-xs font-black text-blue-600">ایجاد پلن اقساطی خودکار</h4>
+                <ClinicalStepHeader
+                  step={1}
+                  title="مبلغ کل اقساط و تعداد ماه"
+                  hint="محاسبه خودکار"
+                  tone="blue"
+                />
                 <TomanAmountInput
                   value={instTotal}
                   onChange={setInstTotal}
@@ -3464,6 +3523,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     />
                   </div>
                 </div>
+                <ClinicalStepHeader
+                  step={2}
+                  title="تاریخ شروع اولین قسط و یادآوری"
+                  tone="blue"
+                />
                 <div className="grid grid-cols-2 gap-2">
                   <JalaliDatePicker
                     modal
@@ -3803,9 +3867,19 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </button>
             </div>
 
+            <WorkflowProgressionRail
+              workflowId="checks"
+              compact
+              nextActionHint="برای هر چک پاس‌شدنی: پس از ثبت، در سررسید «وصول شد» بزنید یا با «خرج چک» به لابراتوار/تجهیزات انتقال دهید."
+            />
+
             {showAddCheck && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
-                <h4 className="text-xs font-black text-amber-600">ثبت چک جدید</h4>
+                <ClinicalStepHeader
+                  step={1}
+                  title="نوع چک (پاس‌شدنی یا ضمانت ۱۲۰٪)"
+                  tone="violet"
+                />
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -3830,6 +3904,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     چک ضمانت (۱۲۰٪ کار)
                   </button>
                 </div>
+                <ClinicalStepHeader
+                  step={2}
+                  title="شماره چک، بانک، مبلغ و تاریخ سررسید"
+                  tone="violet"
+                />
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
@@ -4044,38 +4123,71 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           </div>
                         )}
                         {endorsingCheckId === c.id && (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={endorseRecipient}
-                              onChange={(e) => setEndorseRecipient(e.target.value)}
-                              placeholder="نام گیرنده (لابراتوار / تجهیزاتی)..."
-                              className="flex-1 min-w-0 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-bold"
-                            />
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const targetRec = endorseRecipient.trim();
-                                if (!targetRec) return;
-                                await upsertFinancial({
-                                  ...c,
-                                  status: 'paid',
-                                  endorsedTo: targetRec,
-                                  spentDateKey: today,
-                                  notes: c.notes
-                                    ? `${c.notes} · خرج‌شده به ${targetRec}`
-                                    : `خرج‌شده به ${targetRec}`,
-                                });
-                                await syncClearedFinancialToImplant(c, c.amount, c.id);
-                                setEndorseRecipient('');
-                                setEndorsingCheckId(null);
-                              }}
-                              className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black shrink-0"
-                            >
-                              ثبت خرج
-                            </button>
+                          <div className="space-y-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 p-2.5">
+                            <span className="block text-[10.5px] font-black text-indigo-900">
+                              خرج کردن این چک به چه کسی؟
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {['لابراتوار', 'تجهیزات', 'پزشک همکار', 'هزینه مطب'].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setEndorseRecipient(preset)}
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-black border transition ${
+                                    endorseRecipient === preset
+                                      ? 'bg-indigo-600 text-white border-indigo-600'
+                                      : 'bg-white text-indigo-800 border-indigo-200'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={endorseRecipient}
+                                onChange={(e) => setEndorseRecipient(e.target.value)}
+                                placeholder="نام گیرنده (لابراتوار / تجهیزاتی)..."
+                                className="flex-1 min-w-0 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-bold"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const targetRec = endorseRecipient.trim();
+                                  if (!targetRec) return;
+                                  await upsertFinancial({
+                                    ...c,
+                                    status: 'paid',
+                                    endorsedTo: targetRec,
+                                    spentDateKey: today,
+                                    notes: c.notes
+                                      ? `${c.notes} · خرج‌شده به ${targetRec}`
+                                      : `خرج‌شده به ${targetRec}`,
+                                  });
+                                  await syncClearedFinancialToImplant(c, c.amount, c.id);
+                                  setEndorseRecipient('');
+                                  setEndorsingCheckId(null);
+                                }}
+                                className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black shrink-0"
+                              >
+                                ثبت خرج
+                              </button>
+                            </div>
                           </div>
                         )}
+                        {c.kind === 'check' && (() => {
+                          const chkLife = resolveCheckLifecycleState(c, today);
+                          return (
+                            <WorkflowProgressionRail
+                              workflowId="checks"
+                              compact
+                              currentStepIndex={chkLife.stepIndex}
+                              allCompleted={chkLife.isSettled}
+                              nextActionHint={chkLife.nextActionText}
+                            />
+                          );
+                        })()}
                         {c.status === 'pending' && c.kind === 'guarantee_check' && (
                           <button
                             type="button"

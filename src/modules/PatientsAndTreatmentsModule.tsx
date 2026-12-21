@@ -36,7 +36,10 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { ClinicalStepHeader, PatientMedicalAlertBanner } from '../components/ClinicalStepHeader';
+import { WorkflowProgressionRail } from '../components/WorkflowProgressionRail';
 import { DoctorLockField } from '../components/DoctorLockField';
+import { IRAN_MEDICAL_CHECKLIST_ITEMS } from '../utils/patientMedicalAlerts';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { IOSWheelPickerModal } from '../components/IOSWheelPickerModal';
@@ -350,6 +353,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     doctorName: string;
     remainingAmount: number;
     labCost: number;
+  } | null>(null);
+  const [lastSavedPatientHandoff, setLastSavedPatientHandoff] = useState<{
+    patientId: string;
+    fullName: string;
+    phone: string;
+    fileNumber: string;
   } | null>(null);
 
   const jumpFromTreatmentToModule = (
@@ -1021,7 +1030,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       });
       setPatientSheetOpen(false);
       setSelectedPatientId(saved.id);
-      setFeedbackMsg(`پرونده ${saved.fullName} ذخیره شد.`);
+      setLastSavedTrtHandoff(null);
+      setLastSavedPatientHandoff({
+        patientId: saved.id,
+        fullName: saved.fullName,
+        phone: saved.phone,
+        fileNumber: saved.fileNumber,
+      });
+      setFeedbackMsg(`پرونده ${saved.fullName} (شماره ${toPersianDigits(saved.fileNumber)}) ذخیره شد.`);
     } catch (err) {
       if (err instanceof Error && err.message === 'CANCELLED') return;
       setFeedbackMsg('ذخیره پرونده بیمار تکمیل نشد.');
@@ -1413,12 +1429,54 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               onClick={() => {
                 setFeedbackMsg('');
                 setLastSavedTrtHandoff(null);
+                setLastSavedPatientHandoff(null);
               }}
               className="underline shrink-0"
             >
               بستن
             </button>
           </div>
+          {lastSavedPatientHandoff && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-200/70">
+              <span className="text-[10.5px] font-black text-emerald-900">
+                مرحله بعدی پذیرش:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  sessionStorage.setItem(
+                    'minadental_focus_patient_module',
+                    JSON.stringify({
+                      patientId: lastSavedPatientHandoff.patientId,
+                      patientName: lastSavedPatientHandoff.fullName,
+                      patientPhone: lastSavedPatientHandoff.phone,
+                      targetModule: 'appointments',
+                      autoOpenNew: true,
+                    })
+                  );
+                  onNavigate('appointments');
+                }}
+                className="px-2.5 py-1 rounded-xl bg-[#0066FF] hover:bg-blue-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition"
+              >
+                <Calendar className="w-3 h-3" />
+                ثبت نوبت برای بیمار
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setActiveDetailTab('chart');
+                  setActiveDetailPatientId(lastSavedPatientHandoff.patientId);
+                  setLastSavedPatientHandoff(null);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition"
+              >
+                <Stethoscope className="w-3 h-3" />
+                چارت و طرح درمان
+              </button>
+            </div>
+          )}
           {lastSavedTrtHandoff && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-200/70">
               <span className="text-[10.5px] font-black text-emerald-900">
@@ -1503,6 +1561,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       {/* ==================== PATIENTS LIST ==================== */}
       {mode === 'patients' && activeChip === 'list' && (
         <div className="space-y-2.5">
+          <WorkflowProgressionRail
+            workflowId="patients"
+            compact
+            nextActionHint="برای ثبت بیمار جدید دکمه + بالا را بزنید؛ پس از ذخیره مستقیم به نوبت یا طرح درمان می‌روید."
+          />
           {/* Single iOS 27 Liquid Glass Filter & Sort Chip Bar (Unique Colored Icon + Live Count per Chip) */}
           <div className="overflow-x-auto no-scrollbar ios-momentum-scroll rounded-[17px] ios27-chip-track p-1">
             <div className="flex items-center gap-1 w-max">
@@ -2678,6 +2741,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       {/* ==================== TREATMENTS LIST (MATCHING 023700 & 023742) ==================== */}
       {mode === 'treatments' && activeChip === 'records' && (
         <div className="space-y-3">
+          <WorkflowProgressionRail
+            workflowId="treatments"
+            compact
+            stepCounts={{
+              planned: treatments.filter((t) => t.status === 'planned').length,
+              in_progress: treatments.filter((t) => t.status === 'in_progress').length,
+              completed: treatments.filter((t) => t.status === 'completed').length,
+            }}
+            nextActionHint="روی هر طرح درمان، دکمه «شروع درمان» یا «تبدیل به انجام‌شده» را بزنید تا به مرحله بعد و صندوق برود."
+          />
           {/* Vertical Colored Clinical Summary Card */}
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-1.5 text-[11.5px] font-bold tabular-nums shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
             <div className="flex items-center justify-between">
@@ -2984,26 +3057,88 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         </div>
                       </div>
 
-                      {/* Quick Status Switch */}
+                      {/* Iranian Standard 1-Tap Plan-to-Performed Conversion + Status Switch */}
                       {canWriteTreatments && canEditExistingRecords && (
-                        <RadioSelectField
-                          title="تغییر وضعیت درمان"
-                          value={t.status}
-                          accentHex="#7C3AED"
-                          stackLevel={1}
-                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
-                          options={[
-                            { value: 'planned', label: 'برنامه‌ریزی' },
-                            { value: 'in_progress', label: 'در حال انجام' },
-                            { value: 'completed', label: 'تکمیل‌شده' },
-                          ]}
-                          onChange={(val) =>
-                            void upsertTreatment({
-                              ...t,
-                              status: val as Treatment['status'],
-                            })
-                          }
-                        />
+                        <div className="space-y-2">
+                          {t.status !== 'completed' && (
+                            <div className="flex items-center gap-1.5">
+                              {t.status === 'planned' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic('selection');
+                                    void upsertTreatment({
+                                      ...t,
+                                      status: 'in_progress',
+                                      dateKey: getTodayJalaliKey(),
+                                    });
+                                    setFeedbackMsg(`طرح درمان ${t.patientName} وارد مرحله اجرا شد.`);
+                                  }}
+                                  className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black flex items-center justify-center gap-1 active:scale-95 transition"
+                                >
+                                  <Clock className="w-3.5 h-3.5" />
+                                  <span>شروع درمان</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  triggerHaptic('success');
+                                  const todayNow = getTodayJalaliKey();
+                                  await upsertTreatment({
+                                    ...t,
+                                    status: 'completed',
+                                    dateKey: todayNow,
+                                  });
+                                  const insShare = Math.min(
+                                    Math.max(0, t.finalPrice),
+                                    Math.max(0, t.insuranceShare || 0)
+                                  );
+                                  const remNow = Math.max(0, t.finalPrice - insShare - t.paidAmount);
+                                  setLastSavedPatientHandoff(null);
+                                  setLastSavedTrtHandoff({
+                                    patientId: t.patientId,
+                                    patientName: t.patientName,
+                                    toothPalmer: t.toothPalmer,
+                                    fullTitle: det.fullTitle,
+                                    doctorName: t.doctorName,
+                                    remainingAmount: remNow,
+                                    labCost: t.labCost || 0,
+                                  });
+                                  setFeedbackMsg(
+                                    `درمان «${det.fullTitle}» برای ${t.patientName} به انجام‌شده تبدیل و به حساب بیمار اضافه شد.`
+                                  );
+                                }}
+                                className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 active:scale-95 transition"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>
+                                  {t.status === 'planned'
+                                    ? 'تبدیل به درمان انجام‌شده'
+                                    : 'تکمیل درمان و ارجاع به صندوق'}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+                          <RadioSelectField
+                            title="تغییر وضعیت درمان"
+                            value={t.status}
+                            accentHex="#7C3AED"
+                            stackLevel={1}
+                            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100"
+                            options={[
+                              { value: 'planned', label: 'طرح درمان (برنامه‌ریزی)' },
+                              { value: 'in_progress', label: 'در حال انجام' },
+                              { value: 'completed', label: 'درمان انجام‌شده (تکمیل)' },
+                            ]}
+                            onChange={(val) =>
+                              void upsertTreatment({
+                                ...t,
+                                status: val as Treatment['status'],
+                              })
+                            }
+                          />
+                        </div>
                       )}
 
                       {/* Direct 1-Tap Clinical Handoff Bar (Carries Exact Tooth & Details, Editable Doctor) */}
@@ -3278,8 +3413,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               )}
 
               <form id="patient-main-form" onSubmit={handleSavePatient} className="space-y-2.5">
-                {/* Core Identity Fields */}
+                {/* Step 1: Core Identity & Iranian File Number */}
                 <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+                  <ClinicalStepHeader
+                    step={1}
+                    title="مشخصات هویتی و شماره پرونده"
+                    hint="پذیرش استاندارد"
+                    tone="emerald"
+                  />
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">نوع هویت</label>
                     <RadioSelectField
@@ -3495,10 +3636,46 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   </div>
                 )}
 
+                {/* Step 2: Quick Iranian Medical Red Flags + Sub-Sheets (Medical, Insurance, Recall) */}
+                <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2">
+                  <ClinicalStepHeader
+                    step={2}
+                    title="سوابق پزشکی حیاتی، بیمه و پیگیری"
+                    hint="تیک سریع هشدارها"
+                    tone="emerald"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {IRAN_MEDICAL_CHECKLIST_ITEMS.slice(0, 8).map((flag) => {
+                      const active = Boolean(medicalChecklist[flag.key]);
+                      return (
+                        <button
+                          key={flag.key}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setMedicalChecklist((prev) => ({
+                              ...prev,
+                              [flag.key]: !prev[flag.key],
+                            }));
+                          }}
+                          className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black border transition active:scale-95 ${
+                            active
+                              ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-rose-50 hover:border-rose-200'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {flag.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* iOS 27 Stacked Sub-Sheet Drill Rows */}
                 <div className="space-y-2">
                   <SheetDrillRow
-                    label="سوابق پزشکی و حساسیت"
+                    label="جزئیات سوابق پزشکی و داروها"
                     value={
                       medBadgeCount > 0
                         ? `${toPersianDigits(medBadgeCount)} مورد`
@@ -3518,7 +3695,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     onClick={() => setPatientSubSheet('insurance')}
                   />
                   <SheetDrillRow
-                    label="اطلاعات تکمیلی"
+                    label="معرف، آدرس و چکاپ دوره‌ای"
                     value={`${toPersianDigits(recallMonths)} ماهه`}
                     valueTone="emerald"
                     icon={<Clock className="w-4 h-4" />}
@@ -3960,189 +4137,196 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         }
       >
         <form id="treatment-entry-form" onSubmit={handleSaveTreatment} className="space-y-3">
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                بیمار <span className="text-rose-600">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => setTrtPatientWheelOpen(true)}
-                className="w-full rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 text-xs font-bold flex items-center justify-between gap-1.5 transition"
-              >
-                <span className="truncate text-slate-900">
-                  {patients.find((p) => p.id === trtPatientId)?.fullName || 'انتخاب بیمار'}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
+          {/* Step 1: Patient, Clinical Medical Alerts & Treating Doctor */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <ClinicalStepHeader
+              step={1}
+              title="بیمار، پزشک معالج و هشدارهای پرونده"
+              tone="violet"
+            />
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  بیمار <span className="text-rose-600">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setTrtPatientWheelOpen(true)}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold flex items-center justify-between gap-1.5 transition"
+                >
+                  <span className="truncate text-slate-900">
+                    {patients.find((p) => p.id === trtPatientId)?.fullName || 'انتخاب بیمار'}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              </div>
+              <DoctorLockField
+                mode="id"
+                value={trtDoctorId}
+                onChange={setTrtDoctorId}
+                doctors={doctors}
+                label="پزشک"
+                required
+                onOpenCustomPicker={() => setTrtDoctorWheelOpen(true)}
+              />
             </div>
-            <DoctorLockField
-              mode="id"
-              value={trtDoctorId}
-              onChange={setTrtDoctorId}
-              doctors={doctors}
-              label="پزشک"
-              required
-              onOpenCustomPicker={() => setTrtDoctorWheelOpen(true)}
+
+            <PatientMedicalAlertBanner
+              patient={patients.find((p) => p.id === trtPatientId)}
+              showInsuranceBadge
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 items-end">
-            <div className="min-w-0">
-              <div className="flex items-center justify-between gap-1 mb-1">
-                <label className="text-[11px] font-bold text-slate-600 truncate">تشخیص</label>
-                <VoiceDictationButton
-                  compact
-                  onTranscript={(txt) =>
-                    setTrtDiagnosis((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
-                  }
-                />
-              </div>
-              <input
-                type="text"
-                value={trtDiagnosis}
-                onChange={(e) => setTrtDiagnosis(e.target.value)}
-                placeholder="تشخیص..."
-                className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
-              />
-            </div>
-            <div className="min-w-0">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">وضعیت</label>
-              <RadioSelectField
-                title="وضعیت درمان"
-                value={trtStatus}
-                accentHex="#7C3AED"
-                stackLevel={1}
-                className="w-full min-w-0 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
-                options={[
-                  { value: 'planned', label: 'برنامه‌ریزی' },
-                  { value: 'in_progress', label: 'در حال انجام' },
-                  { value: 'completed', label: 'تکمیل‌شده' },
-                ]}
-                onChange={(val) =>
-                  setTrtStatus(val as 'planned' | 'in_progress' | 'completed')
-                }
-              />
-            </div>
-          </div>
+          {/* Step 2: Clinical Mode (Plan vs Performed) + Palmer Tooth & Surfaces */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <ClinicalStepHeader
+              step={2}
+              title="مرحله ثبت، انتخاب دندان (پالمر) و سطوح"
+              hint={trtStatus === 'planned' ? 'پیش‌فاکتور بدون بدهی' : 'ثبت در دفتر مالی'}
+              tone="violet"
+            />
 
-          <JalaliDatePicker
-            modal
-            required
-            label="تاریخ درمان"
-            value={trtDateKey}
-            onChange={setTrtDateKey}
-          />
-
-          {/* Locked L-Shaped Palmer Tooth Picker */}
-          <PalmerToothPicker
-            value={selectedTooth}
-            onChange={(nextTooth) => {
-              setSelectedTooth(nextTooth);
-              const patObj = patients.find((p) => p.id === trtPatientId);
-              const existingSurf = patObj?.toothSurfaceMap?.[nextTooth];
-              if (existingSurf) {
-                const keys = (['M', 'O', 'D', 'B', 'L'] as ToothSurfaceKey[]).filter(
-                  (k) => existingSurf[k] && existingSurf[k] !== 'healthy'
-                );
-                setTrtSurfaces(keys);
-              }
-            }}
-            required
-            onAfterSelect={() => {
-              if (!trtTitle.trim()) {
-                setTrtServiceWheelOpen(true);
-              }
-            }}
-            label="دندان (سیستم پالمر)"
-            accentHex="#7C3AED"
-          />
-
-          {/* 1-Tap Dental Surfaces Selector (M / O / D / B / L) for Complete Invoice Details */}
-          <div className="rounded-2xl bg-violet-50/60 border border-violet-200/80 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] font-black text-violet-950">
-                سطوح درگیر دندان (برای ثبت دقیق در فاکتور)
-              </span>
-              {trtSurfaces.length > 0 && (
-                <span className="px-2 py-0.5 rounded-lg bg-violet-600 text-white text-[10px] font-black">
-                  {summarizeTreatmentSurfaces(
-                    trtSurfaces.reduce((acc, k) => {
-                      acc[k] = trtSurfaceMaterial;
-                      return acc;
-                    }, {} as Partial<Record<ToothSurfaceKey, ToothSurfaceCondition>>)
-                  )}
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { k: 'M', label: 'M مزیال' },
-                  { k: 'O', label: 'O اکلوزال' },
-                  { k: 'D', label: 'D دیستال' },
-                  { k: 'B', label: 'B باکال' },
-                  { k: 'L', label: 'L لینگوال' },
+                  { id: 'planned', label: 'طرح درمان', activeCls: 'bg-sky-600 text-white border-sky-600' },
+                  { id: 'in_progress', label: 'در حال انجام', activeCls: 'bg-amber-500 text-white border-amber-500' },
+                  { id: 'completed', label: 'انجام‌شده ✓', activeCls: 'bg-emerald-600 text-white border-emerald-600' },
                 ] as const
-              ).map(({ k, label }) => {
-                const active = trtSurfaces.includes(k);
+              ).map((st) => {
+                const isAct = trtStatus === st.id;
                 return (
                   <button
-                    key={k}
+                    key={st.id}
                     type="button"
                     onClick={() => {
                       triggerHaptic('selection');
-                      setTrtSurfaces((prev) =>
-                        prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]
-                      );
+                      setTrtStatus(st.id);
                     }}
-                    className={`py-1.5 px-1 rounded-xl text-[10px] font-black border transition active:scale-95 ${
-                      active
-                        ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-violet-200 hover:bg-violet-100/60'
+                    className={`py-2 px-2 rounded-xl text-[11px] font-black border transition active:scale-95 ${
+                      isAct
+                        ? `${st.activeCls} shadow-xs`
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    {label}
+                    {st.label}
                   </button>
                 );
               })}
             </div>
-            {trtSurfaces.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+
+            {/* Locked L-Shaped Palmer Tooth Picker */}
+            <PalmerToothPicker
+              value={selectedTooth}
+              onChange={(nextTooth) => {
+                setSelectedTooth(nextTooth);
+                const patObj = patients.find((p) => p.id === trtPatientId);
+                const existingSurf = patObj?.toothSurfaceMap?.[nextTooth];
+                if (existingSurf) {
+                  const keys = (['M', 'O', 'D', 'B', 'L'] as ToothSurfaceKey[]).filter(
+                    (k) => existingSurf[k] && existingSurf[k] !== 'healthy'
+                  );
+                  setTrtSurfaces(keys);
+                }
+              }}
+              required
+              onAfterSelect={() => {
+                if (!trtTitle.trim()) {
+                  setTrtServiceWheelOpen(true);
+                }
+              }}
+              label="دندان (سیستم پالمر)"
+              accentHex="#7C3AED"
+            />
+
+            {/* 1-Tap Dental Surfaces Selector (M / O / D / B / L) for Complete Invoice Details */}
+            <div className="rounded-2xl bg-violet-50/60 border border-violet-200/80 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-black text-violet-950">
+                  سطوح درگیر دندان (برای ثبت دقیق در فاکتور)
+                </span>
+                {trtSurfaces.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-lg bg-violet-600 text-white text-[10px] font-black">
+                    {summarizeTreatmentSurfaces(
+                      trtSurfaces.reduce((acc, k) => {
+                        acc[k] = trtSurfaceMaterial;
+                        return acc;
+                      }, {} as Partial<Record<ToothSurfaceKey, ToothSurfaceCondition>>)
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
                 {(
                   [
-                    { id: 'composite', label: 'کامپوزیت' },
-                    { id: 'amalgam', label: 'آمالگام' },
-                    { id: 'crown', label: 'روکش' },
-                    { id: 'temp', label: 'پانسمان' },
-                    { id: 'sealant', label: 'سیلانت' },
+                    { k: 'M', label: 'M مزیال' },
+                    { k: 'O', label: 'O اکلوزال' },
+                    { k: 'D', label: 'D دیستال' },
+                    { k: 'B', label: 'B باکال' },
+                    { k: 'L', label: 'L لینگوال' },
                   ] as const
-                ).map((mat) => (
-                  <button
-                    key={mat.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setTrtSurfaceMaterial(mat.id);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 border ${
-                      trtSurfaceMaterial === mat.id
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {mat.label}
-                  </button>
-                ))}
+                ).map(({ k, label }) => {
+                  const active = trtSurfaces.includes(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setTrtSurfaces((prev) =>
+                          prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]
+                        );
+                      }}
+                      className={`py-1.5 px-1 rounded-xl text-[10px] font-black border transition active:scale-95 ${
+                        active
+                          ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-violet-200 hover:bg-violet-100/60'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+              {trtSurfaces.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {(
+                    [
+                      { id: 'composite', label: 'کامپوزیت' },
+                      { id: 'amalgam', label: 'آمالگام' },
+                      { id: 'crown', label: 'روکش' },
+                      { id: 'temp', label: 'پانسمان' },
+                      { id: 'sealant', label: 'سیلانت' },
+                    ] as const
+                  ).map((mat) => (
+                    <button
+                      key={mat.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setTrtSurfaceMaterial(mat.id);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 border ${
+                        trtSurfaceMaterial === mat.id
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {mat.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Service Selector — Clean Dropdown & Catalog Picker */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2">
-            <label className="block text-xs font-black text-violet-700">
-              خدمت درمانی <span className="text-rose-600">*</span>
-            </label>
+          {/* Step 3: Service Selector, Clinical Diagnosis & Date */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <ClinicalStepHeader
+              step={3}
+              title="خدمت درمانی، تشخیص و تاریخ"
+              tone="violet"
+            />
             <RadioSelectField
               title="انتخاب سریع خدمت درمانی"
               value={CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === trtProcedureShort)?.id || ''}
@@ -4176,7 +4360,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               <span className="truncate">
                 {(() => {
                   const s = services.find((item) => item.id === trtServiceId);
-                  return s ? `${s.title} · ${shortToman(s.price)}` : 'لیست تعرفه‌ها';
+                  return s ? `${s.title} · ${shortToman(s.price)}` : 'لیست تعرفه‌های مطب';
                 })()}
               </span>
               <ChevronDown className="w-4 h-4 text-violet-600 shrink-0" />
@@ -4186,28 +4370,61 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               required
               value={trtTitle}
               onChange={(e) => setTrtTitle(e.target.value)}
-              placeholder="نام خدمت..."
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+              placeholder="نام خدمت درمانی *"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
             />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 truncate">تشخیص بالینی</label>
+                  <VoiceDictationButton
+                    compact
+                    onTranscript={(txt) =>
+                      setTrtDiagnosis((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                    }
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={trtDiagnosis}
+                  onChange={(e) => setTrtDiagnosis(e.target.value)}
+                  placeholder="مثلاً پوسیدگی عمیق / پالپیت..."
+                  className="w-full min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                />
+              </div>
+              <JalaliDatePicker
+                modal
+                required
+                label="تاریخ درمان"
+                value={trtDateKey}
+                onChange={setTrtDateKey}
+              />
+            </div>
           </div>
 
-          {/* Primary Cost & Payment Card */}
+          {/* Step 4: Primary Cost, Auto-Insurance Franchise & Payment Card */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
-            <div className="grid grid-cols-2 gap-2">
+            <ClinicalStepHeader
+              step={4}
+              title="تعرفه، سهم بیمه و دریافتی صندوق"
+              tone="violet"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
                   تعرفه پایه درمان <span className="text-rose-600">*</span>
                 </label>
                 <TomanAmountInput
-                  disabled={!canEditLockedPrices}
+                  disabled={Boolean(editingTreatmentId) && !canEditLockedPrices}
                   value={trtBasePrice}
                   onChange={setTrtBasePrice}
+                  showReadableHint
                   inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[10.5px] font-bold text-slate-500">پرداختی</label>
+                  <label className="text-[10.5px] font-bold text-slate-500">پرداختی این جلسه</label>
                   <button
                     type="button"
                     onClick={() => {
@@ -4226,12 +4443,37 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 <TomanAmountInput
                   value={trtPaidAmount}
                   onChange={setTrtPaidAmount}
+                  showReadableHint
                   inputClassName="rounded-xl py-2 text-xs"
                 />
               </div>
             </div>
 
-            {!canEditLockedPrices && (
+            {(() => {
+              const selectedPat = patients.find((p) => p.id === trtPatientId);
+              const fran = selectedPat?.insuranceDetail?.franchisePercent;
+              if (typeof fran !== 'number' || fran <= 0 || fran >= 100) return null;
+              const coverPct = 100 - fran;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    const netFee = Math.max(
+                      0,
+                      trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost - trtDiscount
+                    );
+                    setTrtInsuranceShare(Math.round((netFee * coverPct) / 100));
+                    setTrtInsuranceClaimStatus('pending');
+                  }}
+                  className="w-full py-1.5 px-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-black transition"
+                >
+                  محاسبه خودکار سهم بیمه بیمار ({toPersianDigits(coverPct)}٪ پوشش · فرانشیز {toPersianDigits(fran)}٪)
+                </button>
+              );
+            })()}
+
+            {Boolean(editingTreatmentId) && !canEditLockedPrices && (
               <p className="text-[10.5px] text-amber-700 font-bold flex items-center gap-1">
                 <Lock className="w-3.5 h-3.5" />
                 قفل قیمت
@@ -4248,9 +4490,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               return (
                 <div className="pt-2 border-t border-slate-100 space-y-1 text-[11.5px] font-bold tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">هزینه کل</span>
+                    <span className="text-slate-500">سهم پرداختی بیمار</span>
                     <span className="font-black text-cyan-700">{shortToman(payable)}</span>
                   </div>
+                  {trtInsuranceShare > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">سهم بیمه</span>
+                      <span className="font-black text-teal-700">{shortToman(trtInsuranceShare)}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">دریافتی</span>
                     <span className="font-black text-emerald-600">{shortToman(trtPaidAmount)}</span>
@@ -4389,7 +4637,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             <div>
               <label className="block text-[10.5px] font-bold text-slate-500 mb-1">تخفیف (تومان)</label>
               <TomanAmountInput
-                disabled={!canEditLockedPrices}
+                disabled={Boolean(editingTreatmentId) && !canEditLockedPrices}
                 value={trtDiscount}
                 onChange={setTrtDiscount}
                 inputClassName="rounded-xl py-2 text-xs"

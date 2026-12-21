@@ -3268,7 +3268,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
                 تعرفه (تومان) <span className="text-rose-500 font-black">*</span>
@@ -3276,6 +3276,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <TomanAmountInput
                 value={srvPrice}
                 onChange={setSrvPrice}
+                showReadableHint
                 inputClassName="rounded-2xl py-2.5 text-sm bg-white"
               />
             </div>
@@ -3284,6 +3285,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <TomanAmountInput
                 value={srvLab}
                 onChange={setSrvLab}
+                showReadableHint
                 inputClassName="rounded-2xl py-2.5 text-sm bg-white"
               />
             </div>

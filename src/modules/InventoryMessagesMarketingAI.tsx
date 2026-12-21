@@ -58,6 +58,8 @@ import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
+import { ClinicalStepHeader } from '../components/ClinicalStepHeader';
+import { WorkflowProgressionRail } from '../components/WorkflowProgressionRail';
 import { AdminEditTarget, AdminRecordEditSheet } from '../components/AdminRecordEditSheet';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
@@ -1965,6 +1967,16 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       {/* ==================== AUTOCLAVE STERILIZATION & SPORE TEST LOG ==================== */}
       {mode === 'inventory' && activeChip === 'autoclave' && (
         <div className="space-y-3">
+          <WorkflowProgressionRail
+            workflowId="sterilization"
+            compact
+            stepCounts={{
+              cycle_meta: autoclaveLogs.length,
+              indicators: autoclaveLogs.filter((c) => c.bowieDickPassed).length,
+              packs: autoclaveLogs.reduce((s, c) => s + (c.packBarcodes?.length || 0), 0),
+            }}
+            nextActionHint="برای ثبت هر سیکل استریل دکمه «ثبت سیکل» را بزنید؛ دفترچه قابل چاپ برای بازرسی معاونت درمان است."
+          />
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -3802,6 +3814,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         }
       >
         <form id="autoclave-cycle-form" onSubmit={handleSaveAutoclaveLog} className="space-y-3">
+          <ClinicalStepHeader
+            step={1}
+            title="شماره سیکل، دستگاه کلاس B و زمان"
+            tone="cyan"
+          />
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -3842,6 +3859,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
+          </div>
+
+          <ClinicalStepHeader
+            step={2}
+            title="دما، فشار و تست‌های بووی‌دیک / اسپور هفتگی"
+            hint="۱۳۴°C / ۲.۱ bar"
+            tone="cyan"
+          />
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">دما (°C)</label>
               <input
@@ -3904,6 +3930,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </div>
           </div>
 
+          <ClinicalStepHeader
+            step={3}
+            title="بارکد پک‌های استریل این سیکل"
+            hint="برچسب پک ابزار"
+            tone="cyan"
+          />
           <div className="rounded-2xl bg-teal-50/60 border border-teal-200 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-black text-teal-900">بارکد پک‌های استریل این سیکل</span>

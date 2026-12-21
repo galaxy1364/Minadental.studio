@@ -58,6 +58,8 @@ import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
+import { WorkflowProgressionRail } from '../components/WorkflowProgressionRail';
+import { getNextImplantStage } from '../config/clinicWorkflowHierarchy';
 import { useClinic } from '../context/ClinicContext';
 import {
   clearWorkflowDraft,
@@ -3297,6 +3299,26 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         activeChip !== 'accounting' &&
         activeChip !== 'labs_dir' &&
         activeChip !== 'settings' && (
+          <div className="mb-2.5">
+            <WorkflowProgressionRail
+              workflowId="lab"
+              compact
+              stepCounts={{
+                impression: labOrders.filter((x) => x.stage === 'impression').length,
+                sent: labOrders.filter((x) => x.stage === 'sent').length,
+                try_in: labOrders.filter((x) => x.stage === 'try_in').length,
+                received: labOrders.filter((x) => x.stage === 'received').length,
+                delivered: labOrders.filter((x) => x.stage === 'delivered').length,
+              }}
+              nextActionHint="روی هر سفارش لابراتوار بزنید و دکمه «مرحله بعد» را کلیک کنید تا با تأیید دو مرحله‌ای جلو برود."
+            />
+          </div>
+        )}
+      {mode === 'lab' &&
+        activeChip !== 'doctor_lab' &&
+        activeChip !== 'accounting' &&
+        activeChip !== 'labs_dir' &&
+        activeChip !== 'settings' && (
           listViewMode === 'monthly' && filteredLabs.length > 0 ? (
             <div className="space-y-2">
               {groupItemsByJalaliMonth(
@@ -3936,6 +3958,24 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         </div>
       )}
       {mode === 'implant' && (activeChip === 'cases' || activeChip === 'schedule') && (
+        <div className="mb-2.5">
+          <WorkflowProgressionRail
+            workflowId="implant"
+            compact
+            stepCounts={{
+              planned: implants.filter((i) => i.stage === 'planned').length,
+              surgery: implants.filter((i) => i.stage === 'surgery').length,
+              osseointegration: implants.filter((i) => i.stage === 'osseointegration').length,
+              healing: implants.filter((i) => i.stage === 'healing').length,
+              impression: implants.filter((i) => i.stage === 'impression').length,
+              lab: implants.filter((i) => i.stage === 'lab').length,
+              delivered: implants.filter((i) => i.stage === 'delivered').length,
+            }}
+            nextActionHint="روی هر پرونده ایمپلنت، دکمه «مرحله بعد» را بزنید تا از طرح و جراحی تا تحویل روکش بدون خطا پیش برود."
+          />
+        </div>
+      )}
+      {mode === 'implant' && (activeChip === 'cases' || activeChip === 'schedule') && (
         listViewMode === 'monthly' && filteredImplants.length > 0 ? (
           <div className="space-y-2">
             {groupItemsByJalaliMonth(
@@ -4291,6 +4331,35 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* ROW 4.5: Unmistakable 1-Tap Next Stage Progression Button */}
+                {(() => {
+                  const nextImpStep = getNextImplantStage(im.stage);
+                  if (!nextImpStep) {
+                    return (
+                      <div className="rounded-2xl bg-emerald-50 border border-emerald-200/80 px-3 py-2 text-[11px] font-black text-emerald-800 flex items-center justify-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>تمام ۷ مرحله ایمپلنت تکمیل و روکش تحویل شد</span>
+                      </div>
+                    );
+                  }
+                  if (!canManageImplant || !canEditExistingRecords) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('success');
+                        void upsertImplant({ ...im, stage: nextImpStep.id });
+                        setImplantFocusedStage((p) => ({ ...p, [im.id]: nextImpStep.id }));
+                        setFeedback(`${im.patientName}: به مرحله «${nextImpStep.label}» منتقل شد.`);
+                      }}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-2xs transition active:scale-[0.99]"
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>مرحله بعد: {nextImpStep.label}</span>
+                    </button>
+                  );
+                })()}
 
                 {/* ROW 5: Clean Stage Selector Dropdown + Edit / Delete (Matching Reference Card) */}
                 <div className="flex items-center gap-2 pt-0.5">

@@ -18,6 +18,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { AdminEditTarget, AdminRecordEditSheet } from './AdminRecordEditSheet';
+import { ClinicalStepHeader } from './ClinicalStepHeader';
+import { WorkflowProgressionRail } from './WorkflowProgressionRail';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PaginatedCardList } from './PaginatedCardList';
@@ -946,6 +948,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       {/* ==================== TAB 1: DAILY CASH REGISTER & SHIFT HANDOVER ==================== */}
       {activeTab === 'cash_register' && (
         <div className="space-y-3">
+          <WorkflowProgressionRail
+            workflowId="cash_closing"
+            compact
+            nextActionHint="ابتدا جمع کارتخوان و نقدی روز را ببینید، سپس دکمه سبز «تحویل شیفت» را بزنید تا صندوق با تراز بسته شود."
+          />
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex-1 min-w-0">
@@ -2252,6 +2259,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         }
       >
         <form id="shift-close-form" onSubmit={handleSaveShiftClose} className="space-y-3">
+          <ClinicalStepHeader
+            step={1}
+            title="انتخاب شیفت و نام تحویل‌گیرنده"
+            tone="green"
+          />
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">شیفت</label>
@@ -2280,6 +2292,12 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             </div>
           </div>
 
+          <ClinicalStepHeader
+            step={2}
+            title="مطابقت و شمارش موجودی نقد صندوق"
+            hint="تراز خودکار"
+            tone="green"
+          />
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs font-bold tabular-nums">
             <div className="flex items-center justify-between">
               <span className="text-slate-500">نقدی مورد انتظار</span>
@@ -2303,6 +2321,18 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     )}`}
               </strong>
             </div>
+            {shiftCountedCash !== registerSummary.expectedCashInDrawer && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setShiftCountedCash(Math.max(0, registerSummary.expectedCashInDrawer));
+                }}
+                className="w-full mt-1 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-black transition"
+              >
+                تنظیم دقیق روی مبلغ مورد انتظار ({shortToman(Math.max(0, registerSummary.expectedCashInDrawer))})
+              </button>
+            )}
           </div>
 
           <div>
@@ -2314,11 +2344,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             />
           </div>
 
+          <ClinicalStepHeader
+            step={3}
+            title="یادداشت تحویل شیفت (اختیاری)"
+            tone="green"
+          />
           <input
             type="text"
             value={shiftNotes}
             onChange={(e) => setShiftNotes(e.target.value)}
-            placeholder="یادداشت..."
+            placeholder="توضیحات تحویل شیفت..."
             className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
           />
         </form>

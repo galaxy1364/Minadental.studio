@@ -63,6 +63,8 @@ import {
 import { PaginatedCardList } from '../components/PaginatedCardList';
 import { PalmerBadge, PalmerInline, PalmerToothPicker } from '../components/PalmerBadge';
 import { PersianTimeSelect } from '../components/PersianTimeSelect';
+import { WorkflowProgressionRail } from '../components/WorkflowProgressionRail';
+import { resolveAppointmentStepIndex } from '../config/clinicWorkflowHierarchy';
 import { RadioListPickerModal, RadioPickerOption, RadioSelectField } from '../components/RadioListPickerModal';
 import { buildSmartPatientOptions, getSmartPatientMeta } from '../utils/smartWorkflowTracker';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
@@ -71,6 +73,7 @@ import {
   StepPopupAction,
   StepPopupDetail,
 } from '../components/StepConfirmPopup';
+import { ClinicalStepHeader, PatientMedicalAlertBanner } from '../components/ClinicalStepHeader';
 import { DoctorLockField } from '../components/DoctorLockField';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
@@ -658,11 +661,34 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       const payload = JSON.parse(raw) as {
         patientId?: string;
         patientName?: string;
+        patientPhone?: string;
         targetModule?: string;
+        autoOpenNew?: boolean;
       };
       if (!payload.targetModule || payload.targetModule === mode) {
         sessionStorage.removeItem('minadental_focus_patient_module');
-        if (payload.patientName) {
+        if (payload.autoOpenNew && mode === 'appointments') {
+          const matchedPat = patients.find(
+            (p) =>
+              (payload.patientId && p.id === payload.patientId) ||
+              (payload.patientName && p.fullName.trim() === payload.patientName.trim())
+          );
+          if (matchedPat) {
+            setBookingPatientMode('existing');
+            setAptPatientId(matchedPat.id);
+            setAptPatientName(matchedPat.fullName);
+            setAptPhone(matchedPat.phone);
+          } else if (payload.patientName) {
+            setBookingPatientMode('new');
+            const parts = payload.patientName.trim().split(/\s+/);
+            setNewPatientFirstName(parts[0] || '');
+            setNewPatientLastName(parts.slice(1).join(' '));
+            setAptPatientName(payload.patientName);
+            setAptPhone(payload.patientPhone || '');
+          }
+          setAptStatus('scheduled');
+          setBookingSheetOpen(true);
+        } else if (payload.patientName) {
           setSearchQuery(payload.patientName);
           setSearchOpen(true);
           if (mode === 'appointments') setActiveChip('all');
@@ -671,7 +697,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     } catch {
       sessionStorage.removeItem('minadental_focus_patient_module');
     }
-  }, [mode]);
+  }, [mode, patients]);
 
   // Auto-focus refs for New Patient entry flow: نام -> نام خانوادگی -> موبایل -> توضیحات
   const newFirstNameRef = useRef<HTMLInputElement | null>(null);
@@ -2535,6 +2561,22 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         onToggleExpand={() => setExpandedAptId(isExpanded ? null : a.id)}
       >
         <div className="space-y-2.5">
+                {/* Locked 5-Step Appointment Reception Progression */}
+                {a.status !== 'cancelled' && a.status !== 'no_show' && (
+                  <WorkflowProgressionRail
+                    workflowId="appointments"
+                    compact
+                    currentStepIndex={resolveAppointmentStepIndex(a.status)}
+                    allCompleted={a.status === 'completed'}
+                    nextActionHint={
+                      nextStepInfo
+                        ? `قدم بعد: دکمه «${nextStepInfo.buttonLabel}» را بزنید`
+                        : a.status === 'completed'
+                        ? 'نوبت تکمیل شد — از دکمه‌های زیر درمان یا دریافتی صندوق را ثبت کنید'
+                        : undefined
+                    }
+                  />
+                )}
                 {/* Concise Metadata Line + Deposit indicator if recorded */}
                 {(() => {
                   const paidDeposit = financials
@@ -2840,9 +2882,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           </button>
         }
       >
-        <form id="new-appointment-sheet-form" onSubmit={handleBookAppointment} className="space-y-2.5">
-          {/* Patient Tap Selector OR Inline Quick New Patient */}
-          <div>
+        <form id="new-appointment-sheet-form" onSubmit={handleBookAppointment} className="space-y-3">
+          {/* Step 1: Patient Tap Selector OR Inline Quick New Patient */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2">
+            <ClinicalStepHeader
+              step={1}
+              title="پذیرش و انتخاب بیمار"
+              hint="بررسی خودکار بدهی و هشدار پزشکی"
+              tone="blue"
+            />
             <div className="flex items-center justify-between mb-1">
               <label className="text-[11px] font-bold text-slate-600">
                 بیمار <span className="text-rose-500">*</span>
@@ -3039,12 +3087,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {selectedPatientProfile?.medicalAlerts && selectedPatientProfile.medicalAlerts !== 'ندارد' && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center gap-2 text-xs font-extrabold text-amber-900">
-              <HeartPulse className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>هشدار: {selectedPatientProfile.medicalAlerts}</span>
-            </div>
-          )}
+          <PatientMedicalAlertBanner
+            patient={selectedPatientProfile}
+            showInsuranceBadge
+          />
 
           {/* Smart Next-Session Suggestions (shown only if patient has pending follow-ups) */}
           {smartPatientSuggestions.length > 0 && (
@@ -3066,127 +3112,55 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             </div>
           )}
 
-          {/* Clean 2-Column Tap Grid */}
-          <div className="grid grid-cols-2 gap-2.5">
-            {/* 1. Date */}
-            <JalaliDatePicker
-              label={`تاریخ (${activeHolidayConflict.weekdayName})`}
-              required
-              value={aptDateKey}
-              onChange={setAptDateKey}
-              onAfterSelect={() => {
-                advanceToNextRequiredStep(
-                  [
-                    { id: 'date', isFilled: Boolean(aptDateKey) },
-                    {
-                      id: 'time',
-                      isFilled: aptStatus === 'waitlist' || Boolean(aptTime),
-                      onActivate: () => setBookingTimePickerOpen(true),
-                    },
-                    {
-                      id: 'duration',
-                      isFilled: aptStatus === 'waitlist' || aptDurationMin > 0,
-                      onActivate: () => setBookingPicker('duration'),
-                    },
-                    {
-                      id: 'type',
-                      isFilled: Boolean(resolvedBookingReason),
-                      onActivate: () => setBookingPicker('type'),
-                    },
-                    {
-                      id: 'status',
-                      isFilled: Boolean(aptStatus),
-                      onActivate: () => setBookingPicker('status'),
-                    },
-                    {
-                      id: 'doctor',
-                      isFilled: Boolean(aptDoctor) || isDoctorLockedAccount,
-                      onActivate: () => setBookingPicker('doctor'),
-                    },
-                    {
-                      id: 'unit',
-                      isFilled: Boolean(aptUnit),
-                      onActivate: () => setBookingPicker('unit'),
-                    },
-                  ],
-                  'date'
-                );
-              }}
-              disablePast
-              modal
+          {/* Step 2: Doctor, Dental Unit & Visit Reason (Iranian Clinic Order: Resource & Service First) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <ClinicalStepHeader
+              step={2}
+              title="پزشک، یونیت و نوع کار جلسه"
+              tone="blue"
             />
+            <div className="grid grid-cols-2 gap-2.5">
+              {/* Doctor */}
+              <DoctorLockField
+                mode="name"
+                value={aptDoctor}
+                onChange={setAptDoctor}
+                doctors={doctors}
+                label="پزشک"
+                required
+                onOpenCustomPicker={() => setBookingPicker('doctor')}
+                placeholder="انتخاب پزشک..."
+              />
 
-            {/* 2. Start Time (Clock Dial Picker) */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                ساعت شروع <span className="text-rose-500">*</span>
-              </label>
-              <button
-                type="button"
-                disabled={aptStatus === 'waitlist'}
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setBookingTimePickerOpen(true);
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF] disabled:opacity-50"
-              >
-                <span
-                  className={`text-xs sm:text-sm font-extrabold truncate tabular-nums ${
-                    aptTime ? 'text-slate-900' : 'text-slate-400'
-                  }`}
+              {/* Dental Unit */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  اتاق / یونیت <span className="text-rose-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setBookingPicker('unit');
+                  }}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
                 >
-                  {aptStatus === 'waitlist'
-                    ? 'لیست انتظار'
-                    : aptTime
-                    ? formatPersianTime12(aptTime)
-                    : 'انتخاب ساعت...'}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-            </div>
-
-            {/* 3. Duration */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                مدت (دقیقه) <span className="text-rose-500">*</span>
-              </label>
-              <button
-                type="button"
-                disabled={aptStatus === 'waitlist'}
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setBookingPicker('duration');
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF] disabled:opacity-50"
-              >
-                <span
-                  className={`text-xs sm:text-sm font-extrabold tabular-nums ${
-                    aptDurationMin > 0 ? 'text-slate-900' : 'text-slate-400'
-                  }`}
-                >
-                  {aptDurationMin > 0 ? `${toPersianDigits(aptDurationMin)} دقیقه` : 'انتخاب...'}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-            </div>
-
-            {/* 4. Estimated End Time (Auto-calculated) */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                پایان تقریبی
-              </label>
-              <div className="w-full rounded-2xl border border-slate-200/80 bg-white/70 px-3 py-2.5 text-right flex items-center justify-between">
-                <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums">
-                  {bookingEndTime24 ? formatPersianTime12(bookingEndTime24) : '—'}
-                </span>
-                <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                  <span
+                    className={`text-xs sm:text-sm font-extrabold truncate ${
+                      aptUnit ? 'text-slate-900' : 'text-slate-400'
+                    }`}
+                  >
+                    {aptUnit ? aptUnit.split(' (')[0] : '— انتخاب یونیت —'}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
               </div>
             </div>
 
-            {/* 5. Procedure / Visit Type */}
+            {/* Procedure / Visit Type */}
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                نوع نوبت <span className="text-rose-500">*</span>
+                نوع نوبت / علت مراجعه <span className="text-rose-500">*</span>
               </label>
               <button
                 type="button"
@@ -3194,7 +3168,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   triggerHaptic('selection');
                   setBookingPicker('type');
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
               >
                 <span
                   className={`text-xs sm:text-sm font-extrabold truncate ${
@@ -3203,83 +3177,169 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 >
                   {aptIsOtherReason
                     ? aptCustomReason || 'سایر'
-                    : aptReason || 'انتخاب نوع...'}
+                    : aptReason || 'انتخاب خدمت یا علت مراجعه...'}
                 </span>
                 <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
             </div>
 
-            {/* 6. Status */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                وضعیت <span className="text-rose-500">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setBookingPicker('status');
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
-              >
-                <span
-                  className={`text-xs sm:text-sm font-extrabold truncate ${
-                    aptStatus ? 'text-slate-900' : 'text-slate-400'
-                  }`}
-                >
-                  {aptStatus ? APT_STATUS_LABELS[aptStatus] : 'انتخاب وضعیت...'}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-            </div>
-
-            {/* 7. Doctor */}
-            <DoctorLockField
-              mode="name"
-              value={aptDoctor}
-              onChange={setAptDoctor}
-              doctors={doctors}
-              label="پزشک"
-              required
-              onOpenCustomPicker={() => setBookingPicker('doctor')}
-              placeholder="انتخاب پزشک..."
-            />
-
-            {/* 8. Dental Unit */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                اتاق / واحد <span className="text-rose-500">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setBookingPicker('unit');
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF]"
-              >
-                <span
-                  className={`text-xs sm:text-sm font-extrabold truncate ${
-                    aptUnit ? 'text-slate-900' : 'text-slate-400'
-                  }`}
-                >
-                  {aptUnit ? aptUnit.split(' (')[0] : '— انتخاب یونیت —'}
-                </span>
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-            </div>
+            {/* Custom reason box only when 'سایر' is selected */}
+            {aptIsOtherReason && (
+              <input
+                type="text"
+                value={aptCustomReason}
+                onChange={(e) => setAptCustomReason(e.target.value)}
+                placeholder="عنوان دلخواه نوبت..."
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-extrabold focus:outline-none focus:border-[#0066FF]"
+              />
+            )}
           </div>
 
-          {/* Custom reason box only when 'سایر' is selected */}
-          {aptIsOtherReason && (
-            <input
-              type="text"
-              value={aptCustomReason}
-              onChange={(e) => setAptCustomReason(e.target.value)}
-              placeholder="عنوان دلخواه نوبت..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-extrabold focus:outline-none focus:border-[#0066FF]"
+          {/* Step 3: Date, Time, Duration & Reception Status */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <ClinicalStepHeader
+              step={3}
+              title="زمان‌بندی و وضعیت پذیرش"
+              tone="blue"
             />
-          )}
+            <div className="grid grid-cols-2 gap-2.5">
+              {/* Date */}
+              <JalaliDatePicker
+                label={`تاریخ (${activeHolidayConflict.weekdayName})`}
+                required
+                value={aptDateKey}
+                onChange={setAptDateKey}
+                onAfterSelect={() => {
+                  advanceToNextRequiredStep(
+                    [
+                      { id: 'date', isFilled: Boolean(aptDateKey) },
+                      {
+                        id: 'time',
+                        isFilled: aptStatus === 'waitlist' || Boolean(aptTime),
+                        onActivate: () => setBookingTimePickerOpen(true),
+                      },
+                      {
+                        id: 'duration',
+                        isFilled: aptStatus === 'waitlist' || aptDurationMin > 0,
+                        onActivate: () => setBookingPicker('duration'),
+                      },
+                      {
+                        id: 'status',
+                        isFilled: Boolean(aptStatus),
+                        onActivate: () => setBookingPicker('status'),
+                      },
+                    ],
+                    'date'
+                  );
+                }}
+                disablePast
+                modal
+              />
+
+              {/* Start Time (Clock Dial Picker) */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  ساعت شروع <span className="text-rose-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={aptStatus === 'waitlist'}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setBookingTimePickerOpen(true);
+                  }}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF] disabled:opacity-50"
+                >
+                  <span
+                    className={`text-xs sm:text-sm font-extrabold truncate tabular-nums ${
+                      aptTime ? 'text-slate-900' : 'text-slate-400'
+                    }`}
+                  >
+                    {aptStatus === 'waitlist'
+                      ? 'لیست انتظار'
+                      : aptTime
+                      ? formatPersianTime12(aptTime)
+                      : 'انتخاب ساعت...'}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              </div>
+
+              {/* Duration */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  مدت (دقیقه) <span className="text-rose-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={aptStatus === 'waitlist'}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setBookingPicker('duration');
+                  }}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-white px-3 py-2.5 text-right flex items-center justify-between gap-2 transition hover:border-[#0066FF] disabled:opacity-50"
+                >
+                  <span
+                    className={`text-xs sm:text-sm font-extrabold tabular-nums ${
+                      aptDurationMin > 0 ? 'text-slate-900' : 'text-slate-400'
+                    }`}
+                  >
+                    {aptDurationMin > 0 ? `${toPersianDigits(aptDurationMin)} دقیقه` : 'انتخاب...'}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              </div>
+
+              {/* Estimated End Time (Auto-calculated) */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  پایان تقریبی
+                </label>
+                <div className="w-full rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-right flex items-center justify-between">
+                  <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums">
+                    {bookingEndTime24 ? formatPersianTime12(bookingEndTime24) : '—'}
+                  </span>
+                  <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                </div>
+              </div>
+            </div>
+
+            {/* 1-Tap Iranian Reception Status Selector */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                وضعیت پذیرش <span className="text-rose-500">*</span>
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {(
+                  [
+                    { id: 'scheduled', label: 'رزرو شده', activeCls: 'bg-[#0066FF] text-white border-[#0066FF]' },
+                    { id: 'confirmed', label: 'تأیید شده', activeCls: 'bg-indigo-600 text-white border-indigo-600' },
+                    { id: 'arrived', label: 'حاضر در مطب', activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                    { id: 'waitlist', label: 'لیست انتظار', activeCls: 'bg-orange-500 text-white border-orange-500' },
+                  ] as const
+                ).map((st) => {
+                  const isAct = aptStatus === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setAptStatus(st.id);
+                      }}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-black border transition active:scale-95 ${
+                        isAct
+                          ? `${st.activeCls} shadow-xs`
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
 
           {/* Contextual Guard Warnings (only rendered when triggered) */}
           {aptStatus !== 'waitlist' && aptDateKey < todayKey && (
@@ -3492,12 +3552,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             accentHex="#0066FF"
           />
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
                 تعرفه (تومان)
               </label>
-              <TomanAmountInput value={aptEstimatedCost} onChange={setAptEstimatedCost} />
+              <TomanAmountInput value={aptEstimatedCost} onChange={setAptEstimatedCost} showReadableHint />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -4961,6 +5021,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </motion.div>
             )}
           </AnimatePresence>
+
+          {/* Locked 5-Step Appointments Progression Overview */}
+          <WorkflowProgressionRail
+            workflowId="appointments"
+            compact
+            stepCounts={{
+              scheduled: appointments.filter((a) => a.dateKey === ribbonDateKey && a.status === 'scheduled').length,
+              confirmed: appointments.filter((a) => a.dateKey === ribbonDateKey && a.status === 'confirmed').length,
+              arrived: appointments.filter((a) => a.dateKey === ribbonDateKey && a.status === 'arrived').length,
+              in_progress: appointments.filter((a) => a.dateKey === ribbonDateKey && a.status === 'in_progress').length,
+              completed: appointments.filter((a) => a.dateKey === ribbonDateKey && a.status === 'completed').length,
+            }}
+            nextActionHint="هر نوبت را باز کنید و فقط دکمه رنگی «مرحله بعد» را بزنید تا از رزرو تا پایان و صندوق پیش برود."
+          />
 
           {/* 2. COMPACT ROUNDED WHITE 5-DAY RIBBON CARD */}
           <div className="rounded-[18px] bg-white p-1 border border-slate-200/75 shadow-xs">

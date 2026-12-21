@@ -67,6 +67,12 @@ import { PersianTimeSelect } from '../components/PersianTimeSelect';
 import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
+import { ClinicalStepHeader } from '../components/ClinicalStepHeader';
+import { WorkflowProgressionRail } from '../components/WorkflowProgressionRail';
+import {
+  resolveCheckLifecycleState,
+  resolveInstallmentStepIndex,
+} from '../config/clinicWorkflowHierarchy';
 import { DoctorLockField } from '../components/DoctorLockField';
 import {
   buildSmartPatientOptions,
@@ -2141,6 +2147,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       {/* ==================== FINANCE OVERVIEW (MATCHING 001508) ==================== */}
       {mode === 'finance' && activeChip === 'overview' && (
         <div className="space-y-3">
+          <WorkflowProgressionRail
+            workflowId="payments"
+            compact
+            nextActionHint="برای ثبت دریافتی جدید دکمه + بالا را بزنید؛ مانده بدهی بیمار خودکار نمایش داده می‌شود."
+          />
           {/* Unified Fixed-Position Vertical Colored Financial Summary + 4-Week Jalali Chart */}
           <div
             className={`rounded-[24px] bg-white/95 border border-slate-200/80 border-t-4 p-4 shadow-[0_4px_16px_rgba(15,23,42,0.05)] space-y-3 ${
@@ -2547,6 +2558,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </div>
             </div>
 
+            {/* Locked Workflow Progression Rail for Checks & Installments */}
+            {activeChip === 'checks' && (
+              <WorkflowProgressionRail
+                workflowId="checks"
+                nextActionHint="روی هر چک بزنید: ۱) شناسه صیاد را ثبت کنید، ۲) در سررسید «پاس شد» بزنید یا قبل از سررسید به لابراتوار/تجهیزات «خرج چک» کنید."
+              />
+            )}
+            {activeChip === 'installments' && (
+              <WorkflowProgressionRail
+                workflowId="installments"
+                nextActionHint="روی هر طرح اقساط فقط دکمه سبز «پرداخت قسط» را بزنید تا قسط بعدی به‌ترتیب تسویه شود."
+              />
+            )}
+
             {/* Iranian Check Status Quick-Filter Strip (Compact Single-Row) */}
             {activeChip === 'checks' && (
               <div className="flex items-center justify-between gap-2">
@@ -2899,6 +2924,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       }
                     >
                       <div className="space-y-2.5">
+                        <WorkflowProgressionRail
+                          workflowId="installments"
+                          compact
+                          currentStepIndex={resolveInstallmentStepIndex({
+                            paidSteps: grp.paidSteps,
+                            totalSteps: grp.totalSteps,
+                            hasGuarantee: cov.heldGuaranteeTotal > 0,
+                          })}
+                          allCompleted={isCompleted}
+                          nextActionHint={
+                            isCompleted
+                              ? 'تمام اقساط این طرح تسویه شد (در صورت وجود چک ضمانت، قابل عودت است)'
+                              : nextInst
+                              ? `قدم بعد: پرداخت قسط ${toPersianDigits(grp.paidSteps + 1)} از ${toPersianDigits(grp.totalSteps)} (${shortToman(nextInst.amount)})`
+                              : undefined
+                          }
+                        />
                         {cov.isExceeded && (
                           <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800 flex items-center gap-1.5">
                             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -3110,7 +3152,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                         )}
                                       </div>
                                       <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                                        <span className="truncate">از {f.patientName}</span>
+                                        <span className="truncate">
+                                          از {f.patientName}
+                                          {f.endorsedTo ? ` ← خرج به ${f.endorsedTo}` : ''}
+                                        </span>
                                         {f.checkNumber && (
                                           <span className="text-slate-400 tabular-nums shrink-0">
                                             #{toPersianDigits(f.checkNumber)}
@@ -3127,68 +3172,96 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                       </div>
                                     </div>
                                   </button>
-                                  {isExpanded && canManageFinance && (
-                                    <div className="px-3.5 pb-2.5 flex flex-wrap items-center gap-1.5 bg-slate-50/70 dark:bg-white/5 pt-2 border-t border-slate-100 dark:border-white/5">
-                                      <button
-                                        type="button"
-                                        onClick={() => openSayadiSheet(f)}
-                                        className="h-8 px-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-black flex items-center gap-1"
-                                      >
-                                        <QrCode className="w-3.5 h-3.5" />
-                                        <span>صیاد</span>
-                                      </button>
-                                      {f.status === 'pending' && (
-                                        <>
+                                  {isExpanded && (() => {
+                                    const chkLife = resolveCheckLifecycleState(f, today);
+                                    return (
+                                    <div className="px-3.5 pb-3 space-y-2 bg-slate-50/70 dark:bg-white/5 pt-2.5 border-t border-slate-100 dark:border-white/5">
+                                      <WorkflowProgressionRail
+                                        workflowId="checks"
+                                        compact
+                                        currentStepIndex={chkLife.stepIndex}
+                                        allCompleted={chkLife.isSettled}
+                                        nextActionHint={chkLife.nextActionText}
+                                      />
+                                      {canManageFinance && (
+                                        <div className="flex flex-wrap items-center gap-1.5">
                                           <button
                                             type="button"
-                                            onClick={async () => {
-                                              await upsertFinancial({
-                                                ...f,
-                                                status: 'paid',
-                                                sayadiStatus: 'cleared',
-                                              });
-                                              await syncClearedFinancialToImplant(f, f.amount);
-                                              setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
-                                            }}
-                                            className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1"
+                                            onClick={() => openSayadiSheet(f)}
+                                            className="h-8 px-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-black flex items-center gap-1"
                                           >
-                                            <CheckCircle2 className="w-3.5 h-3.5" />
-                                            <span>پاس شد</span>
+                                            <QrCode className="w-3.5 h-3.5" />
+                                            <span>صیاد</span>
                                           </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setEndorseRecipient('لابراتوار');
-                                              setEndorsingCheck(f);
-                                            }}
-                                            className="h-8 px-2.5 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 text-[11px] font-black"
-                                          >
-                                            خرج چک
-                                          </button>
-                                        </>
-                                      )}
-                                      {f.status === 'bounced' && (
-                                        <button
-                                          type="button"
-                                          onClick={() => openReplaceCheckSheet(f)}
-                                          className="h-8 px-2.5 rounded-xl bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-black"
-                                        >
-                                          جایگزینی
-                                        </button>
-                                      )}
-                                      {isAdminUser && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setAdminEditTarget({ type: 'financial', record: f })
-                                          }
-                                          className="h-8 px-2.5 rounded-xl bg-white text-slate-700 border border-slate-200 text-[11px] font-black mr-auto"
-                                        >
-                                          ویرایش
-                                        </button>
+                                          {f.status === 'pending' && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={async () => {
+                                                  await upsertFinancial({
+                                                    ...f,
+                                                    status: 'paid',
+                                                    sayadiStatus: 'cleared',
+                                                  });
+                                                  await syncClearedFinancialToImplant(f, f.amount);
+                                                  setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
+                                                }}
+                                                className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1"
+                                              >
+                                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                                <span>پاس شد</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setEndorseRecipient('لابراتوار');
+                                                  setEndorsingCheck(f);
+                                                }}
+                                                className="h-8 px-2.5 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 text-[11px] font-black"
+                                              >
+                                                خرج چک
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  void upsertFinancial({
+                                                    ...f,
+                                                    status: 'bounced',
+                                                    sayadiStatus: 'bounced',
+                                                  })
+                                                }
+                                                className="h-8 px-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black flex items-center gap-1"
+                                              >
+                                                <XCircle className="w-3.5 h-3.5" />
+                                                <span>برگشت</span>
+                                              </button>
+                                            </>
+                                          )}
+                                          {f.status === 'bounced' && (
+                                            <button
+                                              type="button"
+                                              onClick={() => openReplaceCheckSheet(f)}
+                                              className="h-8 px-2.5 rounded-xl bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-black"
+                                            >
+                                              جایگزینی
+                                            </button>
+                                          )}
+                                          {isAdminUser && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setAdminEditTarget({ type: 'financial', record: f })
+                                              }
+                                              className="h-8 px-2.5 rounded-xl bg-white text-slate-700 border border-slate-200 text-[11px] font-black mr-auto"
+                                            >
+                                              ویرایش
+                                            </button>
+                                          )}
+                                        </div>
                                       )}
                                     </div>
-                                  )}
+                                    );
+                                  })()}
                                 </div>
                               );
                             })}
@@ -3564,6 +3637,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       }
                     >
                       <div className="space-y-2 text-[11px] font-bold">
+                        {isCheck && (() => {
+                          const chkLife = resolveCheckLifecycleState(f, today);
+                          return (
+                            <WorkflowProgressionRail
+                              workflowId="checks"
+                              compact
+                              currentStepIndex={chkLife.stepIndex}
+                              allCompleted={chkLife.isSettled}
+                              nextActionHint={chkLife.nextActionText}
+                            />
+                          );
+                        })()}
                         {f.kind === 'promissory_note' && f.guarantorName && (
                           <div className="flex items-center gap-1.5 text-slate-600">
                             <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -3585,7 +3670,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             {f.endorsedTo && (
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-slate-500">خرج‌شده به</span>
-                                <strong className="text-teal-700">{f.endorsedTo}</strong>
+                                <strong className="text-teal-700">
+                                  {f.endorsedTo}
+                                  {f.spentDateKey ? ` (${formatJalaliDisplay(f.spentDateKey)})` : ''}
+                                </strong>
                               </div>
                             )}
                             {f.depositedBank && (
@@ -5202,6 +5290,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             );
           })()}
 
+          {/* Step 1: Document Kind & Patient Selection */}
+          <ClinicalStepHeader
+            step={1}
+            title={finKind === 'expense' ? 'نوع سند و دسته‌بندی هزینه' : 'نوع سند مالی و انتخاب بیمار'}
+            tone="green"
+          />
+
           {/* Kind & Patient */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
@@ -5306,6 +5401,81 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             )}
           </div>
 
+          {/* Live Iranian Cashier Balance Summary Strip (Total Work | Paid | Debt/Credit + 1-Tap Fill) */}
+          {finKind !== 'expense' && finPatientId && (() => {
+            const pObj = patients.find((x) => x.id === finPatientId);
+            if (!pObj) return null;
+            const debtSummary = getPatientDebtInfo(pObj.id, pObj.fullName, pObj.phone);
+            return (
+              <div className="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/90 dark:border-white/10 p-2.5 space-y-2">
+                <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
+                  <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
+                    <span className="block text-[10px] font-bold text-slate-500">کل کارکرد</span>
+                    <span className="block text-[11px] font-black text-slate-900 dark:text-slate-100 mt-0.5 truncate">
+                      {shortToman(debtSummary.totalCost)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
+                    <span className="block text-[10px] font-bold text-slate-500">پرداخت‌شده</span>
+                    <span className="block text-[11px] font-black text-emerald-700 mt-0.5 truncate">
+                      {shortToman(debtSummary.totalPaid)}
+                    </span>
+                  </div>
+                  <div
+                    className={`rounded-xl border px-2 py-1.5 ${
+                      debtSummary.totalDebt > 0
+                        ? 'bg-rose-50 border-rose-200'
+                        : debtSummary.creditBalance > 0
+                        ? 'bg-emerald-50 border-emerald-200'
+                        : 'bg-white border-slate-100'
+                    }`}
+                  >
+                    <span className="block text-[10px] font-bold text-slate-600">
+                      {debtSummary.creditBalance > 0 ? 'اعتبار کیف‌پول' : 'مانده بدهی'}
+                    </span>
+                    <span
+                      className={`block text-[11px] font-black mt-0.5 truncate ${
+                        debtSummary.totalDebt > 0
+                          ? 'text-rose-700'
+                          : debtSummary.creditBalance > 0
+                          ? 'text-emerald-700'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      {debtSummary.totalDebt > 0
+                        ? shortToman(debtSummary.totalDebt)
+                        : debtSummary.creditBalance > 0
+                        ? shortToman(debtSummary.creditBalance)
+                        : 'تسویه ✓'}
+                    </span>
+                  </div>
+                </div>
+                {debtSummary.totalDebt > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      if (finKind === 'guarantee_check') {
+                        setFinBackedTotal(debtSummary.totalDebt);
+                        setFinAmount(requiredGuaranteeForAmount(debtSummary.totalDebt));
+                      } else {
+                        setFinAmount(debtSummary.totalDebt);
+                      }
+                      if (!finTitle.trim()) {
+                        setFinTitle(`تسویه مانده حساب ${pObj.fullName}`);
+                      }
+                    }}
+                    className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black transition active:scale-[0.99] tabular-nums"
+                  >
+                    {finKind === 'guarantee_check'
+                      ? `تنظیم ضمانت ۱۲۰٪ مانده (${formatToman(requiredGuaranteeForAmount(debtSummary.totalDebt))})`
+                      : `پر کردن خودکار کل مانده بدهی (${formatToman(debtSummary.totalDebt)})`}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Auto-linked Tooth Palmer & Patient Treatment Quick Selector */}
           {finKind !== 'expense' && finPatientId && (() => {
             const patObj = patients.find((x) => x.id === finPatientId);
@@ -5377,6 +5547,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </button>
             </div>
           )}
+
+          {/* Step 2: Payment Method / Check / Expense Details */}
+          <ClinicalStepHeader
+            step={2}
+            title={
+              finKind === 'payment'
+                ? 'روش پرداخت و حساب / کارتخوان'
+                : finKind === 'check' || finKind === 'guarantee_check'
+                ? 'مشخصات چک و شناسه صیادی'
+                : finKind === 'installment'
+                ? 'تنظیمات اقساط و ضمانت'
+                : finKind === 'promissory_note'
+                ? 'مشخصات سفته و ضامن'
+                : 'دسته‌بندی و روش پرداخت هزینه'
+            }
+            tone="green"
+          />
 
           {/* Payment Method (Single or Split Payment) + POS/Bank Account Picker */}
           {finKind === 'payment' && (
@@ -5863,9 +6050,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
           )}
 
-          {/* Amount + Quick Amount Chips (Matching Reference Screenshots) */}
+          {/* Step 3: Amount, Title, Due Date & Receipt Attachment */}
           <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-2.5">
+            <ClinicalStepHeader
+              step={3}
+              title="مبلغ سند، شرح و تاریخ سررسید"
+              tone="green"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-600">
@@ -6300,8 +6492,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         }
       >
         <form id="fin-endorse-form" onSubmit={handleConfirmSpendCheck} className="space-y-3">
+          <ClinicalStepHeader
+            step={1}
+            title="بابت چه موردی خرج می‌شود؟"
+            hint="انتخاب سریع گیرنده"
+            tone="emerald"
+          />
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">بابت</label>
             <RadioSelectField
               title="بابت خرج چک"
               stackLevel={2}
@@ -6327,10 +6524,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             />
           </div>
           {labOrders.some((l) => l.paymentStatus !== 'paid') && (
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                اتصال به فاکتور لابراتوار
-              </label>
+            <div className="space-y-1.5">
+              <ClinicalStepHeader
+                step={2}
+                title="اتصال به فاکتور لابراتوار (اختیاری)"
+                hint="تسویه خودکار فاکتور"
+                tone="pink"
+              />
               <RadioSelectField
                 title="اتصال به فاکتور لابراتوار"
                 stackLevel={2}
@@ -6356,10 +6556,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               />
             </div>
           )}
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              خرج‌شده در وجه / تحویل به
-            </label>
+          <div className="space-y-1.5">
+            <ClinicalStepHeader
+              step={labOrders.some((l) => l.paymentStatus !== 'paid') ? 3 : 2}
+              title="نام گیرنده نهایی و تأیید خرج چک"
+              tone="emerald"
+            />
             <input
               type="text"
               required
@@ -6403,6 +6605,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         }
       >
         <form id="fin-doc-settle-form" onSubmit={handleConfirmDoctorPayout} className="space-y-3">
+          <ClinicalStepHeader
+            step={1}
+            title="بررسی سهم کارکرد انجام‌شده و مانده پزشک"
+            tone="violet"
+          />
           {settlingDocRow && (
             <div className="rounded-2xl bg-violet-50 border border-violet-200 p-3 text-xs space-y-1 tabular-nums">
               <div className="flex items-center justify-between">
@@ -6426,6 +6633,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
           )}
 
+          <ClinicalStepHeader
+            step={2}
+            title="مبلغ پرداختی و روش تسویه"
+            tone="violet"
+          />
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">
               مبلغ پرداختی به پزشک (تومان) <span className="text-rose-500 font-black">*</span>
@@ -6455,13 +6667,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             />
           </div>
 
+          <ClinicalStepHeader
+            step={3}
+            title="شماره پیگیری بانکی یا یادداشت (اختیاری)"
+            tone="violet"
+          />
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">شماره پیگیری</label>
             <input
               type="text"
               value={settleNote}
               onChange={(e) => setSettleNote(e.target.value)}
-              placeholder="شماره پیگیری..."
+              placeholder="شماره پیگیری پایا / کارت‌به‌کارت..."
               className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
             />
           </div>
