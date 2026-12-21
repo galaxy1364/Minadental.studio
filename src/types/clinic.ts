@@ -327,6 +327,28 @@ export interface ReminderPrefs {
   securityLock?: ClinicSecurityPrefs;
   staffPasswordConfiguredIds?: string[];
   letterhead?: ClinicLetterhead;
+  /** برندهای ایمپلنت تعریف‌شده توسط کلینیک (مانند F&B) — ذخیره همزمان در ابری و لوکال */
+  customImplantBrands?: CustomImplantBrand[];
+}
+
+export interface CustomImplantBrand {
+  id: string;
+  brand: string;
+  country?: string;
+  systemModel?: string;
+  defaultSize: string;
+  availableSizes: string[];
+  defaultBarcode?: string;
+  /** پیشوندهای بارکد برای شناسایی خودکار حین اسکن زنده (مثلاً 8052741, F&B, FB-) */
+  barcodePrefixes: string[];
+  defaultRefCode?: string;
+  defaultLotNumber?: string;
+  defaultFixtureOwnerCost: number;
+  defaultSurgeryPatientFee: number;
+  defaultCrownPatientFee: number;
+  defaultLabCost?: number;
+  defaultOsseoMonths?: number;
+  createdAt?: string;
 }
 
 export interface PatientInsuranceDetail {
@@ -773,6 +795,10 @@ export interface ImplantExtraUnit {
   fixtureLotNumber?: string;
   fixtureOwnerCost: number;
   surgeryFee?: number;
+  doctorName?: string;
+  surgeryDateKey?: string;
+  healingDateKey?: string;
+  deliveryDateKey?: string;
 }
 
 export interface ImplantCase {

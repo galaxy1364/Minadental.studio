@@ -264,7 +264,7 @@ export function getSavedToothMood(): ToothMood {
 let activeDynamicManifestBlobUrl: string | null = null;
 let lastSyncedDomMood: ToothMood | null = null;
 
-function resolveAssetHref(file: string, versionSuffix = 'v=3'): string {
+function resolveAssetHref(file: string, versionSuffix = 'v=4'): string {
   const baseUrl =
     (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
   const rel = `${baseUrl}${file}${versionSuffix ? `?${versionSuffix}` : ''}`;

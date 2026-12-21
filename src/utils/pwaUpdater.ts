@@ -305,13 +305,13 @@ export function useLiveBuildSync() {
     justUpdated,
     clearJustUpdated: () => setJustUpdated(null),
     checkNow: check,
-    forceSyncNow: async () => {
-      let remote = remoteBuild;
+    forceSyncNow: async (overrideRemote?: AppBuildInfo | null) => {
+      let remote = overrideRemote ?? remoteBuild;
       if (!remote) {
         remote = await fetchServerBuildInfo();
       }
       const targetCode = remote?.versionCode ?? (CURRENT_BUILD_INFO.versionCode + 1);
-      await forceSyncPhoneUpdate(targetCode);
+      await forceSyncPhoneUpdate(targetCode, remote?.buildTime);
     },
   };
 }
@@ -329,7 +329,7 @@ export async function checkAndUpgradeApp(): Promise<{
     const remote = await fetchServerBuildInfo();
     if (remote) {
       if (isRemoteBuildNewer(remote)) {
-        await forceSyncPhoneUpdate(remote.versionCode);
+        await forceSyncPhoneUpdate(remote.versionCode, remote.buildTime);
         return {
           status: 'updated',
           remoteVersion: remote.version,

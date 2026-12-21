@@ -1,11 +1,19 @@
 import React, { useState } from 'react';
 import { Check, Edit3, Plus, ScanBarcode, ShieldCheck, Trash2, X } from 'lucide-react';
+import { CustomImplantBrandSheet } from '../../components/CustomImplantBrandSheet';
 import { JalaliDatePicker } from '../../components/JalaliDatePicker';
+import { PalmerBadge } from '../../components/PalmerBadge';
 import { RadioSelectField } from '../../components/RadioListPickerModal';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
 import { MinaCard } from '../../components/UnifiedRecordCard';
-import { IMPLANT_BRAND_PRESETS } from '../../data/implantCatalog';
-import type { ImplantCase, ImplantSessionPayment, InventoryItem, StaffMember } from '../../types/clinic';
+import { getAllImplantBrandPresets } from '../../data/implantCatalog';
+import type {
+  CustomImplantBrand,
+  ImplantCase,
+  ImplantSessionPayment,
+  InventoryItem,
+  StaffMember,
+} from '../../types/clinic';
 import { triggerHaptic } from '../../utils/haptics';
 import { computeImplantCaseEconomics } from '../../utils/implantShareCalc';
 import { formatJalaliDisplay, toPersianDigits } from '../../utils/jalali';
@@ -323,6 +331,9 @@ interface ImplantBarcodesTabProps {
   onReturnFixtureToInventory: (im: ImplantCase) => Promise<void>;
   onQuickCreatePreset: (brand: string) => void;
   onEditImplant?: (im: ImplantCase) => void;
+  customBrands?: CustomImplantBrand[];
+  onSaveCustomBrand?: (brand: CustomImplantBrand) => Promise<void> | void;
+  onDeleteCustomBrand?: (brandId: string) => Promise<void> | void;
 }
 
 export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
@@ -336,7 +347,14 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
   onReturnFixtureToInventory,
   onQuickCreatePreset,
   onEditImplant,
+  customBrands = [],
+  onSaveCustomBrand,
+  onDeleteCustomBrand,
 }) => {
+  const [brandManagerOpen, setBrandManagerOpen] = useState(false);
+  const allBrands = getAllImplantBrandPresets(customBrands);
+  const customBrandIds = new Set(customBrands.map((c) => c.id));
+
   return (
     <div className="space-y-3">
       {canManageImplant && implants[0] && (
@@ -436,13 +454,28 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   <span className="font-black text-slate-800 dir-ltr">{im.implantSize || '—'}</span>
                 </div>
                 {im.extraUnits && im.extraUnits.length > 0 && (
-                  <div className="pt-1 border-t border-slate-200/70 space-y-1">
+                  <div className="pt-1.5 border-t border-slate-200/70 space-y-1.5">
                     {im.extraUnits.map((ex) => (
-                      <div key={ex.id} className="flex items-center justify-between text-[10.5px]">
-                        <span className="font-bold text-cyan-800">
-                          پایه همزمان {ex.toothPalmer} ({ex.brand || im.brand})
-                        </span>
-                        <span className="font-bold text-slate-600 dir-ltr">
+                      <div
+                        key={ex.id}
+                        className="rounded-lg bg-white border border-slate-200/70 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <PalmerBadge code={ex.toothPalmer} accentHex="#0891B2" size="xs" />
+                          <div className="min-w-0">
+                            <span className="block font-black text-indigo-800 truncate dir-ltr text-right">
+                              {ex.brand || im.brand}
+                            </span>
+                            {(ex.doctorName || ex.surgeryDateKey) && (
+                              <span className="block text-[10px] font-bold text-slate-500 truncate">
+                                {[ex.doctorName, ex.surgeryDateKey ? formatJalaliDisplay(ex.surgeryDateKey) : '']
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="font-bold text-slate-600 dir-ltr shrink-0">
                           {ex.fixtureBarcode || ex.implantSize}
                         </span>
                       </div>
@@ -456,22 +489,51 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
       </div>
 
       <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
-        <span className="block text-xs font-black text-slate-800">کاتالوگ فیکسچرها</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="block text-xs font-black text-slate-800">
+            کاتالوگ فیکسچرها ({toPersianDigits(allBrands.length)} برند)
+          </span>
+          {onSaveCustomBrand && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setBrandManagerOpen(true);
+              }}
+              className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>تعریف برند جدید</span>
+            </button>
+          )}
+        </div>
         <div className="space-y-2">
-          {IMPLANT_BRAND_PRESETS.map((b) => {
+          {allBrands.map((b) => {
+            const isCustom = customBrandIds.has(b.id);
             const invMatch = inventory.find(
               (inv) =>
-                (inv.barcode && inv.barcode === b.defaultBarcode) ||
+                (inv.barcode && b.defaultBarcode && inv.barcode === b.defaultBarcode) ||
                 (inv.brand && inv.brand.toLowerCase() === b.brand.toLowerCase())
             );
             return (
               <div
                 key={b.id}
-                className="rounded-2xl bg-slate-50 border border-slate-200/70 p-3 space-y-2 text-xs"
+                className={`rounded-2xl border p-3 space-y-2 text-xs ${
+                  isCustom
+                    ? 'bg-indigo-50/50 border-indigo-200/80'
+                    : 'bg-slate-50 border-slate-200/70'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-slate-900">{b.brand}</span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-black text-slate-900 dir-ltr truncate">{b.brand}</span>
+                    {isCustom && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-black shrink-0">
+                        اختصاصی مطب
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {invMatch && (
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
@@ -480,7 +542,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                             : 'bg-emerald-100 text-emerald-700'
                         }`}
                       >
-                        {toPersianDigits(invMatch.quantity)} {invMatch.unit}
+                        موجودی: {toPersianDigits(invMatch.quantity)} {invMatch.unit}
                       </span>
                     )}
                     {canManageImplant && (
@@ -496,18 +558,20 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                 </div>
                 <div className="space-y-1 pt-1.5 border-t border-slate-200/60 text-[11px] tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-400">بارکد</span>
-                    <span className="font-bold text-slate-600 dir-ltr">{b.defaultBarcode}</span>
+                    <span className="font-bold text-slate-500">بارکد / پیشوند</span>
+                    <span className="font-bold text-slate-700 dir-ltr truncate max-w-[190px]">
+                      {b.defaultBarcode || b.barcodePrefixes.join(', ')}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-400">هزینه فیکسچر (با مطب)</span>
-                    <span className="font-black text-amber-600">
+                    <span className="font-bold text-slate-500">هزینه فیکسچر (با مطب)</span>
+                    <span className="font-black text-amber-700">
                       {shortToman(b.defaultFixtureOwnerCost)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-400">تعرفه جراحی</span>
-                    <span className="font-black text-cyan-600">
+                    <span className="font-bold text-slate-500">تعرفه جراحی</span>
+                    <span className="font-black text-cyan-700">
                       {shortToman(b.defaultSurgeryPatientFee)}
                     </span>
                   </div>
@@ -517,6 +581,17 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
           })}
         </div>
       </div>
+
+      {onSaveCustomBrand && onDeleteCustomBrand && (
+        <CustomImplantBrandSheet
+          open={brandManagerOpen}
+          onClose={() => setBrandManagerOpen(false)}
+          stackLevel={1}
+          customBrands={customBrands}
+          onSaveBrand={onSaveCustomBrand}
+          onDeleteBrand={onDeleteCustomBrand}
+        />
+      )}
     </div>
   );
 };

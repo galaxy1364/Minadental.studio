@@ -2537,7 +2537,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   const freshRemote = await checkNow();
                   if (freshRemote && isRemoteBuildNewer(freshRemote)) {
                     setFeedback('نسخه جدید یافت شد؛ در حال به‌روزرسانی خودکار...');
-                    await forceSyncNow();
+                    await forceSyncNow(freshRemote);
                   } else {
                     setFeedback('برنامه روی آخرین نسخه موجود است.');
                   }

@@ -29,6 +29,7 @@ import {
   testConnection,
 } from '../firebase';
 import { buildDefaultClinicSnapshot, DEFAULT_STAFF } from '../data/defaultClinicData';
+import { setCustomImplantBrandsCache } from '../data/implantCatalog';
 import { checkAppointmentDomainRules, validateFinancialDomainRules } from '../domain/clinicRules';
 import {
   Appointment,
@@ -1001,6 +1002,30 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [staff]
   );
 
+  const latestSnapshotRef = useRef<ClinicSnapshotPayload | null>(null);
+
+  // Keep custom implant brand catalog synchronized globally for live barcode scanner auto-detection
+  useEffect(() => {
+    setCustomImplantBrandsCache(reminderPrefs.customImplantBrands ?? []);
+  }, [reminderPrefs.customImplantBrands]);
+
+  // Flush latest clinic snapshot immediately when mobile browser backgrounds or closes
+  useEffect(() => {
+    const flushNow = () => {
+      if (!idbHydratedRef.current || !latestSnapshotRef.current) return;
+      void idbWriteSnapshot(latestSnapshotRef.current);
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, []);
+
   // Debounced async IndexedDB persistence (never blocks main thread, no 5MB localStorage limit)
   useEffect(() => {
     if (!idbHydratedRef.current) return;
@@ -1021,6 +1046,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       messages,
       customReminders,
     };
+    latestSnapshotRef.current = payload;
     const timer = window.setTimeout(() => {
       void idbWriteSnapshot(payload).then(() => {
         syncChannelRef.current?.postMessage({ type: 'idb_updated' });
@@ -1031,7 +1057,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // ignore storage errors gracefully
         }
       });
-    }, 400);
+    }, 250);
 
     return () => window.clearTimeout(timer);
   }, [

@@ -1725,7 +1725,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               </span>
             </div>
             <p className="text-[10px] font-bold text-slate-600 mt-0.5 truncate">
-              ویس عامیانه · اسکن چک · پیش‌نمایش بانکی
+              ویس · چک · پیش‌نمایش بانکی
             </p>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Calendar,
@@ -68,6 +68,7 @@ import {
 import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   computeImplantTimelineDates,
+  getAllImplantBrandPresets,
   IMPLANT_ABUTMENT_OPTIONS,
   IMPLANT_BONE_DENSITY_OPTIONS,
   IMPLANT_BRAND_PRESETS,
@@ -78,6 +79,7 @@ import {
   ImplantAdjunctPreset,
   matchBarcodeToImplantPreset,
   OSSEOINTEGRATION_PROTOCOLS,
+  setCustomImplantBrandsCache,
 } from '../data/implantCatalog';
 import {
   CUSTOM_OTHER_VALUE,
@@ -98,6 +100,7 @@ import {
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   FinancialItem,
+  CustomImplantBrand,
   ImplantCase,
   ImplantExtraUnit,
   ImplantPreOpChecklist,
@@ -208,6 +211,48 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
   const doctorShareRules = staff;
   const activeLabs = useMemo(() => labs.filter((lb) => lb.active !== false), [labs]);
+
+  const customImplantBrands = useMemo(
+    () => reminderPrefs.customImplantBrands ?? [],
+    [reminderPrefs.customImplantBrands]
+  );
+
+  useEffect(() => {
+    setCustomImplantBrandsCache(customImplantBrands);
+  }, [customImplantBrands]);
+
+  const allImplantBrandPresets = useMemo(
+    () => getAllImplantBrandPresets(customImplantBrands),
+    [customImplantBrands]
+  );
+
+  const handleSaveCustomImplantBrand = async (brand: CustomImplantBrand) => {
+    const existing = customImplantBrands.findIndex((b) => b.id === brand.id);
+    const nextBrands =
+      existing >= 0
+        ? customImplantBrands.map((b, i) => (i === existing ? brand : b))
+        : [brand, ...customImplantBrands];
+    setCustomImplantBrandsCache(nextBrands);
+    await updateClinicCatalogs({
+      reminderPrefs: {
+        ...reminderPrefs,
+        customImplantBrands: nextBrands,
+      },
+    });
+    setFeedback(`برند «${brand.brand}» در حافظه گوشی و سرور ابری ثبت شد.`);
+  };
+
+  const handleDeleteCustomImplantBrand = async (brandId: string) => {
+    const nextBrands = customImplantBrands.filter((b) => b.id !== brandId);
+    setCustomImplantBrandsCache(nextBrands);
+    await updateClinicCatalogs({
+      reminderPrefs: {
+        ...reminderPrefs,
+        customImplantBrands: nextBrands,
+      },
+    });
+    setFeedback('برند اختصاصی حذف شد.');
+  };
 
   const [activeChip, setActiveChip] = useState<string>(
     mode === 'lab' ? 'all' : 'cases'
@@ -1308,7 +1353,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
   const openEditImplantSheet = (im: ImplantCase) => {
     const foundPat = patients.find((p) => p.id === im.patientId) ?? null;
-    const matchedPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === im.brand);
+    const matchedPreset = allImplantBrandPresets.find((b) => b.brand === im.brand);
     const isPresetBrand = Boolean(matchedPreset);
     const items = ensureImplantSurgeryItems(im);
     const hasDiffDoctors =
@@ -1405,7 +1450,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       return;
     }
     if (presetBrand === CUSTOM_OTHER_VALUE) return;
-    const found = IMPLANT_BRAND_PRESETS.find((b) => b.brand === presetBrand);
+    const found = allImplantBrandPresets.find((b) => b.brand === presetBrand);
     if (!found) return;
     setImpSize(found.defaultSize);
     setImpFixtureBarcode(found.defaultBarcode);
@@ -1468,7 +1513,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       setImpFixtureRef(scanRes.refCode || scanRes.matchedPreset.defaultRefCode);
       setImpFixtureLot(scanRes.lotNumber || scanRes.matchedPreset.defaultLotNumber);
     } else if (scanRes.brand) {
-      const existsInPresets = IMPLANT_BRAND_PRESETS.some((b) => b.brand === scanRes.brand);
+      const existsInPresets = allImplantBrandPresets.some((b) => b.brand === scanRes.brand);
       if (existsInPresets) {
         handleSelectImplantBrandPreset(scanRes.brand);
       } else {
@@ -2452,7 +2497,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   };
 
   const handleAddExtraImplantUnit = () => {
-    const matchedPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === resolvedImpBrand);
+    const matchedPreset = allImplantBrandPresets.find((b) => b.brand === resolvedImpBrand);
     const unitId = `exu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
     const unitFixtureCost = matchedPreset?.defaultFixtureOwnerCost ?? impFixtureOwnerCost ?? 4200000;
     const unitSurgeryFee = matchedPreset?.defaultSurgeryPatientFee ?? 11000000;
@@ -2567,7 +2612,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     }
 
     // Otherwise add as simultaneous implant tooth unit + fixture row (if bundled)
-    const matchedPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === resolvedImpBrand);
+    const matchedPreset = allImplantBrandPresets.find((b) => b.brand === resolvedImpBrand);
     const unitId = `exu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
     const unitFixtureCost = matchedPreset?.defaultFixtureOwnerCost ?? impFixtureOwnerCost ?? 4800000;
     const unitSurgeryFee = matchedPreset?.defaultSurgeryPatientFee ?? 11500000;
@@ -2710,7 +2755,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const openImplantPassportSlip = (im: ImplantCase) => {
     const pat = patients.find((p) => p.id === im.patientId);
     const econ = computeImplantCaseEconomics(im, doctorShareRules);
-    const presetMeta = IMPLANT_BRAND_PRESETS.find((b) => b.brand === im.brand);
+    const presetMeta = allImplantBrandPresets.find((b) => b.brand === im.brand);
     const boneMeta = IMPLANT_BONE_DENSITY_OPTIONS.find((d) => d.id === (im.boneDensity || 'D2'));
     const loadMeta = IMPLANT_LOADING_PROTOCOLS.find(
       (l) => l.id === (im.loadingProtocol || 'two_stage')
@@ -2982,7 +3027,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           // non-blocking inventory sync
         }
       } else {
-        const matchedPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === resolvedImpBrand.trim());
+        const matchedPreset = allImplantBrandPresets.find((b) => b.brand === resolvedImpBrand.trim());
         try {
           const createdInv = await upsertInventory(
             {
@@ -3038,17 +3083,21 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     if (!editingImplantId && impCreateSeparateCases && impExtraUnits.length > 0) {
       for (const exUnit of impExtraUnits) {
         const unitBrand = (exUnit.brand || resolvedImpBrand).trim();
-        const unitPreset = IMPLANT_BRAND_PRESETS.find((b) => b.brand === unitBrand);
+        const unitPreset = allImplantBrandPresets.find((b) => b.brand === unitBrand);
         const unitSurgeryFee =
           typeof exUnit.surgeryFee === 'number' && exUnit.surgeryFee > 0
             ? exUnit.surgeryFee
             : unitPreset?.defaultSurgeryPatientFee ?? 11000000;
+        const unitDoctor = exUnit.doctorName || impDoctor;
+        const unitSurgeryDate = exUnit.surgeryDateKey || surgeryDate;
+        const unitHealingDate = exUnit.healingDateKey || healingDate;
+        const unitDeliveryDate = exUnit.deliveryDateKey || deliveryDate;
         const unitItems = buildDefaultSurgeryItemsForBrand(
           unitBrand,
           exUnit.implantSize,
-          impDoctor,
-          surgeryDate,
-          healingDate,
+          unitDoctor,
+          unitSurgeryDate,
+          unitHealingDate,
           impressionDate,
           exUnit.fixtureOwnerCost,
           unitSurgeryFee,
@@ -3060,7 +3109,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             patientId: p.id,
             patientName: p.fullName,
             toothPalmer: exUnit.toothPalmer,
-            doctorName: impDoctor,
+            doctorName: unitDoctor,
             brand: unitBrand,
             implantSize: exUnit.implantSize,
             fixtureBarcode: exUnit.fixtureBarcode,
@@ -3081,11 +3130,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             paidAmount: 0,
             stageDoctors: Object.keys(impStageDoctors).length > 0 ? impStageDoctors : undefined,
             surgeryItems: unitItems,
-            surgeryDateKey: surgeryDate,
-            healingDateKey: healingDate,
+            surgeryDateKey: unitSurgeryDate,
+            healingDateKey: unitHealingDate,
             impressionDateKey: impressionDate,
             labOrderDateKey: labOrderDate,
-            deliveryDateKey: deliveryDate,
+            deliveryDateKey: unitDeliveryDate,
             stage: impStage,
             boneDensity: impBoneDensity,
             insertionTorqueNcm: impTorqueNcm,
@@ -4177,27 +4226,46 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   })}
                 </div>
 
-                {/* ROW 3: Quiet Single Date Line + Details Toggle */}
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] font-bold text-slate-400 tabular-nums">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    جایگذاری: {formatJalaliDisplay(im.surgeryDateKey)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setExpanded((p) => ({ ...p, [im.id]: !isOpen }));
-                    }}
-                    className="inline-flex items-center gap-1 text-cyan-700 font-black"
-                  >
-                    <span>{isOpen ? 'بستن' : 'جزئیات'}</span>
-                    {isOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                {/* ROW 3: Fixed, Orderly, Color-Coded Date Grid + Details Toggle */}
+                <div className="pt-2 border-t border-slate-100 space-y-2 tabular-nums">
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px] font-black">
+                    <div className="rounded-lg bg-blue-50 border border-blue-200/80 px-2 py-1 flex items-center justify-between gap-1 text-blue-800">
+                      <span>جراحی</span>
+                      <span>{formatJalaliDisplay(im.surgeryDateKey)}</span>
+                    </div>
+                    <div className="rounded-lg bg-amber-50 border border-amber-200/80 px-2 py-1 flex items-center justify-between gap-1 text-amber-800">
+                      <span>هیلینگ</span>
+                      <span>{im.healingDateKey ? formatJalaliDisplay(im.healingDateKey) : '—'}</span>
+                    </div>
+                    <div className="rounded-lg bg-violet-50 border border-violet-200/80 px-2 py-1 flex items-center justify-between gap-1 text-violet-800">
+                      <span>قالب‌گیری</span>
+                      <span>{im.impressionDateKey ? formatJalaliDisplay(im.impressionDateKey) : '—'}</span>
+                    </div>
+                    <div className="rounded-lg bg-emerald-50 border border-emerald-200/80 px-2 py-1 flex items-center justify-between gap-1 text-emerald-800">
+                      <span>روکش</span>
+                      <span>{im.deliveryDateKey ? formatJalaliDisplay(im.deliveryDateKey) : '—'}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold">
+                    <span className="text-indigo-700 dir-ltr truncate">
+                      {[im.brand, im.implantSize].filter(Boolean).join(' · ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setExpanded((p) => ({ ...p, [im.id]: !isOpen }));
+                      }}
+                      className="inline-flex items-center gap-1 text-cyan-700 font-black shrink-0"
+                    >
+                      <span>{isOpen ? 'بستن' : 'جزئیات'}</span>
+                      {isOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {/* ROW 4: Fixed-Position Vertical Colored Price Stack */}
@@ -4984,6 +5052,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           canManageImplant={canManageImplant}
           isAdminUser={isAdminUser}
           onEditImplant={openEditImplantSheet}
+          customBrands={customImplantBrands}
+          onSaveCustomBrand={handleSaveCustomImplantBrand}
+          onDeleteCustomBrand={handleDeleteCustomImplantBrand}
           onScanTargetCase={(im) => {
             setBarcodeCheckoutTargetCase(im);
             setBarcodeScannerOpen(true);
@@ -5325,6 +5396,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           setBarcodeScannerExtraUnitId(unitId);
           setBarcodeScannerOpen(true);
         }}
+        customBrands={customImplantBrands}
+        onSaveCustomBrand={handleSaveCustomImplantBrand}
+        onDeleteCustomBrand={handleDeleteCustomImplantBrand}
       />
 
       {/* ==================== PER-SESSION IMPLANT PATIENT PAYMENT / CHECK / INSTALLMENT MODAL ==================== */}

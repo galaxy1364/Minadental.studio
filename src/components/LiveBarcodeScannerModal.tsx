@@ -21,7 +21,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import {
-  IMPLANT_BRAND_PRESETS,
+  getAllImplantBrandPresets,
   ImplantBrandPreset,
   matchBarcodeToImplantPreset,
 } from '../data/implantCatalog';
@@ -116,7 +116,15 @@ function ensureLocalZxingWasm(): void {
       fireImmediately: true,
       overrides: {
         locateFile: (path: string) => {
-          if (path.endsWith('.wasm')) return '/wasm/zxing_reader.wasm';
+          if (path.endsWith('.wasm')) {
+            const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+            const cleanBase = base.endsWith('/') ? base : `${base}/`;
+            try {
+              return new URL(`${cleanBase}wasm/zxing_reader.wasm`, window.location.href).href;
+            } catch {
+              return `${cleanBase}wasm/zxing_reader.wasm`;
+            }
+          }
           return path;
         },
       },
@@ -227,6 +235,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
   const [manualLot, setManualLot] = useState(initialLot);
   const [selectedPresetSize, setSelectedPresetSize] = useState<string>('');
 
+  const allBrands = getAllImplantBrandPresets();
   const matchedFromInput = matchBarcodeToImplantPreset(manualCode);
 
   useEffect(() => {
@@ -1023,21 +1032,21 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                   searchPlaceholder="جستجوی برند..."
                   placeholder="انتخاب برند..."
                   value={
-                    IMPLANT_BRAND_PRESETS.find((b) => b.defaultBarcode === manualCode.trim())?.id ||
+                    allBrands.find((b) => b.defaultBarcode && b.defaultBarcode === manualCode.trim())?.id ||
                     ''
                   }
                   onChange={(val) => {
-                    const found = IMPLANT_BRAND_PRESETS.find((b) => b.id === val);
+                    const found = allBrands.find((b) => b.id === val);
                     if (!found) return;
                     triggerHaptic('selection');
-                    setManualCode(found.defaultBarcode);
+                    setManualCode(found.defaultBarcode || found.barcodePrefixes[0] || found.brand);
                     setManualRef(found.defaultRefCode);
                     setManualLot(found.defaultLotNumber);
                     setSelectedPresetSize(found.defaultSize);
                   }}
                   options={[
                     { value: '', label: 'انتخاب برند...' },
-                    ...IMPLANT_BRAND_PRESETS.map((b) => ({
+                    ...allBrands.map((b) => ({
                       value: b.id,
                       label: `${b.brand} · ${b.defaultSize}`,
                       subtitle: b.country,
@@ -1140,7 +1149,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                 </span>
               </button>
               <p className="text-[10.5px] font-bold text-slate-400 text-center">
-                {toPersianDigits(IMPLANT_BRAND_PRESETS.length)} برند استاندارد ایمپلنت + خواندن خودکار GS1 و HIBC پشتیبانی می‌شود.
+                {toPersianDigits(allBrands.length)} برند ایمپلنت (شامل برندهای اختصاصی مطب) + خواندن خودکار GS1 و HIBC فعال است.
               </p>
             </div>
           )}

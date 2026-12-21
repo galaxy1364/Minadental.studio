@@ -158,8 +158,8 @@ const scannerFile = fs.readFileSync(
   path.join(root, 'src/components/LiveBarcodeScannerModal.tsx'),
   'utf8'
 );
-if (!scannerFile.includes('barcode-detector/ponyfill') || !scannerFile.includes('/wasm/zxing_reader.wasm')) {
-  violations.push('src/components/LiveBarcodeScannerModal.tsx must use local offline ZXing-C++ WASM (/wasm/zxing_reader.wasm)');
+if (!scannerFile.includes('barcode-detector/ponyfill') || !scannerFile.includes('wasm/zxing_reader.wasm')) {
+  violations.push('src/components/LiveBarcodeScannerModal.tsx must use local offline ZXing-C++ WASM (wasm/zxing_reader.wasm)');
 }
 if (scannerFile.includes('capture="environment"') || scannerFile.includes('اسکن از عکس')) {
   violations.push('src/components/LiveBarcodeScannerModal.tsx must NOT fall back to taking/uploading photos');
@@ -493,6 +493,25 @@ if (
 }
 if (!settingsFile.includes('PWA · APK · IPA')) {
   violations.push('src/modules/SettingsBackupStaffModule.tsx must confirm locked PWA · APK · IPA sync on the version card');
+}
+
+// 25. Lock Phase 37 Subpath-Safe Live WASM Scanner, Custom Implant Brands (Cloud+Local), Dedicated Unit Editor Sheet & Zero User Data Wipe
+const scannerFile37 = fs.readFileSync(path.join(root, 'src/components/LiveBarcodeScannerModal.tsx'), 'utf8');
+if (scannerFile37.includes("return '/wasm/zxing_reader.wasm'")) {
+  violations.push('LiveBarcodeScannerModal.tsx must resolve zxing_reader.wasm relative to BASE_URL (not hardcoded root /wasm/) for GitHub Pages subpath & APK/IPA');
+}
+if (!scannerFile37.includes('getAllImplantBrandPresets')) {
+  violations.push('LiveBarcodeScannerModal.tsx must use getAllImplantBrandPresets() so user-defined custom brands auto-match');
+}
+const impSheetFile37 = fs.readFileSync(path.join(root, 'src/modules/lab/ImplantOrderFormSheet.tsx'), 'utf8');
+if (!impSheetFile37.includes('CustomImplantBrandSheet') || !impSheetFile37.includes('activeUnitEditorId')) {
+  violations.push('ImplantOrderFormSheet.tsx must expose CustomImplantBrandSheet and dedicated per-tooth editor sheet');
+}
+for (const fp of tsxFiles) {
+  const srcText = fs.readFileSync(fp, 'utf8');
+  if (srcText.includes('localStorage.clear(')) {
+    violations.push(`${path.relative(root, fp)} must never call localStorage.clear() (user data protection lock)`);
+  }
 }
 
 console.log(`UI Layout Safety Gate scanned ${tsxFiles.length} TSX files. Violations: ${violations.length}`);

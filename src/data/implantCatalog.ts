@@ -1,4 +1,4 @@
-import { ImplantStage, ImplantSurgeryCategory } from '../types/clinic';
+import { CustomImplantBrand, ImplantStage, ImplantSurgeryCategory } from '../types/clinic';
 import { addDaysToJalaliKey } from '../utils/jalali';
 
 export interface ImplantBrandPreset {
@@ -402,7 +402,87 @@ export const IMPLANT_BRAND_PRESETS: ImplantBrandPreset[] = [
   },
 ];
 
-export function matchBarcodeToImplantPreset(rawBarcode: string): {
+export const CUSTOM_IMPLANT_BRANDS_STORAGE_KEY = 'minadental_custom_implant_brands_v1';
+
+let memoryCustomBrands: CustomImplantBrand[] | null = null;
+
+export function toImplantBrandPreset(custom: CustomImplantBrand): ImplantBrandPreset {
+  const cleanBrand = custom.brand.trim();
+  const sizes =
+    Array.isArray(custom.availableSizes) && custom.availableSizes.length > 0
+      ? custom.availableSizes.map((s) => s.trim()).filter(Boolean)
+      : [custom.defaultSize || '4.0 × 10 mm'];
+  const prefixes =
+    Array.isArray(custom.barcodePrefixes) && custom.barcodePrefixes.length > 0
+      ? custom.barcodePrefixes.map((p) => p.trim()).filter(Boolean)
+      : [cleanBrand.toUpperCase()];
+  return {
+    id: custom.id,
+    brand: cleanBrand,
+    label: cleanBrand,
+    country: custom.country?.trim() || 'تعریف‌شده توسط مطب',
+    systemModel: custom.systemModel?.trim() || 'اختصاصی',
+    defaultSize: custom.defaultSize?.trim() || sizes[0] || '4.0 × 10 mm',
+    availableSizes: sizes,
+    defaultBarcode: custom.defaultBarcode?.trim() || '',
+    barcodePrefixes: prefixes,
+    defaultRefCode: custom.defaultRefCode?.trim() || '',
+    defaultLotNumber: custom.defaultLotNumber?.trim() || '',
+    defaultFixtureOwnerCost: Number(custom.defaultFixtureOwnerCost) || 0,
+    defaultSurgeryPatientFee: Number(custom.defaultSurgeryPatientFee) || 0,
+    defaultCrownPatientFee: Number(custom.defaultCrownPatientFee) || 0,
+    defaultLabCost: Number(custom.defaultLabCost) || 0,
+    defaultOsseoMonths: Number(custom.defaultOsseoMonths) || 3,
+  };
+}
+
+export function loadCustomImplantBrands(): CustomImplantBrand[] {
+  if (memoryCustomBrands !== null) return memoryCustomBrands;
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_IMPLANT_BRANDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      memoryCustomBrands = parsed.filter(
+        (b): b is CustomImplantBrand => !!b && typeof b.id === 'string' && typeof b.brand === 'string' && b.brand.trim().length > 0
+      );
+      return memoryCustomBrands;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+export function setCustomImplantBrandsCache(brands: CustomImplantBrand[]): void {
+  memoryCustomBrands = brands;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CUSTOM_IMPLANT_BRANDS_STORAGE_KEY, JSON.stringify(brands));
+    } catch {
+      // ignore quota errors
+    }
+  }
+}
+
+export function getAllImplantBrandPresets(
+  customBrandsOverride?: CustomImplantBrand[]
+): ImplantBrandPreset[] {
+  const customList = customBrandsOverride ?? loadCustomImplantBrands();
+  const customPresets = customList.map(toImplantBrandPreset);
+  const customNames = new Set(customPresets.map((c) => c.brand.toLowerCase()));
+  // Custom brands appear first so clinics immediately see & override built-in presets
+  return [
+    ...customPresets,
+    ...IMPLANT_BRAND_PRESETS.filter((b) => !customNames.has(b.brand.toLowerCase())),
+  ];
+}
+
+export function matchBarcodeToImplantPreset(
+  rawBarcode: string,
+  customBrandsOverride?: CustomImplantBrand[]
+): {
   preset: ImplantBrandPreset;
   normalizedBarcode: string;
   detectedSize: string;
@@ -412,13 +492,21 @@ export function matchBarcodeToImplantPreset(rawBarcode: string): {
   const clean = rawBarcode.trim();
   if (!clean) return null;
   const upper = clean.toUpperCase();
+  const catalog = getAllImplantBrandPresets(customBrandsOverride);
 
   const found =
-    IMPLANT_BRAND_PRESETS.find((b) => b.defaultBarcode === clean) ||
-    IMPLANT_BRAND_PRESETS.find((b) =>
-      b.barcodePrefixes.some((pfx) => upper.startsWith(pfx.toUpperCase()) || upper.includes(pfx.toUpperCase()))
+    catalog.find((b) => b.defaultBarcode && b.defaultBarcode === clean) ||
+    catalog.find((b) =>
+      b.barcodePrefixes.some(
+        (pfx) =>
+          pfx.trim().length > 0 &&
+          (upper.startsWith(pfx.trim().toUpperCase()) ||
+            upper.includes(pfx.trim().toUpperCase()))
+      )
     ) ||
-    IMPLANT_BRAND_PRESETS.find((b) => upper.includes(b.defaultRefCode.toUpperCase()));
+    catalog.find(
+      (b) => b.defaultRefCode && upper.includes(b.defaultRefCode.toUpperCase())
+    );
 
   if (!found) return null;
 

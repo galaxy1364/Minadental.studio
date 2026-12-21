@@ -49,7 +49,7 @@ import {
   X,
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
-import { IMPLANT_ADJUNCT_PRESETS, IMPLANT_BRAND_PRESETS } from '../data/implantCatalog';
+import { IMPLANT_ADJUNCT_PRESETS, getAllImplantBrandPresets } from '../data/implantCatalog';
 import { DoctorLockField } from './DoctorLockField';
 import {
   Appointment,
@@ -4605,7 +4605,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {IMPLANT_BRAND_PRESETS.slice(0, 7).map((preset) => (
+                  {getAllImplantBrandPresets(reminderPrefs.customImplantBrands).map((preset) => (
                     <button
                       key={preset.brand}
                       type="button"
@@ -4620,8 +4620,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       }}
                       className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black shrink-0 border transition ${
                         impBrand === preset.brand
-                          ? 'bg-cyan-600 text-white border-cyan-600'
-                          : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-cyan-50'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
                       }`}
                     >
                       {preset.brand}
@@ -4851,18 +4851,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     className="rounded-xl bg-slate-100 px-2.5 py-2 text-[11px] font-mono font-bold"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <TomanAmountInput
                     value={impCost}
                     onChange={setImpCost}
                     placeholder="تعرفه بیمار فیکسچر"
                     label="تعرفه جراحی فیکسچر (بیمار)"
+                    showReadableHint
                   />
                   <TomanAmountInput
                     value={impFixtureOwnerCost}
                     onChange={setImpFixtureOwnerCost}
                     placeholder="هزینه خرید فیکسچر"
                     label="هزینه خرید فیکسچر (فقط با مطب)"
+                    showReadableHint
                   />
                 </div>
 

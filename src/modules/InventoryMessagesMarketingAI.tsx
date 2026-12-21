@@ -59,7 +59,7 @@ import { MinaCard } from '../components/UnifiedRecordCard';
 import { AdminEditTarget, AdminRecordEditSheet } from '../components/AdminRecordEditSheet';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
-import { IMPLANT_BRAND_PRESETS } from '../data/implantCatalog';
+import { getAllImplantBrandPresets } from '../data/implantCatalog';
 import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   AutoclaveLogEntry,
@@ -194,6 +194,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [invScannerMode, setInvScannerMode] = useState<'checkout' | 'restock' | 'form' | null>(null);
 
   // Unit sub-store, Kardex & Purchase Order state
+  const allImplantBrandPresets = useMemo(
+    () => getAllImplantBrandPresets(reminderPrefs.customImplantBrands),
+    [reminderPrefs.customImplantBrands]
+  );
   const clinicUnits = useMemo(
     () =>
       reminderPrefs.clinicUnits && reminderPrefs.clinicUnits.length > 0
@@ -3072,9 +3076,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 searchable
                 searchPlaceholder="جستجوی برند..."
                 placeholder="انتخاب سریع برند ایمپلنت..."
-                value={IMPLANT_BRAND_PRESETS.some((p) => p.brand === invBrand) ? invBrand : ''}
+                value={allImplantBrandPresets.some((p) => p.brand === invBrand) ? invBrand : ''}
                 onChange={(val) => {
-                  const preset = IMPLANT_BRAND_PRESETS.find((p) => p.brand === val);
+                  const preset = allImplantBrandPresets.find((p) => p.brand === val);
                   if (!preset) return;
                   setInvBrand(preset.brand);
                   setInvSizeSpec(preset.defaultSize);
@@ -3087,7 +3091,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 }}
                 options={[
                   { value: '', label: 'انتخاب سریع برند ایمپلنت...' },
-                  ...IMPLANT_BRAND_PRESETS.map((preset) => ({
+                  ...allImplantBrandPresets.map((preset) => ({
                     value: preset.brand,
                     label: preset.brand,
                     subtitle: preset.country,
@@ -3249,13 +3253,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               />
             </div>
-            <div>
+            <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ انقضا اصلی</label>
               <JalaliDatePicker value={invExp} onChange={setInvExp} />
             </div>
-            <div>
+            <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 mb-1">فی خرید هر واحد (تومان)</label>
-              <TomanAmountInput value={invUnitCost} onChange={setInvUnitCost} placeholder="۰" />
+              <TomanAmountInput value={invUnitCost} onChange={setInvUnitCost} placeholder="۰" showReadableHint />
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -3265,6 +3269,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 value={invPurchaseCost}
                 onChange={setInvPurchaseCost}
                 placeholder="۰"
+                showReadableHint
               />
             </div>
           </div>
