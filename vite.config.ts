@@ -363,6 +363,7 @@ export default defineConfig(({ command }) => {
             splashScreenFadeOutDuration: 250,
             appVersion: APP_VERSION,
             appVersionCode: syncedBuildCode,
+            buildTime: BUILD_TIME,
             orientation: 'portrait',
             fallbackType: 'customtabs',
             enableSiteSettingsShortcut: true,
@@ -392,6 +393,7 @@ export default defineConfig(({ command }) => {
             displayName: 'مینادنتال',
             version: APP_VERSION,
             buildNumber: syncedBuildCode,
+            buildTime: BUILD_TIME,
             minimumOSVersion: '15.0',
             targetPlatform: 'iOS',
             supportsIOS27GlassAndHaptics: true,
@@ -427,6 +429,7 @@ export default defineConfig(({ command }) => {
           const capacitorConfig = {
             appId: 'ir.minadental.app',
             appName: 'مینادنتال',
+            buildTime: BUILD_TIME,
             webDir: 'dist',
             bundledWebRuntime: false,
             server: {

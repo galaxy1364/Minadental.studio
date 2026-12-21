@@ -2494,6 +2494,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <p className="text-[11px] font-semibold text-slate-500 tabular-nums mt-0.5">
                     انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)}
                   </p>
+                  <p className="text-[10.5px] font-bold text-indigo-700 tabular-nums mt-0.5">
+                    همگام‌سازی قفل‌شده: PWA · APK · IPA (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
+                  </p>
                 </div>
               </div>
             </div>

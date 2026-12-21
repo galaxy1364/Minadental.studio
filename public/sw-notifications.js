@@ -3,8 +3,8 @@ const WIDGET_CACHE_NAME = 'minadental-widget-v2';
 const WIDGET_DATA_FALLBACK = {
   appName: 'مینادنتال',
   mood: 'happy',
-  iconUrl: 'tooth-happy-192x192.png?v=3',
-  badgeUrl: 'tooth-badge-96x96.png?v=3',
+  iconUrl: 'tooth-happy-192x192.png?v=4',
+  badgeUrl: 'tooth-badge-96x96.png?v=4',
   themeColorHex: '#10B981',
   headline: 'برنامه کلینیک مرتب و آماده',
   subtitle: 'همگام‌سازی خودکار وضعیت مطب',
@@ -87,8 +87,8 @@ self.addEventListener('message', (event) => {
           try {
             await self.registration.showNotification(p.title || 'مینادنتال', {
               body: p.body || 'یادآوری جدید در مطب مینادنتال',
-              icon: p.icon || './tooth-happy-192x192.png?v=3',
-              badge: p.badge || './tooth-badge-96x96.png?v=3',
+              icon: p.icon || './tooth-happy-192x192.png?v=4',
+              badge: p.badge || './tooth-badge-96x96.png?v=4',
               tag: p.tag || `minadental-${Date.now()}`,
               renotify: true,
               requireInteraction: Boolean(p.requireInteraction),
@@ -132,8 +132,8 @@ self.addEventListener('periodicsync', (event) => {
             body:
               widgetData.subtitle ||
               `${todayApts} نوبت امروز و ${overdue} مورد نیازمند پیگیری در مطب.`,
-            icon: `./${widgetData.iconUrl || 'tooth-happy-192x192.png?v=3'}`,
-            badge: './tooth-badge-96x96.png?v=3',
+            icon: `./${widgetData.iconUrl || 'tooth-happy-192x192.png?v=4'}`,
+            badge: './tooth-badge-96x96.png?v=4',
             tag: 'minadental-periodic-digest',
             renotify: true,
             vibrate: [200, 90, 200],
@@ -226,10 +226,10 @@ self.addEventListener('push', (event) => {
       const mood = payload.mood || widgetData.mood || 'happy';
       const iconFile =
         mood === 'crying'
-          ? './tooth-crying-192x192.png?v=3'
+          ? './tooth-crying-192x192.png?v=4'
           : mood === 'surprised'
-          ? './tooth-surprised-192x192.png?v=3'
-          : './tooth-happy-192x192.png?v=3';
+          ? './tooth-surprised-192x192.png?v=4'
+          : './tooth-happy-192x192.png?v=4';
       const title = payload.title || 'مینادنتال';
       const body = payload.body || widgetData.subtitle || 'یادآوری جدید در مطب مینادنتال';
       const badgeCount = Number(payload.badgeCount);
@@ -247,7 +247,7 @@ self.addEventListener('push', (event) => {
       await self.registration.showNotification(title, {
         body,
         icon: iconFile,
-        badge: './tooth-badge-96x96.png?v=3',
+        badge: './tooth-badge-96x96.png?v=4',
         tag: payload.tag || `minadental-push-${Date.now()}`,
         renotify: true,
         silent: false,

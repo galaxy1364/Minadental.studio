@@ -482,6 +482,19 @@ if (!settingsFile.includes('showAdvancedDeploy')) {
   violations.push('src/modules/SettingsBackupStaffModule.tsx must keep developer/GitHub sync tools inside collapsed showAdvancedDeploy accordion');
 }
 
+// 24. Lock Phase 36 Simultaneous Triple-Platform Sync (PWA + Android APK + iOS IPA)
+const pkgFile = fs.readFileSync(path.join(root, 'package.json'), 'utf8');
+if (
+  !pkgFile.includes('check-triple-platform-sync.mjs') ||
+  !wfFile.includes('gate:triple-sync') ||
+  !fs.existsSync(path.join(root, 'scripts/check-triple-platform-sync.mjs'))
+) {
+  violations.push('Triple-platform sync lock (scripts/check-triple-platform-sync.mjs) must be wired in package.json build and CI workflow');
+}
+if (!settingsFile.includes('PWA · APK · IPA')) {
+  violations.push('src/modules/SettingsBackupStaffModule.tsx must confirm locked PWA · APK · IPA sync on the version card');
+}
+
 console.log(`UI Layout Safety Gate scanned ${tsxFiles.length} TSX files. Violations: ${violations.length}`);
 if (violations.length > 0) {
   for (const v of violations) {

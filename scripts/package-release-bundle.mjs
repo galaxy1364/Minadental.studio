@@ -15,9 +15,13 @@ const pkg = readJson('package.json');
 const versionJson = readJson('public/version.json');
 const version = versionJson.version || pkg.version || '1.2.1';
 const buildCode = versionJson.versionCode || 10221;
+const buildTime = versionJson.buildTime || new Date().toISOString();
 const tag = `v${version}`;
 
-console.log(`📦 Packaging MinaDental Release Artifacts for ${tag} (Build ${buildCode})...`);
+// Hard lock: refuse to package mismatched PWA / Android APK / iOS IPA artifacts
+execSync('node scripts/check-triple-platform-sync.mjs', { stdio: 'inherit' });
+
+console.log(`📦 Packaging Synchronized Triple-Platform Release (PWA + APK + IPA) for ${tag} (Build ${buildCode})...`);
 
 // 1. Prepare Android APK bundle folder
 const androidDir = path.resolve(releaseDir, 'android-apk-bundle');
@@ -149,4 +153,36 @@ for (const rel of copyToRoot) {
   }
 }
 
-console.log('✅ All Release artifacts successfully packaged into release-bundle/ directory.');
+const sigJson = readJson('public/RELEASE_SIGNATURE.json');
+fs.writeFileSync(
+  path.join(releaseDir, 'TRIPLE_SYNC_MANIFEST.json'),
+  JSON.stringify(
+    {
+      locked: true,
+      version,
+      buildCode,
+      buildTime,
+      platforms: {
+        pwa: { version, buildCode, buildTime, manifest: 'manifest.webmanifest' },
+        androidApk: {
+          packageId: 'ir.minadental.app',
+          version,
+          versionCode: buildCode,
+          buildTime,
+          sha256CertFingerprint: sigJson?.androidApkSigning?.sha256CertFingerprint || null,
+        },
+        iosIpa: {
+          bundleId: 'ir.minadental.ios',
+          version,
+          buildNumber: buildCode,
+          buildTime,
+          sha256CertFingerprint: sigJson?.iosIpaSigning?.sha256CertFingerprint || null,
+        },
+      },
+    },
+    null,
+    2
+  ) + '\n'
+);
+
+console.log(`✅ All Triple-Platform Release artifacts (PWA + APK + IPA v${version} #${buildCode}) packaged into release-bundle/.`);

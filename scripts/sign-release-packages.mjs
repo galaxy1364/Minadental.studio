@@ -314,6 +314,7 @@ function run() {
     },
     iosIpaSigning: {
       bundleId: SIGNING_IDENTITY.iosBundleId,
+      buildNumber: versionJson.ipaBuildNumber,
       teamId: SIGNING_IDENTITY.iosTeamId,
       provisioningProfileUuid: SIGNING_IDENTITY.iosProfileUuid,
       scheme: 'Apple Distribution CMS / SHA-256',

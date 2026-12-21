@@ -142,6 +142,9 @@ jobs:
       - name: Run 3-Stage Real-Data E2E, Triple-Platform Signature & GitHub CI Gate
         run: npm run verify:platforms
 
+      - name: Enforce Locked Triple-Platform Sync (PWA + Android APK + iOS IPA)
+        run: npm run gate:triple-sync
+
       - name: Prepare GitHub Pages SPA 404 fallback & .nojekyll
         run: |
           cp dist/index.html dist/404.html
