@@ -191,6 +191,7 @@ import type {
   ClinicSnapshotPayload,
   CustomReminder,
   DoctorIntradayBlock,
+  ImplantRadiographyCheckRecord,
   InventoryMovement,
   InventoryPurchaseOrder,
   InventoryStocktakeSession,
@@ -3532,6 +3533,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         campaigns?: ClinicCampaignRecord[];
         intradayBlocks?: DoctorIntradayBlock[];
         publicBooking?: ClinicBookingSettings;
+        radiographyChecks?: Record<string, ImplantRadiographyCheckRecord>;
       };
       const rev = await updateClinicExtendedOpsSql({
         staffAttendance: body.staffAttendance,
@@ -3539,6 +3541,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         campaigns: body.campaigns,
         intradayBlocks: body.intradayBlocks,
         publicBooking: body.publicBooking,
+        radiographyChecks: body.radiographyChecks,
         actorUid: req.user.uid,
         actorEmail: req.user.email.toLowerCase(),
         ctx,

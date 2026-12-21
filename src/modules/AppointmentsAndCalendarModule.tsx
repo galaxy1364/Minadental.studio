@@ -27,6 +27,7 @@ import {
   Plus,
   QrCode,
   Repeat,
+  ScanLine,
   Search,
   Send,
   Settings,
@@ -77,8 +78,21 @@ import { ClinicalStepHeader, PatientMedicalAlertBanner } from '../components/Cli
 import { DoctorLockField } from '../components/DoctorLockField';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { MinaCard } from '../components/UnifiedRecordCard';
+import { AppointmentReadinessBoard } from '../components/AppointmentReadinessBoard';
+import { openRadiographyCheckPopup } from '../components/ImplantRadiographyReminderPopup';
 import { VoiceDictationButton } from '../components/VoiceDictationButton';
 import { useClinic } from '../context/ClinicContext';
+import {
+  computeRadiographyReminderSchedule,
+  detectAppointmentRadiographyRequirement,
+  isRadiographyConfirmedForAppointment,
+} from '../domain/radiographyReminders';
+import {
+  appendRadiographyNoticeToSmsBody,
+  evaluateClinicVisitReadiness,
+  type VisitReadinessItem,
+} from '../domain/visitReadiness';
+import { suggestPostVisitNextSession } from '../domain/clinicContinuity';
 import { computeSinglePatientAging } from '../utils/financeEngine';
 import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
@@ -426,6 +440,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     services,
     financials,
     labOrders,
+    labs,
     implants,
     messages,
     reminderPrefs,
@@ -663,10 +678,19 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         patientName?: string;
         patientPhone?: string;
         targetModule?: string;
+        chip?: string;
         autoOpenNew?: boolean;
+        dateKey?: string;
+        reason?: string;
+        doctorName?: string;
+        toothPalmer?: string;
+        notes?: string;
       };
       if (!payload.targetModule || payload.targetModule === mode) {
         sessionStorage.removeItem('minadental_focus_patient_module');
+        if (payload.chip === 'readiness' && mode === 'appointments') {
+          setActiveChip('readiness');
+        }
         if (payload.autoOpenNew && mode === 'appointments') {
           const matchedPat = patients.find(
             (p) =>
@@ -686,6 +710,34 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             setAptPatientName(payload.patientName);
             setAptPhone(payload.patientPhone || '');
           }
+          if (payload.dateKey) {
+            const safeDate = getJalaliCalendarDayStatus(payload.dateKey).isClosed
+              ? getNextWorkingJalaliDateKey(payload.dateKey)
+              : payload.dateKey;
+            setAptDateKey(safeDate);
+          }
+          if (payload.doctorName && !isDoctorLockedAccount) {
+            setAptDoctor(payload.doctorName);
+          }
+          if (payload.toothPalmer) {
+            setAptToothPalmer(payload.toothPalmer);
+          }
+          if (payload.reason) {
+            const quickHit = QUICK_BOOKING_PROCEDURE_OPTIONS.find((q) => q.label === payload.reason);
+            const presetHit = CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === payload.reason);
+            if (quickHit || presetHit) {
+              setAptIsOtherReason(false);
+              setAptCustomReason('');
+              setAptReason(payload.reason);
+            } else {
+              setAptIsOtherReason(true);
+              setAptReason('سایر');
+              setAptCustomReason(payload.reason);
+            }
+          }
+          if (payload.notes) {
+            setAptNotes(payload.notes);
+          }
           setAptStatus('scheduled');
           setBookingSheetOpen(true);
         } else if (payload.patientName) {
@@ -697,7 +749,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     } catch {
       sessionStorage.removeItem('minadental_focus_patient_module');
     }
-  }, [mode, patients]);
+  }, [mode, patients, isDoctorLockedAccount]);
 
   // Auto-focus refs for New Patient entry flow: نام -> نام خانوادگی -> موبایل -> توضیحات
   const newFirstNameRef = useRef<HTMLInputElement | null>(null);
@@ -1154,6 +1206,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   ]);
 
   const resolvedBookingReason = (aptIsOtherReason ? aptCustomReason : aptReason).trim();
+  const bookingRadiographyReq = useMemo(
+    () =>
+      detectAppointmentRadiographyRequirement(
+        {
+          patientId: aptPatientId,
+          patientName: aptPatientName,
+          dateKey: aptDateKey,
+          reason: resolvedBookingReason,
+          sessionStep: aptSessionStep,
+          notes: aptNotes,
+        },
+        implants
+      ),
+    [aptPatientId, aptPatientName, aptDateKey, resolvedBookingReason, aptSessionStep, aptNotes, implants]
+  );
+  const bookingRadiographySchedule = useMemo(
+    () => (aptDateKey ? computeRadiographyReminderSchedule(aptDateKey) : null),
+    [aptDateKey]
+  );
   const normalizedBookingPhone = normalizeIranPhoneDigits(aptPhone);
   const bookingPhoneExistingPatient = useMemo(() => {
     if (bookingPatientMode !== 'new' || !isValidIranianMobile(normalizedBookingPhone)) return null;
@@ -1550,6 +1621,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         }
       }
 
+      const effectiveBookingReminderDays = bookingRadiographyReq
+        ? Math.max(aptReminderDays, 2)
+        : aptReminderDays;
+
       const createdFirst = await upsertAppointment(
         {
           patientId: resolvedPatientId,
@@ -1568,7 +1643,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               : aptSessionStep.trim() || undefined,
           estimatedCost: aptEstimatedCost,
           status: finalStatus,
-          reminderDaysBefore: aptReminderDays,
+          reminderDaysBefore: effectiveBookingReminderDays,
           notes: aptNotes.trim(),
         },
         isCompositeBooking ? { skipConfirmation: true } : undefined
@@ -1591,7 +1666,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             sessionStep: `${aptSessionStep.trim() ? `${aptSessionStep.trim()} · ` : ''}جلسه ${toPersianDigits(i + 1)} از ${toPersianDigits(sessionsToBook.length)}`,
             estimatedCost: aptEstimatedCost,
             status: 'scheduled',
-            reminderDaysBefore: aptReminderDays,
+            reminderDaysBefore: effectiveBookingReminderDays,
             notes: aptNotes.trim(),
           },
           { skipConfirmation: true }
@@ -1648,6 +1723,29 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     }
   };
 
+  const openNextSessionBookingForPatient = (
+    a: Appointment,
+    suggestedTitle: string,
+    daysAhead: number
+  ) => {
+    triggerHaptic('selection');
+    resetBookingForm();
+    setBookingPatientMode('existing');
+    setAptPatientId(a.patientId || '');
+    setAptPatientName(a.patientName || '');
+    setAptPhone(a.patientPhone || '');
+    setAptDoctor(isDoctorLockedAccount ? defaultDoctorNameForStaff : a.doctorName || '');
+    setAptUnit(resolveAppointmentUnit(a, clinicUnitOptions));
+    setAptToothPalmer(a.toothPalmer || '');
+    setAptDateKey(addJalaliDays(todayKey, Math.max(1, daysAhead)));
+    setBookingProcGroup('other');
+    setAptIsOtherReason(true);
+    setAptReason('سایر');
+    setAptCustomReason(suggestedTitle);
+    setAptStatus('scheduled');
+    setBookingSheetOpen(true);
+  };
+
   const executeStepProgression = async (a: Appointment, targetStatus: Appointment['status']) => {
     try {
       await upsertAppointment({ ...a, status: targetStatus });
@@ -1661,6 +1759,60 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         });
       }
       setFeedback(`${a.patientName}: ${APT_STATUS_LABELS[targetStatus]}`);
+      if (targetStatus === 'completed') {
+        const suggestion = suggestPostVisitNextSession(a);
+        const debtInfo = getPatientDebtInfo(a.patientId, a.patientName, a.patientPhone);
+        const actions: StepPopupAction[] = [
+          {
+            label: 'ثبت درمان و تعرفه در پرونده',
+            tone: 'primary',
+            icon: <Stethoscope className="w-4 h-4" />,
+            onClick: () => handleEnterPatientTreatmentFile(a, 'treatments'),
+          },
+          {
+            label:
+              debtInfo.totalDebt > 0
+                ? `دریافت وجه و صندوق (${formatToman(debtInfo.totalDebt)})`
+                : 'ارسال به صندوق و صدور قبض',
+            tone: 'neutral',
+            icon: <Wallet className="w-4 h-4" />,
+            onClick: () => handleJumpToPatientModule(a, 'finance'),
+          },
+        ];
+        if (canWriteAppointments) {
+          actions.push({
+            label: `نوبت جلسه بعد: ${suggestion.title}`,
+            tone: 'neutral',
+            icon: <CalendarPlus className="w-4 h-4" />,
+            onClick: () =>
+              openNextSessionBookingForPatient(a, suggestion.title, suggestion.daysAhead),
+          });
+        }
+        if (suggestion.isLabRelated) {
+          actions.push({
+            label: 'ثبت یا پیگیری سفارش لابراتوار',
+            tone: 'neutral',
+            icon: <FlaskConical className="w-4 h-4" />,
+            onClick: () => handleJumpToPatientModule(a, 'lab'),
+          });
+        }
+        window.setTimeout(() => {
+          setStepPopup({
+            title: `پایان ویزیت ${a.patientName}`,
+            description: suggestion.note || 'قدم بعدی استاندارد پذیرش و درمان را انتخاب کنید:',
+            tone: 'primary',
+            details: [
+              { label: 'خدمت انجام‌شده', value: a.reason },
+              { label: 'پزشک معالج', value: a.doctorName },
+              ...(debtInfo.totalDebt > 0
+                ? [{ label: 'مانده بدهی فعلی', value: formatToman(debtInfo.totalDebt) }]
+                : []),
+            ],
+            actions,
+            dismissLabel: 'فعلاً همینجا بمانم',
+          });
+        }, 80);
+      }
     } catch (err) {
       if (err instanceof Error && err.message === 'CANCELLED') return;
       setFeedback('تغییر وضعیت نوبت تکمیل نشد.');
@@ -2241,14 +2393,62 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     );
   };
 
-  const formatTomorrowSmsBody = (a: Appointment) =>
-    tomorrowSmsTemplate
+  const visitReadinessSummary = useMemo(
+    () =>
+      evaluateClinicVisitReadiness({
+        appointments,
+        patients,
+        implants,
+        labOrders,
+        labs,
+        treatments,
+        radiographyChecks: reminderPrefs.radiographyChecks,
+        todayKey,
+        horizonDays: 1,
+        getPatientDebtInfo,
+      }),
+    [
+      appointments,
+      patients,
+      implants,
+      labOrders,
+      labs,
+      treatments,
+      reminderPrefs.radiographyChecks,
+      todayKey,
+      getPatientDebtInfo,
+    ]
+  );
+
+  const readinessByAptId = useMemo(() => {
+    const map = new Map<string, VisitReadinessItem>();
+    visitReadinessSummary.items.forEach((item) => map.set(item.appointment.id, item));
+    return map;
+  }, [visitReadinessSummary.items]);
+
+  const handleConfirmAppointmentAttendance = async (apt: Appointment) => {
+    try {
+      await upsertAppointment({ ...apt, status: 'confirmed' });
+      setFeedback(`حضور ${apt.patientName} برای ساعت ${toPersianDigits(apt.time)} تأیید شد.`);
+    } catch {
+      // Cancelled in confirmation popup
+    }
+  };
+
+  const formatTomorrowSmsBody = (a: Appointment) => {
+    const baseBody = tomorrowSmsTemplate
       .replace(/\{نام\}/g, a.patientName)
       .replace(/\{تاریخ\}/g, formatJalaliDisplay(a.dateKey, true))
       .replace(/\{ساعت\}/g, toPersianDigits(a.time))
       .replace(/\{پزشک\}/g, a.doctorName)
       .replace(/\{درمان\}/g, a.reason)
       .replace(/\{کلینیک\}/g, clinicName || 'کلینیک مینادنتال');
+    const radReq = detectAppointmentRadiographyRequirement(a, implants);
+    const radConfirmed = radReq
+      ? isRadiographyConfirmedForAppointment(a, reminderPrefs.radiographyChecks)
+      : false;
+    return appendRadiographyNoticeToSmsBody(baseBody, radReq?.kind, radConfirmed);
+  };
 
   const sendTomorrowReminderSms = async (a: Appointment) => {
     triggerHaptic('success');
@@ -2607,6 +2807,65 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           {formatToman(a.estimatedCost)}
                         </span>
                       ) : null}
+                    </div>
+                  );
+                })()}
+
+                {/* Implant CBCT / Healing OPG Automatic Reminder Status & Check Trigger */}
+                {(() => {
+                  if (
+                    a.status === 'cancelled' ||
+                    a.status === 'completed' ||
+                    a.status === 'no_show' ||
+                    a.status === 'waitlist'
+                  ) {
+                    return null;
+                  }
+                  const radReq = detectAppointmentRadiographyRequirement(a, implants);
+                  if (!radReq) return null;
+                  const confirmed = isRadiographyConfirmedForAppointment(
+                    a,
+                    reminderPrefs.radiographyChecks
+                  );
+                  const radRec = reminderPrefs.radiographyChecks?.[a.id];
+                  const postponedLabel =
+                    !confirmed &&
+                    radRec?.status === 'postponed' &&
+                    radRec.appointmentDateKey === a.dateKey &&
+                    radRec.nextFollowupDateKey
+                      ? `یادآور مجدد: ${formatJalaliDisplay(radRec.nextFollowupDateKey)}${
+                          radRec.nextFollowupTime ? ` · ${toPersianDigits(radRec.nextFollowupTime)}` : ''
+                        }`
+                      : '';
+                  return (
+                    <div
+                      className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                        confirmed
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-cyan-50 border-cyan-200 text-cyan-950'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                        <span className="font-black truncate">
+                          {confirmed
+                            ? `${radReq.shortTag} تأیید شد ✓`
+                            : postponedLabel
+                            ? `${radReq.shortTag} (${postponedLabel})`
+                            : `${radReq.shortTag} · یادآوری خودکار ۲ و ۱ روز قبل`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openRadiographyCheckPopup(a.id)}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg font-black text-[11px] shrink-0 transition ${
+                          confirmed
+                            ? 'bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                            : 'bg-cyan-700 hover:bg-cyan-800 text-white'
+                        }`}
+                      >
+                        {confirmed ? 'مشاهده وضعیت' : 'بررسی و تأیید'}
+                      </button>
                     </div>
                   );
                 })()}
@@ -3192,6 +3451,23 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 placeholder="عنوان دلخواه نوبت..."
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-extrabold focus:outline-none focus:border-[#0066FF]"
               />
+            )}
+
+            {bookingRadiographyReq && bookingRadiographySchedule && (
+              <div className="rounded-2xl bg-cyan-50 border border-cyan-200 px-3 py-2.5 flex items-start gap-2 text-[11px] text-cyan-950">
+                <ScanLine className="w-4 h-4 text-cyan-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-black">
+                    {bookingRadiographyReq.kind === 'cbct'
+                      ? 'یادآور خودکار اسکن CBCT و عکس OPG (کاشت ایمپلنت) فعال شد'
+                      : 'یادآور خودکار گرفتن عکس OPG جدید (مرحله هیلینگ) فعال شد'}
+                  </p>
+                  <p className="font-bold text-cyan-800 tabular-nums">
+                    در تاریخ‌های {formatJalaliDisplay(bookingRadiographySchedule.twoDaysBeforeKey)} (۲ روز قبل) و{' '}
+                    {formatJalaliDisplay(bookingRadiographySchedule.oneDayBeforeKey)} (۱ روز قبل) پاپ‌آپ تأییدیه پیگیری باز می‌شود.
+                  </p>
+                </div>
+              </div>
             )}
           </div>
 
@@ -3952,10 +4228,22 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   return;
                 }
                 const finalStatus = editDraft.status as Appointment['status'];
+                const editResolvedDateKey = editTargetDateKey || editingApt.dateKey;
+                const editRadReq = detectAppointmentRadiographyRequirement(
+                  {
+                    patientId: editingApt.patientId,
+                    patientName: editingApt.patientName,
+                    dateKey: editResolvedDateKey,
+                    reason: editResolvedReason,
+                    sessionStep: editDraft.sessionStep.trim() || undefined,
+                    notes: editDraft.notes.trim(),
+                  },
+                  implants
+                );
                 try {
                   await upsertAppointment({
                     ...editingApt,
-                    dateKey: editTargetDateKey || editingApt.dateKey,
+                    dateKey: editResolvedDateKey,
                     time: editTargetTime || editingApt.time,
                     toothPalmer: editDraft.toothPalmer || editingApt.toothPalmer,
                     reason: editResolvedReason,
@@ -3965,6 +4253,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     status: finalStatus,
                     durationMin: editDraft.durationMin,
                     estimatedCost: editDraft.estimatedCost,
+                    reminderDaysBefore: editRadReq
+                      ? Math.max(2, editingApt.reminderDaysBefore || reminderPrefs.appointmentDaysBefore || 2)
+                      : editingApt.reminderDaysBefore,
                     notes: editDraft.notes.trim(),
                   });
                   if (finalStatus === 'cancelled' || finalStatus === 'no_show') {
@@ -4853,6 +5144,25 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             />
           </div>
 
+          <div className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-black text-slate-900">کنترل آماده‌باش فردا و امروز</p>
+              <p className="text-[11px] font-bold text-slate-500">
+                برای کاشت ایمپلنت (CBCT و OPG) و مرحله هیلینگ (OPG جدید) در صورت تأیید نشدن، یادآور رادیوگرافی خودکار به پیامک اضافه می‌شود.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setTomorrowSmsOpen(false);
+                setActiveChip('readiness');
+              }}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-black shrink-0 whitespace-nowrap"
+            >
+              تابلوی آماده‌باش
+            </button>
+          </div>
+
           {tomorrowAppointments.length === 0 ? (
             <div className="rounded-2xl bg-white p-6 text-center border border-slate-200/80 text-xs font-bold text-slate-500">
               نوبتی برای فردا ثبت نشده است.
@@ -4861,40 +5171,76 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             <div className="space-y-1.5">
               {tomorrowAppointments.map((apt) => {
                 const reminded = isAptRemindedToday(apt);
+                const readiness = readinessByAptId.get(apt.id);
+                const radPending = readiness?.blockers.find(
+                  (b) => b.kind === 'radiography_cbct' || b.kind === 'radiography_opg'
+                );
+                const labPending = readiness?.blockers.find((b) => b.kind === 'lab_not_received');
                 return (
                   <div
                     key={apt.id}
-                    className="rounded-2xl bg-white px-3 py-2.5 border border-slate-200/80 flex items-center justify-between gap-2"
+                    className="rounded-2xl bg-white px-3 py-2.5 border border-slate-200/80 space-y-2"
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-black text-slate-900 leading-snug break-words">
-                        {apt.patientName}
-                      </p>
-                      <p className="text-[11px] font-bold text-slate-500 leading-snug break-words mt-0.5 tabular-nums">
-                        <span className="font-black text-[#0066FF]">{toPersianDigits(apt.time)}</span> · {apt.doctorName} · {toPersianDigits(apt.patientPhone || 'بدون شماره')}
-                      </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-black text-slate-900 leading-snug break-words">
+                          {apt.patientName}
+                        </p>
+                        <p className="text-[11px] font-bold text-slate-500 leading-snug break-words mt-0.5 tabular-nums">
+                          <span className="font-black text-[#0066FF]">{toPersianDigits(apt.time)}</span> · {apt.doctorName} · {toPersianDigits(apt.patientPhone || 'بدون شماره')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void sendTomorrowReminderSms(apt)}
+                        className={`min-h-[40px] px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 flex items-center gap-1 transition ${
+                          reminded
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-[#0066FF] text-white'
+                        }`}
+                      >
+                        {reminded ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>ارسال شد</span>
+                          </>
+                        ) : (
+                          <>
+                            <Send className="w-3.5 h-3.5" />
+                            <span>ارسال</span>
+                          </>
+                        )}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void sendTomorrowReminderSms(apt)}
-                      className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 flex items-center gap-1 transition ${
-                        reminded
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-[#0066FF] text-white'
-                      }`}
-                    >
-                      {reminded ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>ارسال شد</span>
-                        </>
-                      ) : (
-                        <>
-                          <Send className="w-3.5 h-3.5" />
-                          <span>ارسال</span>
-                        </>
-                      )}
-                    </button>
+                    {(radPending || labPending || apt.status === 'scheduled') && (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-100 text-[11px] font-bold">
+                        <div className="flex flex-wrap items-center gap-2 text-amber-800">
+                          {radPending && (
+                            <span className="text-rose-700 font-black">
+                              {radPending.kind === 'radiography_opg'
+                                ? 'یادآور OPG جدید در پیامک درج می‌شود'
+                                : 'یادآور CBCT و OPG در پیامک درج می‌شود'}
+                            </span>
+                          )}
+                          {labPending && (
+                            <span className="text-rose-700 font-black">کار لابراتوار نرسیده</span>
+                          )}
+                          {apt.status === 'scheduled' && <span>نیازمند تأیید حضور</span>}
+                        </div>
+                        {radPending && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTomorrowSmsOpen(false);
+                              openRadiographyCheckPopup(apt.id);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-black hover:bg-rose-100 whitespace-nowrap"
+                          >
+                            {radPending.kind === 'radiography_opg' ? 'بررسی OPG جدید' : 'بررسی CBCT و OPG'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -5021,6 +5367,54 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </motion.div>
             )}
           </AnimatePresence>
+
+          <IOS27ChipBar
+            size="sm"
+            activeId={activeChip}
+            onSelect={setActiveChip}
+            items={[
+              {
+                id: 'today',
+                label: 'برنامه روز',
+                count: appointments.filter(
+                  (a) =>
+                    a.dateKey === ribbonDateKey &&
+                    a.status !== 'cancelled' &&
+                    a.status !== 'no_show' &&
+                    a.status !== 'waitlist'
+                ).length,
+                icon: <CalendarDays className="w-3.5 h-3.5" />,
+                color: '#0066FF',
+              },
+              {
+                id: 'readiness',
+                label: 'آماده‌باش',
+                count: visitReadinessSummary.actionNeededCount,
+                icon: <ShieldCheck className="w-3.5 h-3.5" />,
+                color: visitReadinessSummary.blockedCount > 0 ? '#E11D48' : '#0284C7',
+              },
+              {
+                id: 'all',
+                label: 'همه نوبت‌ها',
+                count: appointments.length,
+                icon: <List className="w-3.5 h-3.5" />,
+                color: '#4F46E5',
+              },
+              {
+                id: 'waitlist',
+                label: 'لیست انتظار',
+                count: waitlistAppointments.length,
+                icon: <Clock className="w-3.5 h-3.5" />,
+                color: '#D97706',
+              },
+              {
+                id: 'settings',
+                label: 'تنظیمات',
+                icon: <Settings className="w-3.5 h-3.5" />,
+                color: '#475569',
+              },
+            ]}
+          />
 
           {/* Locked 5-Step Appointments Progression Overview */}
           <WorkflowProgressionRail
@@ -5620,6 +6014,36 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 </div>
               }
               renderItem={(a) => renderPastelAppointmentCard(a, true)}
+            />
+          )}
+
+          {/* PRE-VISIT READINESS BOARD (Today & Tomorrow) */}
+          {activeChip === 'readiness' && (
+            <AppointmentReadinessBoard
+              summary={visitReadinessSummary}
+              todayKey={todayKey}
+              tomorrowKey={tomorrowKey}
+              canWriteAppointments={canWriteAppointments}
+              onConfirmAttendance={handleConfirmAppointmentAttendance}
+              onOpenProfile={(apt) => setQuickProfile({ appointment: apt, tab: 'overview' })}
+              onOpenSms={(apt) => {
+                const phone = apt.patientPhone || patients.find((p) => p.id === apt.patientId)?.phone || '';
+                setSmsTarget({
+                  patientId: apt.patientId,
+                  patientName: apt.patientName,
+                  patientPhone: phone,
+                  preferredContext: 'appointment',
+                  customAppointment: {
+                    dateKey: apt.dateKey,
+                    time: apt.time,
+                    doctorName: apt.doctorName,
+                    reason: apt.reason,
+                  },
+                  customMessage: apt.dateKey === tomorrowKey ? formatTomorrowSmsBody(apt) : undefined,
+                });
+              }}
+              onOpenLab={() => onNavigate('lab')}
+              onBookNew={() => openBookingModal(ribbonDateKey)}
             />
           )}
 

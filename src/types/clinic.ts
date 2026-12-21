@@ -290,6 +290,22 @@ export interface ClinicComplianceItem {
   notes?: string;
 }
 
+export type ImplantRadiographyKind = 'cbct' | 'opg';
+
+export interface ImplantRadiographyCheckRecord {
+  appointmentId: string;
+  appointmentDateKey: string;
+  kind: ImplantRadiographyKind;
+  status: 'confirmed' | 'postponed';
+  confirmedBy?: string;
+  confirmedAtKey?: string;
+  confirmedAtTime?: string;
+  nextFollowupDateKey?: string;
+  nextFollowupTime?: string;
+  note?: string;
+  updatedAtKey?: string;
+}
+
 export interface ReminderPrefs {
   checkDaysBefore: number;
   installmentDaysBefore: number;
@@ -329,6 +345,8 @@ export interface ReminderPrefs {
   letterhead?: ClinicLetterhead;
   /** برندهای ایمپلنت تعریف‌شده توسط کلینیک (مانند F&B) — ذخیره همزمان در ابری و لوکال */
   customImplantBrands?: CustomImplantBrand[];
+  /** وضعیت پیگیری و تأیید رادیوگرافی‌های اجباری نوبت (CBCT و OPG برای کاشت ایمپلنت و OPG جدید برای هیلینگ) */
+  radiographyChecks?: Record<string, ImplantRadiographyCheckRecord>;
 }
 
 export interface CustomImplantBrand {
@@ -897,7 +915,8 @@ export type FinancialSubType =
   | 'shift_close'
   | 'payroll'
   | 'doctor_payout'
-  | 'lab_payment';
+  | 'lab_payment'
+  | 'pos_transfer';
 
 export type ClinicExpenseCategory =
   | 'rent'
@@ -931,10 +950,13 @@ export interface FinancialItem {
   issueDateKey?: string;
   dueDateKey: string;
   occurredAtIso?: string;
+  occurredTime?: string;
   status: 'pending' | 'paid' | 'bounced' | 'returned';
   paymentMethod?: 'card' | 'cash' | 'transfer' | 'pos';
   bankAccountId?: string;
   bankAccountName?: string;
+  transferToAccount?: string;
+  transferRef?: string;
   bankName: string;
   checkNumber: string;
   checkStage?: FinancialCheckStage;
@@ -1145,6 +1167,8 @@ export interface ClinicNotification {
   assignedToName?: string;
   recurrence?: ReminderRecurrence;
   subBadge?: string;
+  radiographyKind?: ImplantRadiographyKind;
+  appointmentId?: string;
 }
 
 // ==================== MINADENTAL SMART ASSISTANT PREVIEW TYPES ====================

@@ -5,17 +5,26 @@ import {
   CheckCircle2,
   Cpu,
   FlaskConical,
+  HeartPulse,
   Layers,
   MessageSquareText,
   PackageCheck,
   PhoneCall,
   RefreshCw,
+  RotateCcw,
   Server,
   ShieldAlert,
   Sparkles,
+  Stethoscope,
   Zap,
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
+import {
+  evaluateIncompleteTreatmentFollowups,
+  evaluatePostOpFollowups,
+  evaluateRecallDueFollowups,
+  resolveImplantNextStagePlan,
+} from '../domain/clinicContinuity';
 import {
   getServerWebPushStatus,
   ServerSweepResult,
@@ -29,6 +38,7 @@ import {
   diffJalaliDays,
   formatJalaliDisplay,
   formatPersianNumber,
+  formatToman,
   getTodayJalaliKey,
   toPersianDigits,
 } from '../utils/jalali';
@@ -40,7 +50,10 @@ type AutoActionCategory =
   | 'lab_delivery_chain'
   | 'implant_chain'
   | 'lab_delay'
-  | 'inventory_reorder';
+  | 'inventory_reorder'
+  | 'incomplete_treatment'
+  | 'recall_due'
+  | 'postop_followup';
 
 interface AutoPilotAction {
   id: string;
@@ -63,6 +76,7 @@ export const ClinicAutoPilotPanel: React.FC<{
   const {
     patients,
     appointments,
+    treatments,
     labOrders,
     labs,
     implants,
@@ -71,6 +85,8 @@ export const ClinicAutoPilotPanel: React.FC<{
     staff,
     customReminders,
     activeStaff,
+    clinicName,
+    reminderPrefs,
     upsertAppointment,
     upsertCustomReminder,
   } = useClinic();
@@ -312,35 +328,41 @@ export const ClinicAutoPilotPanel: React.FC<{
       });
     }
 
-    // 5. Implant Next Surgical/Prosthetic Stage -> Automatic Appointment Chain
+    // 5. Implant Next Surgical/Prosthetic Stage -> Automatic Appointment Chain (with CBCT+OPG / new OPG)
     for (const imp of implants) {
-      if (imp.stage === 'delivered') continue;
-      const stageMeta =
-        imp.stage === 'surgery' || imp.stage === 'osseointegration'
-          ? { dateKey: imp.healingDateKey, label: 'بستن هیلینگ ایمپلنت' }
-          : imp.stage === 'healing'
-          ? { dateKey: imp.impressionDateKey, label: 'قالب‌گیری ایمپلنت' }
-          : { dateKey: imp.deliveryDateKey, label: 'تحویل روکش ایمپلنت' };
-      if (!stageMeta.dateKey) continue;
-      const dLeft = diffJalaliDays(today, stageMeta.dateKey);
+      const plan = resolveImplantNextStagePlan(imp);
+      if (!plan || !plan.dateKey) continue;
+      const dLeft = diffJalaliDays(today, plan.dateKey);
       if (dLeft > 14) continue;
       if (hasUpcomingAppointment(imp.patientId, imp.patientName)) continue;
 
       const pat = patients.find((p) => p.id === imp.patientId || p.fullName === imp.patientName);
-      const targetDate = dLeft < 0 ? tomorrow : stageMeta.dateKey;
-      const smsBody = `سلام ${imp.patientName} عزیز، موعد مرحله ${stageMeta.label} (دندان ${
+      const targetDate = dLeft < 0 ? tomorrow : plan.dateKey;
+      const radSmsNote =
+        plan.radiographyKind === 'cbct'
+          ? ' لطفاً اسکن CBCT و عکس OPG را حتماً پیش از مراجعه تهیه و همراه داشته باشید.'
+          : plan.radiographyKind === 'opg'
+          ? ' لطفاً عکس OPG جدید را پیش از مراجعه تهیه و همراه داشته باشید.'
+          : '';
+      const smsBody = `سلام ${imp.patientName} عزیز، موعد مرحله ${plan.label} (دندان ${
         imp.toothPalmer || '-'
-      }) شما فرارسیده است. نوبت شما برای ${formatJalaliDisplay(targetDate)} در کلینیک مینادنتال ثبت شد.`;
+      }) شما فرارسیده است. نوبت شما برای ${formatJalaliDisplay(targetDate)} در کلینیک مینادنتال ثبت شد.${radSmsNote}`;
 
       list.push({
         id: `auto-imp-${imp.id}-${imp.stage}`,
         category: 'implant_chain',
         severity: dLeft <= 0 ? 'critical' : 'high',
         escalationTier: 'زنجیره ایمپلنت ← نوبت مرحله بعد',
-        title: `${stageMeta.label} بدون نوبت · ${imp.patientName}`,
+        title: `${plan.label} بدون نوبت · ${imp.patientName}`,
         subtitle: `برند ${imp.brand} · دندان ${imp.toothPalmer || '-'} · موعد ${formatJalaliDisplay(
-          stageMeta.dateKey
-        )}`,
+          plan.dateKey
+        )}${
+          plan.radiographyKind === 'cbct'
+            ? ' · نیازمند CBCT و OPG'
+            : plan.radiographyKind === 'opg'
+            ? ' · نیازمند OPG جدید'
+            : ''
+        }`,
         patientName: imp.patientName,
         patientPhone: pat?.phone || '',
         smsBody,
@@ -353,14 +375,14 @@ export const ClinicAutoPilotPanel: React.FC<{
             doctorName: imp.doctorName || activeStaff.name,
             dateKey: targetDate,
             time: '17:00',
-            durationMin: 45,
-            reason: `${stageMeta.label} (${imp.brand})`,
+            durationMin: plan.targetStage === 'surgery' ? 60 : 45,
+            reason: `${plan.label} (${imp.brand})`,
             toothPalmer: imp.toothPalmer,
             status: 'scheduled',
-            reminderDaysBefore: 2,
+            reminderDaysBefore: plan.radiographyKind ? 2 : 1,
             notes: 'ثبت خودکار چرخه ایمپلنت',
           });
-          return `نوبت ${stageMeta.label} برای ${imp.patientName} در تاریخ ${formatJalaliDisplay(targetDate)} ثبت شد ✓`;
+          return `نوبت ${plan.label} برای ${imp.patientName} در تاریخ ${formatJalaliDisplay(targetDate)} ثبت شد ✓`;
         },
       });
     }
@@ -398,10 +420,152 @@ export const ClinicAutoPilotPanel: React.FC<{
       });
     }
 
+    // 7. Incomplete / Planned Treatment Follow-up Chain (طرح درمان بلاتکلیف بدون نوبت)
+    const incompleteFollowups = evaluateIncompleteTreatmentFollowups({
+      treatments,
+      appointments,
+      patients,
+      todayKey: today,
+    }).slice(0, 12);
+    for (const fup of incompleteFollowups) {
+      const targetDate = addJalaliDays(today, 2);
+      const remainingEst = Math.max(0, fup.totalEstimatedPrice - fup.totalPaidAmount);
+      const smsBody = `سلام ${fup.patientName} عزیز، برای ادامه و تکمیل درمان (${fup.latestTreatmentTitle} · دندان ${fup.teethSummary}) لطفاً با کلینیک مینادنتال جهت هماهنگی نوبت بعدی تماس بگیرید.`;
+      list.push({
+        id: `auto-trt-inc-${fup.patientId}`,
+        category: 'incomplete_treatment',
+        severity: fup.hasInProgressWork ? 'high' : 'normal',
+        escalationTier: fup.hasInProgressWork ? 'درمان نیمه‌کاره بدون نوبت' : 'طرح درمان باز',
+        title: `${fup.patientName} · ${toPersianDigits(fup.treatmentsCount)} درمان باز (${fup.teethSummary})`,
+        subtitle: `آخرین ثبت: ${formatJalaliDisplay(fup.latestTreatmentDateKey)} · پزشک ${fup.doctorName || 'کلینیک'}${remainingEst > 0 ? ` · برآورد باقیمانده ${formatToman(remainingEst)}` : ''}`,
+        patientName: fup.patientName,
+        patientPhone: fup.patientPhone,
+        smsBody,
+        primaryLabel: 'ثبت نوبت پیگیری',
+        execute: async () => {
+          await upsertAppointment({
+            patientId: fup.patientId,
+            patientName: fup.patientName,
+            patientPhone: fup.patientPhone,
+            doctorName: fup.doctorName || activeStaff.name,
+            dateKey: targetDate,
+            time: '16:00',
+            durationMin: 45,
+            reason: fup.latestTreatmentTitle,
+            toothPalmer: fup.teethSummary === 'طرح درمان کلی' ? '' : fup.teethSummary.split('،')[0].trim(),
+            status: 'scheduled',
+            reminderDaysBefore: 1,
+            notes: 'ثبت خودکار برای ادامه طرح درمان باز بیمار',
+          });
+          return `نوبت ادامه درمان برای ${fup.patientName} در تاریخ ${formatJalaliDisplay(targetDate)} ثبت شد ✓`;
+        },
+      });
+    }
+
+    // 8. 6-Month Periodic Recall Queue (چکاپ ۶ماهه بدون نوبت)
+    const recallFollowups = evaluateRecallDueFollowups({
+      patients,
+      appointments,
+      todayKey: today,
+      lookaheadDays: 7,
+    }).slice(0, 10);
+    for (const rec of recallFollowups) {
+      const targetDate = rec.daysDelta <= 0 ? tomorrow : rec.recallDateKey;
+      const smsBody = `سلام ${rec.patient.fullName} عزیز، زمان چکاپ دوره‌ای و جرم‌گیری ۶ ماهه شما در کلینیک مینادنتال فرا رسیده است. برای حفظ سلامت دندان‌ها جهت رزرو نوبت پاسخ دهید.`;
+      list.push({
+        id: `auto-recall-${rec.patient.id}`,
+        category: 'recall_due',
+        severity: rec.daysDelta < -7 ? 'high' : 'normal',
+        escalationTier: rec.daysDelta <= 0 ? 'موعد چکاپ رسیده' : 'چکاپ پیش‌رو',
+        title: `چکاپ دوره‌ای ۶ماهه · ${rec.patient.fullName}`,
+        subtitle: `موعد چکاپ: ${formatJalaliDisplay(rec.recallDateKey)} (${
+          rec.daysDelta < 0
+            ? `${toPersianDigits(Math.abs(rec.daysDelta))} روز گذشته`
+            : rec.daysDelta === 0
+            ? 'امروز'
+            : `${toPersianDigits(rec.daysDelta)} روز مانده`
+        })`,
+        patientName: rec.patient.fullName,
+        patientPhone: rec.patient.phone,
+        smsBody,
+        primaryLabel: 'ثبت نوبت چکاپ',
+        execute: async () => {
+          await upsertAppointment({
+            patientId: rec.patient.id,
+            patientName: rec.patient.fullName,
+            patientPhone: rec.patient.phone,
+            doctorName: activeStaff.name,
+            dateKey: targetDate,
+            time: '11:30',
+            durationMin: 30,
+            reason: 'معاینه دوره‌ای و چکاپ ۶ ماهه',
+            status: 'scheduled',
+            reminderDaysBefore: 1,
+            notes: 'ثبت خودکار از صف ری‌کال ۶ماهه',
+          });
+          return `نوبت چکاپ ۶ماهه ${rec.patient.fullName} برای ${formatJalaliDisplay(targetDate)} ثبت شد ✓`;
+        },
+      });
+    }
+
+    // 9. Post-Op 24h Surgical Check-in & Same-Day Care Follow-up (مراقبت پس از درمان)
+    const postOpItems = evaluatePostOpFollowups({
+      treatments,
+      patients,
+      customReminders,
+      todayKey: today,
+      clinicName: clinicName || 'کلینیک مینادنتال',
+      clinicPhone: reminderPrefs.letterhead?.phone || '',
+    }).slice(0, 12);
+
+    for (const pOp of postOpItems) {
+      const dayBadge =
+        pOp.daysSince === 0
+          ? 'امروز'
+          : pOp.daysSince === 1
+          ? 'دیروز (پیگیری ۲۴ ساعته)'
+          : `${toPersianDigits(pOp.daysSince)} روز گذشته`;
+      list.push({
+        id: `auto-postop-${pOp.treatmentId}`,
+        category: 'postop_followup',
+        severity: pOp.isCallDueNow ? 'critical' : 'high',
+        escalationTier: pOp.isCallDueNow
+          ? 'تماس پیگیری ۲۴ ساعته جراحی'
+          : pOp.needs24hCall
+          ? 'مراقبت پس از جراحی (امروز)'
+          : 'ارسال مراقبت‌های پس از درمان',
+        title: `${pOp.kindLabel} · ${pOp.patientName}`,
+        subtitle: `${pOp.treatmentTitle}${
+          pOp.toothPalmer ? ` (دندان ${pOp.toothPalmer})` : ''
+        } · ${dayBadge}`,
+        patientName: pOp.patientName,
+        patientPhone: pOp.patientPhone,
+        smsBody: pOp.smsBody,
+        primaryLabel: pOp.isCallDueNow ? 'ثبت تماس پیگیری انجام شد' : 'ثبت ارسال مراقبت‌ها',
+        execute: async () => {
+          await upsertCustomReminder({
+            title: `${pOp.isCallDueNow ? 'پیگیری ۲۴ ساعته پس از جراحی' : 'ارسال مراقبت پس از درمان'}: ${pOp.patientName}`,
+            dueDateKey: today,
+            category: pOp.kind === 'implant' ? 'implant' : 'appointment',
+            priority: pOp.isCallDueNow ? 'high' : 'medium',
+            patientId: pOp.patientId,
+            patientName: pOp.patientName,
+            assignedToStaffId: activeStaff.id,
+            assignedToName: activeStaff.name,
+            done: true,
+            completedAtKey: today,
+            notes: `${pOp.marker} ${pOp.treatmentTitle}${pOp.toothPalmer ? ` (${pOp.toothPalmer})` : ''}`,
+          });
+          return `پیگیری پس از درمان ${pOp.patientName} با موفقیت ثبت شد ✓`;
+        },
+      });
+    }
+
     const severityOrder = { critical: 0, high: 1, normal: 2 };
     return list.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
   }, [
     appointments,
+    treatments,
     financials,
     labOrders,
     labs,
@@ -413,6 +577,8 @@ export const ClinicAutoPilotPanel: React.FC<{
     tomorrow,
     adminMember,
     activeStaff,
+    clinicName,
+    reminderPrefs.letterhead?.phone,
     upsertAppointment,
     upsertCustomReminder,
   ]);
@@ -450,6 +616,12 @@ export const ClinicAutoPilotPanel: React.FC<{
         return <Layers className="w-4 h-4 text-violet-600" />;
       case 'inventory_reorder':
         return <PackageCheck className="w-4 h-4 text-emerald-600" />;
+      case 'incomplete_treatment':
+        return <Stethoscope className="w-4 h-4 text-indigo-600" />;
+      case 'recall_due':
+        return <RotateCcw className="w-4 h-4 text-teal-600" />;
+      case 'postop_followup':
+        return <HeartPulse className="w-4 h-4 text-rose-600" />;
     }
   };
 
@@ -527,8 +699,11 @@ export const ClinicAutoPilotPanel: React.FC<{
         {(
           [
             { id: 'all', label: `همه (${toPersianDigits(actions.filter((a) => !doneIds[a.id]).length)})` },
+            { id: 'postop_followup', label: 'مراقبت پس از درمان' },
             { id: 'sayadi_escalation', label: 'تشدید چک/صیاد' },
             { id: 'waitlist_fill', label: 'جایگزینی نوبت' },
+            { id: 'incomplete_treatment', label: 'طرح درمان باز' },
+            { id: 'recall_due', label: 'چکاپ ۶ماهه' },
             { id: 'lab_delivery_chain', label: 'تحویل لابراتوار' },
             { id: 'implant_chain', label: 'زنجیره ایمپلنت' },
             { id: 'lab_delay', label: 'تأخیر لابراتوار' },

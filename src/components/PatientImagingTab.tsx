@@ -37,6 +37,8 @@ import { IOS27ChipBar } from './IOS27ChipBar';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { PalmerBadge, PalmerInline, PalmerToothPicker } from './PalmerBadge';
 import { VoiceDictationButton } from './VoiceDictationButton';
+import { ClinicalStepHeader } from './ClinicalStepHeader';
+import { WorkflowProgressionRail } from './WorkflowProgressionRail';
 
 const CATEGORY_META: Record<
   PatientAttachmentCategory,
@@ -278,6 +280,19 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
 
   return (
     <div className="space-y-3">
+      <WorkflowProgressionRail
+        workflowId="imaging"
+        compact
+        currentStepIndex={
+          compareMode ? 2 : showUpload ? (dataUrl ? 3 : 1) : items.length > 0 ? 3 : 0
+        }
+        stepCounts={{
+          category: items.length,
+          compare: items.filter((i) => i.category === 'before' || i.category === 'after').length,
+          archive: items.length,
+        }}
+      />
+
       {/* Header Row */}
       <div className="space-y-2">
         <IOS27ChipBar
@@ -599,6 +614,13 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
           onSubmit={handleSave}
           className="rounded-2xl bg-white border border-indigo-200/80 p-3.5 space-y-3 shadow-sm"
         >
+          <ClinicalStepHeader
+            step={1}
+            title="نوع گرافی یا تصویر، تاریخ شمسی و دندان"
+            hint="OPG / PA / CBCT"
+            tone="violet"
+          />
+
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             {(Object.keys(CATEGORY_META) as PatientAttachmentCategory[]).map((k) => (
               <button
@@ -636,6 +658,13 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
             <PalmerToothPicker label="دندان مرتبط (پالمر)" value={tooth} onChange={setTooth} />
           )}
 
+          <ClinicalStepHeader
+            step={2}
+            title="عکس‌برداری با دوربین یا انتخاب فایل"
+            hint="ذخیره امن ابری"
+            tone="blue"
+          />
+
           <label className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-black cursor-pointer transition">
             <Camera className="w-4 h-4" />
             <span>{busy ? 'در حال فشرده‌سازی...' : 'گرفتن عکس با دوربین یا انتخاب فایل گرافی'}</span>
@@ -655,6 +684,13 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
               className="max-h-44 mx-auto rounded-xl border border-slate-200 object-contain"
             />
           )}
+
+          <ClinicalStepHeader
+            step={3}
+            title="یادداشت بالینی پزشک (صوتی یا متنی)"
+            hint="تشخیص بالینی"
+            tone="emerald"
+          />
 
           <div className="flex items-center gap-1.5">
             <input

@@ -75,6 +75,7 @@ import type {
   DoctorShiftSchedule,
   FinancialItem,
   ImplantCase,
+  ImplantRadiographyCheckRecord,
   InventoryItem,
   InventoryMovement,
   InventoryPurchaseOrder,
@@ -1921,6 +1922,7 @@ export async function upsertEntitySql(params: {
             status: financialItems.status,
             amount: financialItems.amount,
             kind: financialItems.kind,
+            notes: financialItems.notes,
           })
           .from(financialItems)
           .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, String(f.id))))
@@ -1974,9 +1976,13 @@ export async function upsertEntitySql(params: {
         const ledgerDeltaPairs = (
           kind: string,
           status: string,
-          amt: number
+          amt: number,
+          subType?: string
         ): { cashEffect: bigint; arEffect: bigint; expEffect: bigint } => {
           if (status !== 'paid') return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
+          if (subType === 'pos_transfer' || subType === 'shift_close') {
+            return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
+          }
           const val = BigInt(Math.round(amt || 0));
           if (kind === 'payment' || kind === 'installment' || kind === 'check') {
             return { cashEffect: val, arEffect: -val, expEffect: 0n };
@@ -1989,10 +1995,25 @@ export async function upsertEntitySql(params: {
           }
           return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
         };
+        const prevUnpacked = prevFin[0]
+          ? unpackFinancialItem<Partial<FinancialItem> & { notes?: string }>({
+              notes: prevFin[0].notes,
+            })
+          : undefined;
         const prevEff = prevFin[0]
-          ? ledgerDeltaPairs(prevFin[0].kind, prevFin[0].status, Number(prevFin[0].amount || 0))
+          ? ledgerDeltaPairs(
+              prevFin[0].kind,
+              prevFin[0].status,
+              Number(prevFin[0].amount || 0),
+              prevUnpacked?.subType
+            )
           : { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
-        const nextEff = ledgerDeltaPairs(finPayload.kind, finPayload.status, finPayload.amount);
+        const nextEff = ledgerDeltaPairs(
+          finPayload.kind,
+          finPayload.status,
+          finPayload.amount,
+          f.subType
+        );
         const dCash = nextEff.cashEffect - prevEff.cashEffect;
         const dAr = nextEff.arEffect - prevEff.arEffect;
         const dExp = nextEff.expEffect - prevEff.expEffect;
@@ -5124,6 +5145,7 @@ export async function updateClinicExtendedOpsSql(params: {
   campaigns?: ClinicCampaignRecord[];
   intradayBlocks?: DoctorIntradayBlock[];
   publicBooking?: ClinicBookingSettings;
+  radiographyChecks?: Record<string, ImplantRadiographyCheckRecord>;
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
@@ -5163,6 +5185,14 @@ export async function updateClinicExtendedOpsSql(params: {
   if (params.publicBooking !== undefined && !isAdmin && !hasStaffPermission(params.ctx, 'settings_manage')) {
     throw new Error('FORBIDDEN_PERMISSION');
   }
+  if (
+    params.radiographyChecks !== undefined &&
+    !isAdmin &&
+    !hasStaffPermission(params.ctx, 'appointments_write') &&
+    !hasStaffPermission(params.ctx, 'patients_write')
+  ) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
 
   await db.transaction(async (tx) => {
     const existing = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
@@ -5173,6 +5203,17 @@ export async function updateClinicExtendedOpsSql(params: {
     } catch {
       curPrefs = {};
     }
+
+    const curRadChecks =
+      curPrefs.radiographyChecks && typeof curPrefs.radiographyChecks === 'object'
+        ? (curPrefs.radiographyChecks as Record<string, ImplantRadiographyCheckRecord>)
+        : {};
+    const mergedRadChecks =
+      params.radiographyChecks && typeof params.radiographyChecks === 'object'
+        ? Object.fromEntries(
+            Object.entries({ ...curRadChecks, ...params.radiographyChecks }).slice(-600)
+          )
+        : undefined;
 
     const nextPrefs: Record<string, unknown> = {
       ...curPrefs,
@@ -5189,6 +5230,7 @@ export async function updateClinicExtendedOpsSql(params: {
         ? { intradayBlocks: params.intradayBlocks.slice(0, 400) }
         : {}),
       ...(params.publicBooking !== undefined ? { publicBooking: params.publicBooking } : {}),
+      ...(mergedRadChecks !== undefined ? { radiographyChecks: mergedRadChecks } : {}),
     };
 
     await tx
@@ -5217,6 +5259,7 @@ export async function updateClinicExtendedOpsSql(params: {
         campaignsCount: params.campaigns?.length ?? null,
         blocksCount: params.intradayBlocks?.length ?? null,
         hasPublicBooking: params.publicBooking !== undefined,
+        radiographyChecksCount: mergedRadChecks ? Object.keys(mergedRadChecks).length : null,
       },
     });
   });

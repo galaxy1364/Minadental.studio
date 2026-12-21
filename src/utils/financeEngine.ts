@@ -121,7 +121,8 @@ export function isRealizedCashPayment(f: FinancialItem): boolean {
     f.subType !== 'shift_close' &&
     f.subType !== 'adjustment_credit' &&
     f.subType !== 'adjustment_debit' &&
-    f.subType !== 'refund'
+    f.subType !== 'refund' &&
+    f.subType !== 'pos_transfer'
   );
 }
 
@@ -265,6 +266,7 @@ export function computeClinicCashflowSummary(params: {
       f.kind === 'expense' &&
       f.subType !== 'shift_close' &&
       f.subType !== 'refund' &&
+      f.subType !== 'pos_transfer' &&
       f.status !== 'returned'
   );
   const expenseFinIds = new Set(realExpenses.map((f) => f.id));
@@ -604,12 +606,13 @@ export interface DoctorShareReportRow {
 }
 
 export function isDoctorPayoutExpense(f: FinancialItem, docName: string): boolean {
-  if (f.kind !== 'expense') return false;
+  if (f.kind !== 'expense' || f.status === 'returned') return false;
   const docMatch =
     (f.doctorName && f.doctorName.trim() === docName.trim()) ||
     f.title.includes(docName.trim());
   if (!docMatch) return false;
   return (
+    f.subType === 'doctor_payout' ||
     f.title.includes('تسویه پزشک') ||
     f.title.includes('پرداخت سهم پزشک') ||
     f.title.includes('حق‌الزحمه پزشک')
@@ -1031,7 +1034,7 @@ export function computeDailyCashRegister(params: {
 
   // 3. Financial receipts, cleared checks, refunds, expenses on dateKey
   financials.forEach((f) => {
-    if (f.subType === 'shift_close') return;
+    if (f.subType === 'shift_close' || f.subType === 'pos_transfer') return;
     if (linkedImplantFinIds.has(f.id)) return;
     const fDate = f.spentDateKey || f.dueDateKey || f.issueDateKey;
     if (fDate !== dateKey) return;
@@ -1304,6 +1307,7 @@ export function computeClinicPnLReport(params: {
       f.kind === 'expense' &&
       f.subType !== 'shift_close' &&
       f.subType !== 'refund' &&
+      f.subType !== 'pos_transfer' &&
       f.status !== 'returned' &&
       inRange(f.dueDateKey || f.issueDateKey)
   );
@@ -2136,7 +2140,7 @@ export function computeQuarterlyTaxReport(params: {
   });
 
   financials.forEach((f) => {
-    if (f.subType === 'shift_close' || f.subType === 'credit_usage') return;
+    if (f.subType === 'shift_close' || f.subType === 'credit_usage' || f.subType === 'pos_transfer') return;
     if (linkedImplantFinIds.has(f.id)) return;
     const dk = f.spentDateKey || f.dueDateKey || f.issueDateKey;
     if (!inQuarter(dk)) return;
@@ -2239,6 +2243,449 @@ export function computeQuarterlyTaxReport(params: {
     totalDeductibleCosts,
     estimatedTaxableIncome,
     transactions,
+  };
+}
+
+/* ==================== 5. DEDICATED POS & OWNER TRANSFER LEDGER ==================== */
+export interface PosLedgerEntry {
+  id: string;
+  dateKey: string;
+  time: string;
+  direction: 'in' | 'transfer_out' | 'expense_out';
+  posAccountId: string;
+  posAccountLabel: string;
+  destinationAccount?: string;
+  partyName: string;
+  title: string;
+  refCode?: string;
+  notes?: string;
+  amount: number;
+  runningBalance: number;
+  sourceFinancial?: FinancialItem;
+}
+
+export interface PosTerminalBalanceSummary {
+  accountId: string;
+  label: string;
+  bankName: string;
+  terminalId?: string;
+  totalInflow: number;
+  totalTransferredOut: number;
+  totalDirectExpenses: number;
+  remainingBalance: number;
+  periodInflow: number;
+  periodTransferredOut: number;
+  periodDirectExpenses: number;
+  txCount: number;
+}
+
+export interface PosDestinationSummary {
+  destinationAccount: string;
+  totalTransferred: number;
+  transferCount: number;
+  lastDateKey: string;
+}
+
+export interface PosLedgerSummary {
+  totalPosInflowAllTime: number;
+  totalTransferredOutAllTime: number;
+  totalDirectExpensesAllTime: number;
+  remainingPosBalanceAllTime: number;
+  periodPosInflow: number;
+  periodTransferredOut: number;
+  periodDirectExpenses: number;
+  terminals: PosTerminalBalanceSummary[];
+  destinations: PosDestinationSummary[];
+  knownDestinations: string[];
+  entries: PosLedgerEntry[];
+}
+
+export function computePosLedgerSummary(params: {
+  accounts: ClinicBankAccount[];
+  treatments: Treatment[];
+  implants: ImplantCase[];
+  financials: FinancialItem[];
+  accountFilterId: string;
+  periodMode: 'day' | 'month' | 'all';
+  dateKey: string;
+  jy: number;
+  jm: number;
+}): PosLedgerSummary {
+  const {
+    accounts,
+    treatments,
+    implants,
+    financials,
+    accountFilterId,
+    periodMode,
+    dateKey,
+    jy,
+    jm,
+  } = params;
+
+  const posAccounts = accounts.filter((a) => a.kind === 'pos');
+  const posAccountMap = new Map<string, ClinicBankAccount>(posAccounts.map((a) => [a.id, a]));
+  const nonPosAccountIds = new Set(accounts.filter((a) => a.kind !== 'pos').map((a) => a.id));
+  const defaultPosAcc = posAccounts[0];
+  const FALLBACK_POS_ID = '__default_pos__';
+
+  const matchesPeriod = (dk?: string): boolean => {
+    if (periodMode === 'all') return true;
+    if (!dk) return false;
+    if (periodMode === 'day') return dk === dateKey;
+    const p = parseJalaliKey(dk);
+    return p.jy === jy && p.jm === jm;
+  };
+
+  const resolvePosBucket = (
+    bankAccountId?: string,
+    bankAccountName?: string
+  ): { id: string; label: string; bankName: string; terminalId?: string } => {
+    if (bankAccountId && posAccountMap.has(bankAccountId)) {
+      const a = posAccountMap.get(bankAccountId)!;
+      return { id: a.id, label: a.label, bankName: a.bankName, terminalId: a.terminalId };
+    }
+    if (bankAccountName) {
+      const byName = posAccounts.find(
+        (a) => a.label === bankAccountName || a.bankName === bankAccountName
+      );
+      if (byName) {
+        return {
+          id: byName.id,
+          label: byName.label,
+          bankName: byName.bankName,
+          terminalId: byName.terminalId,
+        };
+      }
+    }
+    if (defaultPosAcc) {
+      return {
+        id: defaultPosAcc.id,
+        label: defaultPosAcc.label,
+        bankName: defaultPosAcc.bankName,
+        terminalId: defaultPosAcc.terminalId,
+      };
+    }
+    return {
+      id: FALLBACK_POS_ID,
+      label: 'کارتخوان اصلی مطب',
+      bankName: 'پوز مطب',
+    };
+  };
+
+  const terminalMap = new Map<string, PosTerminalBalanceSummary>();
+  posAccounts.forEach((a) => {
+    terminalMap.set(a.id, {
+      accountId: a.id,
+      label: a.label,
+      bankName: a.bankName,
+      terminalId: a.terminalId,
+      totalInflow: 0,
+      totalTransferredOut: 0,
+      totalDirectExpenses: 0,
+      remainingBalance: 0,
+      periodInflow: 0,
+      periodTransferredOut: 0,
+      periodDirectExpenses: 0,
+      txCount: 0,
+    });
+  });
+
+  const ensureTerminalRow = (bucket: {
+    id: string;
+    label: string;
+    bankName: string;
+    terminalId?: string;
+  }): PosTerminalBalanceSummary => {
+    let row = terminalMap.get(bucket.id);
+    if (!row) {
+      row = {
+        accountId: bucket.id,
+        label: bucket.label,
+        bankName: bucket.bankName,
+        terminalId: bucket.terminalId,
+        totalInflow: 0,
+        totalTransferredOut: 0,
+        totalDirectExpenses: 0,
+        remainingBalance: 0,
+        periodInflow: 0,
+        periodTransferredOut: 0,
+        periodDirectExpenses: 0,
+        txCount: 0,
+      };
+      terminalMap.set(bucket.id, row);
+    }
+    return row;
+  };
+
+  const rawEvents: Array<Omit<PosLedgerEntry, 'runningBalance'>> = [];
+
+  const activeTreatments = treatments.filter((t) => t.status !== 'planned');
+  const standaloneImplants = getStandaloneActiveImplants(implants, treatments);
+  const linkedImplantFinIds = collectLinkedImplantFinancialIds(standaloneImplants);
+
+  // 1. Direct Treatment POS payments (matches computeDailyCashRegister)
+  activeTreatments.forEach((t) => {
+    const amt = Math.max(0, Math.round(t.paidAmount || 0));
+    if (amt <= 0) return;
+    const bucket = resolvePosBucket();
+    rawEvents.push({
+      id: `pos-trt-${t.id}`,
+      dateKey: t.dateKey || '',
+      time: '',
+      direction: 'in',
+      posAccountId: bucket.id,
+      posAccountLabel: bucket.label,
+      partyName: t.patientName || 'بیمار',
+      title: `دریافت پوز درمان: ${t.title}`,
+      amount: amt,
+    });
+  });
+
+  // 2. Standalone Implant session POS payments
+  standaloneImplants.forEach((im) => {
+    const sessions = im.sessionPayments || [];
+    if (sessions.length > 0) {
+      sessions.forEach((sp) => {
+        const amt = Math.max(0, Math.round(Number(sp.amount || 0)));
+        if (amt <= 0) return;
+        const m = sp.paymentMethod || sp.method;
+        if (m && m !== 'pos' && m !== 'card') return;
+        const bucket = resolvePosBucket();
+        rawEvents.push({
+          id: `pos-imp-${im.id}-${sp.id}`,
+          dateKey: sp.dateKey || im.surgeryDateKey || '',
+          time: '',
+          direction: 'in',
+          posAccountId: bucket.id,
+          posAccountLabel: bucket.label,
+          partyName: im.patientName || 'بیمار',
+          title: `دریافت پوز ایمپلنت: ${sp.sessionTitle || im.brand}`,
+          amount: amt,
+        });
+      });
+    } else if ((im.paidAmount || 0) > 0) {
+      const bucket = resolvePosBucket();
+      rawEvents.push({
+        id: `pos-imp-${im.id}`,
+        dateKey: im.surgeryDateKey || '',
+        time: '',
+        direction: 'in',
+        posAccountId: bucket.id,
+        posAccountLabel: bucket.label,
+        partyName: im.patientName || 'بیمار',
+        title: `دریافت پوز ایمپلنت ${im.brand}`,
+        amount: Math.max(0, Math.round(im.paidAmount || 0)),
+      });
+    }
+  });
+
+  // 3. Financial items (POS inflows, POS-to-owner transfers, and direct POS expenses/refunds)
+  financials.forEach((f) => {
+    if (f.subType === 'shift_close' || f.subType === 'credit_usage') return;
+    if (f.status === 'returned' || f.status === 'bounced' || f.status === 'pending') return;
+    const dk = f.spentDateKey || f.dueDateKey || f.issueDateKey || '';
+    const amt = Math.max(0, Math.round(f.amount || 0));
+    if (amt <= 0) return;
+
+    const isExplicitPosAcc = Boolean(f.bankAccountId && posAccountMap.has(f.bankAccountId));
+    const isExplicitOtherAcc = Boolean(f.bankAccountId && nonPosAccountIds.has(f.bankAccountId));
+
+    if (f.subType === 'pos_transfer') {
+      const bucket = resolvePosBucket(f.bankAccountId, f.bankAccountName);
+      rawEvents.push({
+        id: `pos-tr-${f.id}`,
+        dateKey: dk,
+        time: f.occurredTime || '',
+        direction: 'transfer_out',
+        posAccountId: bucket.id,
+        posAccountLabel: bucket.label,
+        destinationAccount: f.transferToAccount || f.endorsedTo || f.bankName || 'حساب دیگر خودم',
+        partyName: f.transferToAccount || f.patientName || 'حساب شخصی',
+        title: f.title || 'جابجایی از پوز به حساب خودم',
+        refCode: f.transferRef || f.checkNumber || undefined,
+        notes: f.notes || undefined,
+        amount: amt,
+        sourceFinancial: f,
+      });
+      return;
+    }
+
+    if (!linkedImplantFinIds.has(f.id) && isRealizedCashPayment(f)) {
+      if (isExplicitOtherAcc) return;
+      const isPosMethod =
+        isExplicitPosAcc ||
+        f.paymentMethod === 'pos' ||
+        f.paymentMethod === 'card' ||
+        (!f.paymentMethod && f.subType !== 'insurance_settlement');
+      if (!isPosMethod) return;
+
+      const bucket = resolvePosBucket(f.bankAccountId, f.bankAccountName);
+      rawEvents.push({
+        id: `pos-in-${f.id}`,
+        dateKey: dk,
+        time: f.occurredTime || '',
+        direction: 'in',
+        posAccountId: bucket.id,
+        posAccountLabel: bucket.label,
+        partyName: f.patientName || 'بیمار',
+        title: f.title || 'دریافت با کارتخوان',
+        refCode: f.transferRef || undefined,
+        notes: f.notes || undefined,
+        amount: amt,
+        sourceFinancial: f,
+      });
+      return;
+    }
+
+    // Direct expense or refund explicitly paid from POS
+    if (
+      (f.kind === 'expense' && f.status === 'paid') ||
+      (f.subType === 'refund' && f.status === 'paid')
+    ) {
+      if (isExplicitOtherAcc) return;
+      const isPosPay = isExplicitPosAcc || f.paymentMethod === 'pos';
+      if (!isPosPay) return;
+      const bucket = resolvePosBucket(f.bankAccountId, f.bankAccountName);
+      rawEvents.push({
+        id: `pos-exp-${f.id}`,
+        dateKey: dk,
+        time: f.occurredTime || '',
+        direction: 'expense_out',
+        posAccountId: bucket.id,
+        posAccountLabel: bucket.label,
+        partyName: f.vendorName || f.patientName || 'مطب',
+        title: f.title || (f.subType === 'refund' ? 'استرداد از پوز' : 'پرداخت مستقیم از پوز'),
+        refCode: f.transferRef || undefined,
+        notes: f.notes || undefined,
+        amount: amt,
+        sourceFinancial: f,
+      });
+    }
+  });
+
+  // Sort chronologically (oldest -> newest) so runningBalance is strictly accurate by date/time
+  rawEvents.sort((a, b) => {
+    const dc = (a.dateKey || '').localeCompare(b.dateKey || '');
+    if (dc !== 0) return dc;
+    const tc = (a.time || '').localeCompare(b.time || '');
+    if (tc !== 0) return tc;
+    // Within same date & no time: inflows first, then outflows
+    if (a.direction === 'in' && b.direction !== 'in') return -1;
+    if (a.direction !== 'in' && b.direction === 'in') return 1;
+    return a.id.localeCompare(b.id);
+  });
+
+  const destMap = new Map<string, PosDestinationSummary>();
+  let totalPosInflowAllTime = 0;
+  let totalTransferredOutAllTime = 0;
+  let totalDirectExpensesAllTime = 0;
+  let periodPosInflow = 0;
+  let periodTransferredOut = 0;
+  let periodDirectExpenses = 0;
+  let running = 0;
+  const entriesChronological: PosLedgerEntry[] = [];
+
+  for (const ev of rawEvents) {
+    const term = ensureTerminalRow({
+      id: ev.posAccountId,
+      label: ev.posAccountLabel,
+      bankName: posAccountMap.get(ev.posAccountId)?.bankName || 'پوز مطب',
+      terminalId: posAccountMap.get(ev.posAccountId)?.terminalId,
+    });
+    const inPeriod = matchesPeriod(ev.dateKey);
+
+    if (ev.direction === 'in') {
+      term.totalInflow += ev.amount;
+      if (inPeriod) term.periodInflow += ev.amount;
+    } else if (ev.direction === 'transfer_out') {
+      term.totalTransferredOut += ev.amount;
+      if (inPeriod) term.periodTransferredOut += ev.amount;
+    } else {
+      term.totalDirectExpenses += ev.amount;
+      if (inPeriod) term.periodDirectExpenses += ev.amount;
+    }
+    term.txCount += 1;
+
+    if (accountFilterId !== 'all' && ev.posAccountId !== accountFilterId) {
+      continue;
+    }
+
+    if (ev.direction === 'in') {
+      running += ev.amount;
+      totalPosInflowAllTime += ev.amount;
+      if (inPeriod) periodPosInflow += ev.amount;
+    } else if (ev.direction === 'transfer_out') {
+      running -= ev.amount;
+      totalTransferredOutAllTime += ev.amount;
+      if (inPeriod) periodTransferredOut += ev.amount;
+
+      if (inPeriod || periodMode === 'all') {
+        const destName = (ev.destinationAccount || 'حساب دیگر خودم').trim();
+        const prev = destMap.get(destName);
+        if (!prev) {
+          destMap.set(destName, {
+            destinationAccount: destName,
+            totalTransferred: ev.amount,
+            transferCount: 1,
+            lastDateKey: ev.dateKey,
+          });
+        } else {
+          prev.totalTransferred += ev.amount;
+          prev.transferCount += 1;
+          if (ev.dateKey > prev.lastDateKey) prev.lastDateKey = ev.dateKey;
+        }
+      }
+    } else {
+      running -= ev.amount;
+      totalDirectExpensesAllTime += ev.amount;
+      if (inPeriod) periodDirectExpenses += ev.amount;
+    }
+
+    if (inPeriod) {
+      entriesChronological.push({
+        ...ev,
+        runningBalance: running,
+      });
+    }
+  }
+
+  // Known destinations across ALL time for 1-tap quick-select
+  const knownDestSet = new Set<string>();
+  financials.forEach((f) => {
+    if (f.subType === 'pos_transfer' && f.transferToAccount?.trim()) {
+      knownDestSet.add(f.transferToAccount.trim());
+    }
+  });
+  accounts
+    .filter((a) => a.kind === 'bank_account')
+    .forEach((a) => knownDestSet.add(`${a.label} (${a.bankName})`));
+
+  const terminals = Array.from(terminalMap.values()).map((t) => ({
+    ...t,
+    remainingBalance: t.totalInflow - t.totalTransferredOut - t.totalDirectExpenses,
+  }));
+
+  const destinations = Array.from(destMap.values()).sort(
+    (a, b) => b.totalTransferred - a.totalTransferred
+  );
+
+  // Reverse so newest transactions appear at the top with exact runningBalance preserved
+  const entries = entriesChronological.reverse();
+
+  return {
+    totalPosInflowAllTime,
+    totalTransferredOutAllTime,
+    totalDirectExpensesAllTime,
+    remainingPosBalanceAllTime:
+      totalPosInflowAllTime - totalTransferredOutAllTime - totalDirectExpensesAllTime,
+    periodPosInflow,
+    periodTransferredOut,
+    periodDirectExpenses,
+    terminals,
+    destinations,
+    knownDestinations: Array.from(knownDestSet),
+    entries,
   };
 }
 

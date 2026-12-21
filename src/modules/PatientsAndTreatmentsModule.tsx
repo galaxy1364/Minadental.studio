@@ -17,6 +17,7 @@ import {
   CreditCard,
   Edit3,
   FlaskConical,
+  HeartPulse,
   History,
   Link2,
   Lock,
@@ -68,6 +69,11 @@ const PatientDetailSheet = lazy(() =>
   import('../components/PatientDetailSheet').then((m) => ({ default: m.PatientDetailSheet }))
 );
 import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
+import {
+  StepConfirmPopup,
+  StepPopupAction,
+  StepPopupDetail,
+} from '../components/StepConfirmPopup';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { ToothSurfaceEndoPanel } from '../components/ToothSurfaceEndoPanel';
 import { MinaCard } from '../components/UnifiedRecordCard';
@@ -109,6 +115,7 @@ import {
   PATIENT_REFERRAL_SOURCES,
 } from '../utils/iranValidation';
 import {
+  addJalaliDays,
   addJalaliMonths,
   formatJalaliDisplay,
   formatToman,
@@ -118,6 +125,8 @@ import {
   toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
+import { suggestPostVisitNextSession } from '../domain/clinicContinuity';
+import { buildPostOpMessage, detectPostOpProtocol } from '../utils/postOpProtocols';
 import { buildPatientRunningLedger } from '../utils/patientLedger';
 import {
   formatTreatmentInvoiceDetail,
@@ -187,6 +196,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     inventory,
     services,
     staff,
+    clinicName,
     reminderPrefs,
     totalCloudPatients,
     loadingMorePatients,
@@ -360,6 +370,33 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     phone: string;
     fileNumber: string;
   } | null>(null);
+  const [completedTrtPopup, setCompletedTrtPopup] = useState<{
+    patientId: string;
+    patientName: string;
+    patientPhone: string;
+    toothPalmer: string;
+    fullTitle: string;
+    rawTitle: string;
+    doctorName: string;
+    remainingAmount: number;
+    labCost: number;
+  } | null>(null);
+
+  const openPostTreatmentHandoff = (payload: {
+    patientId: string;
+    patientName: string;
+    patientPhone: string;
+    toothPalmer: string;
+    fullTitle: string;
+    rawTitle: string;
+    doctorName: string;
+    remainingAmount: number;
+    labCost: number;
+  }) => {
+    window.setTimeout(() => {
+      setCompletedTrtPopup(payload);
+    }, 80);
+  };
 
   const jumpFromTreatmentToModule = (
     payload: {
@@ -1296,13 +1333,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       }
 
       const savedDetail = formatTreatmentInvoiceDetail(savedTrt);
+      const trtRemainingNow = Math.max(0, finalPrice - safeInsurance - trtPaidAmount);
       setLastSavedTrtHandoff({
         patientId: patient.id,
         patientName: patient.fullName,
         toothPalmer: selectedTooth,
         fullTitle: savedDetail.fullTitle,
         doctorName: doctor.name,
-        remainingAmount: Math.max(0, finalPrice - safeInsurance - trtPaidAmount),
+        remainingAmount: trtRemainingNow,
         labCost: trtLabCost,
       });
       setTreatmentSheetOpen(false);
@@ -1311,6 +1349,19 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setFeedbackMsg(
         `درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)} — ${savedDetail.fullTitle}) ذخیره شد.`
       );
+      if (trtStatus === 'completed') {
+        openPostTreatmentHandoff({
+          patientId: patient.id,
+          patientName: patient.fullName,
+          patientPhone: patient.phone,
+          toothPalmer: selectedTooth,
+          fullTitle: savedDetail.fullTitle,
+          rawTitle: trtTitle.trim(),
+          doctorName: doctor.name,
+          remainingAmount: trtRemainingNow,
+          labCost: trtLabCost,
+        });
+      }
     } catch (err) {
       if (err instanceof Error && err.message === 'CANCELLED') return;
       setFeedbackMsg('ذخیره درمان تکمیل نشد.');
@@ -3095,6 +3146,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                     Math.max(0, t.insuranceShare || 0)
                                   );
                                   const remNow = Math.max(0, t.finalPrice - insShare - t.paidAmount);
+                                  const matchedPat = patients.find((p) => p.id === t.patientId);
                                   setLastSavedPatientHandoff(null);
                                   setLastSavedTrtHandoff({
                                     patientId: t.patientId,
@@ -3108,6 +3160,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                   setFeedbackMsg(
                                     `درمان «${det.fullTitle}» برای ${t.patientName} به انجام‌شده تبدیل و به حساب بیمار اضافه شد.`
                                   );
+                                  openPostTreatmentHandoff({
+                                    patientId: t.patientId,
+                                    patientName: t.patientName,
+                                    patientPhone: matchedPat?.phone || '',
+                                    toothPalmer: t.toothPalmer,
+                                    fullTitle: det.fullTitle,
+                                    rawTitle: t.title,
+                                    doctorName: t.doctorName,
+                                    remainingAmount: remNow,
+                                    labCost: t.labCost || 0,
+                                  });
                                 }}
                                 className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 active:scale-95 transition"
                               >
@@ -4933,6 +4996,118 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           onNavigate?.('implant');
         }}
       />
+
+      {(() => {
+        if (!completedTrtPopup) return null;
+        const todayNow = getTodayJalaliKey();
+        const nextSug = suggestPostVisitNextSession({
+          reason: completedTrtPopup.rawTitle,
+          sessionStep: '',
+          notes: '',
+        });
+        const suggestedDate = addJalaliDays(todayNow, nextSug.daysAhead);
+        const postOpProto = detectPostOpProtocol(completedTrtPopup.rawTitle);
+        const postOpSms = buildPostOpMessage({
+          protocol: postOpProto,
+          patientName: completedTrtPopup.patientName,
+          toothPalmer: completedTrtPopup.toothPalmer,
+          clinicName: clinicName || 'کلینیک مینادنتال',
+          clinicPhone: reminderPrefs.letterhead?.phone || '',
+        });
+        const details: StepPopupDetail[] = [
+          { label: 'بیمار', value: completedTrtPopup.patientName },
+          { label: 'درمان انجام‌شده', value: completedTrtPopup.fullTitle },
+          ...(completedTrtPopup.toothPalmer
+            ? [{ label: 'دندان', value: formatPalmerUnicode(completedTrtPopup.toothPalmer) }]
+            : []),
+          {
+            label: 'مانده بدهی این درمان',
+            value:
+              completedTrtPopup.remainingAmount > 0
+                ? formatToman(completedTrtPopup.remainingAmount)
+                : 'تسویه کامل',
+          },
+          {
+            label: 'پیشنهاد جلسه بعد',
+            value: `${nextSug.title} (${formatJalaliDisplay(suggestedDate)})`,
+          },
+        ];
+
+        const actions: StepPopupAction[] = [
+          {
+            label:
+              completedTrtPopup.remainingAmount > 0
+                ? `دریافت وجه و صندوق (${formatToman(completedTrtPopup.remainingAmount)})`
+                : 'مشاهده وضعیت مالی و صندوق',
+            tone: 'primary',
+            icon: <Wallet className="w-4 h-4 shrink-0" />,
+            onClick: () => jumpFromTreatmentToModule(completedTrtPopup, 'finance'),
+          },
+          {
+            label: `ثبت نوبت جلسه بعد: ${nextSug.title}`,
+            tone: 'neutral',
+            icon: <Calendar className="w-4 h-4 shrink-0 text-sky-600" />,
+            onClick: () => {
+              triggerHaptic('selection');
+              sessionStorage.setItem(
+                'minadental_focus_patient_module',
+                JSON.stringify({
+                  patientId: completedTrtPopup.patientId,
+                  patientName: completedTrtPopup.patientName,
+                  patientPhone: completedTrtPopup.patientPhone,
+                  targetModule: 'appointments',
+                  autoOpenNew: true,
+                  dateKey: suggestedDate,
+                  reason: nextSug.title,
+                  doctorName: completedTrtPopup.doctorName,
+                  toothPalmer: completedTrtPopup.toothPalmer,
+                  notes: `ادامه درمان: ${completedTrtPopup.fullTitle}`,
+                })
+              );
+              onNavigate?.('appointments');
+            },
+          },
+          ...(completedTrtPopup.labCost > 0 || nextSug.isLabRelated
+            ? [
+                {
+                  label: 'ثبت / پیگیری سفارش لابراتوار',
+                  tone: 'neutral' as const,
+                  icon: <FlaskConical className="w-4 h-4 shrink-0 text-pink-600" />,
+                  onClick: () => jumpFromTreatmentToModule(completedTrtPopup, 'lab'),
+                },
+              ]
+            : []),
+          {
+            label: `ارسال مراقبت‌های پس از درمان (${postOpProto.shortLabel})`,
+            tone: 'neutral',
+            icon: <HeartPulse className="w-4 h-4 shrink-0 text-rose-600" />,
+            onClick: () => {
+              setSmsTarget({
+                patientId: completedTrtPopup.patientId,
+                patientName: completedTrtPopup.patientName,
+                patientPhone: completedTrtPopup.patientPhone,
+                customToothPalmer: completedTrtPopup.toothPalmer,
+                preferredContext: 'followup',
+                customTitle: `مراقبت‌های پس از درمان (${postOpProto.shortLabel})`,
+                customMessage: postOpSms,
+              });
+            },
+          },
+        ];
+
+        return (
+          <StepConfirmPopup
+            open
+            title="درمان تکمیل و در پرونده ثبت شد"
+            description={nextSug.note}
+            tone="primary"
+            details={details}
+            actions={actions}
+            dismissLabel="باشه، بستن"
+            onClose={() => setCompletedTrtPopup(null)}
+          />
+        );
+      })()}
 
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />

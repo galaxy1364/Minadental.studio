@@ -37,6 +37,12 @@ import {
 import { setCustomImplantBrandsCache } from '../data/implantCatalog';
 import { checkAppointmentDomainRules, validateFinancialDomainRules } from '../domain/clinicRules';
 import {
+  detectAppointmentRadiographyRequirement,
+  formatRadiographyDaysLeftLabel,
+  getRadiographyNotificationId,
+  isRadiographyConfirmedForAppointment,
+} from '../domain/radiographyReminders';
+import {
   Appointment,
   ClinicBackup,
   ClinicBookingSettings,
@@ -50,6 +56,8 @@ import {
   FinanceAuditEntry,
   FinancialItem,
   ImplantCase,
+  ImplantRadiographyCheckRecord,
+  ImplantRadiographyKind,
   InventoryItem,
   InventoryMovement,
   InventoryMovementType,
@@ -368,6 +376,19 @@ interface ClinicContextValue {
     campaigns?: ClinicCampaignRecord[];
     intradayBlocks?: DoctorIntradayBlock[];
     publicBooking?: ClinicBookingSettings;
+    radiographyChecks?: Record<string, ImplantRadiographyCheckRecord>;
+  }) => Promise<void>;
+  confirmAppointmentRadiography: (params: {
+    appointment: Appointment;
+    kind: ImplantRadiographyKind;
+    note?: string;
+  }) => Promise<void>;
+  postponeAppointmentRadiography: (params: {
+    appointment: Appointment;
+    kind: ImplantRadiographyKind;
+    nextFollowupDateKey: string;
+    nextFollowupTime: string;
+    note?: string;
   }) => Promise<void>;
   applyPhysicalStocktake: (params: {
     unitName?: string;
@@ -4941,6 +4962,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       campaigns?: ClinicCampaignRecord[];
       intradayBlocks?: DoctorIntradayBlock[];
       publicBooking?: ClinicBookingSettings;
+      radiographyChecks?: Record<string, ImplantRadiographyCheckRecord>;
     }) => {
       setReminderPrefs((prev) => ({
         ...prev,
@@ -4958,6 +4980,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : {}),
         ...(opsPatch.publicBooking !== undefined
           ? { publicBooking: opsPatch.publicBooking }
+          : {}),
+        ...(opsPatch.radiographyChecks !== undefined
+          ? {
+              radiographyChecks: Object.fromEntries(
+                Object.entries(opsPatch.radiographyChecks).slice(-600)
+              ),
+            }
           : {}),
       }));
 
@@ -4994,6 +5023,81 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [firebaseUser, refreshOutboxCount, showSecurityAlert, applySqlBootstrap]
+  );
+
+  const confirmAppointmentRadiography = useCallback(
+    async (params: {
+      appointment: Appointment;
+      kind: ImplantRadiographyKind;
+      note?: string;
+    }) => {
+      const { appointment, kind, note } = params;
+      if (
+        !isAdminUser &&
+        !hasPermission('appointments_write') &&
+        !hasPermission('patients_write')
+      ) {
+        showSecurityAlert('دسترسی ثبت تأییدیه رادیوگرافی برای این کاربر فعال نیست.');
+        throw new Error('FORBIDDEN_RADIOGRAPHY');
+      }
+      const todayKey = getTodayJalaliKey();
+      const nowTime = getCurrentIranTehranTimeHHMM();
+      const nextRecord: ImplantRadiographyCheckRecord = {
+        appointmentId: appointment.id,
+        appointmentDateKey: appointment.dateKey,
+        kind,
+        status: 'confirmed',
+        confirmedBy: activeStaff?.name || firebaseUser?.email || 'کاربر کلینیک',
+        confirmedAtKey: todayKey,
+        confirmedAtTime: nowTime,
+        note: note?.trim() || undefined,
+        updatedAtKey: todayKey,
+      };
+      const nextChecks: Record<string, ImplantRadiographyCheckRecord> = {
+        ...(reminderPrefsRef.current.radiographyChecks ?? {}),
+        [appointment.id]: nextRecord,
+      };
+      await updateExtendedOps({ radiographyChecks: nextChecks });
+    },
+    [isAdminUser, hasPermission, showSecurityAlert, activeStaff, firebaseUser, updateExtendedOps]
+  );
+
+  const postponeAppointmentRadiography = useCallback(
+    async (params: {
+      appointment: Appointment;
+      kind: ImplantRadiographyKind;
+      nextFollowupDateKey: string;
+      nextFollowupTime: string;
+      note?: string;
+    }) => {
+      const { appointment, kind, nextFollowupDateKey, nextFollowupTime, note } = params;
+      if (
+        !isAdminUser &&
+        !hasPermission('appointments_write') &&
+        !hasPermission('patients_write')
+      ) {
+        showSecurityAlert('دسترسی تغییر زمان یادآور رادیوگرافی برای این کاربر فعال نیست.');
+        throw new Error('FORBIDDEN_RADIOGRAPHY');
+      }
+      const todayKey = getTodayJalaliKey();
+      const nextRecord: ImplantRadiographyCheckRecord = {
+        appointmentId: appointment.id,
+        appointmentDateKey: appointment.dateKey,
+        kind,
+        status: 'postponed',
+        confirmedBy: activeStaff?.name || firebaseUser?.email || 'کاربر کلینیک',
+        nextFollowupDateKey,
+        nextFollowupTime,
+        note: note?.trim() || undefined,
+        updatedAtKey: todayKey,
+      };
+      const nextChecks: Record<string, ImplantRadiographyCheckRecord> = {
+        ...(reminderPrefsRef.current.radiographyChecks ?? {}),
+        [appointment.id]: nextRecord,
+      };
+      await updateExtendedOps({ radiographyChecks: nextChecks });
+    },
+    [isAdminUser, hasPermission, showSecurityAlert, activeStaff, firebaseUser, updateExtendedOps]
   );
 
   const applyPhysicalStocktake = useCallback(
@@ -6927,6 +7031,72 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           amount: a.estimatedCost,
         });
       }
+
+      // 3b. Automatic 2-day & 1-day Radiography Follow-up Reminders:
+      //     CBCT before Implant appointments & OPG before Healing (هیلینگ) appointments
+      const radReq = detectAppointmentRadiographyRequirement(a, implants);
+      if (radReq && daysLeft <= 2 && daysLeft >= -1) {
+        const isConfirmed = isRadiographyConfirmedForAppointment(
+          a,
+          reminderPrefs.radiographyChecks
+        );
+        if (!isConfirmed) {
+          const rec = reminderPrefs.radiographyChecks?.[a.id];
+          const isPostponedFutureDate = Boolean(
+            rec &&
+              rec.status === 'postponed' &&
+              rec.appointmentDateKey === a.dateKey &&
+              rec.nextFollowupDateKey &&
+              rec.nextFollowupDateKey > today
+          );
+          const postponedNote =
+            rec &&
+            rec.status === 'postponed' &&
+            rec.appointmentDateKey === a.dateKey &&
+            rec.nextFollowupDateKey
+              ? ` · یادآور مجدد: ${formatJalaliDisplay(rec.nextFollowupDateKey)}${
+                  rec.nextFollowupTime ? ` ساعت ${toPersianDigits(rec.nextFollowupTime)}` : ''
+                }`
+              : '';
+          list.push({
+            id: getRadiographyNotificationId(a.id, radReq.kind),
+            category: 'implant',
+            title: `${radReq.shortTag} · ${a.patientName}`,
+            subtitle: `${radReq.labelFa} — نوبت ${formatJalaliDisplay(a.dateKey)} ساعت ${toPersianDigits(
+              a.time
+            )} (${formatRadiographyDaysLeftLabel(daysLeft)})${postponedNote}`,
+            dueDateKey: a.dateKey,
+            triggerDateKey: isPostponedFutureDate
+              ? rec!.nextFollowupDateKey!
+              : addDaysToJalaliKey(a.dateKey, -2),
+            reminderDaysBefore: isPostponedFutureDate ? 0 : 2,
+            daysLeft,
+            urgency: isPostponedFutureDate ? 'normal' : daysLeft <= 1 ? 'urgent' : 'soon',
+            targetModule: 'appointments',
+            patientId: a.patientId,
+            patientName: a.patientName,
+            patientPhone: a.patientPhone || findPatientPhone(a.patientId, a.patientName),
+            doctorName: a.doctorName,
+            unitName: unitLabel,
+            toothPalmer: a.toothPalmer,
+            procedureTag: radReq.shortTag,
+            time:
+              rec &&
+              rec.status === 'postponed' &&
+              rec.appointmentDateKey === a.dateKey &&
+              rec.nextFollowupTime
+                ? rec.nextFollowupTime
+                : a.time,
+            subBadge: isPostponedFutureDate
+              ? 'تعویق پیگیری'
+              : radReq.kind === 'cbct'
+              ? 'CBCT و OPG ایمپلنت'
+              : 'OPG جدید هیلینگ',
+            radiographyKind: radReq.kind,
+            appointmentId: a.id,
+          });
+        }
+      }
     });
 
     // 4. Lab Orders & Stages (یادآوری هوشمند مراحل لابراتوار رفت و برگشت)
@@ -7409,7 +7579,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // 6h. Fixed & Recurring Monthly Clinic Expenses (یادآور خودکار هزینه‌های ثابت ماهانه و قبوض معوق)
     const expenseLead = reminderPrefs.expenseDaysBefore ?? 3;
     financials.forEach((f) => {
-      if (f.kind !== 'expense' || f.subType === 'shift_close' || f.subType === 'refund') return;
+      if (f.kind !== 'expense' || f.subType === 'shift_close' || f.subType === 'refund' || f.subType === 'pos_transfer') return;
       if (f.status === 'returned') return;
       let targetDue = f.dueDateKey;
       if (f.isRecurringExpense && f.status === 'paid' && f.recurringDay) {
@@ -7955,6 +8125,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deleteInventory,
       updateInventoryOps,
       updateExtendedOps,
+      confirmAppointmentRadiography,
+      postponeAppointmentRadiography,
       applyPhysicalStocktake,
       saveStaffAttendanceLog,
       addCampaignRecord,
@@ -8079,6 +8251,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deleteInventory,
       updateInventoryOps,
       updateExtendedOps,
+      confirmAppointmentRadiography,
+      postponeAppointmentRadiography,
       applyPhysicalStocktake,
       saveStaffAttendanceLog,
       addCampaignRecord,

@@ -9,6 +9,7 @@ import {
   resolveCheckLifecycleState,
   resolveImplantStepIndex,
   resolveInstallmentStepIndex,
+  resolveInsuranceClaimStepIndex,
   resolveLabStepIndex,
   resolveTreatmentStepIndex,
   WORKFLOW_LOCK_VERSION,
@@ -20,8 +21,8 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.resolve(root, relPath), 'utf-8');
 }
 
-// 1. Verify frozen master order of all 12 Iranian dental workflows
-assert.equal(WORKFLOW_LOCK_VERSION, '2.0.0', 'Workflow lock version must be 2.0.0');
+// 1. Verify frozen master order of all 19 Iranian dental workflows
+assert.equal(WORKFLOW_LOCK_VERSION, '4.0.0', 'Workflow lock version must be 4.0.0');
 assert.deepEqual(
   [...LOCKED_WORKFLOW_ORDER],
   [
@@ -37,8 +38,15 @@ assert.deepEqual(
     'consent',
     'sterilization',
     'cash_closing',
+    'insurance',
+    'inventory',
+    'imaging',
+    'recall',
+    'doctor_settlement',
+    'lab_settlement',
+    'pos_transfers',
   ],
-  'Master 12-workflow order must remain locked'
+  'Master 19-workflow order must remain locked'
 );
 
 // 2. Verify exact canonical step sequences
@@ -55,6 +63,13 @@ const expectedStepIds: Record<string, string[]> = {
   consent: ['template', 'channel', 'sign', 'archive'],
   sterilization: ['cycle_meta', 'params', 'indicators', 'packs'],
   cash_closing: ['shift', 'reconcile', 'count', 'handover'],
+  insurance: ['register', 'invoice', 'submitted', 'settled'],
+  inventory: ['catalog', 'purchase', 'dispatch', 'audit'],
+  imaging: ['category', 'capture', 'compare', 'archive'],
+  recall: ['identify', 'contact', 'outcome', 'close'],
+  doctor_settlement: ['calculate', 'review_deductions', 'payout', 'slip_archive'],
+  lab_settlement: ['orders_summary', 'verify_deliveries', 'pay_lab', 'statement'],
+  pos_transfers: ['pos_inflow', 'check_balance', 'transfer_out', 'dated_ledger'],
 };
 
 for (const wfId of LOCKED_WORKFLOW_ORDER) {
@@ -141,7 +156,14 @@ assert.equal(getNextImplantStage('surgery')?.id, 'osseointegration');
 assert.equal(getNextImplantStage('lab')?.id, 'delivered');
 assert.equal(getNextImplantStage('delivered'), null);
 
-// 4. Verify UI wiring lock across all 9 core clinical, legal, sterilization & financial modules
+// Insurance claim step progression
+assert.equal(resolveInsuranceClaimStepIndex('none'), 0);
+assert.equal(resolveInsuranceClaimStepIndex('pending'), 1);
+assert.equal(resolveInsuranceClaimStepIndex('submitted'), 2);
+assert.equal(resolveInsuranceClaimStepIndex('settled'), 3);
+assert.equal(resolveInsuranceClaimStepIndex('rejected'), 3);
+
+// 4. Verify UI wiring lock across all 11 core clinical, legal, sterilization, inventory, imaging, recall & financial modules
 const uiWiringChecks: Array<{ file: string; mustContain: string[] }> = [
   {
     file: 'src/modules/AppointmentsAndCalendarModule.tsx',
@@ -158,12 +180,28 @@ const uiWiringChecks: Array<{ file: string; mustContain: string[] }> = [
       'workflowId="payments"',
       'workflowId="checks"',
       'workflowId="installments"',
+      'workflowId="recall"',
+      'workflowId="doctor_settlement"',
       'resolveCheckLifecycleState',
+      'PosTransfersTab',
+    ],
+  },
+  {
+    file: 'src/components/PosTransfersTab.tsx',
+    mustContain: [
+      'WorkflowProgressionRail',
+      'workflowId="pos_transfers"',
+      'computePosLedgerSummary',
+      'pos_transfer',
     ],
   },
   {
     file: 'src/modules/LabAndImplantModule.tsx',
     mustContain: ['WorkflowProgressionRail', 'workflowId="lab"', 'workflowId="implant"', 'getNextImplantStage'],
+  },
+  {
+    file: 'src/modules/lab/LabAccountingTab.tsx',
+    mustContain: ['WorkflowProgressionRail', 'workflowId="lab_settlement"'],
   },
   {
     file: 'src/components/PatientDetailSheet.tsx',
@@ -184,11 +222,32 @@ const uiWiringChecks: Array<{ file: string; mustContain: string[] }> = [
   },
   {
     file: 'src/modules/InventoryMessagesMarketingAI.tsx',
-    mustContain: ['WorkflowProgressionRail', 'workflowId="sterilization"', 'ClinicalStepHeader'],
+    mustContain: [
+      'WorkflowProgressionRail',
+      'workflowId="sterilization"',
+      'workflowId="inventory"',
+      'ClinicalStepHeader',
+    ],
   },
   {
     file: 'src/components/FinanceExtendedTabs.tsx',
-    mustContain: ['WorkflowProgressionRail', 'workflowId="cash_closing"', 'ClinicalStepHeader'],
+    mustContain: [
+      'WorkflowProgressionRail',
+      'workflowId="cash_closing"',
+      'workflowId="insurance"',
+      'workflowId="lab_settlement"',
+      'handlePrintInsuranceCertificate',
+      'handlePrintInsuranceBatchList',
+      'ClinicalStepHeader',
+    ],
+  },
+  {
+    file: 'src/components/PatientImagingTab.tsx',
+    mustContain: ['WorkflowProgressionRail', 'workflowId="imaging"', 'ClinicalStepHeader'],
+  },
+  {
+    file: 'src/components/RemindersComplianceAndTestPanel.tsx',
+    mustContain: ['ClinicalStepHeader'],
   },
 ];
 
@@ -200,5 +259,5 @@ for (const check of uiWiringChecks) {
 }
 
 console.log(
-  `PASS: Workflow Hierarchy Lock v${WORKFLOW_LOCK_VERSION} verified — all 12 Iranian dental workflows and UI rails are locked and intact.`
+  `PASS: Workflow Hierarchy Lock v${WORKFLOW_LOCK_VERSION} verified — all 19 Iranian dental workflows and UI rails are locked and intact.`
 );

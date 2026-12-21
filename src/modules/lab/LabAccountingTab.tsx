@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown, ChevronUp, Edit3, Phone, Wallet } from 'lucide-react';
+import { WorkflowProgressionRail } from '../../components/WorkflowProgressionRail';
 import type { LabCatalogItem, LabOrder } from '../../types/clinic';
 import { buildTelHref } from '../../utils/iranValidation';
 import { formatJalaliDisplay, formatToman, toPersianDigits } from '../../utils/jalali';
@@ -51,6 +52,12 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
 }) => {
   return (
     <div className="space-y-3">
+      <WorkflowProgressionRail
+        workflowId="lab_settlement"
+        compact
+        currentStepIndex={summary.totalUnpaid === 0 && summary.totalAll > 0 ? 3 : 2}
+        nextActionHint="برای تسویه حساب لابراتوار با تاریخ، روش پرداخت و کسر از حساب یا پوز، دکمه تسویه را بزنید."
+      />
       {/* Fixed-Position Vertical Colored Lab Accounting Summary */}
       <div className="rounded-[20px] bg-white/95 border border-slate-200/80 p-3 space-y-1.5 text-xs tabular-nums">
         <div className="flex items-center justify-between">

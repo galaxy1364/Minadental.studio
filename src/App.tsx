@@ -169,6 +169,13 @@ const PublicCourierQrPortal = lazyWithRetry(
     })),
   'courier_portal'
 );
+const ImplantRadiographyReminderPopup = lazyWithRetry(
+  () =>
+    import('./components/ImplantRadiographyReminderPopup').then((m) => ({
+      default: m.ImplantRadiographyReminderPopup,
+    })),
+  'radiography_popup'
+);
 const SettingsBackupStaffModule = lazyWithRetry(loadSettingsModule, 'settings');
 
 const ModuleLoadingSkeleton: React.FC<{ label?: string }> = ({ label }) => (
@@ -563,6 +570,12 @@ const MinaDentalShell: React.FC = () => {
               syncModuleUrl('patients', activeModule === 'patients' ? 'replace' : 'push');
             }}
           />
+        </Suspense>
+      )}
+
+      {firebaseUser && (
+        <Suspense fallback={null}>
+          <ImplantRadiographyReminderPopup />
         </Suspense>
       )}
 

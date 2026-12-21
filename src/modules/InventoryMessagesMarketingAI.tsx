@@ -1115,6 +1115,20 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           activeChip === 'low' ||
           activeChip === 'expiring') && (
           <div className="space-y-3">
+            <WorkflowProgressionRail
+              workflowId="inventory"
+              compact
+              currentStepIndex={
+                activeChip === 'low' || activeChip === 'expiring' ? 3 : 0
+              }
+              stepCounts={{
+                catalog: inventory.length,
+                purchase: purchaseOrders.length,
+                dispatch: inventoryMovements.length,
+                audit: lowStockItems.length + expiringItems.length,
+              }}
+            />
+
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-1.5">
                 <div className="min-w-0">
@@ -3207,6 +3221,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         }
       >
         <form id="inv-item-form" onSubmit={handleSaveInventory} className="space-y-3">
+          <ClinicalStepHeader
+            step={1}
+            title="مشخصات کالا، برند ایمپلنت و بارکد"
+            hint="اسکن زنده بارکد"
+            tone="cyan"
+          />
+
           <div className="flex items-center gap-2">
             <div className="flex-1 min-w-0">
               <RadioSelectField
@@ -3313,6 +3334,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               />
             </div>
+            <div className="col-span-2 pt-1">
+              <ClinicalStepHeader
+                step={2}
+                title="موجودی، حداقل آلارم و انبار / یونیت"
+                hint="محل نگهداری"
+                tone="blue"
+              />
+            </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">موجودی فعلی</label>
               <input
@@ -3390,6 +3419,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 onChange={(e) => setInvBaseUnitName(e.target.value)}
                 placeholder="کارپول، عدد، سرنگ"
                 className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+            <div className="col-span-2 pt-1">
+              <ClinicalStepHeader
+                step={3}
+                title="تاریخ انقضا (FEFO) و قیمت خرید"
+                hint="انقضا و فاکتور"
+                tone="emerald"
               />
             </div>
             <div className="col-span-2">

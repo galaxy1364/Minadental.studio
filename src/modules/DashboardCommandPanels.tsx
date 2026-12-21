@@ -34,6 +34,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { formatJalaliDisplay, formatToman, toPersianDigits } from '../utils/jalali';
 import { chargePosTerminalApi } from '../utils/sqlSyncClient';
 import { formatTreatmentInvoiceDetail } from '../utils/treatmentInvoiceDetail';
+import { detectAppointmentRadiographyRequirement } from '../domain/radiographyReminders';
 
 export type DashboardHubChip = 'pulse' | 'reception' | 'clinical' | 'finance';
 export type DashboardFullScreenCard = 'queue' | 'clinical' | 'finance' | 'urgent' | null;
@@ -243,6 +244,23 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
     );
   }, [aptPatientMode, aptPatientId, aptNewName, aptNewPhone, patients, todayAppointments]);
 
+  const quickAptRadReq = useMemo(() => {
+    const targetPat =
+      aptPatientMode === 'existing' ? patients.find((p) => p.id === aptPatientId) : undefined;
+    const targetName = aptPatientMode === 'new' ? aptNewName.trim() : targetPat?.fullName || '';
+    return detectAppointmentRadiographyRequirement(
+      {
+        patientId: targetPat?.id || '',
+        patientName: targetName,
+        dateKey: today,
+        reason: aptReason,
+        sessionStep: '',
+        notes: '',
+      },
+      activeImplants
+    );
+  }, [aptPatientMode, aptPatientId, aptNewName, patients, today, aptReason, activeImplants]);
+
   const jumpFromDashboardApt = (
     apt: Appointment,
     targetMod: 'treatments' | 'finance' | 'lab' | 'implant'
@@ -410,7 +428,9 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
             durationMin: Math.max(15, aptDuration || 30),
             reason: aptReason.trim(),
             status: 'scheduled',
-            reminderDaysBefore: reminderPrefs.appointmentDaysBefore || 1,
+            reminderDaysBefore: quickAptRadReq
+              ? Math.max(2, reminderPrefs.appointmentDaysBefore || 1)
+              : reminderPrefs.appointmentDaysBefore || 1,
             notes: 'ثبت فوری از داشبورد زنده',
           },
           { skipConfirmation: true }
@@ -432,7 +452,9 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           durationMin: Math.max(15, aptDuration || 30),
           reason: aptReason.trim(),
           status: 'scheduled',
-          reminderDaysBefore: reminderPrefs.appointmentDaysBefore || 1,
+          reminderDaysBefore: quickAptRadReq
+            ? Math.max(2, reminderPrefs.appointmentDaysBefore || 1)
+            : reminderPrefs.appointmentDaysBefore || 1,
           notes: 'ثبت فوری از داشبورد زنده',
         });
       }
@@ -813,6 +835,15 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   placeholder="علت مراجعه..."
                   className="col-span-2 sm:col-span-1 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-900"
                 />
+                {quickAptRadReq && (
+                  <div className="col-span-2 sm:col-span-4 rounded-xl bg-teal-50 border border-teal-200 px-2.5 py-1.5 text-[11px] font-black text-teal-900">
+                    یادآور خودکار{' '}
+                    {quickAptRadReq.kind === 'opg'
+                      ? 'عکس OPG جدید (مرحله هیلینگ)'
+                      : 'اسکن CBCT و عکس OPG (کاشت ایمپلنت)'}{' '}
+                    ۲ و ۱ روز قبل با پاپ‌آپ تأیید فعال می‌شود.
+                  </div>
+                )}
                 {quickAptSameDayDuplicate && (
                   <div className="col-span-2 sm:col-span-4 rounded-xl bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] font-black text-rose-800">
                     نوبت تکراری در یک روز مجاز نیست — {quickAptSameDayDuplicate.patientName} امروز ساعت{' '}

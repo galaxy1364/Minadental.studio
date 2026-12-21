@@ -61,6 +61,7 @@ import {
   computeClinicPnLReport,
   computeDailyCashRegister,
   computeDoctorSharesReport,
+  computePosLedgerSummary,
   computeQuarterlyTaxReport,
   computeRealMonthlyWeeklyStats,
 } from '../src/utils/financeEngine.ts';
@@ -91,7 +92,35 @@ import {
   normalizePersianSearch,
 } from '../src/utils/persianNlp.ts';
 import { computeImplantCaseEconomics } from '../src/utils/implantShareCalc.ts';
-import type { FinancialItem, ImplantCase, StaffMember, Treatment } from '../src/types/clinic.ts';
+import {
+  computeRadiographyReminderSchedule,
+  detectAppointmentRadiographyRequirement,
+  evaluateRadiographyReminderQueue,
+} from '../src/domain/radiographyReminders.ts';
+import {
+  appendRadiographyNoticeToSmsBody,
+  evaluateClinicVisitReadiness,
+} from '../src/domain/visitReadiness.ts';
+import {
+  evaluateIncompleteTreatmentFollowups,
+  evaluatePostOpFollowups,
+  evaluateRecallDueFollowups,
+  resolveImplantNextStagePlan,
+  suggestPostVisitNextSession,
+} from '../src/domain/clinicContinuity.ts';
+import type {
+  Appointment,
+  ClinicBankAccount,
+  CustomReminder,
+  FinancialItem,
+  ImplantCase,
+  ImplantRadiographyCheckRecord,
+  LabCatalogItem,
+  LabOrder,
+  Patient,
+  StaffMember,
+  Treatment,
+} from '../src/types/clinic.ts';
 
 // Deterministic Mulberry32 PRNG for reproducible property-based fuzzing
 function createSeededRng(seed: number) {
@@ -2419,6 +2448,1041 @@ async function main() {
     assert.equal(cf.totalCollected, 4_000_000, 'Realized cash strictly equals 4M');
     // Patient debt = 7M (adjustment_debit) - 4M (cash paid) - 1.5M (adjustment_credit) = 1.5M
     assert.equal(cf.totalPatientDebt, 1_500_000, 'Patient debt adds adjustment_debit and subtracts realized cash + adjustment_credit');
+  });
+
+  await test('MD-TC-FIN-09', 'Dedicated POS & owner-transfer ledger computes exact remaining POS balance and isolates pos_transfer from P&L, cashflow, cash-register, and tax', async () => {
+    const posAcc: ClinicBankAccount = {
+      id: 'pos-main',
+      label: 'کارتخوان پذیرش (سامان)',
+      bankName: 'سامان',
+      kind: 'pos',
+      terminalId: '991234',
+      active: true,
+    };
+    const otherAcc: ClinicBankAccount = {
+      id: 'bank-other',
+      label: 'حساب بانک ملت',
+      bankName: 'ملت',
+      kind: 'bank_account',
+      active: true,
+    };
+    const finBase = {
+      patientId: 'p-pos',
+      patientName: 'سارا محمدی',
+      doctorName: 'دکتر مهدی امیری',
+      toothPalmer: '',
+      bankName: 'سامان',
+      checkNumber: '',
+      checkHolderName: '',
+      reminderDaysBefore: 0,
+      notes: '',
+    };
+    const financials: FinancialItem[] = [
+      {
+        ...finBase,
+        id: 'pos-in-1',
+        kind: 'payment',
+        status: 'paid',
+        paymentMethod: 'pos',
+        bankAccountId: posAcc.id,
+        bankAccountName: posAcc.label,
+        title: 'دریافت کارتخوان درمان',
+        amount: 10_000_000,
+        issueDateKey: '1405-03-01',
+        dueDateKey: '1405-03-01',
+        occurredTime: '10:30',
+      },
+      {
+        ...finBase,
+        id: 'pos-tr-1',
+        kind: 'expense',
+        subType: 'pos_transfer',
+        status: 'paid',
+        paymentMethod: 'transfer',
+        bankAccountId: posAcc.id,
+        bankAccountName: posAcc.label,
+        transferToAccount: 'کارت شخصی ملت خودم',
+        transferRef: 'TR-1001',
+        patientName: 'کارت شخصی ملت خودم',
+        title: 'انتقال از پوز به حساب شخصی',
+        amount: 4_000_000,
+        issueDateKey: '1405-03-02',
+        dueDateKey: '1405-03-02',
+        occurredTime: '14:00',
+      },
+      {
+        ...finBase,
+        id: 'pos-lab-exp',
+        kind: 'expense',
+        subType: 'lab_payment',
+        expenseCategory: 'lab',
+        vendorName: 'لابراتوار پارس',
+        status: 'paid',
+        paymentMethod: 'pos',
+        bankAccountId: posAcc.id,
+        bankAccountName: posAcc.label,
+        patientName: 'لابراتوار پارس',
+        title: 'پرداخت لابراتوار از پوز',
+        amount: 1_500_000,
+        issueDateKey: '1405-03-03',
+        dueDateKey: '1405-03-03',
+        occurredTime: '16:15',
+      },
+      {
+        ...finBase,
+        id: 'bank-transfer-in',
+        kind: 'payment',
+        status: 'paid',
+        paymentMethod: 'transfer',
+        bankAccountId: otherAcc.id,
+        bankAccountName: otherAcc.label,
+        title: 'کارت‌به‌کارت مستقیم به حساب ملت',
+        amount: 3_000_000,
+        issueDateKey: '1405-03-03',
+        dueDateKey: '1405-03-03',
+      },
+    ];
+
+    const posSummary = computePosLedgerSummary({
+      accounts: [posAcc, otherAcc],
+      treatments: [],
+      implants: [],
+      financials,
+      accountFilterId: 'all',
+      periodMode: 'all',
+      dateKey: '1405-03-03',
+      jy: 1405,
+      jm: 3,
+    });
+
+    assert.equal(posSummary.totalPosInflowAllTime, 10_000_000, 'POS inflow must exclude bank-to-bank transfer into non-POS account');
+    assert.equal(posSummary.totalTransferredOutAllTime, 4_000_000, 'Transferred out to owner account must equal 4M');
+    assert.equal(posSummary.totalDirectExpensesAllTime, 1_500_000, 'Direct lab expense paid via POS must equal 1.5M');
+    assert.equal(posSummary.remainingPosBalanceAllTime, 4_500_000, 'Remaining POS balance = 10M - 4M - 1.5M = 4.5M');
+    assert.equal(posSummary.destinations.length, 1);
+    assert.equal(posSummary.destinations[0].destinationAccount, 'کارت شخصی ملت خودم');
+    assert.equal(posSummary.destinations[0].totalTransferred, 4_000_000);
+    // entries are newest-first, so index 0 has runningBalance = 4.5M and index 2 (oldest) has 10M
+    assert.equal(posSummary.entries.length, 3);
+    assert.equal(posSummary.entries[0].runningBalance, 4_500_000);
+    assert.equal(posSummary.entries[1].runningBalance, 6_000_000);
+    assert.equal(posSummary.entries[2].runningBalance, 10_000_000);
+
+    // Ensure pos_transfer does NOT inflate clinic expenses in Cashflow, Daily Register, P&L, or Tax
+    const cf = computeClinicCashflowSummary({
+      treatments: [],
+      implants: [],
+      labOrders: [],
+      financials,
+      staff: [],
+      todayKey: '1405-03-02',
+    });
+    assert.equal(cf.totalExpenses, 1_500_000, 'Cashflow expenses must exclude pos_transfer (only 1.5M lab payment)');
+
+    const regDay2 = computeDailyCashRegister({
+      dateKey: '1405-03-02',
+      treatments: [],
+      implants: [],
+      financials,
+    });
+    assert.equal(regDay2.allExpensesTotal, 0, 'Daily register on 1405-03-02 must ignore pos_transfer');
+
+    const pnl = computeClinicPnLReport({
+      periodMode: 'month',
+      jy: 1405,
+      jm: 3,
+      jq: 1,
+      periodLabel: 'خرداد ۱۴۰۵',
+      treatments: [],
+      implants: [],
+      labOrders: [],
+      financials,
+      staff: [],
+    });
+    assert.equal(pnl.labCosts, 1_500_000);
+    assert.equal(pnl.totalCosts, 1_500_000, 'P&L costs must strictly exclude internal pos_transfer');
+
+    const tax = computeQuarterlyTaxReport({
+      treatments: [],
+      implants: [],
+      labOrders: [],
+      financials,
+      staff: [],
+      jy: 1405,
+      quarter: 1,
+    });
+    assert.equal(tax.totalDeductibleCosts, 1_500_000, 'Quarterly tax deductible costs must exclude pos_transfer');
+  });
+
+  await test('MD-TC-FIN-10', 'Monthly doctor settlement matches subType doctor_payout and deducts dated payouts from remaining monthly share', async () => {
+    const doc: StaffMember = {
+      id: 'st-doc-settle',
+      name: 'دکتر نیلوفر کریمی',
+      role: 'doctor',
+      phone: '09120001111',
+      email: 'dr.niloofar@example.com',
+      active: true,
+      shareModel: 'percent',
+      sharePercent: 50,
+      fixedSurgeryFee: 0,
+      permissions: [],
+    };
+    const treatments: Treatment[] = [
+      {
+        id: 't-doc-m1',
+        patientId: 'p1',
+        patientName: 'بیمار اول',
+        doctorId: doc.id,
+        doctorName: doc.name,
+        toothPalmer: 'UR 6',
+        serviceId: 's1',
+        title: 'درمان ریشه',
+        basePrice: 10_000_000,
+        discount: 0,
+        finalPrice: 10_000_000,
+        paidAmount: 10_000_000,
+        labCost: 2_000_000,
+        dateKey: '1405-03-15',
+        status: 'completed',
+        priceLocked: true,
+        notes: '',
+      },
+    ];
+    const payouts: FinancialItem[] = [
+      {
+        id: 'dp-1',
+        patientId: '',
+        patientName: doc.name,
+        doctorName: doc.name,
+        staffMemberId: doc.id,
+        payrollMonthKey: '1405/03',
+        toothPalmer: '',
+        kind: 'expense',
+        subType: 'doctor_payout',
+        expenseCategory: 'payroll',
+        title: `تسویه ماهانه ${doc.name}`,
+        amount: 2_500_000,
+        issueDateKey: '1405-03-31',
+        dueDateKey: '1405-03-31',
+        status: 'paid',
+        paymentMethod: 'transfer',
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: '',
+      },
+    ];
+
+    const rows = computeDoctorSharesReport({
+      staff: [doc],
+      treatments,
+      implants: [],
+      labOrders: [],
+      financials: payouts,
+      scope: 'month',
+      perfYear: 1405,
+      perfMonth: 3,
+    });
+    assert.equal(rows.length, 1);
+    // Gross 10M - Lab 2M = 8M net base -> 50% share = 4M; paid 2.5M -> remaining 1.5M
+    assert.equal(rows[0].doctorShare, 4_000_000);
+    assert.equal(rows[0].doctorPaidOut, 2_500_000);
+    assert.equal(rows[0].remainingPayableToDoctor, 1_500_000);
+  });
+
+  await test('MD-TC-RAD-01', 'Classification & 2-day/1-day schedule: Implant -> CBCT+OPG, Healing -> New OPG (healing overrides implant)', () => {
+    const implantApt = {
+      patientId: 'p1',
+      patientName: 'بیمار ایمپلنت',
+      dateKey: '1405-04-12',
+      reason: 'جراحی ایمپلنت',
+      sessionStep: 'مرحله ۱ (جراحی کاشت فیکسچر)',
+      notes: 'CBCT و OPG همراه بیاورد',
+    };
+    const healingWithImplantTextApt = {
+      patientId: 'p2',
+      patientName: 'بیمار هیلینگ',
+      dateKey: '1405-04-11',
+      reason: 'بستن هیلینگ ایمپلنت',
+      sessionStep: 'مرحله ۲ ایمپلنت (بستن هیلینگ)',
+      notes: '',
+    };
+    const postHealingImpressionApt = {
+      patientId: 'p3',
+      patientName: 'بیمار قالب‌گیری',
+      dateKey: '1405-04-11',
+      reason: 'قالب‌گیری',
+      sessionStep: 'مرحله ۳ ایمپلنت (باز کردن هیلینگ و قالب‌گیری)',
+      notes: '',
+    };
+
+    const impRes = detectAppointmentRadiographyRequirement(implantApt);
+    const healRes = detectAppointmentRadiographyRequirement(healingWithImplantTextApt);
+    assert.equal(impRes?.kind, 'cbct');
+    assert.ok(impRes?.labelFa.includes('CBCT') && impRes?.labelFa.includes('OPG'));
+    assert.equal(healRes?.kind, 'opg');
+    assert.ok(healRes?.labelFa.includes('OPG جدید'));
+    assert.equal(detectAppointmentRadiographyRequirement(postHealingImpressionApt), null);
+
+    const schedule = computeRadiographyReminderSchedule('1405-04-12');
+    assert.equal(schedule.twoDaysBeforeKey, '1405-04-10');
+    assert.equal(schedule.oneDayBeforeKey, '1405-04-11');
+  });
+
+  await test('MD-TC-RAD-02', 'Radiography popup queue: 2-day/1-day trigger, confirmation, timed postponement & date-change reset', () => {
+    const baseApts: Appointment[] = [
+      {
+        id: 'apt-cbct-2d',
+        patientId: 'p1',
+        patientName: 'بیمار دو روز مانده',
+        patientPhone: '09121112233',
+        doctorName: 'دکتر مهدی امیری',
+        unitName: 'یونیت ۱',
+        dateKey: '1405-04-12',
+        time: '10:00',
+        durationMin: 90,
+        reason: 'جراحی ایمپلنت',
+        status: 'scheduled',
+        reminderDaysBefore: 2,
+        notes: '',
+      },
+      {
+        id: 'apt-opg-1d',
+        patientId: 'p2',
+        patientName: 'بیمار هیلینگ فردا',
+        patientPhone: '09122223344',
+        doctorName: 'دکتر مهدی امیری',
+        unitName: 'یونیت ۱',
+        dateKey: '1405-04-11',
+        time: '11:30',
+        durationMin: 30,
+        reason: 'هیلینگ',
+        status: 'confirmed',
+        reminderDaysBefore: 2,
+        notes: '',
+      },
+      {
+        id: 'apt-cbct-3d',
+        patientId: 'p3',
+        patientName: 'بیمار سه روز مانده',
+        patientPhone: '09123334455',
+        doctorName: 'دکتر مهدی امیری',
+        unitName: 'یونیت ۱',
+        dateKey: '1405-04-13',
+        time: '12:00',
+        durationMin: 60,
+        reason: 'جراحی ایمپلنت',
+        status: 'scheduled',
+        reminderDaysBefore: 2,
+        notes: '',
+      },
+    ];
+
+    // Today = 1405-04-10 -> apt-cbct-2d (daysLeft=2) & apt-opg-1d (daysLeft=1) must both appear; 3-day excluded
+    const q1 = evaluateRadiographyReminderQueue({
+      appointments: baseApts,
+      implants: [],
+      radiographyChecks: {},
+      todayKey: '1405-04-10',
+      nowTimeHHMM: '09:00',
+    });
+    assert.equal(q1.pendingPopupItems.length, 2);
+    assert.equal(q1.pendingPopupItems[0].appointment.id, 'apt-opg-1d');
+    assert.equal(q1.pendingPopupItems[0].requirement.kind, 'opg');
+    assert.equal(q1.pendingPopupItems[1].appointment.id, 'apt-cbct-2d');
+    assert.equal(q1.pendingPopupItems[1].requirement.kind, 'cbct');
+
+    // Confirm apt-opg-1d and postpone apt-cbct-2d to 1405-04-10 15:00
+    const checks: Record<string, ImplantRadiographyCheckRecord> = {
+      'apt-opg-1d': {
+        appointmentId: 'apt-opg-1d',
+        appointmentDateKey: '1405-04-11',
+        kind: 'opg',
+        status: 'confirmed',
+        confirmedAtKey: '1405-04-10',
+      },
+      'apt-cbct-2d': {
+        appointmentId: 'apt-cbct-2d',
+        appointmentDateKey: '1405-04-12',
+        kind: 'cbct',
+        status: 'postponed',
+        nextFollowupDateKey: '1405-04-10',
+        nextFollowupTime: '15:00',
+      },
+    };
+    const q2Before15 = evaluateRadiographyReminderQueue({
+      appointments: baseApts,
+      implants: [],
+      radiographyChecks: checks,
+      todayKey: '1405-04-10',
+      nowTimeHHMM: '14:30',
+    });
+    assert.equal(q2Before15.pendingPopupItems.length, 0);
+
+    // Once clock reaches 15:00 on 1405-04-10, postponed reminder automatically pops back up
+    const q3At15 = evaluateRadiographyReminderQueue({
+      appointments: baseApts,
+      implants: [],
+      radiographyChecks: checks,
+      todayKey: '1405-04-10',
+      nowTimeHHMM: '15:00',
+    });
+    assert.equal(q3At15.pendingPopupItems.length, 1);
+    assert.equal(q3At15.pendingPopupItems[0].appointment.id, 'apt-cbct-2d');
+
+    // If confirmed appointment apt-opg-1d is rescheduled to 1405-04-12, confirmation resets cleanly
+    const rescheduled = baseApts.map((a) =>
+      a.id === 'apt-opg-1d' ? { ...a, dateKey: '1405-04-12' } : a
+    );
+    const q4AfterReschedule = evaluateRadiographyReminderQueue({
+      appointments: rescheduled,
+      implants: [],
+      radiographyChecks: checks,
+      todayKey: '1405-04-10',
+      nowTimeHHMM: '14:30',
+    });
+    assert.equal(q4AfterReschedule.pendingPopupItems.length, 1);
+    assert.equal(q4AfterReschedule.pendingPopupItems[0].appointment.id, 'apt-opg-1d');
+  });
+
+  await test('MD-TC-READINESS-01', 'Prosthetic readiness detects unreceived lab work, clears when received, and excludes impression visits', () => {
+    const labs: LabCatalogItem[] = [
+      {
+        id: 'lab-1',
+        name: 'لابراتوار پارس',
+        type: 'fixed',
+        phone: '02188776655',
+        address: 'تهران',
+        defaultTurnaroundDays: 5,
+      },
+    ];
+    const patients: Patient[] = [
+      {
+        id: 'p-lab-1',
+        fileNumber: '1101',
+        fullName: 'مریم کاظمی',
+        phone: '09121110001',
+        nationalId: '0012345671',
+        birthYear: '1368',
+        medicalAlerts: 'ندارد',
+        notes: '',
+        createdByUid: 'u1',
+      },
+    ];
+    const deliveryApt: Appointment = {
+      id: 'apt-deliv',
+      patientId: 'p-lab-1',
+      patientName: 'مریم کاظمی',
+      patientPhone: '09121110001',
+      doctorName: 'دکتر مهدی امیری',
+      unitName: 'یونیت زرد',
+      dateKey: '1405-04-11',
+      time: '11:00',
+      durationMin: 45,
+      reason: 'تحویل روکش زیرکونیا',
+      status: 'confirmed',
+      reminderDaysBefore: 1,
+      notes: '',
+    };
+    const impressionApt: Appointment = {
+      ...deliveryApt,
+      id: 'apt-imp',
+      dateKey: '1405-04-10',
+      time: '09:30',
+      reason: 'قالب‌گیری روکش',
+    };
+
+    const sentOrder: LabOrder = {
+      id: 'lo-1',
+      patientId: 'p-lab-1',
+      patientName: 'مریم کاظمی',
+      toothPalmer: 'UR6',
+      doctorName: 'دکتر مهدی امیری',
+      labName: 'لابراتوار پارس',
+      labType: 'fixed',
+      workType: 'روکش زیرکونیا',
+      shade: 'A2',
+      sendDateKey: '1405-04-05',
+      dueDateKey: '1405-04-10',
+      receivedDateKey: '',
+      cost: 2_500_000,
+      stage: 'sent',
+      reminderDaysBefore: 1,
+      notes: '',
+    };
+
+    const resPending = evaluateClinicVisitReadiness({
+      appointments: [deliveryApt, impressionApt],
+      patients,
+      implants: [],
+      labOrders: [sentOrder],
+      labs,
+      radiographyChecks: {},
+      todayKey: '1405-04-10',
+      horizonDays: 1,
+    });
+
+    const delivItem = resPending.items.find((i) => i.appointment.id === 'apt-deliv');
+    const impItem = resPending.items.find((i) => i.appointment.id === 'apt-imp');
+    assert.ok(delivItem, 'Expected delivery appointment in readiness items');
+    assert.equal(delivItem.readinessLevel, 'blocked');
+    const labBlocker = delivItem.blockers.find((b) => b.kind === 'lab_not_received');
+    assert.ok(labBlocker, 'Expected lab_not_received blocker when stage is sent');
+    assert.equal(labBlocker.labPhone, '02188776655');
+
+    assert.ok(impItem, 'Expected impression appointment in readiness items');
+    assert.equal(impItem.readinessLevel, 'ready', 'Impression visit must not block on lab delivery');
+    assert.equal(impItem.blockers.some((b) => b.kind === 'lab_not_received'), false);
+
+    const resReceived = evaluateClinicVisitReadiness({
+      appointments: [deliveryApt],
+      patients,
+      implants: [],
+      labOrders: [{ ...sentOrder, stage: 'received', receivedDateKey: '1405-04-10' }],
+      labs,
+      radiographyChecks: {},
+      todayKey: '1405-04-10',
+      horizonDays: 1,
+    });
+    assert.equal(resReceived.items[0].readinessLevel, 'ready');
+    assert.ok(resReceived.items[0].labReadyNote?.includes('در مطب آماده تحویل است'));
+  });
+
+  await test('MD-TC-READINESS-02', 'Visit readiness prioritizes blocked > attention > ready and auto-appends CBCT/OPG SMS instructions only when unconfirmed', () => {
+    const patients: Patient[] = [
+      {
+        id: 'p-r1',
+        fileNumber: '1201',
+        fullName: 'علیرضا رضایی',
+        phone: '09120001111',
+        nationalId: '0012345672',
+        birthYear: '1360',
+        medicalAlerts: 'مصرف وارفارین',
+        medicalChecklist: { bloodThinners: true },
+        notes: '',
+        createdByUid: 'u1',
+      },
+      {
+        id: 'p-r2',
+        fileNumber: '1202',
+        fullName: 'زهرا محمدی',
+        phone: '09120002222',
+        nationalId: '0012345673',
+        birthYear: '1372',
+        medicalAlerts: 'ندارد',
+        notes: '',
+        createdByUid: 'u1',
+      },
+      {
+        id: 'p-r3',
+        fileNumber: '1203',
+        fullName: 'سهراب نوری',
+        phone: '09120003333',
+        nationalId: '0012345674',
+        birthYear: '1365',
+        medicalAlerts: 'ندارد',
+        notes: '',
+        createdByUid: 'u1',
+      },
+    ];
+    const aptReady: Appointment = {
+      id: 'a-ready',
+      patientId: 'p-r3',
+      patientName: 'سهراب نوری',
+      patientPhone: '09120003333',
+      doctorName: 'دکتر امیری',
+      unitName: 'یونیت آبی',
+      dateKey: '1405-04-10',
+      time: '09:00',
+      durationMin: 30,
+      reason: 'بستن هیلینگ',
+      status: 'confirmed',
+      reminderDaysBefore: 2,
+      notes: '',
+    };
+    const aptAttention: Appointment = {
+      id: 'a-attn',
+      patientId: 'p-r2',
+      patientName: 'زهرا محمدی',
+      patientPhone: '09120002222',
+      doctorName: 'دکتر امیری',
+      unitName: 'یونیت زرد',
+      dateKey: '1405-04-11',
+      time: '10:00',
+      durationMin: 30,
+      reason: 'ترمیم کامپوزیت',
+      status: 'scheduled',
+      reminderDaysBefore: 1,
+      notes: '',
+    };
+    const aptBlocked: Appointment = {
+      id: 'a-blk',
+      patientId: 'p-r1',
+      patientName: 'علیرضا رضایی',
+      patientPhone: '09120001111',
+      doctorName: 'دکتر امیری',
+      unitName: 'یونیت آبی',
+      dateKey: '1405-04-11',
+      time: '11:30',
+      durationMin: 60,
+      reason: 'جراحی ایمپلنت',
+      status: 'confirmed',
+      reminderDaysBefore: 2,
+      notes: '',
+    };
+    const checks: Record<string, ImplantRadiographyCheckRecord> = {
+      'a-ready': {
+        appointmentId: 'a-ready',
+        appointmentDateKey: '1405-04-10',
+        kind: 'opg',
+        status: 'confirmed',
+      },
+    };
+
+    const summary = evaluateClinicVisitReadiness({
+      appointments: [aptReady, aptAttention, aptBlocked],
+      patients,
+      implants: [],
+      labOrders: [],
+      labs: [],
+      radiographyChecks: checks,
+      todayKey: '1405-04-10',
+      horizonDays: 1,
+      getPatientDebtInfo: (pid) => ({ totalDebt: pid === 'p-r2' ? 1_500_000 : 0 }),
+    });
+
+    assert.equal(summary.blockedCount, 1);
+    assert.equal(summary.attentionCount, 1);
+    assert.equal(summary.readyCount, 1);
+    assert.deepEqual(
+      summary.items.map((i) => i.appointment.id),
+      ['a-blk', 'a-attn', 'a-ready']
+    );
+    assert.ok(summary.items[0].blockers.some((b) => b.kind === 'radiography_cbct'));
+    assert.ok(summary.items[0].blockers.some((b) => b.kind === 'medical_alert'));
+    assert.equal(summary.items[1].debtAmount, 1_500_000);
+
+    const smsBase = 'سلام علیرضا عزیز، نوبت فردا ساعت ۱۱:۳۰ در کلینیک.';
+    const cbctSms = appendRadiographyNoticeToSmsBody(smsBase, 'cbct', false);
+    assert.ok(cbctSms.includes('CBCT') && cbctSms.includes('OPG'));
+    assert.equal(appendRadiographyNoticeToSmsBody(cbctSms, 'cbct', false), cbctSms);
+    const opgSms = appendRadiographyNoticeToSmsBody(smsBase, 'opg', false);
+    assert.ok(opgSms.includes('OPG جدید'));
+    assert.equal(appendRadiographyNoticeToSmsBody(opgSms, 'opg', false), opgSms);
+    assert.equal(appendRadiographyNoticeToSmsBody(smsBase, 'opg', true), smsBase);
+  });
+
+  await test('MD-TC-CONTINUITY-01', 'Incomplete treatment and 6-month recall follow-ups consolidate per patient, rank in-progress first, and exclude booked/archived patients', () => {
+    const patients: Patient[] = [
+      {
+        id: 'p-c1',
+        fileNumber: '1301',
+        fullName: 'حسین رضایی',
+        phone: '09121110001',
+        nationalId: '0011223344',
+        birthYear: '1366',
+        medicalAlerts: 'ندارد',
+        recallDateKey: '1405-04-08',
+        notes: '',
+        createdByUid: 'u1',
+      },
+      {
+        id: 'p-c2',
+        fileNumber: '1302',
+        fullName: 'مریم کاظمی',
+        phone: '09121110002',
+        nationalId: '0011223345',
+        birthYear: '1374',
+        medicalAlerts: 'ندارد',
+        recallDateKey: '1405-04-15',
+        notes: '',
+        createdByUid: 'u1',
+      },
+      {
+        id: 'p-c3',
+        fileNumber: '1303',
+        fullName: 'سارا احمدی',
+        phone: '09121110003',
+        nationalId: '0011223346',
+        birthYear: '1370',
+        medicalAlerts: 'ندارد',
+        recallDateKey: '1405-04-11',
+        notes: '',
+        createdByUid: 'u1',
+      },
+      {
+        id: 'p-c4',
+        fileNumber: '1304',
+        fullName: 'آرش بایگانی',
+        phone: '09121110004',
+        nationalId: '0011223347',
+        birthYear: '1362',
+        medicalAlerts: 'ندارد',
+        recallDateKey: '1405-04-01',
+        archivedAt: '1405-03-20',
+        notes: '',
+        createdByUid: 'u1',
+      },
+    ];
+
+    const treatments: Treatment[] = [
+      {
+        id: 't-c1-a',
+        patientId: 'p-c1',
+        patientName: 'حسین رضایی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'UR6',
+        serviceId: 'srv-1',
+        title: 'عصب‌کشی مولر اول',
+        basePrice: 5_000_000,
+        discount: 0,
+        finalPrice: 5_000_000,
+        paidAmount: 2_000_000,
+        labCost: 0,
+        dateKey: '1405-04-05',
+        status: 'in_progress',
+        priceLocked: true,
+        notes: '',
+      },
+      {
+        id: 't-c1-b',
+        patientId: 'p-c1',
+        patientName: 'حسین رضایی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'UR5',
+        serviceId: 'srv-2',
+        title: 'ترمیم کامپوزیت',
+        basePrice: 2_500_000,
+        discount: 0,
+        finalPrice: 2_500_000,
+        paidAmount: 0,
+        labCost: 0,
+        dateKey: '1405-04-01',
+        status: 'planned',
+        priceLocked: false,
+        notes: '',
+      },
+      {
+        id: 't-c2',
+        patientId: 'p-c2',
+        patientName: 'مریم کاظمی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'LL6',
+        serviceId: 'srv-3',
+        title: 'روکش زیرکونیا',
+        basePrice: 6_000_000,
+        discount: 0,
+        finalPrice: 6_000_000,
+        paidAmount: 1_000_000,
+        labCost: 0,
+        dateKey: '1405-03-10',
+        status: 'planned',
+        priceLocked: false,
+        notes: '',
+      },
+      {
+        id: 't-c3-booked',
+        patientId: 'p-c3',
+        patientName: 'سارا احمدی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'UL4',
+        serviceId: 'srv-4',
+        title: 'ادامه اندو',
+        basePrice: 4_000_000,
+        discount: 0,
+        finalPrice: 4_000_000,
+        paidAmount: 0,
+        labCost: 0,
+        dateKey: '1405-04-01',
+        status: 'in_progress',
+        priceLocked: false,
+        notes: '',
+      },
+      {
+        id: 't-c4-archived',
+        patientId: 'p-c4',
+        patientName: 'آرش بایگانی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'LR6',
+        serviceId: 'srv-5',
+        title: 'طرح بایگانی',
+        basePrice: 3_000_000,
+        discount: 0,
+        finalPrice: 3_000_000,
+        paidAmount: 0,
+        labCost: 0,
+        dateKey: '1405-03-01',
+        status: 'planned',
+        priceLocked: false,
+        notes: '',
+      },
+    ];
+
+    const appointments: Appointment[] = [
+      {
+        id: 'a-c3-upcoming',
+        patientId: 'p-c3',
+        patientName: 'سارا احمدی',
+        patientPhone: '09121110003',
+        doctorName: 'دکتر امیری',
+        unitName: 'یونیت آبی',
+        dateKey: '1405-04-12',
+        time: '10:00',
+        durationMin: 30,
+        reason: 'ادامه عصب‌کشی',
+        status: 'confirmed',
+        reminderDaysBefore: 1,
+        notes: '',
+      },
+    ];
+
+    const followups = evaluateIncompleteTreatmentFollowups({
+      treatments,
+      appointments,
+      patients,
+      todayKey: '1405-04-10',
+    });
+
+    assert.equal(followups.length, 2);
+    assert.equal(followups[0].patientId, 'p-c1');
+    assert.equal(followups[0].hasInProgressWork, true);
+    assert.equal(followups[0].treatmentsCount, 2);
+    assert.ok(followups[0].teethSummary.includes('UR6') && followups[0].teethSummary.includes('UR5'));
+    assert.equal(followups[0].totalEstimatedPrice, 7_500_000);
+    assert.equal(followups[0].totalPaidAmount, 2_000_000);
+    assert.equal(followups[1].patientId, 'p-c2');
+    assert.equal(followups[1].hasInProgressWork, false);
+
+    const recalls = evaluateRecallDueFollowups({
+      patients,
+      appointments,
+      todayKey: '1405-04-10',
+      lookaheadDays: 7,
+    });
+
+    // p-c3 has upcoming appointment, p-c4 is archived -> p-c1 (overdue -2d) then p-c2 (+5d)
+    assert.equal(recalls.length, 2);
+    assert.equal(recalls[0].patient.id, 'p-c1');
+    assert.equal(recalls[0].daysDelta, -2);
+    assert.equal(recalls[1].patient.id, 'p-c2');
+    assert.equal(recalls[1].daysDelta, 5);
+  });
+
+  await test('MD-TC-CONTINUITY-02', 'Implant next-stage mapping and post-visit continuation suggestions enforce Persian clinical sequence', () => {
+    const baseImplant: ImplantCase = {
+      id: 'imp-cont-1',
+      patientId: 'p-1',
+      patientName: 'رضا کریمی',
+      toothPalmer: 'UR6',
+      doctorName: 'دکتر امیری',
+      brand: 'Straumann',
+      surgeryDateKey: '1405-04-12',
+      healingDateKey: '1405-07-10',
+      impressionDateKey: '1405-07-24',
+      labOrderDateKey: '1405-07-25',
+      deliveryDateKey: '1405-08-01',
+      stage: 'planned',
+      reminderDaysBefore: 2,
+      notes: '',
+    };
+
+    const plannedPlan = resolveImplantNextStagePlan({ ...baseImplant, stage: 'planned' });
+    assert.ok(plannedPlan);
+    assert.equal(plannedPlan.targetStage, 'surgery');
+    assert.equal(plannedPlan.dateKey, '1405-04-12');
+    assert.equal(plannedPlan.radiographyKind, 'cbct');
+
+    const osseoPlan = resolveImplantNextStagePlan({ ...baseImplant, stage: 'osseointegration' });
+    assert.ok(osseoPlan);
+    assert.equal(osseoPlan.targetStage, 'healing');
+    assert.equal(osseoPlan.dateKey, '1405-07-10');
+    assert.equal(osseoPlan.radiographyKind, 'opg');
+
+    const healingPlan = resolveImplantNextStagePlan({ ...baseImplant, stage: 'healing' });
+    assert.ok(healingPlan);
+    assert.equal(healingPlan.targetStage, 'impression');
+    assert.equal(healingPlan.dateKey, '1405-07-24');
+    assert.equal(healingPlan.radiographyKind, undefined);
+
+    const labPlan = resolveImplantNextStagePlan({ ...baseImplant, stage: 'lab' });
+    assert.ok(labPlan);
+    assert.equal(labPlan.targetStage, 'delivered');
+    assert.equal(labPlan.dateKey, '1405-08-01');
+
+    assert.equal(resolveImplantNextStagePlan({ ...baseImplant, stage: 'delivered' }), null);
+
+    const sImplant = suggestPostVisitNextSession({ reason: 'کاشت ایمپلنت فک پایین', notes: '' });
+    assert.equal(sImplant.daysAhead, 90);
+    assert.equal(sImplant.isLabRelated, false);
+    assert.ok(sImplant.title.includes('هیلینگ'));
+
+    const sHealing = suggestPostVisitNextSession({ reason: 'بستن هیلینگ ایمپلنت', notes: '' });
+    assert.equal(sHealing.daysAhead, 14);
+    assert.equal(sHealing.isLabRelated, true);
+    assert.ok(sHealing.title.includes('قالب'));
+
+    const sImpression = suggestPostVisitNextSession({ reason: 'قالب‌گیری روکش زیرکونیا', notes: '' });
+    assert.equal(sImpression.daysAhead, 7);
+    assert.equal(sImpression.isLabRelated, true);
+
+    const sEndo = suggestPostVisitNextSession({ reason: 'عصب‌کشی مولر', notes: '' });
+    assert.equal(sEndo.daysAhead, 7);
+    assert.equal(sEndo.isLabRelated, false);
+  });
+
+  await test('MD-TC-CONTINUITY-03', 'Post-Op 24h surgical call & same-day care queue prioritizes 24h calls, excludes logged markers, and builds Iranian care SMS', () => {
+    const patients: Patient[] = [
+      {
+        id: 'p-po1',
+        fileNumber: '1401',
+        fullName: 'امیرحسین مرادی',
+        phone: '09123334401',
+        nationalId: '0011223351',
+        birthYear: '1368',
+        medicalAlerts: 'ندارد',
+        notes: '',
+        createdByUid: 'u1',
+      },
+      {
+        id: 'p-po2',
+        fileNumber: '1402',
+        fullName: 'فاطمه جلالی',
+        phone: '09123334402',
+        nationalId: '0011223352',
+        birthYear: '1371',
+        medicalAlerts: 'ندارد',
+        notes: '',
+        createdByUid: 'u1',
+      },
+      {
+        id: 'p-po3',
+        fileNumber: '1403',
+        fullName: 'کامران سعیدی',
+        phone: '09123334403',
+        nationalId: '0011223353',
+        birthYear: '1364',
+        medicalAlerts: 'ندارد',
+        notes: '',
+        createdByUid: 'u1',
+      },
+    ];
+
+    const treatments: Treatment[] = [
+      {
+        id: 't-po-imp-yesterday',
+        patientId: 'p-po1',
+        patientName: 'امیرحسین مرادی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'LR6',
+        serviceId: 'srv-imp',
+        title: 'جراحی کاشت ایمپلنت و پیوند استخوان',
+        basePrice: 12_000_000,
+        discount: 0,
+        finalPrice: 12_000_000,
+        paidAmount: 12_000_000,
+        labCost: 0,
+        dateKey: '1405-04-09',
+        status: 'completed',
+        priceLocked: true,
+        notes: '',
+      },
+      {
+        id: 't-po-endo-today',
+        patientId: 'p-po2',
+        patientName: 'فاطمه جلالی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'UR5',
+        serviceId: 'srv-endo',
+        title: 'عصب‌کشی دو کاناله',
+        basePrice: 4_500_000,
+        discount: 0,
+        finalPrice: 4_500_000,
+        paidAmount: 4_500_000,
+        labCost: 0,
+        dateKey: '1405-04-10',
+        status: 'completed',
+        priceLocked: true,
+        notes: '',
+      },
+      {
+        id: 't-po-endo-yesterday',
+        patientId: 'p-po3',
+        patientName: 'کامران سعیدی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'UL4',
+        serviceId: 'srv-endo',
+        title: 'عصب‌کشی تک کاناله',
+        basePrice: 3_500_000,
+        discount: 0,
+        finalPrice: 3_500_000,
+        paidAmount: 3_500_000,
+        labCost: 0,
+        dateKey: '1405-04-09',
+        status: 'completed',
+        priceLocked: true,
+        notes: '',
+      },
+      {
+        id: 't-po-ext-done',
+        patientId: 'p-po3',
+        patientName: 'کامران سعیدی',
+        doctorId: 'd1',
+        doctorName: 'دکتر امیری',
+        toothPalmer: 'LL8',
+        serviceId: 'srv-ext',
+        title: 'جراحی دندان عقل نهفته',
+        basePrice: 3_000_000,
+        discount: 0,
+        finalPrice: 3_000_000,
+        paidAmount: 3_000_000,
+        labCost: 0,
+        dateKey: '1405-04-09',
+        status: 'completed',
+        priceLocked: true,
+        notes: '',
+      },
+    ];
+
+    const customReminders: CustomReminder[] = [
+      {
+        id: 'cr-po-logged',
+        title: 'پیگیری ۲۴ ساعته: کامران سعیدی',
+        dueDateKey: '1405-04-10',
+        category: 'appointment',
+        priority: 'high',
+        done: true,
+        notes: '[AP-POSTOP-t-po-ext-done] تماس گرفته شد',
+      },
+    ];
+
+    const queue = evaluatePostOpFollowups({
+      treatments,
+      patients,
+      customReminders,
+      todayKey: '1405-04-10',
+      clinicName: 'کلینیک مینادنتال',
+      clinicPhone: '02188001122',
+    });
+
+    // t-po-endo-yesterday excluded (non-surgical > 0 days), t-po-ext-done excluded (marker logged)
+    assert.equal(queue.length, 2);
+    assert.equal(queue[0].treatmentId, 't-po-imp-yesterday');
+    assert.equal(queue[0].isCallDueNow, true);
+    assert.equal(queue[0].needs24hCall, true);
+    assert.ok(queue[0].smsBody.includes('کمپرس سرد'));
+    assert.ok(queue[0].smsBody.includes('02188001122'));
+
+    assert.equal(queue[1].treatmentId, 't-po-endo-today');
+    assert.equal(queue[1].isCallDueNow, false);
+    assert.equal(queue[1].kind, 'endo');
   });
 
   console.log(`\nAUDIT SUMMARY: ${passed} passed, ${failures.length} failed (including 500 property-based fuzz trials).`);

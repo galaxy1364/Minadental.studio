@@ -49,6 +49,8 @@ import {
   ExtendedFinanceTab,
   FinanceExtendedTabs,
 } from '../components/FinanceExtendedTabs';
+import { PosTransfersTab } from '../components/PosTransfersTab';
+import { openRadiographyCheckPopup } from '../components/ImplantRadiographyReminderPopup';
 import {
   CALL_OUTCOME_LABELS,
   CALL_OUTCOME_TONE,
@@ -121,6 +123,7 @@ import {
   computeRealMonthlyWeeklyStats,
   DoctorShareReportRow,
   EXPENSE_CATEGORY_LABELS,
+  isDoctorPayoutExpense,
   PAYMENT_METHOD_LABELS,
   SAYADI_STATUS_LABELS,
 } from '../utils/financeEngine';
@@ -295,7 +298,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
 
   // Jalali Period & Month selector for Doctor Performance tab
-  const [perfScope, setPerfScope] = useState<'all' | 'month'>('all');
+  const [perfScope, setPerfScope] = useState<'all' | 'month'>('month');
   const [perfYear, setPerfYear] = useState<number>(todayJalali.jy);
   const [perfMonth, setPerfMonth] = useState<number>(todayJalali.jm);
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('all');
@@ -303,8 +306,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   // Doctor Payout Settlement Sheet State
   const [settlingDocRow, setSettlingDocRow] = useState<DoctorShareReportRow | null>(null);
   const [settleAmount, setSettleAmount] = useState<number>(0);
-  const [settleMethod, setSettleMethod] = useState<'transfer' | 'card' | 'cash'>('transfer');
+  const [settleMethod, setSettleMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
+  const [settleDateKey, setSettleDateKey] = useState<string>(today);
+  const [settleBankAccountId, setSettleBankAccountId] = useState<string>('');
   const [settleNote, setSettleNote] = useState<string>('');
+  const [batchSettlingDocs, setBatchSettlingDocs] = useState<boolean>(false);
 
   // New Financial Entry Sheet State (All selectors start unselected by default to prevent accidental submission)
   const [finModalOpen, setFinModalOpen] = useState(false);
@@ -413,7 +419,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       if (!payload.targetModule || payload.targetModule === mode) {
         sessionStorage.removeItem('minadental_focus_patient_module');
         if (payload.patientName) setSearchQuery(payload.patientName);
-        if (payload.chip && mode === 'finance') setActiveChip(payload.chip);
+        if (payload.chip) setActiveChip(payload.chip);
         if (mode === 'finance' && payload.autoOpenNew) {
           const matchedPat = patients.find(
             (p) =>
@@ -559,12 +565,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     let guarantee = 0;
     let promissory = 0;
     for (const f of financials) {
-      if (f.subType !== 'shift_close') visible += 1;
+      if (f.subType !== 'shift_close' && f.subType !== 'pos_transfer') visible += 1;
       if (
         f.kind === 'expense' &&
         f.subType !== 'shift_close' &&
         f.subType !== 'refund' &&
-        f.subType !== 'credit_usage'
+        f.subType !== 'credit_usage' &&
+        f.subType !== 'pos_transfer'
       ) {
         expensesPayroll += 1;
       }
@@ -597,6 +604,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           { id: 'overview', label: 'تراکنش‌ها', count: visibleFinancialsCount },
           { id: 'patient_ledger', label: 'سابقه مالی', count: patients.length },
           { id: 'cash_register', label: 'صندوق' },
+          { id: 'pos_transfers', label: 'پوز و جابجایی' },
           { id: 'bank_accounts', label: 'حساب‌ها', count: bankAccounts.length },
           { id: 'installments', label: 'اقساط', count: finCounts.installments },
           { id: 'checks', label: 'چک‌ها', count: finCounts.checks },
@@ -881,7 +889,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const filteredOverviewFinancials = useMemo(() => {
     const q = normalizePersianSearch(searchQuery);
     return financials.filter((f) => {
-      if (f.subType === 'shift_close') return false;
+      if (f.subType === 'shift_close' || f.subType === 'pos_transfer') return false;
       if (overviewFilter === 'income' && f.kind === 'expense') return false;
       if (overviewFilter === 'expense' && f.kind !== 'expense') return false;
       if (!q) return true;
@@ -1843,22 +1851,43 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       })
       .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 
+    const docPayouts = financials
+      .filter((f) => {
+        if (!isDoctorPayoutExpense(f, docNameTrim)) return false;
+        if (perfScope === 'all') return true;
+        const p = parseJalaliKey(f.dueDateKey || f.issueDateKey || '');
+        return p.jy === perfYear && p.jm === perfMonth;
+      })
+      .sort((a, b) => (a.dueDateKey || '').localeCompare(b.dueDateKey || ''));
+
     let running = 0;
-    const ledgerRows = docTrts.map((t, idx) => {
-      running += Math.max(0, t.finalPrice || 0);
-      const formatted = formatTreatmentInvoiceDetail(t);
-      return {
-        rowNum: idx + 1,
-        dateLabel: formatJalaliDisplay(t.dateKey),
-        toothPalmer: t.toothPalmer || undefined,
-        title: `${t.patientName} — ${formatted.fullTitle}`,
-        detail: formatted.detailSubtitle,
+    const ledgerRows = [
+      ...docTrts.map((t, idx) => {
+        running += Math.max(0, t.finalPrice || 0);
+        const formatted = formatTreatmentInvoiceDetail(t);
+        return {
+          rowNum: idx + 1,
+          dateLabel: formatJalaliDisplay(t.dateKey),
+          toothPalmer: t.toothPalmer || undefined,
+          title: `${t.patientName} — ${formatted.fullTitle}`,
+          detail: formatted.detailSubtitle,
+          doctorName: row.doc.name,
+          debit: Math.max(0, t.finalPrice || 0),
+          credit: Math.max(0, t.labCost || 0),
+          runningBalance: running,
+        };
+      }),
+      ...docPayouts.map((po, idx) => ({
+        rowNum: docTrts.length + idx + 1,
+        dateLabel: formatJalaliDisplay(po.dueDateKey || po.issueDateKey || ''),
+        title: `پرداخت تسویه پزشک: ${po.title}`,
+        detail: `${PAYMENT_METHOD_LABELS[po.paymentMethod || 'transfer']}${po.notes ? ` · ${po.notes}` : ''}`,
         doctorName: row.doc.name,
-        debit: Math.max(0, t.finalPrice || 0),
-        credit: Math.max(0, t.labCost || 0),
-        runningBalance: running,
-      };
-    });
+        debit: 0,
+        credit: Math.max(0, po.amount || 0),
+        runningBalance: Math.max(0, row.remainingPayableToDoctor),
+      })),
+    ];
 
     setPrintSlip({
       kind: 'official_invoice',
@@ -1973,29 +2002,106 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     e.preventDefault();
     if (!settlingDocRow || settleAmount <= 0) return;
     const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
+    const monthKey =
+      perfScope === 'month'
+        ? `${perfYear}-${String(perfMonth).padStart(2, '0')}`
+        : undefined;
+    const chosenAcc = bankAccounts.find((a) => a.id === settleBankAccountId);
+    const chosenDate = settleDateKey || today;
     await upsertFinancial({
       patientId: '',
       patientName: `تسویه ${settlingDocRow.doc.name}`,
       doctorName: settlingDocRow.doc.name,
       toothPalmer: 'مطب',
       kind: 'expense',
+      subType: 'doctor_payout',
+      expenseCategory: 'payroll',
+      staffMemberId: settlingDocRow.doc.id,
+      payrollMonthKey: monthKey,
       title: `تسویه پزشک — ${settlingDocRow.doc.name} (${periodLabel})`,
       amount: settleAmount,
-      issueDateKey: today,
-      dueDateKey: today,
+      issueDateKey: chosenDate,
+      dueDateKey: chosenDate,
       status: 'paid',
       paymentMethod: settleMethod,
-      bankName: '',
+      bankAccountId: chosenAcc?.id,
+      bankAccountName: chosenAcc?.label,
+      bankName: chosenAcc?.bankName || '',
       checkNumber: '',
       reminderDaysBefore: 0,
       notes: settleNote.trim() || `پرداخت سهم کارکرد انجام‌شده (${periodLabel})`,
     });
+    triggerHaptic('success');
     setFeedback(
-      `مبلغ ${shortToman(settleAmount)} بابت تسویه حساب ${settlingDocRow.doc.name} در هزینه‌های مطب ثبت شد.`
+      `مبلغ ${shortToman(settleAmount)} بابت تسویه حساب ${settlingDocRow.doc.name} (${periodLabel}) در تاریخ ${formatJalaliDisplay(chosenDate)} ثبت شد.`
     );
     setSettlingDocRow(null);
     setSettleAmount(0);
     setSettleNote('');
+    setSettleBankAccountId('');
+  };
+
+  const handleBatchMonthEndDoctorSettlement = async (rowsToSettle: DoctorShareReportRow[]) => {
+    const actionable = rowsToSettle.filter(
+      (r) => r.remainingPayableToDoctor > 0 && r.doc.shareModel !== 'owner_full'
+    );
+    if (actionable.length === 0 || batchSettlingDocs) return;
+    const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
+    const monthKey =
+      perfScope === 'month'
+        ? `${perfYear}-${String(perfMonth).padStart(2, '0')}`
+        : undefined;
+    const totalBatch = actionable.reduce((s, r) => s + r.remainingPayableToDoctor, 0);
+    setBatchSettlingDocs(true);
+    try {
+      await requestTwoStepConfirmation({
+        kind: 'create',
+        moduleLabel: 'تسویه ماهانه پزشکان سر هر ماه',
+        actionTitle: `تأیید تسویه پایان ماه (${periodLabel})`,
+        summaryText: `${toPersianDigits(actionable.length)} پزشک همکار · جمع قابل پرداخت: ${formatToman(totalBatch)}`,
+        fields: actionable.map((r) => ({
+          label: r.doc.name,
+          afterValue: formatToman(r.remainingPayableToDoctor),
+          isChanged: true,
+        })),
+      });
+      for (const r of actionable) {
+        await upsertFinancial(
+          {
+            patientId: '',
+            patientName: `تسویه ${r.doc.name}`,
+            doctorName: r.doc.name,
+            toothPalmer: 'مطب',
+            kind: 'expense',
+            subType: 'doctor_payout',
+            expenseCategory: 'payroll',
+            staffMemberId: r.doc.id,
+            payrollMonthKey: monthKey,
+            title: `تسویه پایان ماه پزشک — ${r.doc.name} (${periodLabel})`,
+            amount: r.remainingPayableToDoctor,
+            issueDateKey: today,
+            dueDateKey: today,
+            status: 'paid',
+            paymentMethod: 'transfer',
+            bankName: '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            notes: `تسویه کامل پایان ماه (${periodLabel})`,
+          },
+          { skipConfirmation: true }
+        );
+      }
+      triggerHaptic('success');
+      setFeedback(
+        `تسویه پایان ماه ${toPersianDigits(actionable.length)} پزشک (${formatToman(totalBatch)}) با موفقیت ثبت شد.`
+      );
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setFeedback('ثبت تسویه گروهی پایان ماه تکمیل نشد.');
+      }
+    } finally {
+      setBatchSettlingDocs(false);
+    }
   };
 
   const handleReturnGuaranteeCheck = async (f: FinancialItem) => {
@@ -2126,6 +2232,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             onPrintSlip={setPrintSlip}
           />
         )}
+
+      {/* ==================== DEDICATED POS & OWNER TRANSFERS LEDGER ==================== */}
+      {mode === 'finance' && activeChip === 'pos_transfers' && (
+        <PosTransfersTab
+          searchQuery={searchQuery}
+          canManageFinance={canManageFinance}
+          isAdminUser={isAdminUser}
+          onFeedback={setFeedback}
+          onPrintSlip={setPrintSlip}
+        />
+      )}
 
       {/* ==================== ADVANCED FINANCE TABS (POS/BANKS, AGING, PROFITABILITY, AUDIT, TAX) ==================== */}
       {mode === 'finance' &&
@@ -3951,9 +4068,68 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         />
       )}
 
-      {/* ==================== DOCTOR PERFORMANCE & SHARES (MATCHING 001534 + 100% JALALI) ==================== */}
+      {/* ==================== DOCTOR PERFORMANCE & MONTHLY END-OF-MONTH SETTLEMENT ==================== */}
       {mode === 'finance' && activeChip === 'shares' && canViewShares && (
         <div className="space-y-3">
+          <WorkflowProgressionRail
+            workflowId="doctor_settlement"
+            compact
+            currentStepIndex={
+              activePerfSummary.totalRemainingPayable === 0 && activePerfSummary.totalShare > 0
+                ? 3
+                : activePerfSummary.totalPaidOut > 0
+                ? 2
+                : 1
+            }
+            nextActionHint={
+              perfScope === 'month'
+                ? `گزارش سررسید ماه ${perfMonthLabel} آماده تسویه سر ماه پزشکان است.`
+                : 'برای تسویه دقیق سر هر ماه، حالت «ماهانه شمسی» را انتخاب کنید.'
+            }
+          />
+          {/* Month-End Settlement Banner */}
+          {(() => {
+            const associateUnsettled = doctorShares.filter(
+              (r) =>
+                (selectedDoctorId === 'all' || r.doc.id === selectedDoctorId) &&
+                r.remainingPayableToDoctor > 0 &&
+                r.doc.shareModel !== 'owner_full'
+            );
+            const associateDueSum = associateUnsettled.reduce(
+              (s, r) => s + r.remainingPayableToDoctor,
+              0
+            );
+            return (
+              <div className="rounded-[22px] bg-violet-50/90 border border-violet-200 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xs font-black text-violet-950">
+                    تسویه ماهانه سر هر ماه ({perfScope === 'month' ? perfMonthLabel : 'کل دوره'})
+                  </h3>
+                  <p className="text-[11px] font-bold text-violet-700 mt-0.5 tabular-nums">
+                    {associateUnsettled.length > 0
+                      ? `${toPersianDigits(associateUnsettled.length)} پزشک همکار دارای مانده تسویه‌نشده (${formatToman(associateDueSum)})`
+                      : 'همه پزشکان همکار در این دوره تسویه کامل شده‌اند.'}
+                  </p>
+                </div>
+                {canManageFinance && associateUnsettled.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={batchSettlingDocs}
+                    onClick={() => void handleBatchMonthEndDoctorSettlement(associateUnsettled)}
+                    className="min-h-[42px] px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 shadow-sm whitespace-nowrap transition"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {batchSettlingDocs
+                        ? 'در حال تسویه...'
+                        : `تسویه پایان ماه (${toPersianDigits(associateUnsettled.length)} پزشک)`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Jalali Period Scope + Month Picker & Doctor Filter */}
           <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -4155,18 +4331,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             setSettlingDocRow(row);
                             setSettleAmount(remainingPayableToDoctor);
                             setSettleMethod('transfer');
+                            setSettleDateKey(today);
+                            setSettleBankAccountId('');
                             setSettleNote('');
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-violet-600 text-white text-[11px] font-black flex items-center gap-1"
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
                         >
                           <Wallet className="w-3.5 h-3.5" />
-                          <span>تسویه</span>
+                          <span>تسویه پایان ماه</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => openDoctorSettlementSlip(row)}
-                        className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center"
+                        className="w-[38px] h-[38px] rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0"
                         title="فیش"
                       >
                         <Printer className="w-3.5 h-3.5" />
@@ -4237,6 +4415,71 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       </div>
                     )}
                   </div>
+
+                  {/* Dated Doctor Payout History for Selected Period */}
+                  {(() => {
+                    const docNameTrim = doc.name.trim();
+                    const docPayouts = financials
+                      .filter((f) => {
+                        if (!isDoctorPayoutExpense(f, docNameTrim)) return false;
+                        if (perfScope === 'all') return true;
+                        const p = parseJalaliKey(f.dueDateKey || f.issueDateKey || '');
+                        return p.jy === perfYear && p.jm === perfMonth;
+                      })
+                      .sort((a, b) => (b.dueDateKey || '').localeCompare(a.dueDateKey || ''));
+                    if (docPayouts.length === 0) return null;
+                    return (
+                      <div className="rounded-xl bg-sky-50/75 border border-sky-200/70 p-2.5 space-y-1.5">
+                        <span className="text-[11px] font-black text-sky-900 block">
+                          تاریخچه پرداخت‌ها به {doc.name} ({toPersianDigits(docPayouts.length)} مورد)
+                        </span>
+                        {docPayouts.map((po) => (
+                          <div
+                            key={po.id}
+                            className="rounded-lg bg-white border border-sky-100 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="font-black text-slate-800 block">
+                                {formatJalaliDisplay(po.dueDateKey || po.issueDateKey || '')} ·{' '}
+                                {PAYMENT_METHOD_LABELS[po.paymentMethod || 'transfer']}
+                                {po.bankAccountName ? ` (${po.bankAccountName})` : ''}
+                              </span>
+                              {po.notes && (
+                                <span className="text-[10px] font-bold text-slate-500 block truncate">
+                                  {po.notes}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <strong className="font-black text-sky-700">
+                                {shortToman(po.amount)}
+                              </strong>
+                              {isAdminUser && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdminEditTarget({ type: 'financial', record: po })}
+                                    className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center"
+                                    aria-label="ویرایش تسویه"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void deleteFinancial(po.id)}
+                                    className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center"
+                                    aria-label="حذف تسویه"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {/* Expandable Detail Ledger Button */}
                   <button
@@ -4476,6 +4719,19 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         activeChip !== 'compliance' &&
         activeChip !== 'autopilot' && (
         <div className="space-y-3">
+          <WorkflowProgressionRail
+            workflowId="recall"
+            compact
+            currentStepIndex={
+              tomorrowAppointments.length > 0 ? 1 : notifications.length > 0 ? 0 : 3
+            }
+            stepCounts={{
+              identify: notifications.length,
+              contact: tomorrowAppointments.length,
+              outcome: Object.keys(reminderPrefs.reminderFollowups ?? {}).length,
+            }}
+          />
+
           {/* 3 Crisp KPI Cards: Today / Overdue / Urgent */}
           <div className="grid grid-cols-3 gap-2">
             <button
@@ -4783,6 +5039,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       type="button"
                       onClick={async () => {
                         triggerHaptic('success');
+                        if (n.id.startsWith('not-rad-')) {
+                          openRadiographyCheckPopup(n.appointmentId);
+                          return;
+                        }
                         if (n.isCustom && n.customReminderId) {
                           await toggleCustomReminderDone(n.customReminderId);
                         } else if (n.id.startsWith('not-imp-suture-')) {
@@ -4835,7 +5095,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       className="flex-1 min-w-[92px] py-2 px-2.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-black flex items-center justify-center gap-1 hover:bg-emerald-100"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      {n.id.startsWith('not-imp-suture-')
+                      {n.id.startsWith('not-rad-')
+                        ? 'بررسی و تأیید / تغییر زمان'
+                        : n.id.startsWith('not-imp-suture-')
                         ? 'بخیه کشیده شد ✓'
                         : n.id.startsWith('not-imp-') &&
                           !n.id.startsWith('not-imp-war-') &&
@@ -6578,10 +6840,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       <GlassBottomSheet
         open={Boolean(settlingDocRow)}
         onClose={() => setSettlingDocRow(null)}
-        title="ثبت تسویه حساب پزشک"
+        title="ثبت تسویه ماهانه پزشک"
         subtitle={
           settlingDocRow
-            ? `${settlingDocRow.doc.name} · مانده: ${formatToman(settlingDocRow.remainingPayableToDoctor)}`
+            ? `${settlingDocRow.doc.name} · ${perfScope === 'month' ? perfMonthLabel : 'کل دوره'} · مانده: ${formatToman(settlingDocRow.remainingPayableToDoctor)}`
             : ''
         }
         accentHex="#7C3AED"
@@ -6597,14 +6859,19 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               type="submit"
               form="fin-doc-settle-form"
               disabled={settleAmount <= 0}
-              className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
             >
-              ثبت تسویه
+              ثبت تسویه ماهانه پزشک
             </button>
           </div>
         }
       >
         <form id="fin-doc-settle-form" onSubmit={handleConfirmDoctorPayout} className="space-y-3">
+          <WorkflowProgressionRail
+            workflowId="doctor_settlement"
+            compact
+            currentStepIndex={2}
+          />
           <ClinicalStepHeader
             step={1}
             title="بررسی سهم کارکرد انجام‌شده و مانده پزشک"
@@ -6635,13 +6902,33 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
           <ClinicalStepHeader
             step={2}
-            title="مبلغ پرداختی و روش تسویه"
+            title="مبلغ پرداختی، تاریخ و روش تسویه"
             tone="violet"
           />
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              مبلغ پرداختی به پزشک (تومان) <span className="text-rose-500 font-black">*</span>
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-slate-600">
+                مبلغ پرداختی به پزشک (تومان) <span className="text-rose-500 font-black">*</span>
+              </label>
+              {settlingDocRow && settlingDocRow.remainingPayableToDoctor > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSettleAmount(Math.round(settlingDocRow.remainingPayableToDoctor / 2))}
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10.5px] font-black"
+                  >
+                    ۵۰٪
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettleAmount(settlingDocRow.remainingPayableToDoctor)}
+                    className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-700 text-[10.5px] font-black"
+                  >
+                    کل مانده
+                  </button>
+                </div>
+              )}
+            </div>
             <TomanAmountInput
               value={settleAmount}
               onChange={setSettleAmount}
@@ -6649,23 +6936,51 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              روش پرداخت <span className="text-rose-500 font-black">*</span>
-            </label>
-            <RadioSelectField
-              title="روش پرداخت تسویه پزشک"
-              stackLevel={2}
-              value={settleMethod}
-              onChange={(val) => setSettleMethod(val as 'transfer' | 'card' | 'cash')}
-              options={[
-                { value: 'transfer', label: 'کارت‌به‌کارت / پایا' },
-                { value: 'card', label: 'کارتخوان / چک' },
-                { value: 'cash', label: 'نقدی' },
-              ]}
-              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                روش پرداخت <span className="text-rose-500 font-black">*</span>
+              </label>
+              <RadioSelectField
+                title="روش پرداخت تسویه پزشک"
+                stackLevel={2}
+                value={settleMethod}
+                onChange={(val) => setSettleMethod(val as 'transfer' | 'pos' | 'cash')}
+                options={[
+                  { value: 'transfer', label: 'کارت‌به‌کارت / پایا' },
+                  { value: 'pos', label: 'کارتخوان / پوز' },
+                  { value: 'cash', label: 'نقدی از صندوق' },
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ پرداخت</label>
+              <JalaliDatePicker value={settleDateKey} onChange={setSettleDateKey} />
+            </div>
           </div>
+
+          {bankAccounts.length > 0 && settleMethod !== 'cash' && (
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                حساب یا پوز مبدأ پرداخت (اختیاری)
+              </label>
+              <RadioSelectField
+                title="انتخاب حساب / پوز پرداخت‌کننده"
+                stackLevel={2}
+                value={settleBankAccountId}
+                onChange={setSettleBankAccountId}
+                options={[
+                  { value: '', label: '— بدون کسر از حساب مشخص —' },
+                  ...bankAccounts.map((acc) => ({
+                    value: acc.id,
+                    label: `${acc.label} (${acc.bankName})`,
+                  })),
+                ]}
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          )}
 
           <ClinicalStepHeader
             step={3}

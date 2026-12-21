@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { ImplantStage3DIcon } from '../components/Clinical3DIcons';
+import { ClinicalStepHeader } from '../components/ClinicalStepHeader';
+import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { CallerBookPrefill } from '../components/IncomingCallModal';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { RadioSelectField } from '../components/RadioListPickerModal';
@@ -288,6 +290,18 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   >(null);
   const [editingSurgeryItemId, setEditingSurgeryItemId] = useState<string | null>(null);
   const [editingImplantId, setEditingImplantId] = useState<string | undefined>(undefined);
+
+  // Interactive Lab Payment Settlement Sheet State
+  const [labSettleTarget, setLabSettleTarget] = useState<
+    | null
+    | { mode: 'single'; order: LabOrder }
+    | { mode: 'partner'; labName: string; unpaidOrders: LabOrder[] }
+  >(null);
+  const [labSettleMethod, setLabSettleMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
+  const [labSettleDateKey, setLabSettleDateKey] = useState<string>(today);
+  const [labSettleBankAccountId, setLabSettleBankAccountId] = useState<string>('');
+  const [labSettleNote, setLabSettleNote] = useState<string>('');
+  const [labSettleBusy, setLabSettleBusy] = useState<boolean>(false);
 
   // Per-Session Patient Payment / Check / Installment / Guarantee Check Modal for Implant Cases
   const [sessionPayModalCase, setSessionPayModalCase] = useState<ImplantCase | null>(null);
@@ -2327,99 +2341,134 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
   const handleSettleLabOrder = async (order: LabOrder) => {
     if (order.paymentStatus === 'paid') return;
-    try {
-      await requestTwoStepConfirmation({
-        kind: 'update',
-        moduleLabel: 'تسویه لابراتوار و مالی',
-        actionTitle: `تأیید تسویه سفارش لابراتوار (${order.labName})`,
-        summaryText: `بیمار: ${order.patientName} · مبلغ: ${formatToman(order.cost)}`,
-        fields: [
-          { label: 'لابراتوار', afterValue: order.labName },
-          { label: 'بیمار و نوع کار', afterValue: `${order.patientName} · ${order.workType}` },
-          { label: 'مبلغ تسویه', afterValue: formatToman(order.cost), isChanged: true },
-          { label: 'ثبت سند هزینه مالی', afterValue: canManageFinance && order.cost > 0 ? 'بله (ثبت خودکار)' : 'خیر' },
-        ],
-      });
-      let finId = order.linkedFinancialId;
-      if (!finId && order.cost > 0 && canManageFinance) {
-        const createdFin = await upsertFinancial(
-          {
-            patientId: order.patientId,
-            patientName: `لابراتوار ${order.labName}`,
-            doctorName: order.doctorName,
-            toothPalmer: order.toothPalmer,
-            kind: 'expense',
-            title: `تسویه لابراتوار (${order.workType} · ${order.patientName})`,
-            amount: order.cost,
-            dueDateKey: today,
-            status: 'paid',
-            paymentMethod: 'transfer',
-            bankName: '',
-            checkNumber: '',
-            reminderDaysBefore: 0,
-            notes: `تسویه مستقیم سفارش لابراتوار ${order.labName} برای بیمار ${order.patientName}`,
-          },
-          { skipConfirmation: true }
-        );
-        finId = createdFin.id;
-      }
-      await upsertLabOrder(
-        {
-          ...order,
-          paymentStatus: 'paid',
-          paidDateKey: today,
-          linkedFinancialId: finId,
-        },
-        { skipConfirmation: true }
-      );
-      triggerHaptic('success');
-      setFeedback(`هزینه لابراتوار ${order.patientName} (${formatToman(order.cost)}) تسویه و در مالی ثبت شد.`);
-    } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
-      setFeedback('تسویه سفارش لابراتوار تکمیل نشد.');
-    }
+    triggerHaptic('selection');
+    setLabSettleMethod('transfer');
+    setLabSettleDateKey(today);
+    setLabSettleBankAccountId('');
+    setLabSettleNote('');
+    setLabSettleTarget({ mode: 'single', order });
   };
 
   const handleSettleAllForLabPartner = async (labName: string, unpaidOrders: LabOrder[]) => {
     if (unpaidOrders.length === 0) return;
+    triggerHaptic('selection');
+    setLabSettleMethod('transfer');
+    setLabSettleDateKey(today);
+    setLabSettleBankAccountId('');
+    setLabSettleNote('');
+    setLabSettleTarget({ mode: 'partner', labName, unpaidOrders });
+  };
+
+  const handleConfirmLabSettlement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!labSettleTarget || labSettleBusy) return;
+    setLabSettleBusy(true);
+    const chosenDate = labSettleDateKey || today;
+    const bankAccounts = reminderPrefs.bankAccounts ?? [];
+    const chosenAcc = bankAccounts.find((a) => a.id === labSettleBankAccountId);
+
     try {
-      const totalAmount = unpaidOrders.reduce((s, o) => s + o.cost, 0);
-      let finId: string | undefined;
-      if (totalAmount > 0 && canManageFinance) {
-        const createdFin = await upsertFinancial({
-          patientId: '',
-          patientName: `لابراتوار ${labName}`,
-          doctorName: defaultDoctorNameForStaff,
-          toothPalmer: 'مطب',
-          kind: 'expense',
-          title: `تسویه جمعی لابراتوار ${labName} (${toPersianDigits(unpaidOrders.length)} کار)`,
-          amount: totalAmount,
-          dueDateKey: today,
-          status: 'paid',
-          paymentMethod: 'transfer',
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: 0,
-          notes: unpaidOrders.map((o) => `${o.patientName}: ${o.workType}`).join('، '),
-        });
-        finId = createdFin.id;
-      }
-      for (const o of unpaidOrders) {
+      if (labSettleTarget.mode === 'single') {
+        const order = labSettleTarget.order;
+        let finId = order.linkedFinancialId;
+        if (!finId && order.cost > 0 && canManageFinance) {
+          const createdFin = await upsertFinancial({
+            patientId: order.patientId,
+            patientName: `لابراتوار ${order.labName}`,
+            vendorName: order.labName,
+            linkedLabOrderId: order.id,
+            doctorName: order.doctorName,
+            toothPalmer: order.toothPalmer,
+            kind: 'expense',
+            subType: 'lab_payment',
+            expenseCategory: 'lab',
+            title: `تسویه لابراتوار (${order.workType} · ${order.patientName})`,
+            amount: order.cost,
+            issueDateKey: chosenDate,
+            dueDateKey: chosenDate,
+            status: 'paid',
+            paymentMethod: labSettleMethod,
+            bankAccountId: chosenAcc?.id,
+            bankAccountName: chosenAcc?.label,
+            bankName: chosenAcc?.bankName || '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            notes:
+              labSettleNote.trim() ||
+              `تسویه سفارش لابراتوار ${order.labName} برای بیمار ${order.patientName}`,
+          });
+          finId = createdFin.id;
+        }
         await upsertLabOrder(
           {
-            ...o,
+            ...order,
             paymentStatus: 'paid',
-            paidDateKey: today,
-            linkedFinancialId: finId ?? o.linkedFinancialId,
+            paidDateKey: chosenDate,
+            linkedFinancialId: finId,
           },
           { skipConfirmation: true }
         );
+        triggerHaptic('success');
+        setFeedback(
+          `هزینه لابراتوار ${order.patientName} (${formatToman(order.cost)}) در تاریخ ${formatJalaliDisplay(chosenDate)} تسویه و ثبت شد.`
+        );
+      } else {
+        const { labName, unpaidOrders } = labSettleTarget;
+        const totalAmount = unpaidOrders.reduce((s, o) => s + o.cost, 0);
+        let finId: string | undefined;
+        if (totalAmount > 0 && canManageFinance) {
+          const createdFin = await upsertFinancial({
+            patientId: '',
+            patientName: `لابراتوار ${labName}`,
+            vendorName: labName,
+            linkedLabOrderId: unpaidOrders.map((o) => o.id).join(','),
+            doctorName: defaultDoctorNameForStaff,
+            toothPalmer: 'مطب',
+            kind: 'expense',
+            subType: 'lab_payment',
+            expenseCategory: 'lab',
+            title: `تسویه جمعی لابراتوار ${labName} (${toPersianDigits(unpaidOrders.length)} کار)`,
+            amount: totalAmount,
+            issueDateKey: chosenDate,
+            dueDateKey: chosenDate,
+            status: 'paid',
+            paymentMethod: labSettleMethod,
+            bankAccountId: chosenAcc?.id,
+            bankAccountName: chosenAcc?.label,
+            bankName: chosenAcc?.bankName || '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            notes:
+              labSettleNote.trim() ||
+              unpaidOrders.map((o) => `${o.patientName}: ${o.workType}`).join('، '),
+          });
+          finId = createdFin.id;
+        }
+        for (const o of unpaidOrders) {
+          await upsertLabOrder(
+            {
+              ...o,
+              paymentStatus: 'paid',
+              paidDateKey: chosenDate,
+              linkedFinancialId: finId ?? o.linkedFinancialId,
+            },
+            { skipConfirmation: true }
+          );
+        }
+        triggerHaptic('success');
+        setFeedback(
+          `حساب لابراتوار «${labName}» (${formatToman(totalAmount)}) در تاریخ ${formatJalaliDisplay(chosenDate)} کامل تسویه شد.`
+        );
       }
-      triggerHaptic('success');
-      setFeedback(`حساب لابراتوار «${labName}» (${formatToman(totalAmount)}) به صورت کامل تسویه شد.`);
+      setLabSettleTarget(null);
+      setLabSettleNote('');
+      setLabSettleBankAccountId('');
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
-      setFeedback('تسویه جمعی لابراتوار تکمیل نشد.');
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setFeedback('ثبت پرداخت لابراتوار تکمیل نشد.');
+      }
+    } finally {
+      setLabSettleBusy(false);
     }
   };
 
@@ -5580,6 +5629,128 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         }}
         onClose={() => setCourierQrOrder(null)}
       />
+
+      <GlassBottomSheet
+        open={Boolean(labSettleTarget)}
+        onClose={() => setLabSettleTarget(null)}
+        title="ثبت پرداخت به لابراتوار"
+        subtitle={
+          labSettleTarget
+            ? labSettleTarget.mode === 'single'
+              ? `${labSettleTarget.order.labName} · ${labSettleTarget.order.patientName}`
+              : `لابراتوار ${labSettleTarget.labName} · ${toPersianDigits(labSettleTarget.unpaidOrders.length)} کار`
+            : ''
+        }
+        accentHex="#DB2777"
+        icon={<Wallet className="w-5 h-5" />}
+        footer={
+          <button
+            type="submit"
+            form="lab-settle-confirm-form"
+            disabled={labSettleBusy}
+            className="w-full min-h-[44px] py-3 rounded-2xl bg-pink-600 hover:bg-pink-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+          >
+            {labSettleBusy ? 'در حال ثبت...' : 'تأیید و ثبت پرداخت لابراتوار'}
+          </button>
+        }
+      >
+        {labSettleTarget && (
+          <form id="lab-settle-confirm-form" onSubmit={handleConfirmLabSettlement} className="space-y-3">
+            <WorkflowProgressionRail
+              workflowId="lab_settlement"
+              compact
+              currentStepIndex={2}
+            />
+            <ClinicalStepHeader step={1} title="خلاصه مبلغ قابل پرداخت" tone="pink" />
+            <div className="rounded-2xl bg-pink-50 border border-pink-200 p-3 space-y-1 text-xs tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-600">نام لابراتوار:</span>
+                <strong className="font-black text-slate-900">
+                  {labSettleTarget.mode === 'single'
+                    ? labSettleTarget.order.labName
+                    : labSettleTarget.labName}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-600">بابت:</span>
+                <strong className="font-black text-slate-900">
+                  {labSettleTarget.mode === 'single'
+                    ? `${labSettleTarget.order.patientName} · ${labSettleTarget.order.workType}`
+                    : `${toPersianDigits(labSettleTarget.unpaidOrders.length)} سفارش تسویه‌نشده`}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between pt-1 border-t border-pink-200">
+                <span className="font-black text-pink-900">جمع مبلغ پرداخت:</span>
+                <strong className="font-black text-pink-700">
+                  {formatToman(
+                    labSettleTarget.mode === 'single'
+                      ? labSettleTarget.order.cost
+                      : labSettleTarget.unpaidOrders.reduce((s, o) => s + o.cost, 0)
+                  )}
+                </strong>
+              </div>
+            </div>
+
+            <ClinicalStepHeader step={2} title="روش پرداخت، تاریخ و حساب مبدأ" tone="pink" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+                <RadioSelectField
+                  title="روش پرداخت به لابراتوار"
+                  stackLevel={2}
+                  value={labSettleMethod}
+                  onChange={(val) => setLabSettleMethod(val as 'transfer' | 'pos' | 'cash')}
+                  options={[
+                    { value: 'transfer', label: 'کارت‌به‌کارت / پایا' },
+                    { value: 'pos', label: 'کارتخوان / پوز مطب' },
+                    { value: 'cash', label: 'نقدی از صندوق' },
+                  ]}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ پرداخت</label>
+                <JalaliDatePicker value={labSettleDateKey} onChange={setLabSettleDateKey} />
+              </div>
+            </div>
+
+            {(reminderPrefs.bankAccounts ?? []).length > 0 && labSettleMethod !== 'cash' && (
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  برداشت از حساب یا پوز مطب (اختیاری)
+                </label>
+                <RadioSelectField
+                  title="انتخاب حساب / پوز پرداخت‌کننده"
+                  stackLevel={2}
+                  value={labSettleBankAccountId}
+                  onChange={setLabSettleBankAccountId}
+                  options={[
+                    { value: '', label: '— بدون کسر از حساب مشخص —' },
+                    ...(reminderPrefs.bankAccounts ?? []).map((acc) => ({
+                      value: acc.id,
+                      label: `${acc.label} (${acc.bankName})`,
+                    })),
+                  ]}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-slate-900"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                شماره فاکتور یا پیگیری (اختیاری)
+              </label>
+              <input
+                type="text"
+                value={labSettleNote}
+                onChange={(e) => setLabSettleNote(e.target.value)}
+                placeholder="شماره فاکتور لابراتوار یا کد پیگیری..."
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+              />
+            </div>
+          </form>
+        )}
+      </GlassBottomSheet>
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />

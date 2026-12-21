@@ -927,6 +927,7 @@ export async function updateClinicExtendedOpsSqlApi(
     campaigns?: import('../types/clinic').ClinicCampaignRecord[];
     intradayBlocks?: import('../types/clinic').DoctorIntradayBlock[];
     publicBooking?: import('../types/clinic').ClinicBookingSettings;
+    radiographyChecks?: Record<string, import('../types/clinic').ImplantRadiographyCheckRecord>;
   },
   idempotencyKey?: string
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {

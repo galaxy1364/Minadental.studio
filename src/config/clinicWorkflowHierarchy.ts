@@ -12,7 +12,14 @@ export type ClinicWorkflowId =
   | 'prescription'
   | 'consent'
   | 'sterilization'
-  | 'cash_closing';
+  | 'cash_closing'
+  | 'insurance'
+  | 'inventory'
+  | 'imaging'
+  | 'recall'
+  | 'doctor_settlement'
+  | 'lab_settlement'
+  | 'pos_transfers';
 
 export interface WorkflowStepSpec {
   readonly id: string;
@@ -31,11 +38,11 @@ export interface ClinicWorkflowSpec {
 }
 
 /**
- * LOCKED MASTER HIERARCHY (v2.0.0)
- * Canonical, child-simple step order across all 12 Iranian dental clinic workflows.
+ * LOCKED MASTER HIERARCHY (v4.0.0)
+ * Canonical, child-simple step order across all 19 Iranian dental clinic workflows.
  * Protected by `npm run gate:workflow-lock` and `scripts/run-domain-audit-tests.ts`.
  */
-export const WORKFLOW_LOCK_VERSION = '2.0.0' as const;
+export const WORKFLOW_LOCK_VERSION = '4.0.0' as const;
 
 export const LOCKED_WORKFLOW_ORDER: readonly ClinicWorkflowId[] = Object.freeze([
   'appointments',
@@ -50,6 +57,13 @@ export const LOCKED_WORKFLOW_ORDER: readonly ClinicWorkflowId[] = Object.freeze(
   'consent',
   'sterilization',
   'cash_closing',
+  'insurance',
+  'inventory',
+  'imaging',
+  'recall',
+  'doctor_settlement',
+  'lab_settlement',
+  'pos_transfers',
 ]);
 
 export const LOCKED_CLINIC_WORKFLOWS: Readonly<Record<ClinicWorkflowId, ClinicWorkflowSpec>> =
@@ -203,6 +217,90 @@ export const LOCKED_CLINIC_WORKFLOWS: Readonly<Record<ClinicWorkflowId, ClinicWo
         { id: 'handover', order: 4, shortLabel: 'تحویل و چاپ', label: 'ثبت تحویل و گزارش Z', hint: 'بایگانی تحویل شیفت و چاپ گزارش رسمی روزانه' },
       ]),
     }),
+    insurance: Object.freeze({
+      id: 'insurance',
+      title: 'مسیر بیمه تکمیلی و ارسال لیست بیمه',
+      subtitle: 'از ثبت سهم بیمه روی درمان و صدور گواهی هزینه رسمی تا ارسال لیست، وصول و کسورات',
+      accent: 'blue',
+      steps: Object.freeze([
+        { id: 'register', order: 1, shortLabel: 'سهم بیمه', label: 'ثبت سهم بیمه', hint: 'ثبت شرکت بیمه، سهم بیمار و سهم بیمه روی درمان' },
+        { id: 'invoice', order: 2, shortLabel: 'گواهی و لیست', label: 'چاپ گواهی / لیست', hint: 'صدور گواهی هزینه رسمی و لیست گروهی شرکت بیمه' },
+        { id: 'submitted', order: 3, shortLabel: 'ارسال به بیمه', label: 'ارسال سند بیمه', hint: 'ثبت ارسال پرونده به شرکت بیمه و کد پیگیری لیست' },
+        { id: 'settled', order: 4, shortLabel: 'وصول / کسورات', label: 'تسویه نهایی بیمه', hint: 'ثبت واریزی شرکت بیمه، کسورات و ورود خودکار به صندوق' },
+      ]),
+    }),
+    inventory: Object.freeze({
+      id: 'inventory',
+      title: 'مسیر انبار مصرفی، سفارش خرید و یونیت',
+      subtitle: 'کنترل موجودی مواد و فیکسچر با تاریخ انقضا (FEFO)، رسید خرید و تحویل به یونیت‌ها',
+      accent: 'amber',
+      steps: Object.freeze([
+        { id: 'catalog', order: 1, shortLabel: 'کالا و بارکد', label: 'تعریف کالا و بارکد', hint: 'ثبت نام کالا، برند، انقضای FEFO و حداقل هشدار' },
+        { id: 'purchase', order: 2, shortLabel: 'سفارش و رسید', label: 'سفارش خرید و ورود', hint: 'ثبت فاکتور فروشنده و ورود خودکار به انبار و مالی' },
+        { id: 'dispatch', order: 3, shortLabel: 'مصرف / یونیت', label: 'تحویل به یونیت', hint: 'انتقال به یونیت ۱ تا ۴ یا کسر مصرفی با اسکن بارکد' },
+        { id: 'audit', order: 4, shortLabel: 'انبارگردانی', label: 'انبارگردانی و کسری', hint: 'شمارش دوره‌ای و کنترل اقلام کمبود و نزدیک انقضا' },
+      ]),
+    }),
+    imaging: Object.freeze({
+      id: 'imaging',
+      title: 'مسیر رادیوگرافی و مستندسازی بالینی',
+      subtitle: 'ثبت استاندارد گرافی‌های OPG/PA/CBCT و تصاویر قبل و بعد درمان روی پرونده بیمار',
+      accent: 'indigo',
+      steps: Object.freeze([
+        { id: 'category', order: 1, shortLabel: 'نوع و دندان', label: 'نوع گرافی و دندان', hint: 'انتخاب OPG، PA/RVG، CBCT یا عکس قبل و بعد درمان' },
+        { id: 'capture', order: 2, shortLabel: 'دوربین / فایل', label: 'ثبت یا آپلود تصویر', hint: 'عکس‌برداری با دوربین یا انتخاب فایل با تاریخ شمسی' },
+        { id: 'compare', order: 3, shortLabel: 'مقایسه قبل/بعد', label: 'اسلایدر مقایسه', hint: 'مقایسه زنده قبل و بعد با زوم، کنتراست و روشنایی' },
+        { id: 'archive', order: 4, shortLabel: 'بایگانی پرونده', label: 'ذخیره امن ابری', hint: 'ذخیره همزمان روی دستگاه و ابر در پرونده بیمار' },
+      ]),
+    }),
+    recall: Object.freeze({
+      id: 'recall',
+      title: 'مسیر یادآور و پیگیری دوره‌ای بیماران',
+      subtitle: 'مدیریت منظم یادآورهای نوبت فردا، سررسید چک و اقساط، چکاپ ۶ماهه و ثبت نتیجه تماس',
+      accent: 'violet',
+      steps: Object.freeze([
+        { id: 'identify', order: 1, shortLabel: 'شناسایی', label: 'شناسایی پیگیری', hint: 'فیلتر موارد امروز، گذشته و فوری (مالی یا درمانی)' },
+        { id: 'contact', order: 2, shortLabel: 'تماس / پیامک', label: 'تماس یا پیامک', hint: 'تماس مستقیم یا ارسال یادآور گروهی نوبت‌های فردا' },
+        { id: 'outcome', order: 3, shortLabel: 'نتیجه تماس', label: 'ثبت نتیجه پیگیری', hint: 'ثبت پاسخ نداد، قول پرداخت، نوبت گرفت یا تعویق' },
+        { id: 'close', order: 4, shortLabel: 'بایگانی / نوبت', label: 'بستن یا نوبت جدید', hint: 'اتمام پیگیری در تاریخچه یا ثبت نوبت جدید بیمار' },
+      ]),
+    }),
+    doctor_settlement: Object.freeze({
+      id: 'doctor_settlement',
+      title: 'مسیر تسویه ماهانه پزشکان سر هر ماه',
+      subtitle: 'محاسبه سهم کارکرد انجام‌شده پزشک مستقل از بدهی بیمار، کسر هزینه لابراتوار و ثبت پرداخت ماهانه',
+      accent: 'violet',
+      steps: Object.freeze([
+        { id: 'calculate', order: 1, shortLabel: 'جمع کارکرد ماه', label: 'انتخاب ماه و پزشک', hint: 'انتخاب ماه شمسی و بررسی کارکرد انجام‌شده پزشک' },
+        { id: 'review_deductions', order: 2, shortLabel: 'کسر لابراتوار', label: 'کنترل کسورات و سهم', hint: 'بررسی هزینه لابراتوار، درصد قرارداد و پرداخت‌های قبلی' },
+        { id: 'payout', order: 3, shortLabel: 'پرداخت پایان ماه', label: 'ثبت تسویه با تاریخ', hint: 'ثبت مبلغ پرداختی، تاریخ شمسی، روش و شماره پیگیری' },
+        { id: 'slip_archive', order: 4, shortLabel: 'فیش تسویه', label: 'چاپ فیش رسمی پزشک', hint: 'صدور فیش ریز کارکرد و تاریخچه واریزهای ماهانه پزشک' },
+      ]),
+    }),
+    lab_settlement: Object.freeze({
+      id: 'lab_settlement',
+      title: 'مسیر صورت‌حساب و پرداخت لابراتوارها',
+      subtitle: 'تطبیق سفارش‌های تحویلی هر لابراتوار، ثبت پرداخت از پوز یا حساب مطب و نگهداری دفتر با تاریخ',
+      accent: 'pink',
+      steps: Object.freeze([
+        { id: 'orders_summary', order: 1, shortLabel: 'سفارش‌ها', label: 'کارهای لابراتوار', hint: 'مشاهده کل کارهای ارسال‌شده و هزینه هر لابراتوار' },
+        { id: 'verify_deliveries', order: 2, shortLabel: 'تطبیق فاکتور', label: 'بررسی مانده بدهی', hint: 'کنترل کارهای تسویه‌نشده و اصلاحی‌های لابراتوار' },
+        { id: 'pay_lab', order: 3, shortLabel: 'ثبت پرداخت', label: 'تسویه موردی یا جمعی', hint: 'ثبت پرداخت کارت‌به‌کارت، پوز، نقد یا خرج چک با تاریخ' },
+        { id: 'statement', order: 4, shortLabel: 'صورت‌حساب', label: 'دفتر تاریخ‌دار و چاپ', hint: 'نگهداری تاریخچه پرداخت‌ها و چاپ صورت‌حساب رسمی' },
+      ]),
+    }),
+    pos_transfers: Object.freeze({
+      id: 'pos_transfers',
+      title: 'مسیر حساب پوز و جابجایی به حساب خودم',
+      subtitle: 'کنترل دقیق ورودی کارتخوان، ثبت مبالغ جابجاشده به حساب دیگر با تاریخ و مشاهده موجودی دقیق مانده در پوز',
+      accent: 'blue',
+      steps: Object.freeze([
+        { id: 'pos_inflow', order: 1, shortLabel: 'ورودی پوز', label: 'جمع دریافتی کارتخوان', hint: 'ثبت خودکار همه دریافتی‌های کارتخوان درمان و صندوق' },
+        { id: 'check_balance', order: 2, shortLabel: 'مانده در پوز', label: 'موجودی فعلی پوز', hint: 'محاسبه دقیق مانده در حساب پوز پس از کسر انتقال‌ها' },
+        { id: 'transfer_out', order: 3, shortLabel: 'ثبت جابجایی', label: 'انتقال به حساب خودم', hint: 'ثبت مبلغ انتقالی از پوز به کارت/حساب دیگر با تاریخ و ساعت' },
+        { id: 'dated_ledger', order: 4, shortLabel: 'ریز با تاریخ', label: 'گردش تاریخ‌دار پوز', hint: 'گزارش ریز تراکنش‌ها به تفکیک تاریخ، مقصد، پیگیری و اکسل' },
+      ]),
+    }),
   });
 
 /** Helper: Resolve current 0-based step index for an Appointment */
@@ -349,3 +447,21 @@ export function getNextImplantStage(current: ImplantStage): { id: ImplantStage; 
   const next = steps[idx + 1];
   return { id: next.id as ImplantStage, label: next.label };
 }
+
+/** Helper: Resolve current 0-based step index for an Iranian Insurance Claim */
+export function resolveInsuranceClaimStepIndex(
+  status?: Treatment['insuranceClaimStatus']
+): number {
+  switch (status) {
+    case 'submitted':
+      return 2;
+    case 'settled':
+    case 'rejected':
+      return 3;
+    case 'pending':
+      return 1;
+    default:
+      return 0;
+  }
+}
+

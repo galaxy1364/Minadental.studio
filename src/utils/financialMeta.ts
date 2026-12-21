@@ -11,9 +11,12 @@ const META_MARKER = '\n[MINADENTAL_FIN_META]:';
 interface FinancialPackedMeta {
   subType?: FinancialSubType;
   issueDateKey?: string;
+  occurredTime?: string;
   paymentMethod?: FinancialItem['paymentMethod'];
   bankAccountId?: string;
   bankAccountName?: string;
+  transferToAccount?: string;
+  transferRef?: string;
   checkStage?: FinancialCheckStage;
   sayadiId?: string;
   sayadiStatus?: SayadiCheckStatus;
@@ -38,6 +41,9 @@ interface FinancialPackedMeta {
   payrollMonthKey?: string;
   refundReason?: string;
   linkedTreatmentId?: string;
+  linkedLabOrderId?: string;
+  linkedPurchaseOrderId?: string;
+  vendorName?: string;
   shiftName?: string;
   shiftHandoverTo?: string;
   shiftPosTotal?: number;
@@ -57,9 +63,12 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   const meta: FinancialPackedMeta = {};
   if (f.subType && f.subType !== 'standard') meta.subType = f.subType;
   if (f.issueDateKey) meta.issueDateKey = f.issueDateKey;
+  if (f.occurredTime) meta.occurredTime = f.occurredTime;
   if (f.paymentMethod) meta.paymentMethod = f.paymentMethod;
   if (f.bankAccountId) meta.bankAccountId = f.bankAccountId;
   if (f.bankAccountName) meta.bankAccountName = f.bankAccountName;
+  if (f.transferToAccount) meta.transferToAccount = f.transferToAccount;
+  if (f.transferRef) meta.transferRef = f.transferRef;
   if (f.checkStage) meta.checkStage = f.checkStage;
   if (f.sayadiId) meta.sayadiId = f.sayadiId;
   if (f.sayadiStatus) meta.sayadiStatus = f.sayadiStatus;
@@ -92,6 +101,9 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   if (f.payrollMonthKey) meta.payrollMonthKey = f.payrollMonthKey;
   if (f.refundReason) meta.refundReason = f.refundReason;
   if (f.linkedTreatmentId) meta.linkedTreatmentId = f.linkedTreatmentId;
+  if (f.linkedLabOrderId) meta.linkedLabOrderId = f.linkedLabOrderId;
+  if (f.linkedPurchaseOrderId) meta.linkedPurchaseOrderId = f.linkedPurchaseOrderId;
+  if (f.vendorName) meta.vendorName = f.vendorName;
   if (f.shiftName) meta.shiftName = f.shiftName;
   if (f.shiftHandoverTo) meta.shiftHandoverTo = f.shiftHandoverTo;
   if (typeof f.shiftPosTotal === 'number') meta.shiftPosTotal = f.shiftPosTotal;
@@ -132,9 +144,12 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     ...row,
     subType: row.subType ?? parsed.subType,
     issueDateKey: row.issueDateKey ?? parsed.issueDateKey,
+    occurredTime: row.occurredTime ?? parsed.occurredTime,
     paymentMethod: row.paymentMethod ?? parsed.paymentMethod,
     bankAccountId: row.bankAccountId ?? parsed.bankAccountId,
     bankAccountName: row.bankAccountName ?? parsed.bankAccountName,
+    transferToAccount: row.transferToAccount ?? parsed.transferToAccount,
+    transferRef: row.transferRef ?? parsed.transferRef,
     checkStage: row.checkStage ?? parsed.checkStage,
     sayadiId: row.sayadiId ?? parsed.sayadiId,
     sayadiStatus: row.sayadiStatus ?? parsed.sayadiStatus,
@@ -159,6 +174,9 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     payrollMonthKey: row.payrollMonthKey ?? parsed.payrollMonthKey,
     refundReason: row.refundReason ?? parsed.refundReason,
     linkedTreatmentId: row.linkedTreatmentId ?? parsed.linkedTreatmentId,
+    linkedLabOrderId: row.linkedLabOrderId ?? parsed.linkedLabOrderId,
+    linkedPurchaseOrderId: row.linkedPurchaseOrderId ?? parsed.linkedPurchaseOrderId,
+    vendorName: row.vendorName ?? parsed.vendorName,
     shiftName: row.shiftName ?? parsed.shiftName,
     shiftHandoverTo: row.shiftHandoverTo ?? parsed.shiftHandoverTo,
     shiftPosTotal: row.shiftPosTotal ?? parsed.shiftPosTotal,

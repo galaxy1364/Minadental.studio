@@ -17,6 +17,7 @@ import {
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { JalaliDatePicker } from './JalaliDatePicker';
 import { RadioSelectField } from './RadioListPickerModal';
+import { ClinicalStepHeader } from './ClinicalStepHeader';
 import { useClinic } from '../context/ClinicContext';
 import { getFirebaseIdToken } from '../firebase';
 import {
@@ -780,6 +781,13 @@ export const ReminderFollowupLogModal: React.FC<{
       }
     >
       <form id="reminder-followup-log-form" onSubmit={handleSaveLog} className="space-y-3">
+        <ClinicalStepHeader
+          step={1}
+          title="نتیجه تماس با بیمار و یادداشت کوتاه"
+          hint="پاسخ / قول پرداخت / نوبت"
+          tone="blue"
+        />
+
         <div>
           <label className="block text-xs font-bold text-slate-600 mb-1">نتیجه تماس</label>
           <RadioSelectField
@@ -807,7 +815,13 @@ export const ReminderFollowupLogModal: React.FC<{
         </div>
 
         {!target?.isCustom && outcome !== 'resolved' && (
-          <div>
+          <div className="space-y-2 pt-1">
+            <ClinicalStepHeader
+              step={2}
+              title="زمان پیگیری بعدی (تعویق خودکار)"
+              hint="بستن یا تعویق"
+              tone="emerald"
+            />
             <label className="block text-xs font-bold text-slate-600 mb-1">تعویق خودکار پس از ثبت</label>
             <RadioSelectField
               title="تعویق خودکار"
