@@ -3,6 +3,8 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Copy,
   Database,
@@ -20,6 +22,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Settings2,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -96,6 +99,7 @@ import { formatJalaliDisplay, formatToman, getTodayJalaliKey, toEnglishDigits, t
 import {
   CURRENT_BUILD_INFO,
   formatBuildTimeJalali,
+  isRemoteBuildNewer,
   PlatformCheckItem,
   runRealPlatformDiagnostics,
   useLiveBuildSync,
@@ -588,6 +592,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   } = useLiveBuildSync();
   const [ghToken, setGhToken] = useState('');
   const [pushingGit, setPushingGit] = useState(false);
+  const [showAdvancedDeploy, setShowAdvancedDeploy] = useState(false);
 
   useEffect(() => {
     try {
@@ -2449,403 +2454,444 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         </div>
       )}
 
-      {/* ==================== PWA, APK & IPA INSTALL ==================== */}
+      {/* ==================== PWA, APK & IPA INSTALL (CLEAN STANDARD LAYOUT) ==================== */}
       {activeChip === 'pwa' && (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <ExpressiveToothMascot
-                mood={liveMood}
-                size={54}
-                showSparkles={false}
-                className="shrink-0 drop-shadow-sm"
-                label="مینادنتال"
-              />
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-black text-slate-900">
-                    شناسه بیلد و همگام‌سازی نسخه مطب
-                  </h3>
-                  {isSynced ? (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      همگام‌شده با سرور
-                    </span>
-                  ) : isUpdateAvailable ? (
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-black inline-flex items-center gap-1 animate-pulse">
-                      <RefreshCw className="w-3.5 h-3.5 text-amber-600 animate-spin" />
-                      بیلد جدید ({toPersianDigits(remoteBuild?.versionCode || '')}) موجود است
-                    </span>
-                  ) : null}
+        <div className="space-y-3">
+          {/* Card 1: Clean Version & Auto-Update Status */}
+          <div className="rounded-[22px] bg-white border border-slate-200/80 p-4 space-y-3.5 shadow-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
+                    isUpdateAvailable
+                      ? 'bg-amber-50 border-amber-200 text-amber-600'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                  }`}
+                >
+                  <Smartphone className="w-5 h-5" />
                 </div>
-                <p className="text-xs font-black text-indigo-700 tabular-nums mt-0.5">
-                  شماره بیلد فعال روی گوشی: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)} (نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)})
-                </p>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-bold text-slate-500 tabular-nums mt-1">
-                  <span>انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)}</span>
-                  <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="dir-ltr inline-block">
-                    APK: {toPersianDigits(CURRENT_BUILD_INFO.versionCode)}
-                  </span>
-                  <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="dir-ltr inline-block">
-                    IPA: {toPersianDigits(CURRENT_BUILD_INFO.ipaBuildNumber)}
-                  </span>
-                </div>
-                {justUpdated && (
-                  <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>
-                      به‌روزرسانی با موفقیت اعمال شد (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={clearJustUpdated}
-                      className="text-emerald-600 hover:text-emerald-800 mr-1"
-                      aria-label="بستن اعلان به‌روزرسانی"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-black text-slate-900">
+                      نسخه و به‌روزرسانی برنامه
+                    </h3>
+                    {isUpdateAvailable ? (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        نسخه جدید آماده است
+                      </span>
+                    ) : isSynced ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap">
+                        <CheckCircle2 className="w-3 h-3" />
+                        به‌روز
+                      </span>
+                    ) : null}
                   </div>
-                )}
+                  <p className="text-xs font-bold text-slate-700 tabular-nums mt-0.5">
+                    نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)} · بیلد{' '}
+                    {toPersianDigits(CURRENT_BUILD_INFO.versionCode)}
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-500 tabular-nums mt-0.5">
+                    انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)}
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic('medium');
-                  setFeedback('در حال بازنشانی کش، دریافت آخرین فایل‌ها و همگام‌سازی گوشی...');
-                  await forceSyncNow();
-                }}
-                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap shadow-sm active:scale-95 transition"
-                title="پاکسازی کش و بارگذاری مجدد"
-              >
-                <RefreshCw className="w-4 h-4 shrink-0" />
-                <span>نصب و همگام‌سازی فوری</span>
-              </button>
+            {isUpdateAvailable && remoteBuild && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-900 flex items-center justify-between gap-2">
+                <span>
+                  بیلد جدید ({toPersianDigits(remoteBuild.versionCode)}) روی سرور آماده نصب است.
+                </span>
+              </div>
+            )}
 
+            {justUpdated && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-emerald-800 text-[11px] font-bold flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">
+                    به‌روزرسانی انجام شد (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearJustUpdated}
+                  className="text-emerald-600 hover:text-emerald-800 shrink-0"
+                  aria-label="بستن اعلان به‌روزرسانی"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={isChecking}
                 onClick={async () => {
-                  triggerHaptic('selection');
-                  await checkNow();
-                  setFeedback('استعلام آخرین بیلد با سرور انجام شد.');
-                }}
-                className="w-full justify-center px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-black flex items-center gap-1.5 whitespace-nowrap transition"
-              >
-                <RefreshCw className={`w-4 h-4 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
-                <span>استعلام بیلد سرور</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={runningDiagnostics}
-                onClick={async () => {
-                  triggerHaptic('selection');
-                  setRunningDiagnostics(true);
-                  const results = await runRealPlatformDiagnostics();
-                  setDiagnostics(results);
-                  setRunningDiagnostics(false);
-                  const passedCount = results.filter((r) => r.passed).length;
-                  setFeedback(`تست پلتفرم‌ها: ${toPersianDigits(passedCount)} از ${toPersianDigits(results.length)} موفق`);
-                }}
-                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap transition"
-              >
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>تست APK / IPA / PWA</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <PWAInstallButton />
-            <a
-              href={`/api/ios/webclip.mobileconfig?mood=${liveMood}`}
-              download="MinaDental-iOS.mobileconfig"
-              className="px-3.5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
-            >
-              <Download className="w-4 h-4" />
-              پروفایل آیفون (iOS)
-            </a>
-            <a
-              href="/api/platform/manifests"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5"
-            >
-              <Smartphone className="w-4 h-4" />
-              مانیفست APK و IPA
-            </a>
-          </div>
-
-          {diagnostics && (
-            <div className="space-y-1.5">
-              {diagnostics.map((item) => (
-                <div
-                  key={item.id}
-                  className={`rounded-2xl p-2.5 border flex items-center justify-between gap-2 text-xs ${
-                    item.passed
-                      ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                      : 'bg-rose-50/70 border-rose-200 text-rose-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {item.passed ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                    )}
-                    <span className="font-bold truncate">{item.title}</span>
-                  </div>
-                  <span className="font-mono font-bold text-[11px] shrink-0">{item.platform}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-black">لینک نصب مستقیم GitHub Pages</span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`;
-                    try {
-                      await navigator.clipboard.writeText(pagesUrl);
-                      setFeedback('آدرس دقیق GitHub Pages کپی شد.');
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center gap-1 border border-slate-700"
-                  title="کپی آدرس"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  کپی
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`;
-                    await shareClinicContent({
-                      title: 'نصب مینادنتال',
-                      text: pagesUrl,
-                    });
-                    setFeedback('لینک نصب اشتراک‌گذاری شد.');
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-black flex items-center gap-1"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  اشتراک لینک
-                </button>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <label className="text-[10px] text-slate-400 block mb-1">نام کاربری گیت‌هاب</label>
-                <input
-                  type="text"
-                  value={ghUser}
-                  onChange={(e) => setGhUser(e.target.value.trim())}
-                  placeholder="galaxy1364"
-                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 block mb-1">نام مخزن پروژه</label>
-                <input
-                  type="text"
-                  value={ghRepo}
-                  onChange={(e) => setGhRepo(e.target.value.trim())}
-                  placeholder="Minadental.studio"
-                  className="w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left"
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/70 border border-slate-800">
-              <p className="text-[11px] font-mono text-emerald-300 truncate dir-ltr text-left flex-1">
-                https://{ghUser || 'galaxy1364'}.github.io/{ghRepo || 'Minadental.studio'}/
-              </p>
-              <a
-                href={`https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] text-sky-400 hover:text-sky-300 shrink-0 font-bold"
-              >
-                باز کردن ↗
-              </a>
-            </div>
-            <p className="text-[10.5px] leading-relaxed text-amber-200/90 bg-amber-500/10 border border-amber-500/20 rounded-xl p-2">
-              💡 <strong>راهنمای رفع خطای ۴۰۴:</strong> آدرس گیت‌هاب حتماً باید با نام مخزن (<span className="font-mono dir-ltr">/{ghRepo || 'Minadental.studio'}/</span>) باز شود. رفتن به آدرس خالی <span className="font-mono dir-ltr">{ghUser || 'galaxy1364'}.github.io</span> به دلیل نداشتن صفحه در ریشه ۴۰۴ می‌دهد.
-            </p>
-          </div>
-
-          {/* Direct One-Click GitHub Sync & Release Bundle Download (Admin Only) */}
-          {isAdminUser && (
-            <div className="rounded-2xl bg-indigo-950 text-white p-3.5 space-y-3 border border-indigo-800">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <FolderSync className="w-4 h-4 text-indigo-400" />
-                  <h4 className="text-xs font-black">انتشار و ارسال مستقیم آخرین تغییرات به گیت‌هاب</h4>
-                </div>
-                <a
-                  href="/api/platform/download-pwa-zip"
-                  download="MinaDental-Web-Release.zip"
-                  className="px-3 py-1.5 rounded-xl bg-indigo-800 hover:bg-indigo-700 text-indigo-100 text-xs font-bold flex items-center gap-1.5 border border-indigo-700 whitespace-nowrap shrink-0 transition"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>دانلود Zip وب</span>
-                </a>
-              </div>
-
-              <p className="text-[11px] text-indigo-200 leading-relaxed">
-                برای به‌روزرسانی فوری مخزن و گیت‌هاب پیجز، Personal Access Token گیت‌هاب خود را وارد کنید تا شاخه‌های main و gh-pages مستقیماً به‌روزرسانی شوند (توکن روی دستگاه ذخیره نمی‌شود):
-              </p>
-
-              <div className="space-y-2">
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={ghToken}
-                  onChange={(e) => setGhToken(e.target.value.trim())}
-                  placeholder="github_pat_... یا ghp_... (توکن گیت‌هاب)"
-                  className="w-full rounded-xl bg-indigo-900/80 border border-indigo-700 px-3 py-2 text-xs font-mono text-white dir-ltr text-left placeholder:text-indigo-400/70"
-                />
-
-                <button
-                  type="button"
-                  disabled={pushingGit || !ghToken}
-                  onClick={async () => {
-                    triggerHaptic('medium');
-                    setPushingGit(true);
-                    setFeedback('در حال بیلد، ایجاد پکیج و ارسال مستقیم به مخزن گیت‌هاب...');
-                    try {
-                      const idToken = await getFirebaseIdToken();
-                      if (!idToken) {
-                        setFeedback('لطفاً ابتدا با حساب مدیر کلینیک وارد شوید.');
-                        return;
-                      }
-                      const res = await fetch('/api/github/sync-push', {
-                        method: 'POST',
-                        headers: {
-                          'Content-Type': 'application/json',
-                          Authorization: `Bearer ${idToken}`,
-                        },
-                        body: JSON.stringify({
-                          token: ghToken,
-                          owner: ghUser || 'galaxy1364',
-                          repo: ghRepo || 'Minadental.studio',
-                        }),
-                      });
-                      const data = await res.json();
-                      if (res.ok && data.ok) {
-                        setGhToken('');
-                        setFeedback(data.message || 'ارسال به گیت‌هاب با موفقیت انجام شد!');
-                      } else {
-                        setFeedback(data.error || 'خطا در ارسال به گیت‌هاب');
-                      }
-                    } catch (err: unknown) {
-                      setFeedback(err instanceof Error ? err.message : 'خطای شبکه در ارسال');
-                    } finally {
-                      setPushingGit(false);
-                    }
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 transition active:scale-98"
-                >
-                  <Upload className={`w-4 h-4 ${pushingGit ? 'animate-bounce' : ''}`} />
-                  {pushingGit ? 'در حال ارسال کدهای بیلد به گیت‌هاب...' : 'ارسال مستقیم و به‌روزرسانی گیت‌هاب پیجز'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Real PostgreSQL Stress Benchmark & Capacitor Native Readiness */}
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs font-black text-slate-900">تست استرس واقعی دیتابیس (PostgreSQL Benchmark)</h4>
-                <p className="text-[11px] font-bold text-slate-500">
-                  سنجش واقعی سرعت درج ۱۰۰۰ رکورد، جستجوی تلفن و صفحه‌بندی ابری با پاکسازی خودکار
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={benchmarkBusy}
-                onClick={async () => {
-                  setBenchmarkBusy(true);
-                  try {
-                    const report = await runPostgresStressBenchmarkApi(1000);
-                    setBenchmarkReport(report);
-                    setFeedback('بنچمارک استرس PostgreSQL با موفقیت تکمیل و پاکسازی شد.');
-                  } catch (err) {
-                    setFeedback(err instanceof Error ? err.message : 'خطا در اجرای بنچمارک');
-                  } finally {
-                    setBenchmarkBusy(false);
+                  triggerHaptic('medium');
+                  const freshRemote = await checkNow();
+                  if (freshRemote && isRemoteBuildNewer(freshRemote)) {
+                    setFeedback('نسخه جدید یافت شد؛ در حال به‌روزرسانی خودکار...');
+                    await forceSyncNow();
+                  } else {
+                    setFeedback('برنامه روی آخرین نسخه موجود است.');
                   }
                 }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-black disabled:opacity-50"
+                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap transition active:scale-98 disabled:opacity-60"
               >
-                {benchmarkBusy ? 'در حال تست ۱۰۰۰ رکورد...' : 'اجرای تست استرس DB'}
+                <RefreshCw className={`w-4 h-4 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
+                <span>{isUpdateAvailable ? 'اعمال فوری نسخه جدید' : 'بررسی نسخه جدید'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  triggerHaptic('selection');
+                  setFeedback('در حال پاکسازی کش و دریافت تازه فایل‌های برنامه...');
+                  await forceSyncNow();
+                }}
+                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>پاکسازی کش و بازنشانی</span>
               </button>
             </div>
-
-            {benchmarkReport && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-50 rounded-2xl p-3 border border-slate-200">
-                <div>
-                  <span className="text-slate-500 block">بیماران / درمان / مالی</span>
-                  <span className="font-black text-slate-900 tabular-nums">
-                    {toPersianDigits(benchmarkReport.counts.patients)} /{' '}
-                    {toPersianDigits(benchmarkReport.counts.treatments)} /{' '}
-                    {toPersianDigits(benchmarkReport.counts.financials)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">درج دسته‌ای (۱۰۰۰)</span>
-                  <span className="font-black text-emerald-700 tabular-nums">
-                    {toPersianDigits(benchmarkReport.timingsMs.syntheticInsertBatch)} میلی‌ثانیه
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">جستجوی شماره کالرآیدی</span>
-                  <span className="font-black text-sky-700 tabular-nums">
-                    {toPersianDigits(benchmarkReport.timingsMs.callerIdPhoneLookup)} میلی‌ثانیه
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">صفحه‌بندی درمان / مالی</span>
-                  <span className="font-black text-indigo-700 tabular-nums">
-                    {toPersianDigits(benchmarkReport.timingsMs.treatmentsPage200)} /{' '}
-                    {toPersianDigits(benchmarkReport.timingsMs.financialsPage200)} میلی‌ثانیه
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {(() => {
-              const cap = getCapacitorRuntimeStatus();
-              return (
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="font-bold text-slate-600">
-                    وضعیت Capacitor API:{' '}
-                    <span className="font-black text-slate-900 uppercase">{cap.platform}</span>{' '}
-                    ({cap.isNative ? 'Native Bridge' : 'Web / PWA Ready'})
-                  </div>
-                  <a
-                    href="/api/platform/capacitor-manifest"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-2.5 py-1 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 font-black"
-                  >
-                    مشاهده Capacitor Manifest
-                  </a>
-                </div>
-              );
-            })()}
           </div>
+
+          {/* Card 2: Install & Share Link */}
+          <div className="rounded-[22px] bg-white border border-slate-200/80 p-4 space-y-3 shadow-xs">
+            <h4 className="text-xs font-black text-slate-900">نصب و اشتراک برنامه</h4>
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <div className="[&>button]:w-full [&>button]:justify-center [&>button]:rounded-xl">
+                <PWAInstallButton />
+              </div>
+              <a
+                href={`/api/ios/webclip.mobileconfig?mood=${liveMood}`}
+                download="MinaDental-iOS.mobileconfig"
+                className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>پروفایل آیفون</span>
+              </a>
+              <button
+                type="button"
+                onClick={async () => {
+                  const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`;
+                  try {
+                    await navigator.clipboard.writeText(pagesUrl);
+                    setFeedback('لینک نصب مستقیم کپی شد.');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="w-full sm:w-auto justify-center px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>کپی لینک</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const pagesUrl = `https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`;
+                  await shareClinicContent({
+                    title: 'نصب مینادنتال',
+                    text: pagesUrl,
+                  });
+                  setFeedback('لینک نصب اشتراک‌گذاری شد.');
+                }}
+                className="w-full sm:w-auto justify-center px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>اشتراک</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Card 3: Collapsed Admin Technical & GitHub Sync Tools */}
+          {isAdminUser && (
+            <div className="rounded-[22px] bg-white border border-slate-200/80 overflow-hidden shadow-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setShowAdvancedDeploy((v) => !v);
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right hover:bg-slate-50 transition"
+                aria-expanded={showAdvancedDeploy}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Settings2 className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span className="text-xs font-black text-slate-800 truncate">
+                    ابزارهای فنی، همگام‌سازی گیت‌هاب و تست سرور
+                  </span>
+                </div>
+                {showAdvancedDeploy ? (
+                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                )}
+              </button>
+
+              {showAdvancedDeploy && (
+                <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-3.5">
+                  {/* GitHub Pages Repository Config */}
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-slate-800">مخزن GitHub Pages</span>
+                      <a
+                        href={`https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-sky-600 hover:text-sky-700 font-bold"
+                      >
+                        باز کردن سایت ↗
+                      </a>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                          نام کاربری گیت‌هاب
+                        </label>
+                        <input
+                          type="text"
+                          value={ghUser}
+                          onChange={(e) => setGhUser(e.target.value.trim())}
+                          placeholder="galaxy1364"
+                          className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-mono text-slate-800 dir-ltr text-left"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                          نام مخزن پروژه
+                        </label>
+                        <input
+                          type="text"
+                          value={ghRepo}
+                          onChange={(e) => setGhRepo(e.target.value.trim())}
+                          placeholder="Minadental.studio"
+                          className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-mono text-slate-800 dir-ltr text-left"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[10.5px] font-mono text-slate-600 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 truncate dir-ltr text-left">
+                      https://{ghUser || 'galaxy1364'}.github.io/{ghRepo || 'Minadental.studio'}/
+                    </p>
+                  </div>
+
+                  {/* Direct GitHub Push & Zip Download */}
+                  <div className="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <FolderSync className="w-4 h-4 text-indigo-600 shrink-0" />
+                        <h4 className="text-xs font-black text-indigo-950 truncate">
+                          ارسال مستقیم به گیت‌هاب
+                        </h4>
+                      </div>
+                      <a
+                        href="/api/platform/download-pwa-zip"
+                        download="MinaDental-Web-Release.zip"
+                        className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold flex items-center gap-1 border border-indigo-200 whitespace-nowrap shrink-0 transition"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>Zip وب</span>
+                      </a>
+                    </div>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={ghToken}
+                      onChange={(e) => setGhToken(e.target.value.trim())}
+                      placeholder="github_pat_... یا ghp_..."
+                      className="w-full rounded-xl bg-white border border-indigo-200 px-3 py-2 text-xs font-mono text-slate-800 dir-ltr text-left placeholder:text-slate-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={pushingGit || !ghToken}
+                      onClick={async () => {
+                        triggerHaptic('medium');
+                        setPushingGit(true);
+                        setFeedback('در حال بیلد، ایجاد پکیج و ارسال مستقیم به مخزن گیت‌هاب...');
+                        try {
+                          const idToken = await getFirebaseIdToken();
+                          if (!idToken) {
+                            setFeedback('لطفاً ابتدا با حساب مدیر کلینیک وارد شوید.');
+                            return;
+                          }
+                          const res = await fetch('/api/github/sync-push', {
+                            method: 'POST',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              Authorization: `Bearer ${idToken}`,
+                            },
+                            body: JSON.stringify({
+                              token: ghToken,
+                              owner: ghUser || 'galaxy1364',
+                              repo: ghRepo || 'Minadental.studio',
+                            }),
+                          });
+                          const data = await res.json();
+                          if (res.ok && data.ok) {
+                            setGhToken('');
+                            setFeedback(data.message || 'ارسال به گیت‌هاب با موفقیت انجام شد!');
+                          } else {
+                            setFeedback(data.error || 'خطا در ارسال به گیت‌هاب');
+                          }
+                        } catch (err: unknown) {
+                          setFeedback(err instanceof Error ? err.message : 'خطای شبکه در ارسال');
+                        } finally {
+                          setPushingGit(false);
+                        }
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
+                    >
+                      <Upload className={`w-4 h-4 ${pushingGit ? 'animate-bounce' : ''}`} />
+                      {pushingGit ? 'در حال ارسال به گیت‌هاب...' : 'ارسال و به‌روزرسانی گیت‌هاب پیجز'}
+                    </button>
+                  </div>
+
+                  {/* Platform Diagnostics & Manifests */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={runningDiagnostics}
+                      onClick={async () => {
+                        triggerHaptic('selection');
+                        setRunningDiagnostics(true);
+                        const results = await runRealPlatformDiagnostics();
+                        setDiagnostics(results);
+                        setRunningDiagnostics(false);
+                        const passedCount = results.filter((r) => r.passed).length;
+                        setFeedback(`تست پلتفرم‌ها: ${toPersianDigits(passedCount)} از ${toPersianDigits(results.length)} موفق`);
+                      }}
+                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>تست APK / IPA / PWA</span>
+                    </button>
+                    <a
+                      href="/api/platform/manifests"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>مانیفست APK و IPA</span>
+                    </a>
+                    <a
+                      href="/api/platform/capacitor-manifest"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold whitespace-nowrap"
+                    >
+                      Capacitor Manifest
+                    </a>
+                  </div>
+
+                  {diagnostics && (
+                    <div className="space-y-1.5">
+                      {diagnostics.map((item) => (
+                        <div
+                          key={item.id}
+                          className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 text-xs ${
+                            item.passed
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : 'bg-rose-50 border-rose-200 text-rose-900'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {item.passed ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            ) : (
+                              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                            )}
+                            <span className="font-bold truncate">{item.title}</span>
+                          </div>
+                          <span className="font-mono font-bold text-[10.5px] shrink-0">
+                            {item.platform}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* DB Stress Benchmark */}
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-black text-slate-900">
+                          تست سرعت دیتابیس (PostgreSQL)
+                        </h4>
+                        <p className="text-[10.5px] font-bold text-slate-500">
+                          سنجش درج ۱۰۰۰ رکورد و جستجوی کالرآیدی با پاکسازی خودکار
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={benchmarkBusy}
+                        onClick={async () => {
+                          setBenchmarkBusy(true);
+                          try {
+                            const report = await runPostgresStressBenchmarkApi(1000);
+                            setBenchmarkReport(report);
+                            setFeedback('بنچمارک استرس PostgreSQL با موفقیت تکمیل و پاکسازی شد.');
+                          } catch (err) {
+                            setFeedback(err instanceof Error ? err.message : 'خطا در اجرای بنچمارک');
+                          } finally {
+                            setBenchmarkBusy(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50"
+                      >
+                        {benchmarkBusy ? 'در حال تست...' : 'اجرای تست'}
+                      </button>
+                    </div>
+
+                    {benchmarkReport && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px] bg-white rounded-xl p-2.5 border border-slate-200">
+                        <div>
+                          <span className="text-slate-500 block">بیماران / درمان / مالی</span>
+                          <span className="font-black text-slate-900 tabular-nums">
+                            {toPersianDigits(benchmarkReport.counts.patients)} /{' '}
+                            {toPersianDigits(benchmarkReport.counts.treatments)} /{' '}
+                            {toPersianDigits(benchmarkReport.counts.financials)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">درج ۱۰۰۰ رکورد</span>
+                          <span className="font-black text-emerald-700 tabular-nums">
+                            {toPersianDigits(benchmarkReport.timingsMs.syntheticInsertBatch)} ms
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">جستجوی شماره</span>
+                          <span className="font-black text-sky-700 tabular-nums">
+                            {toPersianDigits(benchmarkReport.timingsMs.callerIdPhoneLookup)} ms
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">صفحه‌بندی</span>
+                          <span className="font-black text-indigo-700 tabular-nums">
+                            {toPersianDigits(benchmarkReport.timingsMs.treatmentsPage200)} /{' '}
+                            {toPersianDigits(benchmarkReport.timingsMs.financialsPage200)} ms
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="text-[10.5px] font-bold text-slate-500">
+                      محیط اجرا:{' '}
+                      <span className="font-black text-slate-800 uppercase">
+                        {getCapacitorRuntimeStatus().platform}
+                      </span>{' '}
+                      ({getCapacitorRuntimeStatus().isNative ? 'Native Bridge' : 'Web / PWA Ready'})
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -3402,7 +3448,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
       {/* Custom RTL Confirmation Modal (Zero window.confirm) */}
       {pendingConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4">
           <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h4 className="text-base font-black text-slate-900">{pendingConfirm.title}</h4>

@@ -774,7 +774,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
       {/* Lightbox Modal */}
       {previewItem && (
         <div
-          className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3"
+          className="fixed inset-0 z-[95] bg-slate-950/88 flex items-center justify-center p-3"
           onClick={() => {
             setPreviewItem(null);
             setVisionReply('');

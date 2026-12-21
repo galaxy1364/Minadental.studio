@@ -2696,7 +2696,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
             <div className="pt-1.5 border-t border-slate-100 space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">دستمزد پزشک</span>
+                <span className="text-slate-500">تعرفه پایه</span>
                 <span className="font-black text-violet-700">{shortToman(treatmentStats.doctorFee)}</span>
               </div>
               <div className="flex items-center justify-between">
@@ -2714,10 +2714,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             <div className="rounded-[20px] bg-gradient-to-l from-sky-50 via-white to-violet-50/70 border border-sky-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-xs font-black text-slate-900 truncate">
-                  ویزیت و طرح درمان کلی (معاینه کل دهان پیش از درمان)
+                  ویزیت و طرح درمان کلی
                 </p>
                 <p className="text-[10.5px] font-bold text-slate-500 truncate">
-                  انتخاب کار هر دندان در جلسه ویزیت · ذخیره خودکار نیمه‌کاره · پیشروی مرحله‌ای در درمان واقعی
+                  انتخاب کار هر دندان · ذخیره خودکار پیش‌نویس
                 </p>
               </div>
               <button
@@ -2935,7 +2935,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
                         <span className="block font-black text-slate-800 mb-1">تفکیک هزینه‌ها</span>
                         <div className="flex items-center justify-between text-slate-600">
-                          <span>دستمزد پزشک</span>
+                          <span>تعرفه پایه درمان</span>
                           <span className="font-black text-violet-700 tabular-nums">
                             {shortToman(t.basePrice)}
                           </span>
@@ -4196,7 +4196,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
-                  دستمزد پزشک <span className="text-rose-600">*</span>
+                  تعرفه پایه درمان <span className="text-rose-600">*</span>
                 </label>
                 <TomanAmountInput
                   disabled={!canEditLockedPrices}

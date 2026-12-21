@@ -184,9 +184,19 @@ export function useLiveBuildVersion() {
         };
         if (!mounted || typeof data.versionCode !== 'number') return;
 
+        const compiledTime =
+          typeof __APP_BUILD_TIME__ !== 'undefined' ? Date.parse(String(__APP_BUILD_TIME__)) : 0;
+        const remoteTime = data.buildTime ? Date.parse(data.buildTime) : 0;
         const storedCode = Number(localStorage.getItem('minadental_installed_build_code') || '0');
-        if (storedCode > 0 && data.versionCode > storedCode) {
-          sessionStorage.setItem('minadental_updated_from_build', String(storedCode));
+        const isNewerCode =
+          data.versionCode > compiledCode || (storedCode > 0 && data.versionCode > storedCode);
+        const isNewerTime =
+          Number.isFinite(compiledTime) &&
+          Number.isFinite(remoteTime) &&
+          compiledTime > 0 &&
+          remoteTime > compiledTime + 60_000;
+        if (isNewerCode || isNewerTime) {
+          sessionStorage.setItem('minadental_updated_from_build', String(storedCode || compiledCode));
           localStorage.setItem('minadental_installed_build_code', String(data.versionCode));
           if ('caches' in window) {
             const keys = await caches.keys();
@@ -480,7 +490,7 @@ export const PWAInstallAutoModal: React.FC = () => {
 
       {/* Pre-Install Modal */}
       {!isInstalled && open && !phoneSetupOpen && (
-        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-3.5">
+        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/60 p-3.5">
           <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl border-2 border-violet-200 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
@@ -591,9 +601,9 @@ export const PWAInstallAutoModal: React.FC = () => {
       {phoneSetupOpen && (
         <div
           dir="rtl"
-          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3.5"
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 p-3.5"
         >
-          <div className="w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-xl p-5 shadow-2xl border-2 border-violet-200/90 space-y-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl border-2 border-violet-200/90 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <ExpressiveToothMascot
@@ -844,7 +854,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
       </button>
 
       {showGuide && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 p-4">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-violet-100 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">

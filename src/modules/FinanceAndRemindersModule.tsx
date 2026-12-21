@@ -6779,7 +6779,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           role="dialog"
           aria-modal="true"
           aria-label={photoPreviewModal.title}
-          className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-slate-950/85 flex items-center justify-center p-4"
           onClick={() => setPhotoPreviewModal(null)}
         >
           <div

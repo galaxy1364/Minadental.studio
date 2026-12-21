@@ -431,6 +431,57 @@ if (!financeFile.includes('useColorTagsVersion') || !finExtFile.includes('useCol
   violations.push('Finance views must subscribe to useColorTagsVersion for instant color-tag filter updates');
 }
 
+// 21. Lock Phase 33 Zero Heavy Blurs (xl/2xl) Across src/ & Untruncated Mobile Dashboard Unit Labels
+const heavyBlurRe = /backdrop-blur-(?:xl|2xl)/;
+for (const file of tsxFiles) {
+  const rel = path.relative(root, file).replace(/\\/g, '/');
+  const raw = fs.readFileSync(file, 'utf8');
+  const stripped = raw
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  if (heavyBlurRe.test(stripped)) {
+    violations.push(`${rel} must not use heavy backdrop-blur-xl or backdrop-blur-2xl (causes mobile GPU jank & tearing)`);
+  }
+}
+const dashViewFile = fs.readFileSync(path.join(root, 'src/modules/DashboardAndMoreView.tsx'), 'utf8');
+if (!dashViewFile.includes('shortUnitLabel')) {
+  violations.push('src/modules/DashboardAndMoreView.tsx must use compact shortUnitLabel for mobile unit pills to prevent truncation');
+}
+
+// 22. Lock Phase 34 Zero backdrop-blur Anywhere, Deduplicated MinaCard Prefix & Honest Base-Tariff Labels
+for (const file of tsxFiles) {
+  const rel = path.relative(root, file).replace(/\\/g, '/');
+  const raw = fs.readFileSync(file, 'utf8');
+  const stripped = raw
+    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  if (/\bbackdrop-blur\b/.test(stripped)) {
+    violations.push(`${rel} must not use backdrop-blur (zero-blur mobile GPU hygiene locked in Phase 34)`);
+  }
+}
+if (!minaCardFile.includes('!cleanTitle.includes(procedureBadge.shortLabel)')) {
+  violations.push('src/components/UnifiedRecordCard.tsx must guard against duplicating procedureBadge.shortLabel inside safeTitle');
+}
+const patTrtFile = fs.readFileSync(path.join(root, 'src/modules/PatientsAndTreatmentsModule.tsx'), 'utf8');
+if (!patTrtFile.includes('تعرفه پایه درمان') || patTrtFile.includes('>دستمزد پزشک<')) {
+  violations.push('src/modules/PatientsAndTreatmentsModule.tsx must label t.basePrice accurately as تعرفه پایه درمان, not دستمزد پزشک');
+}
+
+// 23. Lock Phase 35 Auto-Update Pipeline (buildTime fallback, monotonic MIN_BUILD_CODE, non-blocking gh-pages deploy) & Clean Install Screen
+const pwaUpdaterFile = fs.readFileSync(path.join(root, 'src/utils/pwaUpdater.ts'), 'utf8');
+if (!pwaUpdaterFile.includes('Date.parse(remote.buildTime)')) {
+  violations.push('src/utils/pwaUpdater.ts must compare buildTime timestamps so reset versionCodes never freeze updates');
+}
+const wfFile = fs.readFileSync(path.join(root, '.github/workflows/release-platforms.yml'), 'utf8');
+if (!wfFile.includes('MIN_BUILD_CODE') || !wfFile.includes('ci-audit:')) {
+  violations.push('.github/workflows/release-platforms.yml must isolate ci-audit and compute monotonic MIN_BUILD_CODE above live gh-pages');
+}
+const settingsFile = fs.readFileSync(path.join(root, 'src/modules/SettingsBackupStaffModule.tsx'), 'utf8');
+if (!settingsFile.includes('showAdvancedDeploy')) {
+  violations.push('src/modules/SettingsBackupStaffModule.tsx must keep developer/GitHub sync tools inside collapsed showAdvancedDeploy accordion');
+}
+
 console.log(`UI Layout Safety Gate scanned ${tsxFiles.length} TSX files. Violations: ${violations.length}`);
 if (violations.length > 0) {
   for (const v of violations) {

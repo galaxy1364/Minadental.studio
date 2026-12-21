@@ -26,7 +26,8 @@ function getNextSyncedBuildCode(semverCode: number): number {
   const twaPath = path.resolve(CONFIG_DIR, 'twa-manifest.json');
   const ipaPath = path.resolve(CONFIG_DIR, 'ios-ipa-manifest.json');
   const ghRun = parseInt(process.env.GITHUB_RUN_NUMBER || '0', 10) || 0;
-  let maxPrev = semverCode + ghRun - 1;
+  const minBuildEnv = parseInt(process.env.MIN_BUILD_CODE || '0', 10) || 0;
+  let maxPrev = Math.max(semverCode + ghRun - 1, minBuildEnv - 1);
   for (const filePath of [twaPath, ipaPath]) {
     try {
       if (fs.existsSync(filePath)) {
@@ -45,7 +46,7 @@ function getNextSyncedBuildCode(semverCode: number): number {
       // ignore
     }
   }
-  return Math.max(semverCode + ghRun, maxPrev + 1);
+  return Math.max(semverCode + ghRun, minBuildEnv, maxPrev + 1);
 }
 
 function getDevBuildInfo(semverCode: number): { versionCode: number; buildTime: string } {

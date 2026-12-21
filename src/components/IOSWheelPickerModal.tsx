@@ -165,7 +165,7 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="absolute inset-0 bg-slate-950/50 backdrop-blur-[3px]"
+            className="absolute inset-0 bg-slate-950/55"
           />
 
           <motion.div

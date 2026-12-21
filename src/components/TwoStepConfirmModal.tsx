@@ -201,7 +201,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             className="fixed top-14 left-2.5 right-2.5 z-[75] max-w-md mx-auto pointer-events-auto"
           >
-            <div className="rounded-2xl bg-rose-950/95 backdrop-blur-md text-white border border-rose-400/50 px-3.5 py-2.5 shadow-[0_12px_28px_rgba(136,19,55,0.35)] flex items-center justify-between gap-2.5">
+            <div className="rounded-2xl bg-rose-950 text-white border border-rose-400/50 px-3.5 py-2.5 shadow-[0_12px_28px_rgba(136,19,55,0.35)] flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-rose-500/25 border border-rose-400/40 flex items-center justify-center shrink-0 text-rose-200">
                   <ShieldAlert className="w-4.5 h-4.5" />
@@ -241,7 +241,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             className="fixed top-14 left-2.5 right-2.5 z-[70] max-w-md mx-auto pointer-events-auto"
           >
-            <div className="rounded-2xl bg-slate-900/95 backdrop-blur-md text-white border border-emerald-400/40 px-3.5 py-2.5 shadow-[0_12px_28px_rgba(15,23,42,0.28)] flex items-center justify-between gap-2.5">
+            <div className="rounded-2xl bg-slate-900 text-white border border-emerald-400/40 px-3.5 py-2.5 shadow-[0_12px_28px_rgba(15,23,42,0.28)] flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0 text-emerald-300">
                   <CheckCircle2 className="w-4.5 h-4.5" />
@@ -285,7 +285,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                 triggerHaptic('light');
                 pending.onCancel();
               }}
-              className="absolute inset-0 bg-slate-950/50 backdrop-blur-xs"
+              className="absolute inset-0 bg-slate-950/55"
             />
 
             <motion.div

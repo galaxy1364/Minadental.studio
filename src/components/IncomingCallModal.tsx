@@ -268,7 +268,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -24, scale: 0.92 }}
           transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-          className="pointer-events-auto w-full max-w-md rounded-full bg-slate-950/95 text-white px-4 py-2.5 shadow-2xl border border-emerald-400/35 backdrop-blur-2xl flex items-center justify-between gap-2.5"
+          className="pointer-events-auto w-full max-w-md rounded-full bg-slate-950 text-white px-4 py-2.5 shadow-2xl border border-emerald-400/35 flex items-center justify-between gap-2.5"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-full bg-emerald-500/25 text-emerald-300 flex items-center justify-center shrink-0">
@@ -320,7 +320,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/55 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-950/60"
               onClick={onClose}
             />
             <motion.div
@@ -337,7 +337,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                 }
               }}
               transition={{ type: 'spring', stiffness: 380, damping: 29, mass: 0.85 }}
-              className="relative z-10 w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-[28px] bg-white/95 backdrop-blur-2xl p-4 sm:p-5 shadow-2xl border border-white space-y-3.5"
+              className="relative z-10 w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-[28px] bg-white p-4 sm:p-5 shadow-2xl border border-slate-200/80 space-y-3.5"
             >
               <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
 

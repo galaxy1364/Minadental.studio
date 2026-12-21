@@ -173,7 +173,7 @@ export const PublicBookingPortal: React.FC = () => {
         dir="rtl"
         className="min-h-[100dvh] bg-gradient-to-br from-slate-50 via-sky-50/40 to-indigo-50/40 flex items-center justify-center p-4"
       >
-        <div className="bg-white/90 backdrop-blur-xl rounded-[28px] p-8 border border-slate-200/80 shadow-xl max-w-md w-full text-center space-y-3">
+        <div className="bg-white rounded-[28px] p-8 border border-slate-200/80 shadow-xl max-w-md w-full text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center mx-auto animate-pulse">
             <CalendarDays className="w-6 h-6" />
           </div>
@@ -231,7 +231,7 @@ export const PublicBookingPortal: React.FC = () => {
     >
       <div className="max-w-xl mx-auto space-y-4">
         {/* Clinic Header Card */}
-        <div className="bg-white/95 backdrop-blur-xl rounded-[28px] border border-sky-100 shadow-[0_14px_40px_rgba(2,132,199,0.08)] p-5">
+        <div className="bg-white rounded-[28px] border border-sky-100 shadow-[0_14px_40px_rgba(2,132,199,0.08)] p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="inline-flex items-center gap-1.5 text-[11px] font-black text-sky-700 bg-sky-50 px-2.5 py-1 rounded-xl border border-sky-100 mb-2">
@@ -364,7 +364,7 @@ export const PublicBookingPortal: React.FC = () => {
         ) : (
           <form
             onSubmit={handleSubmit}
-            className="bg-white/95 backdrop-blur-xl rounded-[28px] border border-slate-200/80 shadow-xl p-5 space-y-5"
+            className="bg-white rounded-[28px] border border-slate-200/80 shadow-xl p-5 space-y-5"
           >
             {/* 1. Doctor & Service */}
             <div className="space-y-3">

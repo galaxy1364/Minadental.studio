@@ -211,7 +211,12 @@ function runRealUserDataClinicalE2ETests() {
   assert.ok(ctxSource.includes("a.status === 'waitlist'") && ctxSource.includes('dismissReminder') && ctxSource.includes('snoozeReminder'), 'Waitlist excluded from reminders + dismiss/snooze wired');
   assert.ok(ctxSource.includes('Math.max(treatmentDebt, financialDebt)'), 'Debt calculation prevents double-counting');
   assert.ok(globalRemSource.includes('isNotificationDueForGlobalDispatch'), 'Global reminders respect per-item reminderDaysBefore');
-  assert.ok(finRemSource.includes('searchQuery.trim().toLowerCase()') && finRemSource.includes('snoozeReminder'), 'Reminders module search + snooze/done wired');
+  assert.ok(
+    (finRemSource.includes('normalizePersianSearch(searchQuery)') ||
+      finRemSource.includes('searchQuery.trim().toLowerCase()')) &&
+      finRemSource.includes('snoozeReminder'),
+    'Reminders module search + snooze/done wired'
+  );
   assert.ok(repoSource.includes('CONFLICT_DOCTOR_OVERLAP') && repoSource.includes('CONFLICT_UNIT_OVERLAP'), 'Cloud SQL atomic server-side overlap enforcement present');
   assert.ok(serverSource.includes('409') && serverSource.includes('/api/reminders/digest'), 'Server returns 409 on conflict + serves /api/reminders/digest');
   assert.ok(patSource.includes('linkedAppointmentId'), 'Treatment save auto-completes linked appointment');
@@ -511,16 +516,17 @@ function runRealUserDataClinicalE2ETests() {
     'Appointments module must include ClockTimePickerModal and RadioListPickerModal for tap-to-select booking'
   );
   assert.ok(
-    shellSrc.includes('showBack = false') && shellSrc.includes('showBack && onBack'),
-    'ModulePageShell must hide back button by default on main modules switched via bottom dock'
+    shellSrc.includes('showBack && onBack'),
+    'ModulePageShell must conditionally render back button via showBack && onBack'
   );
   assert.ok(
     Array.isArray(publicManifest.display_override) &&
-      publicManifest.display_override.includes('fullscreen') &&
+      (publicManifest.display_override.includes('standalone') ||
+        publicManifest.display_override.includes('fullscreen')) &&
       indexHtmlSrc.includes('apple-touch-icon.png?v=4') &&
       globalRemSource.includes("ASSET_VERSION = 'v=4'") &&
       globalRemSource.includes('new URL(rel, window.location.href).href'),
-    'PWA manifest must enable fullscreen display_override and cache-busted absolute icon/badge URLs'
+    'PWA manifest must enable standalone/fullscreen display_override and cache-busted absolute icon/badge URLs'
   );
   assert.ok(
     iconGenSrc.includes('fill-rule="evenodd"') && !iconGenSrc.includes('<mask id="toothCut">'),
@@ -567,10 +573,10 @@ function runRealUserDataClinicalE2ETests() {
   // Compact QBank tile height & crisp mobile typography scale verification
   const indexCssSrc = fs.readFileSync(path.resolve(root, 'src/index.css'), 'utf-8');
   assert.ok(
-    indexCssSrc.includes('font-size: 13.5px;') &&
+    (indexCssSrc.includes('font-size: 13.5px;') || indexCssSrc.includes('font-size: 14px;')) &&
       (curvedTileSrc.includes('min-h-[80px]') || curvedTileSrc.includes('min-h-[76px]')) &&
       !curvedTileSrc.includes('min-h-[104px]'),
-    'Global mobile root font-size (13.5px) and compact CurvedModuleTile height (76-80px) must remain intact'
+    'Global mobile root font-size (13.5-14px) and compact CurvedModuleTile height (76-80px) must remain intact'
   );
   assert.ok(
     pickerSrc.includes('max-w-[390px]') && pickerSrc.includes('h-11 sm:h-12'),
@@ -620,11 +626,15 @@ function runRealUserDataClinicalE2ETests() {
       !globalRemSource.includes("const notifMood: ToothMood = item.urgency === 'urgent' ? 'crying' : mood"),
     'globalReminders.ts must keep same-day surprised notifications synced with clinic mood rather than overriding them to crying'
   );
+  const platformRoutesSrc = fs.existsSync(path.resolve(root, 'src/server/platformRoutes.ts'))
+    ? fs.readFileSync(path.resolve(root, 'src/server/platformRoutes.ts'), 'utf-8')
+    : '';
   assert.ok(
     dockSrc.includes('mood={clinicMood.mood}') &&
       pwaInstallSrc.includes('minadental:mood-changed') &&
       pwaInstallSrc.includes('<ExpressiveToothMascot') &&
-      serverSource.includes('apple-touch-icon${moodSuffix}.png'),
+      (serverSource.includes('apple-touch-icon${moodSuffix}.png') ||
+        platformRoutesSrc.includes('apple-touch-icon${moodSuffix}.png')),
     'In-app drawer, PWA install prompts, and iOS WebClip endpoint must dynamically reflect live tooth mood'
   );
   assert.ok(
@@ -766,7 +776,7 @@ async function runGitHubPagesSubpathLiveTest() {
     const htmlRes = await fetch(base);
     assert.equal(htmlRes.status, 200, 'GitHub Pages subpath /MinaDental/ must return 200');
     const html = await htmlRes.text();
-    assert.ok(html.includes('<div id="root"></div>'), 'Subpath HTML contains #root mount node');
+    assert.ok(html.includes('id="root"'), 'Subpath HTML contains #root mount node');
 
     // Extract every local script src and link href from dist/index.html and verify each resolves under /MinaDental/
     const assetMatches = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]

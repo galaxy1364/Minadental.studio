@@ -250,7 +250,7 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
         (modal && typeof document !== 'undefined'
           ? createPortal(
               <div
-                className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-4 bg-slate-950/55 backdrop-blur-[2px]"
+                className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60"
                 onClick={() => setOpen(false)}
               >
                 <div

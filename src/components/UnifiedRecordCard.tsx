@@ -188,7 +188,10 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
 
   const safeName = normalizeCell(patientName);
   const safeTitle = normalizeCell(
-    procedureBadge && cleanTitle && cleanTitle !== procedureBadge.shortLabel
+    procedureBadge &&
+      cleanTitle &&
+      cleanTitle !== procedureBadge.shortLabel &&
+      !cleanTitle.includes(procedureBadge.shortLabel)
       ? `${procedureBadge.shortLabel} · ${cleanTitle}`
       : cleanTitle || procedureBadge?.shortLabel
   );

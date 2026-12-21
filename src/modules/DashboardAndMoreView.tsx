@@ -395,17 +395,19 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       {mode === 'dashboard' && (
         <section className="glass-surface rounded-[22px] p-2.5 sm:p-3 space-y-2">
           {/* Top Row: Two Soft Pastel iOS 27 Live Unit Pills (یونیت آبی & یونیت زرد) + Caller ID */}
-          <div className="flex items-center justify-between gap-1.5 flex-wrap">
-            <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-[235px]">
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-0">
               {liveUnitRadar.map((u) => {
                 const isTreating = u.state === 'in_progress';
                 const isArrived = u.state === 'arrived';
                 const isScheduled = u.state === 'scheduled';
+                const shortUnitLabel = u.unitName.replace(/^یونیت\s+/, '');
 
                 return (
                   <button
                     key={u.unitName}
                     type="button"
+                    aria-label={u.unitName}
                     onClick={() => {
                       triggerHaptic('selection');
                       if (u.appointment) {
@@ -416,46 +418,48 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                         setFullScreenCard('queue');
                       }
                     }}
-                    className={`rounded-[15px] px-2.5 py-1.5 text-right border transition-transform duration-100 active:scale-[0.98] flex flex-col justify-between ${
+                    className={`rounded-[15px] px-2.5 py-1.5 text-right border transition-transform duration-100 active:scale-[0.98] flex flex-col justify-between min-w-0 ${
                       u.isBlue
-                        ? 'bg-sky-50/95 border-sky-200/90 text-sky-950'
-                        : 'bg-amber-50/95 border-amber-200/90 text-amber-950'
+                        ? 'bg-sky-50 border-sky-200/90 text-sky-950'
+                        : 'bg-amber-50 border-amber-200/90 text-amber-950'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1 w-full">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                      <div className="flex items-center gap-1 min-w-0">
                         <span
                           className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                             u.isBlue ? 'bg-sky-500' : 'bg-amber-500'
                           }`}
                         />
-                        <span className="text-xs font-black truncate">{u.unitName}</span>
+                        <span className="text-[11.5px] font-black truncate whitespace-nowrap">
+                          {shortUnitLabel}
+                        </span>
                       </div>
 
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 whitespace-nowrap tabular-nums ${
                           isTreating
                             ? 'bg-emerald-600 text-white'
                             : isArrived
                             ? 'bg-rose-600 text-white'
                             : u.isBlue
-                            ? 'bg-sky-200/75 text-sky-900'
-                            : 'bg-amber-200/75 text-amber-900'
+                            ? 'bg-sky-200/80 text-sky-900'
+                            : 'bg-amber-200/80 text-amber-900'
                         }`}
                       >
                         {isTreating
-                          ? 'در حال درمان'
+                          ? 'فعال'
                           : isArrived
-                          ? 'حاضر در مطب'
+                          ? 'حاضر'
                           : isScheduled
-                          ? `نوبت ${toPersianDigits(u.appointment?.time || '')}`
+                          ? toPersianDigits(u.appointment?.time || '')
                           : 'آزاد'}
                       </span>
                     </div>
 
                     <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300 truncate mt-0.5 w-full tabular-nums">
                       {u.appointment
-                        ? `${u.appointment.patientName} · ${u.appointment.reason}`
+                        ? u.appointment.patientName
                         : u.countToday > 0
                         ? `${toPersianDigits(u.countToday)} نوبت امروز`
                         : 'آماده پذیرش'}
@@ -471,11 +475,12 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                 triggerHaptic('keyPress');
                 onOpenIncomingCall();
               }}
-              className="px-2.5 py-2 rounded-[14px] bg-emerald-50/95 hover:bg-emerald-100/80 border border-emerald-200/90 text-emerald-900 text-[10.5px] font-black flex items-center gap-1 shrink-0 transition-transform duration-100 active:scale-95"
+              className="w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full sm:rounded-[14px] bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200/90 text-emerald-900 text-[10.5px] font-black flex items-center justify-center gap-1 shrink-0 transition-transform duration-100 active:scale-95"
               title="تماس ورودی"
+              aria-label="تماس ورودی"
             >
-              <PhoneIncoming className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>تماس ورودی</span>
+              <PhoneIncoming className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 shrink-0" />
+              <span className="hidden sm:inline">تماس ورودی</span>
             </button>
           </div>
 
@@ -529,21 +534,18 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('queue');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-4 sm:p-4.5 min-h-[144px] sm:min-h-[154px] bg-gradient-to-br from-sky-50 to-white border border-sky-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2.5 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-sky-50 to-white border border-sky-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-sky-950 leading-tight whitespace-nowrap truncate">
-                      صف نوبت امروز
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-sky-600 mt-0.5 whitespace-nowrap">
-                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
-                      <span>تمام‌صفحه</span>
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
-                    {toPersianDigits(todayAppointments.length)} نوبت
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <span className="text-[12px] sm:text-[13px] font-black text-sky-950 leading-tight whitespace-nowrap truncate">
+                    صف نوبت امروز
                   </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                      {toPersianDigits(todayAppointments.length)}
+                    </span>
+                    <Maximize2 className="w-3 h-3 text-sky-500 shrink-0" aria-hidden="true" />
+                  </div>
                 </div>
                 <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2">
                   {nextAppointment
@@ -591,29 +593,31 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('clinical');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-4 sm:p-4.5 min-h-[144px] sm:min-h-[154px] bg-gradient-to-br from-violet-50 to-white border border-violet-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2.5 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-violet-50 to-white border border-violet-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-violet-950 leading-tight whitespace-nowrap truncate">
-                      میز درمان پزشک
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-violet-600 mt-0.5 whitespace-nowrap">
-                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
-                      <span>تمام‌صفحه</span>
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
-                    {toPersianDigits(treatments.length)} درمان
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <span className="text-[12px] sm:text-[13px] font-black text-violet-950 leading-tight whitespace-nowrap truncate">
+                    میز درمان پزشک
                   </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                      {toPersianDigits(treatments.length)}
+                    </span>
+                    <Maximize2 className="w-3 h-3 text-violet-500 shrink-0" aria-hidden="true" />
+                  </div>
                 </div>
-                <div className="text-[11px] font-bold text-slate-700 leading-snug flex items-center gap-1 min-w-0">
+                <div className="text-[11px] font-bold text-slate-700 leading-snug flex flex-col gap-0.5 min-w-0">
                   {latestTreatment ? (
                     <>
-                      <span className="line-clamp-2 flex-1">
-                        {latestTreatment.patientName} · {formatTreatmentInvoiceDetail(latestTreatment).fullTitle}
+                      <span className="truncate font-black text-slate-800">
+                        {latestTreatment.patientName}
                       </span>
-                      <PalmerInline code={latestTreatment.toothPalmer} className="text-[10px] shrink-0" />
+                      <div className="flex items-center justify-between gap-1 min-w-0">
+                        <span className="truncate text-[10.5px] text-slate-600 flex-1">
+                          {formatTreatmentInvoiceDetail(latestTreatment).fullTitle}
+                        </span>
+                        <PalmerInline code={latestTreatment.toothPalmer} className="text-[10px] shrink-0" />
+                      </div>
                     </>
                   ) : (
                     <span>آماده ثبت درمان جدید</span>
@@ -645,21 +649,18 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('finance');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-4 sm:p-4.5 min-h-[144px] sm:min-h-[154px] bg-gradient-to-br from-emerald-50 to-white border border-emerald-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2.5 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-emerald-50 to-white border border-emerald-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
-                <div className="flex items-start justify-between gap-1">
-                  <div className="min-w-0">
-                    <span className="block text-[11.5px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap">
-                      مالی و سررسید
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-emerald-600 mt-0.5 whitespace-nowrap">
-                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
-                      <span>تمام‌صفحه</span>
-                    </span>
-                  </div>
-                  <span className="px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-black tabular-nums whitespace-nowrap shrink-0">
-                    {toPersianDigits(dueTodayOrOverdueFinancials.length)} مورد
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <span className="text-[12px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap truncate">
+                    مالی و سررسید
                   </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                      {toPersianDigits(dueTodayOrOverdueFinancials.length)}
+                    </span>
+                    <Maximize2 className="w-3 h-3 text-emerald-500 shrink-0" aria-hidden="true" />
+                  </div>
                 </div>
                 <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2 tabular-nums">
                   {nextDueFinancial
@@ -705,24 +706,20 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('urgent');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-4 sm:p-4.5 min-h-[144px] sm:min-h-[154px] bg-gradient-to-br from-rose-50 to-white border border-rose-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2.5 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-rose-50 to-white border border-rose-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="min-w-0">
-                    <span className="block text-[12.5px] sm:text-[13px] font-black text-rose-950 leading-tight whitespace-nowrap truncate">
-                      پیگیری‌های فوری
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-rose-600 mt-0.5 whitespace-nowrap">
-                      <Maximize2 className="w-2.5 h-2.5 shrink-0" />
-                      <span>تمام‌صفحه</span>
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10.5px] font-black tabular-nums whitespace-nowrap shrink-0">
-                    {toPersianDigits(
-                      overdueLabOrders.length + activeImplants.length + lowStockItems.length
-                    )}{' '}
-                    مورد
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <span className="text-[12px] sm:text-[13px] font-black text-rose-950 leading-tight whitespace-nowrap truncate">
+                    پیگیری‌های فوری
                   </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                      {toPersianDigits(
+                        overdueLabOrders.length + activeImplants.length + lowStockItems.length
+                      )}
+                    </span>
+                    <Maximize2 className="w-3 h-3 text-rose-500 shrink-0" aria-hidden="true" />
+                  </div>
                 </div>
                 <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2">
                   {(() => {

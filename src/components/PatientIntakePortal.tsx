@@ -287,7 +287,7 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
       <div className="bg-gradient-to-l from-emerald-600 to-teal-600 text-white px-5 pt-6 pb-8 rounded-b-[2rem] shadow-md">
         <div className="max-w-lg mx-auto">
           <div className="flex items-center gap-2.5 mb-2">
-            <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center">
+            <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center">
               <UserCheck className="w-5 h-5" />
             </div>
             <div>

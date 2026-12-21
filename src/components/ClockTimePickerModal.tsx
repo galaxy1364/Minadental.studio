@@ -161,7 +161,7 @@ export const ClockTimePickerModal: React.FC<ClockTimePickerModalProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
             onClick={onClose}
-            className="absolute inset-0 bg-slate-950/55 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-slate-950/60"
           />
 
           <motion.div

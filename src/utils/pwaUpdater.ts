@@ -117,10 +117,21 @@ export function isRemoteBuildNewer(remote: AppBuildInfo | null | undefined): boo
   ) {
     return true;
   }
+  // Fallback: detect genuinely newer buildTime even if a repo resync lowered/reset versionCode
+  if (remote.buildTime && CURRENT_BUILD_INFO.buildTime) {
+    const remoteMs = Date.parse(remote.buildTime);
+    const localMs = Date.parse(CURRENT_BUILD_INFO.buildTime);
+    if (Number.isFinite(remoteMs) && Number.isFinite(localMs) && remoteMs > localMs + 60_000) {
+      return true;
+    }
+  }
   return false;
 }
 
-export async function forceSyncPhoneUpdate(targetCode?: number): Promise<void> {
+export async function forceSyncPhoneUpdate(
+  targetCode?: number,
+  targetBuildTime?: string
+): Promise<void> {
   try {
     if (typeof window !== 'undefined') {
       sessionStorage.setItem(
@@ -131,10 +142,14 @@ export async function forceSyncPhoneUpdate(targetCode?: number): Promise<void> {
           targetCode,
         })
       );
-      if (typeof targetCode === 'number') {
+      if (typeof targetCode === 'number' || targetBuildTime) {
         sessionStorage.setItem(
           AUTO_SYNC_GUARD_KEY,
-          JSON.stringify({ targetCode, at: Date.now() })
+          JSON.stringify({
+            targetCode,
+            targetKey: `${targetCode ?? ''}:${targetBuildTime ?? ''}`,
+            at: Date.now(),
+          })
         );
       }
       sessionStorage.removeItem('minadental_chunk_reload_at');
@@ -194,13 +209,18 @@ export async function autoSyncIfOutdated(): Promise<boolean> {
       typeof remote.versionCode === 'number'
         ? remote.versionCode
         : CURRENT_BUILD_INFO.versionCode + 1;
+    const targetKey = `${targetCode}:${remote.buildTime ?? ''}`;
 
     try {
       const rawGuard = sessionStorage.getItem(AUTO_SYNC_GUARD_KEY);
       if (rawGuard) {
-        const parsed = JSON.parse(rawGuard) as { targetCode?: number; at?: number };
+        const parsed = JSON.parse(rawGuard) as {
+          targetCode?: number;
+          targetKey?: string;
+          at?: number;
+        };
         if (
-          parsed.targetCode === targetCode &&
+          (parsed.targetKey ? parsed.targetKey === targetKey : parsed.targetCode === targetCode) &&
           typeof parsed.at === 'number' &&
           Date.now() - parsed.at < 60_000
         ) {
@@ -211,7 +231,7 @@ export async function autoSyncIfOutdated(): Promise<boolean> {
       // ignore storage errors
     }
 
-    await forceSyncPhoneUpdate(targetCode);
+    await forceSyncPhoneUpdate(targetCode, remote.buildTime);
     return true;
   } catch {
     return false;
@@ -238,7 +258,7 @@ export function useLiveBuildSync() {
     return null;
   });
 
-  const check = useCallback(async () => {
+  const check = useCallback(async (): Promise<AppBuildInfo | null> => {
     setIsChecking(true);
     const remote = await fetchServerBuildInfo();
     if (remote) {
@@ -246,6 +266,7 @@ export function useLiveBuildSync() {
       setLastChecked(new Date());
     }
     setIsChecking(false);
+    return remote;
   }, []);
 
   useEffect(() => {
