@@ -1451,6 +1451,8 @@ export async function cancelUncommittedFinancialOperationSql(params: {
         throw Error('CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE');
       return {status:'cancelled' as const, operationId,entityId,cancelledAt:prior.cancelledAt.toISOString()};
     }
+    // Serialize first cancellation-barrier insertion with entity restore/mutation.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:' + entityId}))`);
     const [barrier] = await tx.insert(financialOperationCancellations).values({
       operationId,clinicId:CLINIC_ID,actorUid,entityId,
     }).returning();
@@ -2975,6 +2977,27 @@ export async function restoreSnapshotSql(params: {
       if (usedCheckpoint) throw Error('CONFLICT_RESTORE_CHECKPOINT_USED');
 
       const restoredCleanPrefs = restoreClinicPrefs(currentPrefs, stripTransientFieldsFromReminderPrefs(payload.reminderPrefs));
+      // The backup cannot change authoritative finance-period locks. Normalize
+      // separators for comparison only; preserve the exact stored preference.
+      const lockedMonths = new Set<string>();
+      const storedLocks = currentPrefs.lockedFinanceMonths;
+      if (storedLocks !== undefined) {
+        if (!Array.isArray(storedLocks)) throw Error('CONFLICT_RESTORE_FINANCIAL_PERIOD');
+        for (const key of storedLocks) {
+          if (typeof key !== 'string' || !/^\d{4}[-/](0[1-9]|1[0-2])$/.test(key))
+            throw Error('CONFLICT_RESTORE_FINANCIAL_PERIOD');
+          lockedMonths.add(key.replace('/', '-'));
+        }
+        restoredCleanPrefs.lockedFinanceMonths = storedLocks;
+      } else {
+        delete restoredCleanPrefs.lockedFinanceMonths;
+      }
+      const assertRestoreOpenPeriod = (key: unknown) => {
+        if (!lockedMonths.size || key === undefined || key === null || key === '') return;
+        if (typeof key !== 'string' || !/^\d{4}[-/](0[1-9]|1[0-2])(?:[-/]\d{2})?$/.test(key) ||
+            lockedMonths.has(key.slice(0, 7).replace('/', '-')))
+          throw Error('CONFLICT_RESTORE_FINANCIAL_PERIOD');
+      };
       await tx
         .insert(clinics)
         .values({
@@ -3209,6 +3232,30 @@ export async function restoreSnapshotSql(params: {
         // receipt-linked timestamps/projections. Require explicit reconciliation.
         if (settledLink || financialId.startsWith('settlement-'))
           throw Error('CONFLICT_RESTORE_FINANCIAL_SETTLEMENT');
+        // Check durable ordinary operation history as well. Restore is not
+        // reconciliation; neither a deletion nor a cancellation is reversed here.
+        const [receipt] = await tx.select({ operationId: financialOperationReceipts.operationId })
+          .from(financialOperationReceipts).where(and(eq(financialOperationReceipts.clinicId, CLINIC_ID),
+            eq(financialOperationReceipts.entityId, financialId))).limit(1);
+        if (receipt) throw Error('CONFLICT_RESTORE_FINANCIAL_RECEIPT');
+        const [cancellation] = await tx.select({ operationId: financialOperationCancellations.operationId })
+          .from(financialOperationCancellations).where(and(eq(financialOperationCancellations.clinicId, CLINIC_ID),
+            eq(financialOperationCancellations.entityId, financialId))).limit(1);
+        if (cancellation) throw Error('CONFLICT_RESTORE_FINANCIAL_CANCELLATION');
+
+        if (typeof f.patientId !== 'string' || f.patientId !== f.patientId.trim() ||
+            (!f.patientId && f.kind !== 'expense') || (prior && prior.patientId !== f.patientId))
+          throw Error('CONFLICT_RESTORE_FINANCIAL_OWNER');
+        const previous = prior ? unpackFinancialItem(prior as unknown as FinancialItem) : null;
+        const previousInstallment = previous?.kind === 'installment' ? previous : null;
+        if ((previousInstallment && f.kind !== 'installment') ||
+            (f.kind === 'installment' && ((f.status === 'paid' && previousInstallment?.status !== 'paid') ||
+            (f.installmentPaidCount ?? 0) > (previousInstallment?.installmentPaidCount ?? 0))))
+          throw Error('CONFLICT_RESTORE_INSTALLMENT_ATOMIC_REQUIRED');
+
+        // Both old and incoming dates matter: moving a row cannot escape a lock.
+        for (const key of [prior?.dueDateKey, previous?.issueDateKey, f.dueDateKey, f.issueDateKey])
+          assertRestoreOpenPeriod(key);
         try {
           assertFinancialMetadataMutationAllowed(prior as unknown as FinancialItem ?? null, f);
         } catch (error) {
