@@ -1,0 +1,3 @@
+# CONTINUITY-075 — isolated RED
+
+MD-CHG-TRACE-075; exact baseline 41d3626242c1114d363e4da1a28ff98387b9eaf1; source unchanged. Tests RESTORE-032..041 added; no previous assertion removed. Synthetic disposable PostgreSQL 16, real authenticated HTTP. Receipt-bound history, cancellation identity, ownership, installment state and current locked finance month preservation. Expected 409 with atomic rollback, plus allowed unlocked restore retaining authoritative lock. MJS syntax PASS locally, runtime RED pending. No production access/deployment/signing.
