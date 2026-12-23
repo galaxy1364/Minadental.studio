@@ -388,13 +388,18 @@
 
 /* Soft horizontal edge fade so scrollable chip tracks never look abruptly cut off */
 .chip-scroll-mask {
-  -webkit-mask-image: linear-gradient(to right, transparent 0px, #000 18px, #000 calc(100% - 10px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0px, #000 18px, #000 calc(100% - 10px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0px, #000 22px, #000 calc(100% - 10px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0px, #000 22px, #000 calc(100% - 10px), transparent 100%);
+}
+
+.chip-scroll-mask-right {
+  -webkit-mask-image: linear-gradient(to right, #000 0px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0px, #000 calc(100% - 22px), transparent 100%);
 }
 
 .chip-scroll-mask-both {
-  -webkit-mask-image: linear-gradient(to right, transparent 0px, #000 18px, #000 calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0px, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0px, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0px, #000 22px, #000 calc(100% - 22px), transparent 100%);
 }
 
 .keyboard-open .hide-on-keyboard {
