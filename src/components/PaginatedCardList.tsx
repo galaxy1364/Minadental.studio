@@ -32,9 +32,13 @@ export function PaginatedCardList<T>({
   if (items.length === 0) {
     if (emptyState) return <>{emptyState}</>;
     return (
-      <div className="rounded-[22px] bg-white/90 border border-slate-200/80 px-4 py-8 text-center">
-        <p className="text-xs font-black text-slate-600">موردی برای نمایش یافت نشد</p>
-        <p className="text-[11px] font-bold text-slate-400 mt-1">
+      <div
+        role="status"
+        aria-live="polite"
+        className="rounded-[22px] bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 px-4 py-8 text-center"
+      >
+        <p className="text-xs font-black text-slate-700 dark:text-slate-200">موردی برای نمایش یافت نشد</p>
+        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
           فیلتر یا عبارت جستجو را تغییر دهید یا مورد جدید ثبت کنید.
         </p>
       </div>
@@ -46,8 +50,12 @@ export function PaginatedCardList<T>({
   const hasMoreCloud =
     Boolean(onLoadMoreCloud) &&
     (typeof totalCloudCount === 'number'
-      ? totalCloudCount > items.length
+      ? totalCloudCount > Math.max(0, items.length)
       : Boolean(hasMoreCloudOverride));
+  const cloudLabel =
+    typeof totalCloudCount === 'number' && totalCloudCount > 0
+      ? `بارگذاری موارد بیشتر (${toPersianDigits(items.length)} از ${toPersianDigits(totalCloudCount)})`
+      : 'بارگذاری موارد بیشتر';
 
   return (
     <div className="space-y-3">
@@ -59,7 +67,7 @@ export function PaginatedCardList<T>({
             <button
               type="button"
               onClick={() => setVisibleCount((prev) => prev + pageSize)}
-              className="px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-xs font-extrabold text-slate-700 hover:bg-slate-50 shadow-xs flex items-center gap-1.5 min-h-[44px]"
+              className="px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-xs flex items-center gap-1.5 min-h-[44px]"
             >
               <ChevronDown className="w-4 h-4" />
               نمایش {toPersianDigits(Math.min(pageSize, items.length - visibleCount))} مورد بعدی (
@@ -72,11 +80,9 @@ export function PaginatedCardList<T>({
               type="button"
               disabled={loadingMoreCloud}
               onClick={() => void onLoadMoreCloud?.()}
-              className="px-4 py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-extrabold hover:bg-violet-700 shadow-sm min-h-[44px] disabled:opacity-60"
+              className="px-5 py-2.5 rounded-2xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-extrabold hover:bg-slate-800 dark:hover:bg-white shadow-sm min-h-[44px] disabled:opacity-60 transition-colors"
             >
-              {loadingMoreCloud
-                ? 'در حال دریافت از سرور ابری...'
-                : `دریافت رکوردهای بیشتر از ابر (کل: ${toPersianDigits(totalCloudCount ?? 0)})`}
+              {loadingMoreCloud ? 'در حال دریافت اطلاعات...' : cloudLabel}
             </button>
           )}
         </div>

@@ -474,7 +474,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 ارتقای خودکار به نسخه {buildInfo.version} (بیلد {buildInfo.versionCode}) انجام شد
               </p>
               <p className="text-[10.5px] text-emerald-200 font-bold">
-                امضای اختصاصی SHA-256 تأیید شد · از بیلد {buildInfo.justUpdatedFrom} به {buildInfo.versionCode}
+                ارتقا از بیلد {buildInfo.justUpdatedFrom} به {buildInfo.versionCode} با موفقیت انجام شد
               </p>
             </div>
           </div>
@@ -490,7 +490,12 @@ export const PWAInstallAutoModal: React.FC = () => {
 
       {/* Pre-Install Modal */}
       {!isInstalled && open && !phoneSetupOpen && (
-        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/60 p-3.5">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pwa-install-title"
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/60 p-3.5"
+        >
           <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl border-2 border-violet-200 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
@@ -503,13 +508,13 @@ export const PWAInstallAutoModal: React.FC = () => {
                 />
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-base font-black text-slate-900">نصب و به‌روزرسانی خودکار مینادنتال</h3>
+                    <h3 id="pwa-install-title" className="text-base font-black text-slate-900">نصب و به‌روزرسانی مینادنتال</h3>
                     <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10px] font-black tabular-nums">
                       v{buildInfo.version} · بیلد {buildInfo.versionCode}
                     </span>
                   </div>
                   <p className="text-xs font-bold text-slate-500 mt-0.5">
-                    امضای اختصاصی SHA-256 · اتصال خودکار به نوتیفیکیشن گوشی
+                    دسترسی سریع‌تر از صفحه اصلی و دریافت به‌موقع یادآورهای مطب
                   </p>
                 </div>
               </div>
@@ -517,7 +522,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 type="button"
                 onClick={handleDismissInstall}
                 aria-label="بستن"
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -545,17 +550,20 @@ export const PWAInstallAutoModal: React.FC = () => {
             {/* iPhone / iPad (iOS) Direct Profile + Safari Add to Home Screen */}
             <div className="space-y-2.5 text-xs">
               <div className="rounded-2xl bg-violet-50/90 p-3.5 border border-violet-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <p className="font-black text-violet-950 flex items-center gap-1.5">
-                    <Share className="w-4 h-4 text-violet-700" />
-                    <span>نصب در آیفون و آیپد (iOS 27 / Safari):</span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="font-black text-violet-950 flex items-center gap-1.5 min-w-0">
+                    <Share className="w-4 h-4 text-violet-700 shrink-0" />
+                    <span>
+                      نصب در آیفون و آیپد{' '}
+                      <span dir="ltr" className="inline-block">(iOS / Safari)</span>:
+                    </span>
                   </p>
                   <a
                     href={`${import.meta.env.BASE_URL || '/'}MinaDental-iOS-Signed.mobileconfig`}
                     download="MinaDental-iOS-Signed.mobileconfig"
-                    className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-[11px] font-extrabold hover:bg-violet-700"
+                    className="px-3 py-1.5 rounded-xl bg-violet-600 text-white text-[11px] font-extrabold hover:bg-violet-700 whitespace-nowrap shrink-0"
                   >
-                    دانلود پروفایل امضاشده iOS
+                    دانلود پروفایل iOS
                   </a>
                 </div>
                 <p className="text-slate-700 font-bold leading-relaxed">

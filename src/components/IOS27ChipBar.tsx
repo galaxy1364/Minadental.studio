@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { toPersianDigits } from '../utils/jalali';
 
@@ -24,7 +25,7 @@ interface IOS27ChipBarProps {
  * Global Unified iOS 27 Liquid Glass Chip Bar (60fps Hardware-Accelerated on Note 8 & iPhone):
  * - Every chip displays its own unique non-repeating accent color & always-colored icon
  * - Live Persian numeric badge on every countable chip (vivid when > 0, softly tinted when 0)
- * - Soft dynamic edge fade mask when horizontally scrollable so labels never look harshly clipped
+ * - Soft dynamic edge fade mask + desktop scroll arrows when horizontally scrollable
  */
 export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
   items,
@@ -35,6 +36,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
   className = '',
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const activeBtnRef = useRef<HTMLButtonElement | null>(null);
   const [hasOverflow, setHasOverflow] = useState(false);
 
   const checkOverflow = useCallback(() => {
@@ -52,20 +54,49 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
     return () => ro.disconnect();
   }, [checkOverflow, items.length]);
 
+  useEffect(() => {
+    const btn = activeBtnRef.current;
+    if (btn && typeof btn.scrollIntoView === 'function') {
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  }, [activeId]);
+
+  const scrollByStep = useCallback((direction: 'prev' | 'next') => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const delta = Math.max(180, Math.round(el.clientWidth * 0.55));
+    // In RTL, scrolling toward "next" tabs moves visually left (negative scrollLeft in modern browsers)
+    el.scrollBy({ left: direction === 'next' ? -delta : delta, behavior: 'smooth' });
+  }, []);
+
   if (items.length === 0) return null;
 
   const isSmall = size === 'sm';
 
   return (
-    <div className={`relative rounded-[17px] ios27-chip-track p-1 ${className}`}>
+    <div className={`relative rounded-[17px] ios27-chip-track p-1 flex items-center gap-1 ${className}`}>
+      {hasOverflow && (
+        <button
+          type="button"
+          onClick={() => scrollByStep('prev')}
+          aria-label="تب‌های قبلی"
+          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white shadow-2xs"
+        >
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      )}
       <div
         ref={scrollRef}
         onScroll={checkOverflow}
-        className={`overflow-x-auto no-scrollbar ios-momentum-scroll rounded-[13px] ${
-          hasOverflow ? 'chip-scroll-mask' : ''
+        className={`flex-1 min-w-0 overflow-x-auto no-scrollbar ios-momentum-scroll rounded-[13px] ${
+          hasOverflow ? 'chip-scroll-mask-both' : ''
         }`}
       >
-        <div className={`flex items-center gap-1 w-max ${stretch ? 'min-w-full' : ''}`}>
+        <div
+          role="tablist"
+          aria-orientation="horizontal"
+          className={`flex items-center gap-1 w-max ${stretch ? 'min-w-full' : ''}`}
+        >
           {items.map((chip) => {
             const isActive = chip.id === activeId;
             const hasCount = chip.count !== undefined;
@@ -74,7 +105,10 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
             return (
               <button
                 key={chip.id}
+                ref={isActive ? activeBtnRef : undefined}
                 type="button"
+                role="tab"
+                aria-selected={isActive}
                 onClick={() => {
                   triggerHaptic('selection');
                   onSelect(chip.id);
@@ -145,6 +179,16 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
           })}
         </div>
       </div>
+      {hasOverflow && (
+        <button
+          type="button"
+          onClick={() => scrollByStep('next')}
+          aria-label="تب‌های بعدی"
+          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white shadow-2xs"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+        </button>
+      )}
     </div>
   );
 };
